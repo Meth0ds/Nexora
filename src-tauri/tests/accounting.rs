@@ -572,6 +572,103 @@ async fn zero_opening_requires_explicit_confirmation() {
     );
 }
 
+// Invoked only by the parent test below in a separate process and temporary book.
+// exit() deliberately skips connection/transaction destructors.
+#[test]
+#[ignore = "Subprocess helper for the abrupt-exit test"]
+fn interrupted_writer_child() {
+    let Ok(directory) = std::env::var("NEXORA_INTERRUPTED_WRITE_TEST") else {
+        return;
+    };
+    tokio::runtime::Runtime::new().unwrap().block_on(async {
+        let mut store=Store::open(directory.into()).await.unwrap();
+        sqlx::query("BEGIN IMMEDIATE").execute(&mut store.conn).await.unwrap();
+        sqlx::query("INSERT INTO journal_entries(id,date,position,kind,concept,cents,allocated,created_at,updated_at) VALUES('unfinished','2026-11-06',1,'collection','Guardado interrumpido',30000,1,'2026-11-06T12:00:00Z','2026-11-06T12:00:00Z')").execute(&mut store.conn).await.unwrap();
+        sqlx::query("INSERT INTO entry_box_members(entry_id,box_id) VALUES('unfinished','1')").execute(&mut store.conn).await.unwrap();
+        // Crash before the allocation, audit event and COMMIT can be written.
+        std::process::exit(86);
+    });
+}
+
+#[tokio::test]
+async fn abrupt_process_exit_does_not_leave_a_partial_collection() {
+    let (_directory, mut store) = setup().await;
+    let path = store.data_dir.clone();
+    let before = store.history(None).await.unwrap().len();
+    drop(store);
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "interrupted_writer_child",
+            "--nocapture",
+            "--ignored",
+        ])
+        .env("NEXORA_INTERRUPTED_WRITE_TEST", &path)
+        .status()
+        .unwrap();
+    assert_eq!(status.code(), Some(86));
+    let mut reopened = Store::open(path).await.unwrap();
+    assert!(reopened.entries().await.unwrap().is_empty());
+    assert_eq!(reopened.history(None).await.unwrap().len(), before);
+    let members: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM entry_box_members")
+        .fetch_one(&mut reopened.conn)
+        .await
+        .unwrap();
+    assert_eq!(members, 0);
+    assert_eq!(
+        reopened
+            .view(Query::default())
+            .await
+            .unwrap()
+            .totals
+            .closing_cents,
+        "45000"
+    );
+    save(&mut reopened, collection("2026-11-06", "30000", true)).await;
+    assert_eq!(
+        reopened
+            .view(Query::default())
+            .await
+            .unwrap()
+            .totals
+            .closing_cents,
+        "75000"
+    );
+}
+
+#[tokio::test]
+async fn failed_daily_backup_blocks_the_financial_write() {
+    let (directory, mut store) = setup().await;
+    let path = directory.path().join("copias");
+    std::fs::remove_dir(&path).unwrap();
+    std::fs::write(&path, b"Simulated unavailable backup location").unwrap();
+    let result = store
+        .mutate(Action::SaveEntry {
+            entry: collection("2026-11-06", "30000", true),
+            before_id: None,
+            after_id: None,
+        })
+        .await;
+    assert!(result.unwrap_err().contains("copia automática"));
+    assert!(store.entries().await.unwrap().is_empty());
+    assert_eq!(store.history(None).await.unwrap().len(), 1);
+    let view = store.view(Query::default()).await.unwrap();
+    assert!(view.backup_error.is_some());
+    assert_eq!(view.totals.closing_cents, "45000");
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    save(&mut store, collection("2026-11-06", "30000", true)).await;
+    assert_eq!(
+        store
+            .view(Query::default())
+            .await
+            .unwrap()
+            .totals
+            .closing_cents,
+        "75000"
+    );
+}
+
 #[tokio::test]
 async fn corrupted_book_can_be_recovered_before_startup() {
     let (dir, mut store) = setup().await;

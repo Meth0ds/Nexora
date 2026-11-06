@@ -5,7 +5,7 @@ Comprobado en Windows x64 con Rust MSVC y Visual Studio Build Tools instalados.
 ## Resultados
 
 - 17 pruebas de importes, fechas y estados del actualizador en TypeScript: correctas.
-- 15 pruebas de integración del motor Rust y SQLite, incluida la apertura cero confirmada, la recuperación de un libro dañado antes de iniciar, la devolución inmediata de una entrada guardada, 10.000 movimientos y la retención de copias: correctas.
+- 17 pruebas de integración del motor Rust y SQLite, incluida la apertura cero confirmada, la recuperación de un libro dañado antes de iniciar, la devolución inmediata de una entrada guardada, 10.000 movimientos, retención de copias, copia automática fallida y salida abrupta durante una transacción: correctas. Un caso auxiliar se ejecuta únicamente en el subproceso de la prueba de interrupción.
 - Carga del PDFium incluido y renderizado de un PDF: correctos.
 - Dos pruebas de interfaz con Chromium y el motor Rust real: correctas.
 - Prueba interactiva del diálogo nativo y envío a Microsoft Print to PDF: correcta. Se comprobó visualmente el PDF resultante.
@@ -31,4 +31,6 @@ La regresión de 1.0.1 comprueba que la primera entrada ya aparece antes de intr
 
 En la prueba nativa local de 1.0.1 se observó la creación de la ventana en 795 ms y el registro de inicio midió 6 ms para abrir la base. Se comprobó visualmente la interfaz de la aplicación compilada. Estas medidas corresponden a este equipo y no sustituyen una comprobación en el ordenador donde se observó la demora original.
 
-No se ha llenado físicamente el disco ni se ha interrumpido la alimentación del ordenador. Se han comprobado fallos controlados y la atomicidad de las operaciones.
+Se interrumpió un proceso de prueba tras escribir la cabecera y los miembros de una recaudación, antes del desglose y del COMMIT, sin ejecutar destructores. Al reabrir, no quedaron movimientos ni miembros parciales; el saldo y el historial previos se conservaron y un nuevo guardado funcionó correctamente. También se comprobó que el fallo de la copia automática impide guardar el movimiento y permite reintentarlo tras recuperar el destino.
+
+No se ha llenado físicamente el disco ni se ha interrumpido la alimentación del ordenador. La interrupción comprobada es la de un proceso separado que usa exclusivamente datos temporales.

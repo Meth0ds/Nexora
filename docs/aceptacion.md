@@ -20,6 +20,7 @@ La referencia es el plan acordado: efectivo en un fondo común, cajas como proce
 | A4/A3, orientación, estilos, fuentes y paginación | Plantilla PDF, fuentes locales, logo y encabezados fijos | PDFs extensos generados en A4/A3 y revisión de páginas renderizadas |
 | Impresión nativa sin lector externo | PDFium incluido y diálogo Windows | Prueba nativa completada con Microsoft Print to PDF y revisión del resultado |
 | Copias consistentes, retención y restauración | VACUUM INTO, comprobación de integridad, restauración transaccional y copia previa | Pruebas de restauración/reapertura, copia corrupta, destino inválido y retención sin borrar copias manuales |
+| Guardado interrumpido sin registros parciales | Transacción SQLite con clave foránea y auditoría | Salida abrupta de un proceso entre miembros y desglose, reapertura sin registros parciales y nuevo guardado válido |
 | Recuperación de un libro que no abre | Candidato comprobado y archivos previos conservados | Prueba de recuperación de una base dañada antes del inicio |
 | Datos separados del ejecutable, una instancia escritora | Directorio persistente por identificador; plugin de instancia única y mutex del motor | Configuración y código revisados; persistencia y reapertura comprobadas |
 | Inicio no bloqueado por base de datos o actualizaciones | Apertura diferida fuera del hilo gráfico; comprobación de actualización posterior | Ventana observada en 795 ms y apertura de base registrada en 6 ms en este equipo |
