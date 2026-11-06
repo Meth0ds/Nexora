@@ -1671,3 +1671,86 @@ hr {
 .origin-tags span {
   font-size: 9px;
 }
+.drag-handle {
+  display: inline-flex;
+  color: #91a7b5;
+  cursor: grab;
+  touch-action: none;
+}
+.drag-handle.inactive {
+  opacity: 0.25;
+  cursor: not-allowed;
+}
+.movement-row.dragging {
+  opacity: 0.4;
+}
+.movement-row.drop-before td {
+  box-shadow: inset 0 3px 0 #00b8a5;
+}
+.movement-row.drop-after td {
+  box-shadow: inset 0 -3px 0 #00b8a5;
+}
+.movement-row[draggable="true"] {
+  cursor: grab;
+}
+.movement-row[draggable="true"]:active {
+  cursor: grabbing;
+}
+.updater-card {
+  border: 1px solid #dce9ee;
+  border-radius: 12px;
+  background: #f7fbfc;
+  padding: 22px;
+  margin: 20px 0;
+}
+.updater-heading {
+  display: flex;
+  gap: 13px;
+  align-items: center;
+  color: #167f83;
+}
+.updater-heading h3 {
+  font-size: 16px;
+  font-weight: 600;
+}
+.updater-heading p {
+  font-size: 11px;
+  color: #8298a8;
+  margin-top: 7px;
+}
+.update-notes {
+  margin: 20px 0;
+  padding: 15px;
+  background: white;
+  border-radius: 8px;
+  font-size: 12px;
+}
+.update-notes p {
+  white-space: pre-wrap;
+  line-height: 1.7;
+  margin-top: 8px;
+}
+.update-progress {
+  display: grid;
+  gap: 8px;
+  margin: 20px 0;
+  font-size: 12px;
+}
+.update-progress progress {
+  width: 100%;
+  height: 10px;
+  accent-color: #00a994;
+}
+.updater-actions {
+  display: flex;
+  gap: 10px;
+  margin: 17px 0;
+}
+.update-error {
+  border-color: #e9babb;
+}
+.updater-card > .help {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}

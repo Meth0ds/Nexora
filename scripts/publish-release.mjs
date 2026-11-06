@@ -35,8 +35,8 @@ if (index < 0)
     "*.sig",
     "--clobber",
   ]);
-const installers = readdirSync(directory).filter((name) =>
-  name.endsWith("_x64-setup.exe"),
+const installers = readdirSync(directory).filter(
+  (name) => name === `Nexora_${version}_x64-setup.exe`,
 );
 if (installers.length !== 1)
   throw new Error("Debe haber exactamente un instalador x64 en la carpeta.");
@@ -45,9 +45,15 @@ const signature = readFileSync(
   join(directory, `${installer}.sig`),
   "utf8",
 ).trim();
+let releaseNotes;
+try {
+  releaseNotes = readFileSync(`docs/releases/${version}.md`, "utf8");
+} catch {
+  releaseNotes = `Nexora ${version} · Control de cajas y tesorería en efectivo.`;
+}
 const manifest = {
   version,
-  notes: `Nexora ${version} · Control de cajas y tesorería en efectivo.`,
+  notes: releaseNotes,
   pub_date: new Date().toISOString(),
   platforms: {
     "windows-x86_64": {
@@ -59,10 +65,7 @@ const manifest = {
 const manifestPath = join(directory, "latest.json");
 writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
 const notesPath = join(directory, "release-notes.txt");
-writeFileSync(
-  notesPath,
-  `Nexora ${version} para Windows x64.\n\nLibro de caja local, recaudaciones agrupadas, gastos, historial, copias y recuperación, informes PDF, Excel y CSV.\n\nEl instalador incluye los recursos necesarios para funcionar sin conexión. Las actualizaciones del programa se verifican mediante firma criptográfica.\n`,
-);
+writeFileSync(notesPath, releaseNotes);
 let existing;
 try {
   existing = JSON.parse(

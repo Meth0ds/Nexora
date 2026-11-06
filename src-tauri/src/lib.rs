@@ -8,26 +8,168 @@ mod desktop {
     use super::{domain::*, store::*};
     use std::path::PathBuf;
     use tauri::{Manager, State};
-    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
-    use tokio::sync::Mutex;
-    pub struct AppState(pub Mutex<Store>);
+    use tokio::sync::{Mutex, OnceCell};
+    pub struct AppState {
+        store: OnceCell<std::sync::Arc<Mutex<Store>>>,
+        data_dir: PathBuf,
+        updating: std::sync::atomic::AtomicBool,
+    }
+    impl AppState {
+        fn writable(&self) -> Result<()> {
+            if self.updating.load(std::sync::atomic::Ordering::SeqCst) {
+                Err("La actualización está instalándose. Espera a que termine antes de modificar el libro.".into())
+            } else {
+                Ok(())
+            }
+        }
+        async fn store(&self) -> Result<std::sync::Arc<Mutex<Store>>> {
+            let path = self.data_dir.clone();
+            self.store
+                .get_or_try_init(|| async move {
+                    let started = std::time::Instant::now();
+                    let opened = tauri::async_runtime::spawn_blocking(move || {
+                        tauri::async_runtime::block_on(Store::open(path))
+                    })
+                    .await
+                    .map_err(|e| e.to_string())??;
+                    let _ = std::fs::write(
+                        opened.data_dir.join("startup.log"),
+                        format!(
+                            "{} · Base de datos abierta en {} ms\n",
+                            chrono::Utc::now().to_rfc3339(),
+                            started.elapsed().as_millis()
+                        ),
+                    );
+                    Ok::<_, String>(std::sync::Arc::new(Mutex::new(opened)))
+                })
+                .await
+                .cloned()
+        }
+    }
     #[tauri::command]
     pub async fn get_book(state: State<'_, AppState>, query: Query) -> Result<BookView> {
-        state.0.lock().await.view(query).await
+        state.store().await?.lock().await.view(query).await
     }
     #[tauri::command]
     pub async fn mutate(state: State<'_, AppState>, action: Action) -> Result<String> {
-        state.0.lock().await.mutate(action).await
+        let shared = state.store().await?;
+        let mut store = shared.lock().await;
+        state.writable()?;
+        store.mutate(action).await
+    }
+    #[tauri::command]
+    pub async fn mutate_and_get_book(
+        state: State<'_, AppState>,
+        action: Action,
+        query: Query,
+    ) -> Result<BookView> {
+        let shared = state.store().await?;
+        let mut store = shared.lock().await;
+        state.writable()?;
+        store.mutate_and_view(action, query).await
+    }
+    #[tauri::command]
+    pub async fn prepare_update(state: State<'_, AppState>) -> Result<String> {
+        if state
+            .updating
+            .swap(true, std::sync::atomic::Ordering::SeqCst)
+        {
+            return Err("Ya hay una instalación en curso.".into());
+        }
+        let result: Result<String> = async {
+            let shared = state.store().await?;
+            let mut store = shared.lock().await;
+            let directory = store.data_dir.join("recovery");
+            if store.settings().await?.is_none() {
+                return Ok(String::new());
+            }
+            Ok(store.backup(directory, false).await?.path)
+        }
+        .await;
+        if result.is_err() {
+            state
+                .updating
+                .store(false, std::sync::atomic::Ordering::SeqCst);
+        }
+        result
+    }
+    #[tauri::command]
+    pub fn finish_update(state: State<'_, AppState>) {
+        state
+            .updating
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+    #[tauri::command]
+    pub async fn update_event(
+        state: State<'_, AppState>,
+        event: String,
+        detail: String,
+    ) -> Result<()> {
+        use std::io::Write;
+        if ![
+            "checking",
+            "available",
+            "current",
+            "check_failed",
+            "download_started",
+            "download_verified",
+            "download_failed",
+            "backup_started",
+            "install_started",
+            "install_failed",
+        ]
+        .contains(&event.as_str())
+        {
+            return Err("Evento de actualización inválido.".into());
+        }
+        let directory = &state.data_dir;
+        std::fs::create_dir_all(directory).map_err(|e| e.to_string())?;
+        let path = directory.join("updates.log");
+        if std::fs::metadata(&path).is_ok_and(|m| m.len() > 512_000) {
+            let _ = std::fs::rename(&path, directory.join("updates.previous.log"));
+        }
+        let mut file = std::fs::OpenOptions::new()
+            .append(true)
+            .create(true)
+            .open(path)
+            .map_err(|e| e.to_string())?;
+        let detail = detail
+            .replace(['\r', '\n'], " ")
+            .chars()
+            .take(1000)
+            .collect::<String>();
+        writeln!(
+            file,
+            "{} | {} | {}",
+            chrono::Utc::now().to_rfc3339(),
+            event,
+            detail
+        )
+        .map_err(|e| e.to_string())
+    }
+    #[tauri::command]
+    pub async fn recover_book(state: State<'_, AppState>, path: String) -> Result<()> {
+        if state.store.get().is_some() {
+            return Err("El libro ya está abierto. Utiliza Restaurar copia desde Ajustes.".into());
+        }
+        Store::recover_unopened(&state.data_dir, &PathBuf::from(path)).await?;
+        state
+            .store()
+            .await?
+            .lock()
+            .await
+            .record_startup_recovery()
+            .await
     }
     #[tauri::command]
     pub async fn history(state: State<'_, AppState>, id: Option<String>) -> Result<Vec<Audit>> {
-        state.0.lock().await.history(id).await
+        state.store().await?.lock().await.history(id).await
     }
     #[tauri::command]
     pub async fn report_preferences(
         state: State<'_, AppState>,
     ) -> Result<Option<ReportPreferences>> {
-        state.0.lock().await.report_preferences().await
+        state.store().await?.lock().await.report_preferences().await
     }
     #[tauri::command]
     pub async fn create_backup(
@@ -35,7 +177,8 @@ mod desktop {
         directory: String,
     ) -> Result<BackupInfo> {
         state
-            .0
+            .store()
+            .await?
             .lock()
             .await
             .backup(PathBuf::from(directory), false)
@@ -47,18 +190,14 @@ mod desktop {
     }
     #[tauri::command]
     pub async fn restore_backup(state: State<'_, AppState>, path: String) -> Result<()> {
-        state.0.lock().await.restore(PathBuf::from(path)).await
+        let shared = state.store().await?;
+        let mut store = shared.lock().await;
+        state.writable()?;
+        store.restore(PathBuf::from(path)).await
     }
     #[tauri::command]
     pub async fn default_backup_dir(state: State<'_, AppState>) -> Result<String> {
-        Ok(state
-            .0
-            .lock()
-            .await
-            .data_dir
-            .join("backups")
-            .to_string_lossy()
-            .into())
+        Ok(state.data_dir.join("backups").to_string_lossy().into())
     }
     #[tauri::command]
     pub async fn report_snapshot(
@@ -67,7 +206,13 @@ mod desktop {
         ids: Option<Vec<String>>,
         report_kind: String,
     ) -> Result<BookView> {
-        state.0.lock().await.report(query, ids, &report_kind).await
+        state
+            .store()
+            .await?
+            .lock()
+            .await
+            .report(query, ids, &report_kind)
+            .await
     }
     #[tauri::command]
     pub async fn write_export(path: String, bytes: Vec<u8>) -> Result<()> {
@@ -129,25 +274,10 @@ mod desktop {
         builder
             .setup(|app| {
                 let data_dir=app.path().app_data_dir()?;
-                let store=match tauri::async_runtime::block_on(Store::open(data_dir.clone())) {
-                    Ok(store)=>store,
-                    Err(error)=>{
-                        let recover=app.dialog().message("No se ha podido abrir tu libro. ¿Quieres seleccionar una copia de seguridad para recuperarlo? Se conservarán los archivos anteriores.").title("Recuperar el libro de Nexora").kind(MessageDialogKind::Warning).buttons(MessageDialogButtons::YesNo).blocking_show();
-                        if !recover{return Err(std::io::Error::other(error).into());}
-                        let selected=app.dialog().file().add_filter("Copia de Nexora",&["sqlite"]).blocking_pick_file().ok_or_else(||std::io::Error::other("Recuperación cancelada."))?.into_path()?;
-                        let recovered=tauri::async_runtime::block_on(async {
-                            Store::recover_unopened(&data_dir,&selected).await?;
-                            let mut store=Store::open(data_dir).await?;
-                            store.record_startup_recovery().await?;
-                            Ok::<Store,String>(store)
-                        });
-                        match recovered {Ok(store)=>store,Err(e)=>{app.dialog().message(format!("No se ha completado la recuperación. {e}")).title("Nexora").kind(MessageDialogKind::Error).blocking_show();return Err(std::io::Error::other(e).into());}}
-                    }
-                };
-                app.manage(AppState(Mutex::new(store)));
+                app.manage(AppState {store:OnceCell::new(),data_dir,updating:std::sync::atomic::AtomicBool::new(false)});
                 Ok(())
             })
-            .invoke_handler(tauri::generate_handler![get_book,mutate,history,report_preferences,create_backup,inspect_backup,restore_backup,default_backup_dir,report_snapshot,write_export,print_pdf,update_configured])
+            .invoke_handler(tauri::generate_handler![get_book,mutate,prepare_update,finish_update,update_event,mutate_and_get_book,recover_book,history,report_preferences,create_backup,inspect_backup,restore_backup,default_backup_dir,report_snapshot,write_export,print_pdf,update_configured])
             .run(context)
             .expect("No se ha podido iniciar Nexora. Conserva tus datos y revisa el registro de Windows.");
     }

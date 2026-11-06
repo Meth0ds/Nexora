@@ -119,6 +119,7 @@ impl Store {
         let options = SqliteConnectOptions::new()
             .filename(&path)
             .create_if_missing(true)
+            .busy_timeout(std::time::Duration::from_secs(3))
             .foreign_keys(true)
             .journal_mode(SqliteJournalMode::Wal)
             .synchronous(sqlx::sqlite::SqliteSynchronous::Full);
@@ -275,6 +276,11 @@ impl Store {
             self.last_backup.clone(),
             self.backup_error.clone(),
         )
+    }
+    pub async fn mutate_and_view(&mut self, action: Action, query: Query) -> Result<BookView> {
+        self.view(query.clone()).await?;
+        self.mutate(action).await?;
+        self.view(query).await
     }
     async fn audit(
         &mut self,

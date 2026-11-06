@@ -22,6 +22,7 @@ import {
   List,
   LoaderCircle,
   MoreHorizontal,
+  GripVertical,
   Plus,
   Printer,
   Search,
@@ -36,6 +37,7 @@ import { dateLabel, money, monthRange, parseMoney, today } from "./money";
 import { EntryForm, kindLabels, sign } from "./EntryForm";
 import Setup from "./Setup";
 import { SettingsPanel, HistoryPanel } from "./SettingsPanel";
+import { useUpdater } from "./useUpdater";
 const Reports = lazy(() =>
   import("./Reports").then((module) => ({ default: module.Reports })),
 );
@@ -80,6 +82,13 @@ export default function App() {
   const [backupDir, setBackupDir] = useState("");
   const [undo, setUndo] = useState<Entry | null>(null);
   const [mutating, setMutating] = useState(false);
+  const updater = useUpdater(!!book?.settings?.check_updates);
+  useEffect(() => {
+    if (updater.status.phase === "available")
+      setNotice(
+        `Nexora ${updater.status.version} está disponible. Abre Ajustes → Aplicación para descargarla.`,
+      );
+  }, [updater.status.phase, updater.status.version]);
   const request = useRef(0);
   const drag = useRef<EntryView | null>(null);
   const load = useCallback(async () => {
@@ -142,24 +151,6 @@ export default function App() {
     window.addEventListener("keydown", handle);
     return () => window.removeEventListener("keydown", handle);
   }, [openEntry]);
-  useEffect(() => {
-    if (!desktop || !book?.settings?.check_updates) return;
-    let cancelled = false;
-    call<boolean>("update_configured")
-      .then(async (configured) => {
-        if (!configured) return;
-        const { check } = await import("@tauri-apps/plugin-updater");
-        const update = await check();
-        if (update && !cancelled)
-          setNotice(
-            `Nexora ${update.version} está disponible. Puedes actualizar desde Ajustes.`,
-          );
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [book?.settings?.check_updates]);
   const contentFiltered = !!(
     query.text ||
     query.boxes.length ||
@@ -169,9 +160,14 @@ export default function App() {
     query.max_cents ||
     query.include_voided
   );
-  const editingBlocked = previewOnly || busy || mutating;
-  async function saved(again = false) {
-    await load();
+  const editingBlocked = previewOnly || busy || mutating || updater.locked;
+  async function saved(again: boolean, updated: Book, date: string) {
+    ++request.current;
+    setBook(updated);
+    setBusy(false);
+    setError("");
+    setExpanded((previous) => new Set([...previous, date]));
+    setActiveDate(date);
     setNotice("Movimiento guardado. El saldo está actualizado.");
     if (!again) setEditor(null);
   }
@@ -290,6 +286,31 @@ export default function App() {
         <ErrorMessage error={error} />
         <button className="button primary" onClick={load}>
           Volver a intentar
+        </button>
+        <button
+          className="button secondary"
+          onClick={async () => {
+            try {
+              const { open } = await import("@tauri-apps/plugin-dialog");
+              const path = await open({
+                multiple: false,
+                filters: [{ name: "Copia de Nexora", extensions: ["sqlite"] }],
+              });
+              if (
+                typeof path === "string" &&
+                window.confirm(
+                  "¿Recuperar el libro desde esta copia? Los archivos anteriores se conservarán.",
+                )
+              ) {
+                await call("recover_book", { path });
+                await load();
+              }
+            } catch (e) {
+              setError(String(e));
+            }
+          }}
+        >
+          Recuperar una copia
         </button>
       </div>
     );
@@ -905,6 +926,7 @@ export default function App() {
           onClose={() => setSettings(false)}
           onSaved={load}
           onHistory={() => setHistory({ id: null })}
+          updater={updater}
         />
       )}
       {history && (
@@ -1000,6 +1022,10 @@ function DayRows({
   onMove: (entry: Entry, target: string, after?: boolean) => void;
   drag: React.MutableRefObject<EntryView | null>;
 }) {
+  const [dropTarget, setDropTarget] = useState<{
+    id: string;
+    after: boolean;
+  } | null>(null);
   return (
     <>
       <tr className={`day-row ${opened ? "opened" : ""}`}>
@@ -1058,17 +1084,35 @@ function DayRows({
         entries.map((e, index) => (
           <tr
             key={e.id}
-            className={`movement-row ${e.voided ? "voided" : ""} ${selected.has(e.id) ? "selected" : ""}`}
+            className={`movement-row ${e.voided ? "voided" : ""} ${selected.has(e.id) ? "selected" : ""} ${dropTarget?.id === e.id ? (dropTarget.after ? "drop-after" : "drop-before") : ""}`}
             draggable={!contentFiltered && !e.voided && !disabled}
-            onDragStart={() => {
+            onDragStart={(event) => {
               drag.current = e;
+              event.dataTransfer.effectAllowed = "move";
+              event.dataTransfer.setData("text/plain", e.id);
+              event.currentTarget.classList.add("dragging");
             }}
-            onDragEnd={() => {
+            onDragEnd={(event) => {
               drag.current = null;
+              setDropTarget(null);
+              event.currentTarget.classList.remove("dragging");
             }}
             onDragOver={(event) => {
-              if (drag.current?.date === e.date && !contentFiltered)
+              if (
+                drag.current?.date === e.date &&
+                drag.current.id !== e.id &&
+                !contentFiltered &&
+                !e.voided &&
+                !disabled
+              ) {
                 event.preventDefault();
+                event.dataTransfer.dropEffect = "move";
+                const bounds = event.currentTarget.getBoundingClientRect();
+                setDropTarget({
+                  id: e.id,
+                  after: event.clientY > bounds.top + bounds.height / 2,
+                });
+              }
             }}
             onDrop={(event) => {
               event.preventDefault();
@@ -1077,8 +1121,13 @@ function DayRows({
                 drag.current.id !== e.id &&
                 drag.current.date === e.date
               )
-                onMove(drag.current, e.id);
+                onMove(
+                  drag.current,
+                  e.id,
+                  dropTarget?.id === e.id ? dropTarget.after : false,
+                );
               drag.current = null;
+              setDropTarget(null);
             }}
           >
             <td>
@@ -1092,6 +1141,17 @@ function DayRows({
             </td>
             <td>
               <div className="movement-concept">
+                <span
+                  className={`drag-handle ${contentFiltered || e.voided || disabled ? "inactive" : ""}`}
+                  title={
+                    contentFiltered
+                      ? "Limpia los filtros para reordenar"
+                      : "Arrastra para cambiar el orden dentro del día"
+                  }
+                  aria-label={`Arrastrar ${e.concept}`}
+                >
+                  <GripVertical size={17} />
+                </span>
                 <span
                   className={`movement-symbol ${sign(e.kind) > 0 ? "in" : "out"}`}
                 >

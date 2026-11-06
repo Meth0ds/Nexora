@@ -32,6 +32,8 @@ export async function call<T>(
 export const api = {
   book: (query: Query) => call<Book>("get_book", { query }),
   mutate: (action: Action) => call<string>("mutate", { action }),
+  mutateAndRead: (action: Action, query: Query) =>
+    call<Book>("mutate_and_get_book", { action, query }),
   history: (id: string | null) => call<Audit[]>("history", { id }),
   backup: (directory: string) =>
     call<BackupInfo>("create_backup", { directory }),

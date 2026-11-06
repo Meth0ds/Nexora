@@ -4,7 +4,9 @@ Aplicación de escritorio para Windows 11 x64. Controla efectivo de un fondo com
 
 ## Usar la aplicación
 
-Instala `Entrega/Nexora_1.0.0_x64-setup.exe` y abre Nexora desde Inicio. El asistente solicita negocio, cajas, apertura y carpeta de copias. El instalador incluye WebView2 para permitir instalar sin conexión.
+Descarga la última versión desde [Nexora Releases](https://github.com/Meth0ds/Nexora-releases/releases/latest) o utiliza el instalador de la carpeta `Entrega`. El asistente solicita negocio, cajas, apertura y carpeta de copias. El instalador incluye WebView2 para permitir instalar sin conexión.
+
+En **Ajustes → Aplicación**, Nexora comprueba nuevas versiones, muestra las novedades y permite descargarlas con progreso. El paquete se verifica y se crea una copia antes de instalar. Los fallos de red o firma no impiden seguir trabajando. La instalación deja un registro de eventos en `updates.log`, junto a la base de datos. GitHub Actions permanece desactivado; el canal de descargas funciona de forma independiente.
 
 Consulta [la guía de uso](docs/guia-de-uso.md), [la arquitectura](docs/architecture.md) y [la publicación de versiones](docs/publicacion.md).
 

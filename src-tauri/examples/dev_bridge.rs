@@ -22,6 +22,14 @@ async fn handle(
         let mut store = store.lock().await;
         let parse = |key: &str| args.get(key).cloned().ok_or_else(|| format!("Falta {key}"));
         match command.as_str() {
+            "mutate_and_get_book" => Ok(json!(
+                store
+                    .mutate_and_view(
+                        serde_json::from_value(parse("action")?).map_err(|e| e.to_string())?,
+                        serde_json::from_value(parse("query")?).map_err(|e| e.to_string())?
+                    )
+                    .await?
+            )),
             "get_book" => serde_json::to_value(
                 store
                     .view(serde_json::from_value(parse("query")?).map_err(|e| e.to_string())?)

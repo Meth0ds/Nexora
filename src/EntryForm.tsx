@@ -35,7 +35,7 @@ export function EntryForm({
   beforeId?: string | null;
   afterId?: string | null;
   onClose: () => void;
-  onSaved: (again: boolean) => Promise<void>;
+  onSaved: (again: boolean, book: Book, date: string) => Promise<void>;
   onRefresh: () => Promise<void>;
 }) {
   const [type, setType] = useState<Kind>(initial?.kind ?? kind);
@@ -145,13 +145,16 @@ export function EntryForm({
         return;
       }
       const [where, id] = position.split(":");
-      await api.mutate({
-        type: "save_entry",
-        entry,
-        before_id: where === "before" ? id : null,
-        after_id: where === "after" ? id : null,
-      });
-      await onSaved(again && !initial);
+      const updated = await api.mutateAndRead(
+        {
+          type: "save_entry",
+          entry,
+          before_id: where === "before" ? id : null,
+          after_id: where === "after" ? id : null,
+        },
+        book.query,
+      );
+      await onSaved(again && !initial, updated, entryDate);
       if (again && !initial) {
         setValue("");
         setConcept("");

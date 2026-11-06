@@ -14,6 +14,8 @@ import { api, call, chooseDirectory, desktop } from "./api";
 import { inputMoney, money, parseMoney } from "./money";
 import type { Audit, BackupInfo, Book, CashBox, Settings } from "./types";
 import { kindLabels } from "./EntryForm";
+import { UpdaterPanel } from "./UpdaterPanel";
+import type { UpdaterController } from "./useUpdater";
 export function HistoryPanel({
   id,
   book,
@@ -123,11 +125,13 @@ export function SettingsPanel({
   onClose,
   onSaved,
   onHistory,
+  updater,
 }: {
   book: Book;
   onClose: () => void;
   onSaved: () => Promise<void>;
   onHistory: () => void;
+  updater: UpdaterController;
 }) {
   const [tab, setTab] = useState("general");
   const [settings, setSettings] = useState<Settings>({ ...book.settings! });
@@ -192,34 +196,12 @@ export function SettingsPanel({
       "Copia comprobada. Revisa los datos antes de restaurar.",
     );
   }
-  async function update() {
-    await work(async () => {
-      if (!(await call<boolean>("update_configured")))
-        throw new Error(
-          "El canal de actualizaciones aún no está conectado a una publicación de Nexora.",
-        );
-      if (!desktop)
-        throw new Error("Abre Nexora desde el escritorio para actualizar.");
-      const { check } = await import("@tauri-apps/plugin-updater");
-      const update = await check();
-      if (!update) {
-        setMessage("Ya tienes la última versión.");
-        return;
-      }
-      if (
-        window.confirm(
-          `Nexora ${update.version} está disponible. Se cerrará la aplicación al instalar. ¿Actualizar ahora?`,
-        )
-      )
-        await update.downloadAndInstall();
-    }, "Comprobación de actualizaciones finalizada.");
-  }
   return (
     <Modal
       title="Ajustes de Nexora"
       subtitle="Configura tu libro, las cajas y la conservación de tus datos."
       onClose={() => {
-        if (!busy) onClose();
+        if (!busy && !updater.locked) onClose();
       }}
       wide
     >
@@ -536,7 +518,7 @@ export function SettingsPanel({
               <img src="/app-icon.png" alt="" />
               <div>
                 <h3>
-                  Nexora <span>1.0.0</span>
+                  Nexora <span>{updater.currentVersion}</span>
                 </h3>
                 <p>Control de cajas y tesorería</p>
                 <p className="help">
@@ -563,18 +545,14 @@ export function SettingsPanel({
               </button>
             </form>
             <hr />
-            <button
-              className="button secondary"
-              disabled={busy}
-              onClick={update}
-            >
-              <RefreshCw size={17} />
-              Buscar actualizaciones
-            </button>
-            <p className="help">
-              Las actualizaciones se verifican mediante firma antes de
-              instalarse.
-            </p>
+            <UpdaterPanel
+              updater={updater}
+              unsaved={
+                opening !== inputMoney(book.settings!.opening_cents) ||
+                JSON.stringify(settings) !== JSON.stringify(book.settings) ||
+                JSON.stringify(boxes) !== JSON.stringify(book.boxes)
+              }
+            />
             <div className="info-panel">
               <Download size={22} />
               <p>

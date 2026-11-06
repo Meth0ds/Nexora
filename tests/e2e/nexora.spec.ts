@@ -29,6 +29,10 @@ test("configuración, recaudación agrupada, gasto, informe y recuperación", as
   await expect(page.locator(".summary-card.dark strong")).toHaveText(
     "750,00 €",
   );
+  await expect(page.locator(".movement-row")).toHaveCount(1);
+  await expect(page.locator(".concept-button")).toContainText(
+    "Caja 1 + Caja 2",
+  );
   await page.getByRole("button", { name: "Salida", exact: true }).click();
   const out = page.getByRole("dialog", { name: "Nueva salida" });
   await out
@@ -39,6 +43,7 @@ test("configuración, recaudación agrupada, gasto, informe y recuperación", as
   await expect(page.locator(".summary-card.dark strong")).toHaveText(
     "726,00 €",
   );
+  await expect(page.locator(".movement-row")).toHaveCount(2);
   await page
     .getByRole("button", { name: "Libro detallado", exact: true })
     .click();
@@ -112,4 +117,32 @@ test("configuración, recaudación agrupada, gasto, informe y recuperación", as
     "726,00 €",
   );
   expect(errors).toEqual([]);
+  await page
+    .getByRole("button", { name: "Libro detallado", exact: true })
+    .click();
+  const first = page
+    .locator(".movement-row")
+    .filter({ has: page.getByRole("button", { name: /^Caja 1 \+ Caja 2/ }) });
+  const second = page
+    .locator(".movement-row")
+    .filter({
+      has: page.getByRole("button", { name: /^Material de limpieza/ }),
+    });
+  await second
+    .locator(".drag-handle")
+    .dragTo(first, { targetPosition: { x: 100, y: 5 } });
+  await expect(page.locator(".movement-row").first()).toContainText(
+    "Material de limpieza",
+  );
+  await expect(page.locator(".movement-row").first()).toContainText("426,00 €");
+  await expect(page.locator(".summary-card.dark strong")).toHaveText(
+    "726,00 €",
+  );
+  await page.reload();
+  await page
+    .getByRole("button", { name: "Libro detallado", exact: true })
+    .click();
+  await expect(page.locator(".movement-row").first()).toContainText(
+    "Material de limpieza",
+  );
 });

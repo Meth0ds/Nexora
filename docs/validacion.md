@@ -4,8 +4,8 @@ Comprobado en Windows x64 con Rust MSVC y Visual Studio Build Tools instalados.
 
 ## Resultados
 
-- 12 pruebas de importes y fechas en TypeScript: correctas.
-- 11 pruebas de integración del motor Rust y SQLite, incluida la recuperación de un libro dañado antes de iniciar: correctas.
+- 17 pruebas de importes, fechas y estados del actualizador en TypeScript: correctas.
+- 12 pruebas de integración del motor Rust y SQLite, incluida la recuperación de un libro dañado antes de iniciar y la devolución inmediata de una entrada guardada: correctas.
 - Carga del PDFium incluido y renderizado de un PDF: correctos.
 - Dos pruebas de interfaz con Chromium y el motor Rust real: correctas.
 - Prueba interactiva del diálogo nativo y envío a Microsoft Print to PDF: correcta. Se comprobó visualmente el PDF resultante.
@@ -23,6 +23,10 @@ Se generaron y revisaron informes extensos en A4 y A3, con encabezados repetidos
 
 No hay una impresora física conectada que permita verificar el papel. La prueba de impresión usa el controlador local Microsoft Print to PDF.
 
-No se ha publicado una actualización real en GitHub ni se ha realizado una instalación desde ese canal: faltan el repositorio de distribución y las claves. La integración y los flujos están preparados; el programa no anuncia un canal activo que no esté configurado.
+Se ha publicado la versión firmada 1.0.0 y se ha configurado el canal público de actualizaciones. La firma se verificó contra la clave de la aplicación y una modificación del instalador fue rechazada. GitHub Actions permanece desactivado por petición del propietario.
+
+La regresión de 1.0.1 comprueba que la primera entrada ya aparece antes de introducir la siguiente, que el arrastre cambia el orden y los saldos intermedios y que ese orden se conserva al recargar. Las pruebas del actualizador cubren progreso, copia previa, error de red, firma inválida y fallo de copia sin iniciar la instalación.
+
+En la prueba nativa local de 1.0.1 se observó la creación de la ventana en 795 ms y el registro de inicio midió 6 ms para abrir la base. Se comprobó visualmente la interfaz de la aplicación compilada. Estas medidas corresponden a este equipo y no sustituyen una comprobación en el ordenador donde se observó la demora original.
 
 No se ha llenado físicamente el disco ni se ha interrumpido la alimentación del ordenador. Se han comprobado fallos controlados y la atomicidad de las operaciones.

@@ -406,6 +406,42 @@ fn invalid_amounts_and_dates_are_rejected() {
 }
 
 #[tokio::test]
+async fn save_response_includes_the_first_movement_immediately() {
+    let (_dir, mut store) = setup().await;
+    let q = Query {
+        from: "2026-11-01".into(),
+        to: "2026-11-30".into(),
+        ..Default::default()
+    };
+    let first = store
+        .mutate_and_view(
+            Action::SaveEntry {
+                entry: collection("2026-11-06", "30000", true),
+                before_id: None,
+                after_id: None,
+            },
+            q.clone(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(first.entries.len(), 1);
+    assert_eq!(first.totals.closing_cents, "75000");
+    let second = store
+        .mutate_and_view(
+            Action::SaveEntry {
+                entry: entry("2026-11-06", Kind::Expense, "2400"),
+                before_id: None,
+                after_id: None,
+            },
+            q,
+        )
+        .await
+        .unwrap();
+    assert_eq!(second.entries.len(), 2);
+    assert_eq!(second.totals.closing_cents, "72600");
+}
+
+#[tokio::test]
 async fn corrupted_book_can_be_recovered_before_startup() {
     let (dir, mut store) = setup().await;
     save(&mut store, collection("2026-11-06", "30000", true)).await;
