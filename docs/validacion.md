@@ -31,6 +31,8 @@ La regresión de 1.0.1 comprueba que la primera entrada ya aparece antes de intr
 
 En la prueba nativa local de 1.0.1 se observó la creación de la ventana en 795 ms y el registro de inicio midió 6 ms para abrir la base. Se comprobó visualmente la interfaz de la aplicación compilada. Estas medidas corresponden a este equipo y no sustituyen una comprobación en el ordenador donde se observó la demora original.
 
+El propietario confirmó el 6 de noviembre de 2026: «Sí, ambos problemas resueltos», en respuesta a la comprobación de arranque y aparición inmediata de la primera entrada en el ordenador afectado con Nexora 1.0.1. Ambos defectos quedan confirmados como resueltos por su prueba de uso. La impresión física continúa pendiente de comprobación.
+
 Se interrumpió un proceso de prueba tras escribir la cabecera y los miembros de una recaudación, antes del desglose y del COMMIT, sin ejecutar destructores. Al reabrir, no quedaron movimientos ni miembros parciales; el saldo y el historial previos se conservaron y un nuevo guardado funcionó correctamente. También se comprobó que el fallo de la copia automática impide guardar el movimiento y permite reintentarlo tras recuperar el destino.
 
 No se ha llenado físicamente el disco ni se ha interrumpido la alimentación del ordenador. La interrupción comprobada es la de un proceso separado que usa exclusivamente datos temporales.

@@ -31,7 +31,7 @@ La referencia es el plan acordado: efectivo en un fondo común, cajas como proce
 ## Validaciones que requieren otro entorno
 
 - No hay impresora física conectada: se verificó el controlador Microsoft Print to PDF. Falta la comprobación sobre papel en la impresora del negocio.
-- Las medidas de inicio pertenecen al equipo de desarrollo. La confirmación del arreglo en el ordenador donde se observó la demora de dos minutos corresponde a su prueba de uso.
+- El propietario confirmó el 6 de noviembre de 2026 que Nexora 1.0.1 resuelve tanto el arranque lento como el refresco de la primera entrada en el ordenador afectado. Esta confirmación no incluye la impresión física.
 - No se ha simulado una pérdida física de alimentación ni se ha llenado el disco del usuario. Las pruebas verifican transacciones, destinos no disponibles y copias inválidas con datos de prueba.
 
 No se guardaron datos ficticios en el libro del usuario para ejecutar estas comprobaciones. El puente de pruebas utiliza una base temporal, y el ejemplo del actualizador no abre ninguna base financiera.
