@@ -2,6 +2,8 @@
 
 ## Repositorios conectados
 
+GitHub Actions está desactivado por petición del propietario. Los archivos de flujo se conservan con activación manual únicamente; subir código o etiquetas no inicia compilaciones. La compilación y firma local y las descargas públicas funcionan de forma independiente. Para reactivarlo en el futuro, habilita los flujos desde Actions y ejecútalos manualmente.
+
 - Código privado: https://github.com/Meth0ds/Nexora
 - Distribución pública: https://github.com/Meth0ds/Nexora-releases
 - Manifiesto de actualización: https://github.com/Meth0ds/Nexora-releases/releases/latest/download/latest.json
