@@ -1,0 +1,548 @@
+use chrono::NaiveDate;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+pub type Result<T> = std::result::Result<T, String>;
+pub const MAX_CENTS: i64 = 9_000_000_000_000;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Settings {
+    pub business: String,
+    pub opening_date: String,
+    pub opening_cents: String,
+    pub backup_dir: String,
+    pub retention: usize,
+    pub check_updates: bool,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CashBox {
+    pub id: String,
+    pub name: String,
+    pub active: bool,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    Collection,
+    OtherIncome,
+    Expense,
+    OtherOutgoing,
+    AdjustmentPositive,
+    AdjustmentNegative,
+}
+impl Kind {
+    pub fn sign(&self) -> i64 {
+        match self {
+            Self::Expense | Self::OtherOutgoing | Self::AdjustmentNegative => -1,
+            _ => 1,
+        }
+    }
+    pub fn is_adjustment(&self) -> bool {
+        matches!(self, Self::AdjustmentPositive | Self::AdjustmentNegative)
+    }
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Collection => "collection",
+            Self::OtherIncome => "other_income",
+            Self::Expense => "expense",
+            Self::OtherOutgoing => "other_outgoing",
+            Self::AdjustmentPositive => "adjustment_positive",
+            Self::AdjustmentNegative => "adjustment_negative",
+        }
+    }
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Allocation {
+    pub box_id: String,
+    pub cents: String,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Entry {
+    pub id: String,
+    pub date: String,
+    pub position: i64,
+    pub kind: Kind,
+    pub concept: String,
+    pub cents: String,
+    pub category: String,
+    pub notes: String,
+    pub boxes: Vec<String>,
+    pub allocations: Vec<Allocation>,
+    pub allocated: bool,
+    pub voided: bool,
+    pub version: i64,
+    pub created_at: String,
+    pub updated_at: String,
+}
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Query {
+    pub from: String,
+    pub to: String,
+    pub text: String,
+    pub boxes: Vec<String>,
+    pub kind: String,
+    pub category: String,
+    pub min_cents: String,
+    pub max_cents: String,
+    pub include_voided: bool,
+    pub show_empty: bool,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EntryView {
+    #[serde(flatten)]
+    pub entry: Entry,
+    pub balance_cents: String,
+    pub query_cents: Option<String>,
+    pub pending: bool,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Day {
+    pub date: String,
+    pub opening_cents: String,
+    pub closing_cents: String,
+    pub income_cents: String,
+    pub outgoing_cents: String,
+    pub adjustment_cents: String,
+    pub count: usize,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Totals {
+    pub opening_cents: String,
+    pub closing_cents: String,
+    pub income_cents: String,
+    pub outgoing_cents: String,
+    pub adjustment_cents: String,
+    pub query_income_cents: String,
+    pub query_outgoing_cents: String,
+    pub query_adjustment_cents: String,
+    pub pending_count: usize,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BoxTotal {
+    pub id: String,
+    pub name: String,
+    pub attributed_cents: String,
+    pub pending_count: usize,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MonthTotal {
+    pub month: String,
+    pub income_cents: String,
+    pub outgoing_cents: String,
+    pub adjustment_cents: String,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BookView {
+    pub settings: Option<Settings>,
+    pub boxes: Vec<CashBox>,
+    pub entries: Vec<EntryView>,
+    pub days: Vec<Day>,
+    pub totals: Totals,
+    pub last_backup: Option<String>,
+    pub backup_error: Option<String>,
+    pub categories: Vec<String>,
+    pub concepts: Vec<String>,
+    pub query: Query,
+    pub generated_at: String,
+    pub box_totals: Vec<BoxTotal>,
+    pub months: Vec<MonthTotal>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Audit {
+    pub id: i64,
+    pub entry_id: Option<String>,
+    pub occurred_at: String,
+    pub action: String,
+    pub before_json: Option<String>,
+    pub after_json: Option<String>,
+}
+
+pub fn amount(s: &str, zero_allowed: bool) -> Result<i64> {
+    if s.is_empty() || !s.bytes().all(|c| c.is_ascii_digit()) {
+        return Err("importe: Introduce un importe válido en céntimos.".into());
+    }
+    let value = s
+        .parse::<i64>()
+        .map_err(|_| "importe: El importe es demasiado grande.")?;
+    if value > MAX_CENTS || (!zero_allowed && value == 0) {
+        return Err(
+            "importe: El importe debe ser mayor que cero y no superar 90.000.000.000 €.".into(),
+        );
+    }
+    Ok(value)
+}
+pub fn date(s: &str) -> Result<NaiveDate> {
+    let d = NaiveDate::parse_from_str(s, "%Y-%m-%d")
+        .map_err(|_| "fecha: Introduce una fecha válida.")?;
+    if d.format("%Y-%m-%d").to_string() != s || !("1900-01-01"..="9999-12-31").contains(&s) {
+        return Err("fecha: Usa una fecha entre 1900 y 9999.".into());
+    }
+    Ok(d)
+}
+pub fn validate_settings(s: &Settings) -> Result<()> {
+    if s.business.trim().is_empty() || s.business.len() > 200 {
+        return Err("negocio: Escribe un nombre de hasta 200 caracteres.".into());
+    }
+    date(&s.opening_date)?;
+    amount(&s.opening_cents, true)?;
+    if s.backup_dir.trim().is_empty() {
+        return Err("copias: Elige una carpeta de copias.".into());
+    }
+    if !(1..=365).contains(&s.retention) {
+        return Err("copias: Conserva entre 1 y 365 copias automáticas.".into());
+    }
+    Ok(())
+}
+pub fn validate_entry(
+    e: &Entry,
+    settings: &Settings,
+    boxes: &[CashBox],
+    previous: Option<&Entry>,
+) -> Result<()> {
+    date(&e.date)?;
+    if e.date < settings.opening_date {
+        return Err(
+            "fecha: La fecha es anterior a la apertura. Modifica primero la apertura en Ajustes."
+                .into(),
+        );
+    }
+    if e.concept.trim().is_empty() || e.concept.len() > 500 {
+        return Err("concepto: Escribe un concepto de hasta 500 caracteres.".into());
+    }
+    if e.notes.len() > 5000 || e.category.len() > 100 {
+        return Err("observaciones: El texto es demasiado largo.".into());
+    }
+    let total = amount(&e.cents, false)?;
+    let unique: HashSet<_> = e.boxes.iter().collect();
+    if unique.len() != e.boxes.len() {
+        return Err("cajas: Hay cajas repetidas.".into());
+    }
+    if e.kind == Kind::Collection {
+        if e.boxes.is_empty() {
+            return Err("cajas: Selecciona al menos una caja de procedencia.".into());
+        }
+        for id in &e.boxes {
+            let b = boxes
+                .iter()
+                .find(|b| &b.id == id)
+                .ok_or("cajas: La caja no existe.")?;
+            if !b.active && !previous.is_some_and(|old| old.boxes.contains(id)) {
+                return Err("cajas: No puedes añadir una caja desactivada.".into());
+            }
+        }
+        if e.allocated {
+            let allocation_boxes: HashSet<_> = e.allocations.iter().map(|a| &a.box_id).collect();
+            if allocation_boxes != unique || e.allocations.len() != unique.len() {
+                return Err("desglose: Introduce un importe por cada caja seleccionada.".into());
+            }
+            let mut sum = 0i64;
+            for a in &e.allocations {
+                sum = sum
+                    .checked_add(amount(&a.cents, false)?)
+                    .ok_or("desglose: Importe demasiado grande.")?;
+            }
+            if sum != total {
+                return Err("desglose: El desglose debe coincidir con el total.".into());
+            }
+        } else if e.boxes.len() == 1 || !e.allocations.is_empty() {
+            return Err("desglose: Una caja individual debe tener el importe atribuido.".into());
+        }
+    } else if !e.boxes.is_empty() || !e.allocations.is_empty() || e.allocated {
+        return Err("cajas: Solo las recaudaciones tienen cajas de procedencia.".into());
+    }
+    Ok(())
+}
+fn add(a: i64, b: i64) -> Result<i64> {
+    a.checked_add(b)
+        .ok_or_else(|| "saldo: Se ha superado el límite de cálculo del libro.".into())
+}
+
+pub fn build_view(
+    settings: Option<Settings>,
+    boxes: Vec<CashBox>,
+    mut entries: Vec<Entry>,
+    q: Query,
+    last_backup: Option<String>,
+    backup_error: Option<String>,
+) -> Result<BookView> {
+    if !q.from.is_empty() {
+        date(&q.from)?;
+    }
+    if !q.to.is_empty() {
+        date(&q.to)?;
+    }
+    if !q.from.is_empty() && !q.to.is_empty() && q.from > q.to {
+        return Err("periodo: La fecha inicial debe ser anterior a la final.".into());
+    }
+    let min = if q.min_cents.is_empty() {
+        0
+    } else {
+        amount(&q.min_cents, true)?
+    };
+    let max = if q.max_cents.is_empty() {
+        MAX_CENTS
+    } else {
+        amount(&q.max_cents, true)?
+    };
+    if min > max {
+        return Err("importe: El mínimo supera al máximo.".into());
+    }
+    entries.sort_by(|a, b| (&a.date, a.position, &a.id).cmp(&(&b.date, b.position, &b.id)));
+    let opening = settings
+        .as_ref()
+        .map(|s| amount(&s.opening_cents, true))
+        .transpose()?
+        .unwrap_or(0);
+    let mut balance = opening;
+    let (mut period_open, mut period_close) = (opening, opening);
+    let (mut income, mut outgoing, mut adjustment) = (0i64, 0i64, 0i64);
+    let (mut query_income, mut query_outgoing, mut query_adjustment) = (0i64, 0i64, 0i64);
+    let mut pending_count = 0;
+    let mut days = BTreeMap::<String, Day>::new();
+    let mut visible = Vec::new();
+    let mut categories = HashSet::new();
+    let mut concepts = Vec::new();
+    let search = q.text.trim().to_lowercase();
+    for e in entries {
+        let cents = amount(&e.cents, false)?;
+        let before = balance;
+        if !e.voided {
+            balance = add(balance, cents * e.kind.sign())?;
+        }
+        if !q.from.is_empty() && e.date < q.from {
+            period_open = balance;
+        }
+        if q.to.is_empty() || e.date <= q.to {
+            period_close = balance;
+        }
+        if !e.category.is_empty() {
+            categories.insert(e.category.clone());
+        }
+        if !concepts.contains(&e.concept) {
+            concepts.push(e.concept.clone());
+        }
+        if (!q.from.is_empty() && e.date < q.from) || (!q.to.is_empty() && e.date > q.to) {
+            continue;
+        }
+        if !e.voided {
+            if e.kind.is_adjustment() {
+                adjustment = add(adjustment, cents * e.kind.sign())?;
+            } else if e.kind.sign() > 0 {
+                income = add(income, cents)?;
+            } else {
+                outgoing = add(outgoing, cents)?;
+            }
+        }
+        let d = days.entry(e.date.clone()).or_insert(Day {
+            date: e.date.clone(),
+            opening_cents: before.to_string(),
+            closing_cents: balance.to_string(),
+            income_cents: "0".into(),
+            outgoing_cents: "0".into(),
+            adjustment_cents: "0".into(),
+            count: 0,
+        });
+        d.closing_cents = balance.to_string();
+        let box_names = boxes
+            .iter()
+            .filter(|b| e.boxes.contains(&b.id))
+            .map(|b| b.name.as_str())
+            .collect::<Vec<_>>()
+            .join(" ");
+        if (e.voided && !q.include_voided)
+            || (!q.kind.is_empty() && e.kind.as_str() != q.kind)
+            || (!q.category.is_empty() && e.category != q.category)
+            || cents < min
+            || cents > max
+            || (!search.is_empty()
+                && !format!("{} {} {} {}", e.concept, e.notes, e.category, box_names)
+                    .to_lowercase()
+                    .contains(&search))
+        {
+            continue;
+        }
+        let mut attributed = Some(cents);
+        if !q.boxes.is_empty() {
+            if e.kind != Kind::Collection || !e.boxes.iter().any(|b| q.boxes.contains(b)) {
+                continue;
+            }
+            if e.allocated {
+                let mut sum = 0;
+                for a in &e.allocations {
+                    if q.boxes.contains(&a.box_id) {
+                        sum = add(sum, amount(&a.cents, false)?)?;
+                    }
+                }
+                attributed = Some(sum);
+            } else if !e.boxes.iter().all(|b| q.boxes.contains(b)) {
+                attributed = None;
+            }
+        }
+        let pending = !e.allocated && e.kind == Kind::Collection;
+        if !e.voided {
+            d.count += 1;
+            if let Some(value) = attributed {
+                if e.kind.is_adjustment() {
+                    query_adjustment = add(query_adjustment, value * e.kind.sign())?;
+                    d.adjustment_cents = add(
+                        d.adjustment_cents.parse().unwrap_or(0),
+                        value * e.kind.sign(),
+                    )?
+                    .to_string();
+                } else if e.kind.sign() > 0 {
+                    query_income = add(query_income, value)?;
+                    d.income_cents = add(d.income_cents.parse().unwrap_or(0), value)?.to_string();
+                } else {
+                    query_outgoing = add(query_outgoing, value)?;
+                    d.outgoing_cents =
+                        add(d.outgoing_cents.parse().unwrap_or(0), value)?.to_string();
+                }
+            }
+            if pending {
+                pending_count += 1;
+            }
+        }
+        visible.push(EntryView {
+            balance_cents: balance.to_string(),
+            query_cents: attributed.map(|v| v.to_string()),
+            pending,
+            entry: e,
+        });
+    }
+    let visible_dates: HashSet<_> = visible.iter().map(|e| e.entry.date.clone()).collect();
+    let real_days = days.clone();
+    days.retain(|date, _| visible_dates.contains(date));
+    if q.show_empty && !q.from.is_empty() && !q.to.is_empty() {
+        let mut cursor = date(&q.from)?;
+        let end = date(&q.to)?;
+        if (end - cursor).num_days() > 3660 {
+            return Err(
+                "periodo: Para mostrar días vacíos, elige un periodo de hasta diez años.".into(),
+            );
+        }
+        let mut carry = period_open;
+        while cursor <= end {
+            let key = cursor.format("%Y-%m-%d").to_string();
+            if let Some(d) = real_days.get(&key) {
+                carry = d.closing_cents.parse().map_err(|_| "Saldo inválido")?;
+                days.entry(key.clone()).or_insert(d.clone());
+            } else {
+                days.insert(
+                    key.clone(),
+                    Day {
+                        date: key,
+                        opening_cents: carry.to_string(),
+                        closing_cents: carry.to_string(),
+                        income_cents: "0".into(),
+                        outgoing_cents: "0".into(),
+                        adjustment_cents: "0".into(),
+                        count: 0,
+                    },
+                );
+            }
+            cursor = match cursor.succ_opt() {
+                Some(d) => d,
+                None => break,
+            };
+        }
+    }
+    let mut categories: Vec<_> = categories.into_iter().collect();
+    categories.sort();
+    concepts.reverse();
+    concepts.truncate(200);
+    let mut box_totals = Vec::new();
+    for b in &boxes {
+        if !q.boxes.is_empty() && !q.boxes.contains(&b.id) {
+            continue;
+        }
+        let mut attributed = 0;
+        let mut pending = 0;
+        for e in visible.iter().filter(|e| {
+            !e.entry.voided && e.entry.kind == Kind::Collection && e.entry.boxes.contains(&b.id)
+        }) {
+            if e.entry.allocated {
+                for a in &e.entry.allocations {
+                    if a.box_id == b.id {
+                        attributed = add(attributed, amount(&a.cents, false)?)?;
+                    }
+                }
+            } else {
+                pending += 1;
+            }
+        }
+        box_totals.push(BoxTotal {
+            id: b.id.clone(),
+            name: b.name.clone(),
+            attributed_cents: attributed.to_string(),
+            pending_count: pending,
+        });
+    }
+    let mut monthly = BTreeMap::<String, (i64, i64, i64)>::new();
+    for d in days.values() {
+        let values = monthly.entry(d.date[..7].into()).or_default();
+        values.0 = add(values.0, d.income_cents.parse().unwrap_or(0))?;
+        values.1 = add(values.1, d.outgoing_cents.parse().unwrap_or(0))?;
+        values.2 = add(values.2, d.adjustment_cents.parse().unwrap_or(0))?;
+    }
+    let months = monthly
+        .into_iter()
+        .map(|(month, (i, o, a))| MonthTotal {
+            month,
+            income_cents: i.to_string(),
+            outgoing_cents: o.to_string(),
+            adjustment_cents: a.to_string(),
+        })
+        .collect();
+    Ok(BookView {
+        settings,
+        boxes,
+        entries: visible,
+        days: days.into_values().rev().collect(),
+        totals: Totals {
+            opening_cents: period_open.to_string(),
+            closing_cents: period_close.to_string(),
+            income_cents: income.to_string(),
+            outgoing_cents: outgoing.to_string(),
+            adjustment_cents: adjustment.to_string(),
+            query_income_cents: query_income.to_string(),
+            query_outgoing_cents: query_outgoing.to_string(),
+            query_adjustment_cents: query_adjustment.to_string(),
+            pending_count,
+        },
+        last_backup,
+        backup_error,
+        categories,
+        concepts,
+        query: q,
+        generated_at: chrono::Utc::now().to_rfc3339(),
+        box_totals,
+        months,
+    })
+}
+
+pub fn validate_total(settings: &Settings, entries: &[Entry]) -> Result<()> {
+    let mut balance = amount(&settings.opening_cents, true)?;
+    for e in entries.iter().filter(|e| !e.voided) {
+        balance = add(balance, amount(&e.cents, false)? * e.kind.sign())?;
+    }
+    Ok(())
+}
+
+pub fn default_boxes() -> Vec<CashBox> {
+    [1, 2, 3, 10, 11]
+        .iter()
+        .map(|n| CashBox {
+            id: n.to_string(),
+            name: format!("Caja {n}"),
+            active: true,
+        })
+        .collect()
+}
+
+pub fn allocation_map(entries: &[Entry]) -> HashMap<String, Vec<Allocation>> {
+    entries
+        .iter()
+        .map(|e| (e.id.clone(), e.allocations.clone()))
+        .collect()
+}

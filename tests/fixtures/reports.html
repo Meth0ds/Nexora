@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <title>Pruebas de documentos Nexora</title>
+  </head>
+  <body>
+    <p>Documento ficticio de prueba.</p>
+    <script type="module">
+      import { preview } from "/src/preview.ts";
+      import { generatePdf } from "/src/reportDocument.tsx";
+      window.__reportTest = { preview, generatePdf };
+    </script>
+  </body>
+</html>

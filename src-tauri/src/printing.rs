@@ -1,0 +1,209 @@
+use std::path::Path;
+
+#[cfg(target_os = "windows")]
+pub fn print_pdf(resources: &Path, bytes: &[u8], owner: usize) -> Result<bool, String> {
+    use pdfium_render::prelude::*;
+    use windows_sys::Win32::{Graphics::Gdi::*, Storage::Xps::*, UI::Controls::Dialogs::*};
+    let dll = resources.join("resources").join("pdfium.dll");
+    let bindings = Pdfium::bind_to_library(&dll)
+        .map_err(|e| format!("No se ha podido cargar el motor de impresión: {e}"))?;
+    let pdfium = Pdfium::new(bindings);
+    let document = pdfium
+        .load_pdf_from_byte_slice(bytes, None)
+        .map_err(|e| e.to_string())?;
+    unsafe {
+        let mut dialog: PRINTDLGW = std::mem::zeroed();
+        dialog.hwndOwner = owner as _;
+        dialog.lStructSize = std::mem::size_of::<PRINTDLGW>() as u32;
+        dialog.Flags = PD_RETURNDC | PD_USEDEVMODECOPIESANDCOLLATE | PD_NOSELECTION;
+        dialog.nMinPage = 1;
+        dialog.nMaxPage = document.pages().len();
+        dialog.nFromPage = 1;
+        dialog.nToPage = dialog.nMaxPage;
+        dialog.nCopies = 1;
+        if PrintDlgW(&mut dialog) == 0 {
+            return if CommDlgExtendedError() == 0 {
+                Ok(false)
+            } else {
+                Err("No se ha podido abrir el diálogo de impresión.".into())
+            };
+        }
+        let dc = dialog.hDC;
+        let result = (|| -> Result<bool, String> {
+            let mut output_path = None;
+            if !dialog.hDevNames.is_null() {
+                let raw = windows_sys::Win32::System::Memory::GlobalLock(dialog.hDevNames);
+                if !raw.is_null() {
+                    let names = &*(raw as *const DEVNAMES);
+                    let device = (raw as *const u16).add(names.wDeviceOffset as usize);
+                    let mut len = 0;
+                    while *device.add(len) != 0 {
+                        len += 1;
+                    }
+                    let printer = String::from_utf16_lossy(std::slice::from_raw_parts(device, len));
+                    windows_sys::Win32::System::Memory::GlobalUnlock(dialog.hDevNames);
+                    // Give the PDF driver a destination explicitly. A worker thread cannot
+                    // reliably host the driver's own asynchronous save prompt.
+                    if printer.eq_ignore_ascii_case("Microsoft Print to PDF") {
+                        let mut filename = vec![0u16; 32768];
+                        for (i, c) in "Nexora.pdf".encode_utf16().enumerate() {
+                            filename[i] = c;
+                        }
+                        let filter: Vec<u16> = "Documento PDF\0*.pdf\0\0".encode_utf16().collect();
+                        let title: Vec<u16> = "Guardar impresión PDF\0".encode_utf16().collect();
+                        let extension: Vec<u16> = "pdf\0".encode_utf16().collect();
+                        let mut save: OPENFILENAMEW = std::mem::zeroed();
+                        save.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;
+                        save.hwndOwner = owner as _;
+                        save.lpstrFile = filename.as_mut_ptr();
+                        save.nMaxFile = filename.len() as u32;
+                        save.lpstrFilter = filter.as_ptr();
+                        save.lpstrTitle = title.as_ptr();
+                        save.lpstrDefExt = extension.as_ptr();
+                        save.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+                        if GetSaveFileNameW(&mut save) == 0 {
+                            return if CommDlgExtendedError() == 0 {
+                                Ok(false)
+                            } else {
+                                Err("No se ha podido elegir el archivo PDF.".into())
+                            };
+                        }
+                        output_path = Some(filename);
+                    }
+                }
+            }
+            let title: Vec<u16> = "Nexora · Libro de caja\0".encode_utf16().collect();
+            let info = DOCINFOW {
+                cbSize: std::mem::size_of::<DOCINFOW>() as i32,
+                lpszDocName: title.as_ptr(),
+                lpszOutput: output_path
+                    .as_ref()
+                    .map_or(std::ptr::null(), |p| p.as_ptr()),
+                lpszDatatype: std::ptr::null(),
+                fwType: 0,
+            };
+            if StartDocW(dc, &info) <= 0 {
+                return Err("La impresora no ha aceptado el documento.".into());
+            }
+            let width = GetDeviceCaps(dc, HORZRES as i32);
+            let height = GetDeviceCaps(dc, VERTRES as i32);
+            let from = if dialog.Flags & PD_PAGENUMS != 0 {
+                dialog.nFromPage
+            } else {
+                1
+            };
+            let to = if dialog.Flags & PD_PAGENUMS != 0 {
+                dialog.nToPage
+            } else {
+                dialog.nMaxPage
+            };
+            for index in from..=to {
+                let page = document.pages().get(index - 1).map_err(|e| e.to_string())?;
+                let target_width = width.clamp(1, 4000);
+                let bitmap = page
+                    .render_with_config(&PdfRenderConfig::new().set_target_width(target_width))
+                    .map_err(|e| e.to_string())?;
+                let image = bitmap.as_image().to_rgba8();
+                let (w, h) = image.dimensions();
+                let mut pixels = image.into_raw();
+                for p in pixels.as_chunks_mut::<4>().0 {
+                    p.swap(0, 2);
+                }
+                let scale = (width as f64 / w as f64).min(height as f64 / h as f64);
+                let dw = (w as f64 * scale) as i32;
+                let dh = (h as f64 * scale) as i32;
+                let mut bi: BITMAPINFO = std::mem::zeroed();
+                bi.bmiHeader = BITMAPINFOHEADER {
+                    biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                    biWidth: w as i32,
+                    biHeight: -(h as i32),
+                    biPlanes: 1,
+                    biBitCount: 32,
+                    biCompression: BI_RGB,
+                    biSizeImage: pixels.len() as u32,
+                    biXPelsPerMeter: 0,
+                    biYPelsPerMeter: 0,
+                    biClrUsed: 0,
+                    biClrImportant: 0,
+                };
+                if StartPage(dc) <= 0 {
+                    AbortDoc(dc);
+                    return Err("No se ha podido iniciar una página.".into());
+                }
+                SetStretchBltMode(dc, HALFTONE);
+                if StretchDIBits(
+                    dc,
+                    (width - dw) / 2,
+                    (height - dh) / 2,
+                    dw,
+                    dh,
+                    0,
+                    0,
+                    w as i32,
+                    h as i32,
+                    pixels.as_ptr().cast(),
+                    &bi,
+                    DIB_RGB_COLORS,
+                    SRCCOPY,
+                ) == -1
+                {
+                    AbortDoc(dc);
+                    return Err("No se ha podido imprimir una página.".into());
+                }
+                if EndPage(dc) <= 0 {
+                    AbortDoc(dc);
+                    return Err("La impresión se ha interrumpido.".into());
+                }
+            }
+            if EndDoc(dc) <= 0 {
+                return Err("No se ha podido terminar la impresión.".into());
+            }
+            Ok(true)
+        })();
+        if result.is_err() {
+            AbortDoc(dc);
+        }
+        DeleteDC(dc);
+        if !dialog.hDevMode.is_null() {
+            windows_sys::Win32::Foundation::GlobalFree(dialog.hDevMode);
+        }
+        if !dialog.hDevNames.is_null() {
+            windows_sys::Win32::Foundation::GlobalFree(dialog.hDevNames);
+        }
+        result
+    }
+}
+#[cfg(not(target_os = "windows"))]
+pub fn print_pdf(_: &Path, _: &[u8], _: usize) -> Result<bool, String> {
+    Err("La impresión nativa está disponible en Windows.".into())
+}
+
+#[cfg(all(test, target_os = "windows"))]
+mod tests {
+    use pdfium_render::prelude::*;
+    #[test]
+    fn bundled_pdfium_loads_and_renders() {
+        let library = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("resources/pdfium.dll");
+        let pdfium = Pdfium::new(Pdfium::bind_to_library(library).expect("PDFium incluido"));
+        let document = pdfium
+            .load_pdf_from_byte_slice(include_bytes!("../../tests/fixtures/sample.pdf"), None)
+            .unwrap();
+        assert_eq!(document.pages().len(), 1);
+        let page = document.pages().get(0).unwrap();
+        let bitmap = page
+            .render_with_config(&PdfRenderConfig::new().set_target_width(600))
+            .unwrap();
+        assert!(bitmap.width() > 0);
+        assert!(bitmap.height() > 0);
+    }
+    #[test]
+    #[ignore = "Opens the native Windows print dialog for an interactive smoke test"]
+    fn native_print_dialog_smoke() {
+        let result = super::print_pdf(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")),
+            include_bytes!("../../tests/fixtures/sample.pdf"),
+            0,
+        );
+        assert!(result.expect("Impresión nativa"));
+    }
+}

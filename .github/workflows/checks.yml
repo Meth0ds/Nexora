@@ -1,0 +1,32 @@
+name: Comprobaciones
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - run: npm ci
+      - run: npm test
+      - run: cargo test --manifest-path src-tauri/Cargo.toml --no-default-features --lib --tests
+      - run: npm run prepare:pdfium
+      - run: cargo test --manifest-path src-tauri/Cargo.toml --lib
+      - run: npm run build
+      - run: cargo check --manifest-path src-tauri/Cargo.toml --locked
+      - run: npx playwright install chromium
+      - run: npm run test:e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: resultados-de-pruebas
+          path: test-results/

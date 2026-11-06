@@ -1,0 +1,444 @@
+use nexora_lib::{domain::*, store::*};
+use tempfile::TempDir;
+fn settings(dir: &TempDir) -> Settings {
+    Settings {
+        business: "Negocio de prueba".into(),
+        opening_date: "2026-11-01".into(),
+        opening_cents: "45000".into(),
+        backup_dir: dir.path().join("copias").to_string_lossy().into(),
+        retention: 30,
+        check_updates: false,
+    }
+}
+async fn setup() -> (TempDir, Store) {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open(dir.path().join("data")).await.unwrap();
+    store
+        .mutate(Action::Initialize {
+            settings: settings(&dir),
+            boxes: default_boxes(),
+            confirm_zero: false,
+        })
+        .await
+        .unwrap();
+    (dir, store)
+}
+fn entry(date: &str, kind: Kind, cents: &str) -> Entry {
+    Entry {
+        id: "".into(),
+        date: date.into(),
+        position: 0,
+        kind,
+        concept: "Movimiento de prueba".into(),
+        cents: cents.into(),
+        category: "".into(),
+        notes: "".into(),
+        boxes: vec![],
+        allocations: vec![],
+        allocated: false,
+        voided: false,
+        version: 0,
+        created_at: "".into(),
+        updated_at: "".into(),
+    }
+}
+fn collection(date: &str, cents: &str, split: bool) -> Entry {
+    let mut e = entry(date, Kind::Collection, cents);
+    e.boxes = vec!["1".into(), "2".into()];
+    e.allocated = split;
+    if split {
+        e.allocations = vec![
+            Allocation {
+                box_id: "1".into(),
+                cents: "17500".into(),
+            },
+            Allocation {
+                box_id: "2".into(),
+                cents: "12500".into(),
+            },
+        ];
+    }
+    e
+}
+async fn save(store: &mut Store, e: Entry) -> String {
+    store
+        .mutate(Action::SaveEntry {
+            entry: e,
+            before_id: None,
+            after_id: None,
+        })
+        .await
+        .unwrap()
+}
+#[tokio::test]
+async fn grouped_and_individual_totals_are_exact() {
+    let (_dir, mut store) = setup().await;
+    save(&mut store, collection("2026-11-06", "30000", true)).await;
+    save(&mut store, entry("2026-11-06", Kind::Expense, "2400")).await;
+    let book = store.view(Query::default()).await.unwrap();
+    assert_eq!(book.totals.closing_cents, "72600");
+    assert_eq!(book.totals.income_cents, "30000");
+    let one = store
+        .view(Query {
+            boxes: vec!["1".into()],
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(one.totals.query_income_cents, "17500");
+    assert_eq!(one.entries[0].query_cents.as_deref(), Some("17500"));
+    assert_eq!(one.totals.closing_cents, "72600");
+}
+#[tokio::test]
+async fn unknown_split_never_invents_revenue() {
+    let (_dir, mut store) = setup().await;
+    let id = save(&mut store, collection("2026-11-06", "30000", false)).await;
+    let one = store
+        .view(Query {
+            boxes: vec!["1".into()],
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(one.totals.query_income_cents, "0");
+    assert!(one.entries[0].query_cents.is_none());
+    assert_eq!(one.totals.pending_count, 1);
+    let both = store
+        .view(Query {
+            boxes: vec!["1".into(), "2".into()],
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(both.totals.query_income_cents, "30000");
+    assert_eq!(both.totals.closing_cents, "75000");
+    let mut e = store
+        .entries()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|e| e.id == id)
+        .unwrap();
+    e.allocated = true;
+    e.allocations = collection("2026-11-06", "30000", true).allocations;
+    save(&mut store, e).await;
+    let one = store
+        .view(Query {
+            boxes: vec!["1".into()],
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(one.totals.query_income_cents, "17500");
+    assert_eq!(one.totals.closing_cents, "75000");
+}
+#[tokio::test]
+async fn retroactive_edits_dates_and_order_update_all_balances() {
+    let (_dir, mut store) = setup().await;
+    let a = save(&mut store, collection("2026-11-06", "30000", true)).await;
+    let b = save(&mut store, entry("2026-11-07", Kind::Expense, "2400")).await;
+    let mut e = store
+        .entries()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|e| e.id == b)
+        .unwrap();
+    e.date = "2026-11-06".into();
+    store
+        .mutate(Action::SaveEntry {
+            entry: e,
+            before_id: Some(a.clone()),
+            after_id: None,
+        })
+        .await
+        .unwrap();
+    let book = store.view(Query::default()).await.unwrap();
+    assert_eq!(book.entries[0].balance_cents, "42600");
+    assert_eq!(book.entries[1].balance_cents, "72600");
+    assert_eq!(book.days.len(), 1);
+    let mut e = book.entries[0].entry.clone();
+    e.cents = "2500".into();
+    save(&mut store, e).await;
+    let book = store
+        .view(Query {
+            from: "2026-11-07".into(),
+            to: "2026-11-08".into(),
+            show_empty: true,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(book.totals.opening_cents, "72500");
+    assert_eq!(book.totals.closing_cents, "72500");
+    assert!(book.days.iter().all(|d| d.closing_cents == "72500"));
+}
+#[tokio::test]
+async fn validation_and_audits_are_atomic() {
+    let (_dir, mut store) = setup().await;
+    let mut invalid = collection("2026-11-06", "30001", true);
+    assert!(store
+        .mutate(Action::SaveEntry {
+            entry: invalid.clone(),
+            before_id: None,
+            after_id: None
+        })
+        .await
+        .is_err());
+    assert!(store.entries().await.unwrap().is_empty());
+    assert_eq!(store.history(None).await.unwrap().len(), 1);
+    invalid.cents = "30000".into();
+    invalid.date = "2026-10-31".into();
+    assert!(store
+        .mutate(Action::SaveEntry {
+            entry: invalid,
+            before_id: None,
+            after_id: None
+        })
+        .await
+        .is_err());
+    let id = save(&mut store, entry("2026-11-06", Kind::Expense, "1")).await;
+    assert!(store
+        .mutate(Action::VoidEntry {
+            id: id.clone(),
+            version: 99,
+            voided: true
+        })
+        .await
+        .is_err());
+    store
+        .mutate(Action::VoidEntry {
+            id: id.clone(),
+            version: 1,
+            voided: true,
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        store
+            .view(Query::default())
+            .await
+            .unwrap()
+            .totals
+            .closing_cents,
+        "45000"
+    );
+    store
+        .mutate(Action::VoidEntry {
+            id: id.clone(),
+            version: 2,
+            voided: false,
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        store
+            .view(Query::default())
+            .await
+            .unwrap()
+            .totals
+            .closing_cents,
+        "44999"
+    );
+    assert_eq!(store.history(Some(id)).await.unwrap().len(), 3);
+}
+#[tokio::test]
+async fn reports_preserve_real_balances_but_sum_only_selected_rows() {
+    let (_dir, mut store) = setup().await;
+    let first = save(&mut store, collection("2026-11-04", "30000", true)).await;
+    save(&mut store, entry("2026-11-05", Kind::Expense, "2400")).await;
+    let last = save(&mut store, entry("2026-11-06", Kind::OtherIncome, "1000")).await;
+    let report = store
+        .report(Query::default(), Some(vec![first, last]), "custom")
+        .await
+        .unwrap();
+    assert_eq!(report.entries.len(), 2);
+    assert_eq!(report.totals.query_income_cents, "31000");
+    assert_eq!(report.totals.query_outgoing_cents, "0");
+    assert_eq!(report.entries[1].balance_cents, "73600");
+    assert_eq!(report.days[0].opening_cents, "72600");
+    let outgoing = store
+        .report(Query::default(), None, "outgoing")
+        .await
+        .unwrap();
+    assert_eq!(outgoing.entries.len(), 1);
+    assert_eq!(outgoing.totals.query_outgoing_cents, "2400");
+}
+#[tokio::test]
+async fn backup_restore_and_reopen_recover_complete_state() {
+    let (dir, mut store) = setup().await;
+    let id = save(&mut store, collection("2026-11-06", "30000", false)).await;
+    store
+        .mutate(Action::SaveReportPreferences {
+            preferences: ReportPreferences {
+                kind: "daily".into(),
+                paper: "A3".into(),
+                landscape: true,
+                corporate: true,
+                notes: false,
+                breakdown: true,
+            },
+        })
+        .await
+        .unwrap();
+    let copy = store
+        .backup(dir.path().join("manual"), false)
+        .await
+        .unwrap();
+    save(&mut store, entry("2026-11-07", Kind::Expense, "99999")).await;
+    assert_eq!(store.entries().await.unwrap().len(), 2);
+    store.restore(copy.path.into()).await.unwrap();
+    assert_eq!(store.entries().await.unwrap().len(), 1);
+    assert_eq!(
+        store
+            .view(Query::default())
+            .await
+            .unwrap()
+            .totals
+            .closing_cents,
+        "75000"
+    );
+    assert_eq!(store.history(Some(id)).await.unwrap().len(), 1);
+    let path = store.data_dir.clone();
+    drop(store);
+    let mut reopened = Store::open(path).await.unwrap();
+    assert_eq!(reopened.entries().await.unwrap().len(), 1);
+    assert_eq!(
+        reopened.settings().await.unwrap().unwrap().business,
+        "Negocio de prueba"
+    );
+    assert_eq!(
+        reopened.report_preferences().await.unwrap().unwrap().paper,
+        "A3"
+    );
+}
+#[tokio::test]
+async fn corrupt_restore_and_unavailable_backup_leave_data_untouched() {
+    let (dir, mut store) = setup().await;
+    let corrupt = dir.path().join("bad.sqlite");
+    std::fs::write(&corrupt, b"not a database").unwrap();
+    assert!(store.restore(corrupt).await.is_err());
+    assert_eq!(
+        store.settings().await.unwrap().unwrap().opening_cents,
+        "45000"
+    );
+    let bad = dir.path().join("not-a-folder");
+    std::fs::write(&bad, b"x").unwrap();
+    let mut config = settings(&dir);
+    config.backup_dir = bad.to_string_lossy().into();
+    assert!(store
+        .mutate(Action::SaveSettings { settings: config })
+        .await
+        .is_err());
+    assert_eq!(
+        store.settings().await.unwrap().unwrap().backup_dir,
+        settings(&dir).backup_dir
+    );
+}
+#[tokio::test]
+async fn filters_and_empty_days_preserve_actual_cash() {
+    let (_dir, mut store) = setup().await;
+    save(&mut store, collection("2026-11-02", "30000", true)).await;
+    save(&mut store, entry("2026-11-04", Kind::Expense, "2400")).await;
+    let q = Query {
+        from: "2026-11-01".into(),
+        to: "2026-11-06".into(),
+        text: "nonexistent".into(),
+        show_empty: true,
+        ..Default::default()
+    };
+    let book = store.view(q).await.unwrap();
+    assert_eq!(book.totals.closing_cents, "72600");
+    assert!(book.entries.is_empty());
+    let day = book.days.iter().find(|d| d.date == "2026-11-05").unwrap();
+    assert_eq!(day.closing_cents, "72600");
+}
+#[tokio::test]
+async fn opening_changes_are_backed_up_and_adjustments_are_separate() {
+    let (dir, mut store) = setup().await;
+    save(
+        &mut store,
+        entry("2026-11-06", Kind::AdjustmentNegative, "1500"),
+    )
+    .await;
+    let book = store.view(Query::default()).await.unwrap();
+    assert_eq!(book.totals.income_cents, "0");
+    assert_eq!(book.totals.outgoing_cents, "0");
+    assert_eq!(book.totals.adjustment_cents, "-1500");
+    assert_eq!(book.totals.closing_cents, "43500");
+    let mut config = settings(&dir);
+    config.opening_cents = "46000".into();
+    store
+        .mutate(Action::SaveSettings { settings: config })
+        .await
+        .unwrap();
+    assert_eq!(
+        store
+            .view(Query::default())
+            .await
+            .unwrap()
+            .totals
+            .closing_cents,
+        "44500"
+    );
+    assert!(
+        std::fs::read_dir(dir.path().join("copias"))
+            .unwrap()
+            .count()
+            >= 2
+    );
+}
+#[test]
+fn invalid_amounts_and_dates_are_rejected() {
+    for invalid in [
+        "-1",
+        "0",
+        "1.2",
+        "9000000000001",
+        "9999999999999999999999999",
+    ] {
+        assert!(amount(invalid, false).is_err(), "{invalid}");
+    }
+    for invalid in ["2026-02-30", "2026-1-01", "1899-12-31"] {
+        assert!(date(invalid).is_err());
+    }
+    assert_eq!(amount("1", false).unwrap(), 1);
+}
+
+#[tokio::test]
+async fn corrupted_book_can_be_recovered_before_startup() {
+    let (dir, mut store) = setup().await;
+    save(&mut store, collection("2026-11-06", "30000", true)).await;
+    let backup = store
+        .backup(dir.path().join("manual"), false)
+        .await
+        .unwrap();
+    let damaged = dir.path().join("damaged");
+    std::fs::create_dir_all(&damaged).unwrap();
+    std::fs::write(damaged.join("nexora.sqlite"), b"damaged database").unwrap();
+    assert!(Store::open(damaged.clone()).await.is_err());
+    Store::recover_unopened(&damaged, std::path::Path::new(&backup.path))
+        .await
+        .unwrap();
+    let mut recovered = Store::open(damaged.clone()).await.unwrap();
+    recovered.record_startup_recovery().await.unwrap();
+    assert_eq!(
+        recovered
+            .view(Query::default())
+            .await
+            .unwrap()
+            .totals
+            .closing_cents,
+        "75000"
+    );
+    assert_eq!(
+        std::fs::read_dir(damaged.join("recovery")).unwrap().count(),
+        1
+    );
+    assert!(recovered
+        .history(None)
+        .await
+        .unwrap()
+        .iter()
+        .any(|a| a.action == "recuperación al iniciar"));
+}

@@ -1,0 +1,44 @@
+# Nexora
+
+Aplicación de escritorio para Windows 11 x64. Controla efectivo de un fondo común; las cajas 1, 2, 3, 10 y 11 identifican la procedencia de la recaudación. No calcula saldos individuales de cajas ni gestiona tarjetas, bancos o contabilidad fiscal.
+
+## Usar la aplicación
+
+Instala `Entrega/Nexora_1.0.0_x64-setup.exe` y abre Nexora desde Inicio. El asistente solicita negocio, cajas, apertura y carpeta de copias. El instalador incluye WebView2 para permitir instalar sin conexión.
+
+Consulta [la guía de uso](docs/guia-de-uso.md), [la arquitectura](docs/architecture.md) y [la publicación de versiones](docs/publicacion.md).
+
+## Desarrollo
+
+Requisitos: Node.js 22.12 o posterior, Rust estable MSVC x64, Visual Studio Build Tools con C++ y Windows SDK. En este equipo ya están instalados. El repositorio incluye un lanzador que puede usar el npm portátil de `.tools` si no hay npm global.
+
+```powershell
+node scripts/npm.mjs ci
+node scripts/npm.mjs run prepare:pdfium
+node scripts/npm.mjs run desktop
+```
+
+Para compilar el instalador:
+
+```powershell
+node scripts/npm.mjs run desktop:build
+```
+
+La salida queda en `src-tauri/target/release/bundle/nsis/`. Rust debe estar en PATH; si hace falta, añade `$env:USERPROFILE\.cargo\bin` para esa terminal.
+
+## Comprobaciones
+
+```powershell
+node scripts/npm.mjs test
+cargo test --manifest-path src-tauri/Cargo.toml --no-default-features --lib --tests
+node scripts/npm.mjs exec -- playwright install chromium
+node scripts/npm.mjs run test:e2e
+```
+
+Las pruebas de interfaz usan el mismo motor Rust mediante un puente HTTP que solo escucha en loopback y utiliza una base temporal independiente. Ese puente no forma parte del ejecutable instalado. La vista web sin puente es una demostración de solo lectura y no guarda datos financieros.
+
+## Datos y recuperación
+
+El identificador estable es `com.nexora.cashbook`. La base está en la carpeta de datos de esa aplicación dentro del perfil de Windows, separada del ejecutable. Los importes se guardan como enteros en céntimos y se transmiten como cadenas. Las copias son bases SQLite completas y verificadas; una exportación PDF, Excel o CSV no es una copia restaurable.
+
+La instalación local funciona sin un servidor de actualizaciones. Para distribuir futuras versiones hay que configurar el repositorio y las claves descritas en la guía de publicación. No se han incluido credenciales ni una URL ficticia.

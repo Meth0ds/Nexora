@@ -1,0 +1,80 @@
+import { invoke, isTauri } from "@tauri-apps/api/core";
+import type { Action, Audit, BackupInfo, Book, Query } from "./types";
+export const desktop = isTauri();
+const bridge = import.meta.env.DEV
+  ? (import.meta.env.VITE_DEV_BRIDGE as string | undefined)
+  : undefined;
+export const previewOnly = !desktop && !bridge;
+export async function call<T>(
+  command: string,
+  args: Record<string, unknown> = {},
+): Promise<T> {
+  if (desktop) return invoke<T>(command, args);
+  if (bridge) {
+    const response = await fetch(`${bridge}/${command}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(args),
+    });
+    const result = await response.json();
+    if (!response.ok)
+      throw new Error(result.error ?? "No se ha completado la operación.");
+    return result as T;
+  }
+  if (command === "get_book")
+    return (await import("./preview")).preview(args.query as Query) as T;
+  if (command === "default_backup_dir") return "C:\\Nexora\\Copias" as T;
+  if (command === "update_configured") return false as T;
+  throw new Error(
+    "Esta es una vista de demostración. Abre la aplicación de escritorio para guardar datos.",
+  );
+}
+export const api = {
+  book: (query: Query) => call<Book>("get_book", { query }),
+  mutate: (action: Action) => call<string>("mutate", { action }),
+  history: (id: string | null) => call<Audit[]>("history", { id }),
+  backup: (directory: string) =>
+    call<BackupInfo>("create_backup", { directory }),
+  inspect: (path: string) => call<BackupInfo>("inspect_backup", { path }),
+  restore: (path: string) => call<void>("restore_backup", { path }),
+  snapshot: (query: Query, ids: string[] | null, reportKind: string) =>
+    call<Book>("report_snapshot", {
+      query,
+      ids,
+      report_kind: reportKind,
+      reportKind,
+    }),
+};
+export async function chooseDirectory(): Promise<string | null> {
+  if (!desktop) return null;
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  const value = await open({
+    directory: true,
+    multiple: false,
+    title: "Carpeta para las copias de Nexora",
+  });
+  return typeof value === "string" ? value : null;
+}
+export async function saveFile(
+  name: string,
+  bytes: Uint8Array,
+): Promise<boolean> {
+  if (desktop) {
+    const { save } = await import("@tauri-apps/plugin-dialog");
+    const ext = name.split(".").at(-1)!;
+    const path = await save({
+      defaultPath: name,
+      filters: [{ name: ext.toUpperCase(), extensions: [ext] }],
+    });
+    if (!path) return false;
+    await call("write_export", { path, bytes: Array.from(bytes) });
+    return true;
+  }
+  const blob = new Blob([bytes.slice().buffer as ArrayBuffer]);
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 5000);
+  return true;
+}

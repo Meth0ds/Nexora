@@ -1,0 +1,147 @@
+export type Kind =
+  | "collection"
+  | "other_income"
+  | "expense"
+  | "other_outgoing"
+  | "adjustment_positive"
+  | "adjustment_negative";
+export interface Settings {
+  business: string;
+  opening_date: string;
+  opening_cents: string;
+  backup_dir: string;
+  retention: number;
+  check_updates: boolean;
+}
+export interface CashBox {
+  id: string;
+  name: string;
+  active: boolean;
+}
+export interface Entry {
+  id: string;
+  date: string;
+  position: number;
+  kind: Kind;
+  concept: string;
+  cents: string;
+  category: string;
+  notes: string;
+  boxes: string[];
+  allocations: { box_id: string; cents: string }[];
+  allocated: boolean;
+  voided: boolean;
+  version: number;
+  created_at: string;
+  updated_at: string;
+}
+export interface EntryView extends Entry {
+  balance_cents: string;
+  query_cents: string | null;
+  pending: boolean;
+}
+export interface Day {
+  date: string;
+  opening_cents: string;
+  closing_cents: string;
+  income_cents: string;
+  outgoing_cents: string;
+  adjustment_cents: string;
+  count: number;
+}
+export interface Query {
+  from: string;
+  to: string;
+  text: string;
+  boxes: string[];
+  kind: string;
+  category: string;
+  min_cents: string;
+  max_cents: string;
+  include_voided: boolean;
+  show_empty: boolean;
+}
+export interface Book {
+  settings: Settings | null;
+  boxes: CashBox[];
+  entries: EntryView[];
+  days: Day[];
+  totals: {
+    opening_cents: string;
+    closing_cents: string;
+    income_cents: string;
+    outgoing_cents: string;
+    adjustment_cents: string;
+    query_income_cents: string;
+    query_outgoing_cents: string;
+    query_adjustment_cents: string;
+    pending_count: number;
+  };
+  last_backup: string | null;
+  backup_error: string | null;
+  categories: string[];
+  concepts: string[];
+  query: Query;
+  generated_at: string;
+  box_totals: {
+    id: string;
+    name: string;
+    attributed_cents: string;
+    pending_count: number;
+  }[];
+  months: {
+    month: string;
+    income_cents: string;
+    outgoing_cents: string;
+    adjustment_cents: string;
+  }[];
+}
+export interface Audit {
+  id: number;
+  entry_id: string | null;
+  occurred_at: string;
+  action: string;
+  before_json: string | null;
+  after_json: string | null;
+}
+export interface BackupInfo {
+  path: string;
+  created_at: string;
+  business: string;
+  entries: number;
+  opening_date: string;
+}
+export type Action =
+  | {
+      type: "initialize";
+      settings: Settings;
+      boxes: CashBox[];
+      confirm_zero: boolean;
+    }
+  | { type: "save_settings"; settings: Settings }
+  | { type: "save_box"; cash_box: CashBox }
+  | {
+      type: "save_entry";
+      entry: Entry;
+      before_id: string | null;
+      after_id: string | null;
+    }
+  | { type: "void_entry"; id: string; version: number; voided: boolean }
+  | {
+      type: "move_entry";
+      id: string;
+      version: number;
+      before_id: string | null;
+      after_id: string | null;
+    }
+  | {
+      type: "save_report_preferences";
+      preferences: {
+        kind: string;
+        paper: string;
+        landscape: boolean;
+        corporate: boolean;
+        notes: boolean;
+        breakdown: boolean;
+      };
+    };

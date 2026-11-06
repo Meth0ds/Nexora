@@ -1,0 +1,46 @@
+name: Instalador firmado
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  release:
+    runs-on: windows-latest
+    environment: production
+    permissions:
+      contents: write
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - run: npm ci
+      - run: npm test
+      - run: cargo test --manifest-path src-tauri/Cargo.toml --no-default-features --lib --tests
+      - run: npm run prepare:pdfium
+      - run: cargo test --manifest-path src-tauri/Cargo.toml --lib
+      - run: npx playwright install chromium
+      - run: npm run test:e2e
+      - run: node scripts/configure-updater.mjs
+        env:
+          NEXORA_UPDATER_PUBLIC_KEY: ${{ vars.NEXORA_UPDATER_PUBLIC_KEY }}
+          NEXORA_UPDATER_ENDPOINT: ${{ vars.NEXORA_UPDATER_ENDPOINT }}
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tagName: v__VERSION__
+          releaseName: Nexora v__VERSION__
+          releaseBody: Libro de caja local. Revisar las pruebas y las notas antes de publicar.
+          releaseDraft: true
+          prerelease: false
+          includeUpdaterJson: true
+          updaterJsonPreferNsis: true
+          args: --config src-tauri/tauri.release.conf.json

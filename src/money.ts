@@ -1,0 +1,46 @@
+const MAX = 9_000_000_000_000n;
+export function parseMoney(value: string, allowZero = false): string {
+  const clean = value.trim().replace(/\s|€/g, "");
+  if (!/^(?:\d+|\d{1,3}(?:\.\d{3})+)(?:,\d{1,2})?$/.test(clean))
+    throw new Error(
+      "Introduce un importe como 125,50, con un máximo de dos decimales.",
+    );
+  const [whole, decimal = ""] = clean.replaceAll(".", "").split(",");
+  const cents = BigInt(whole) * 100n + BigInt(decimal.padEnd(2, "0"));
+  if (cents > MAX || (!allowZero && cents === 0n))
+    throw new Error(
+      "El importe debe ser mayor que cero y no superar 90.000.000.000 €.",
+    );
+  return cents.toString();
+}
+export function money(cents: string | bigint | null | undefined): string {
+  if (cents === null || cents === undefined) return "Pendiente";
+  const n = BigInt(cents);
+  const abs = n < 0n ? -n : n;
+  return `${n < 0n ? "−" : ""}${(abs / 100n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".")},${(abs % 100n).toString().padStart(2, "0")} €`;
+}
+export function inputMoney(cents: string): string {
+  const n = BigInt(cents);
+  return `${n / 100n},${(n % 100n).toString().padStart(2, "0")}`;
+}
+export function today(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+export function monthRange(month = today().slice(0, 7)): {
+  from: string;
+  to: string;
+} {
+  const [y, m] = month.split("-").map(Number);
+  return { from: `${month}-01`, to: `${month}-${new Date(y, m, 0).getDate()}` };
+}
+export function dateLabel(
+  date: string,
+  options: Intl.DateTimeFormatOptions = {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  },
+): string {
+  return new Date(`${date}T12:00:00`).toLocaleDateString("es-ES", options);
+}
