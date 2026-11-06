@@ -3,7 +3,7 @@ import { writeFile } from "node:fs/promises";
 test("pagina informes extensos y observaciones largas en A4 y A3", async ({
   page,
 }, testInfo) => {
-  await page.goto("/tests/fixtures/reports.html");
+  await page.goto("/__tests/reports");
   await page.waitForFunction(() => !!window.__reportTest);
   for (const landscape of [false, true]) {
     const bytes = await page.evaluate(async (landscape) => {

@@ -1,0 +1,73 @@
+import "@angular/compiler";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mocks = vi.hoisted(() => ({ book: vi.fn(), mutateAndRead: vi.fn() }));
+vi.mock("./api", () => ({ api: mocks }));
+import { BookService } from "./book.service";
+import type { Book, Action } from "./types";
+const action: Action = {
+  type: "void_entry",
+  id: "entry",
+  version: 1,
+  voided: true,
+};
+const book = (business: string) =>
+  ({ settings: { business }, entries: [], days: [] }) as unknown as Book;
+beforeEach(() => {
+  vi.resetAllMocks();
+  localStorage.clear();
+});
+describe("estado del libro durante consultas y guardados", () => {
+  it("un guardado actualiza la vista e invalida una consulta anterior", async () => {
+    let finish!: (b: Book) => void;
+    mocks.book.mockReturnValue(new Promise<Book>((r) => (finish = r)));
+    mocks.mutateAndRead.mockResolvedValue(book("Guardado"));
+    const store = new BookService();
+    const read = store.load();
+    await store.mutate(action);
+    finish(book("Anterior"));
+    await read;
+    expect(store.book()?.settings?.business).toBe("Guardado");
+    expect(store.loading()).toBe(false);
+  });
+  it("conserva el último libro si falla la escritura", async () => {
+    mocks.book.mockResolvedValue(book("Conservado"));
+    mocks.mutateAndRead.mockRejectedValue(Error("Disco lleno"));
+    const store = new BookService();
+    await store.load();
+    await expect(store.mutate(action)).rejects.toThrow("Disco lleno");
+    expect(store.book()?.settings?.business).toBe("Conservado");
+    expect(store.saving()).toBe(false);
+  });
+  it("conserva la consulta más reciente aunque llegue primero su respuesta", async () => {
+    let finish!: (b: Book) => void;
+    mocks.book
+      .mockReturnValueOnce(new Promise<Book>((r) => (finish = r)))
+      .mockResolvedValueOnce(book("Última"));
+    const store = new BookService();
+    const old = store.load({ text: "anterior" });
+    await store.load({ text: "nueva" });
+    finish(book("Antigua"));
+    await old;
+    expect(store.book()?.settings?.business).toBe("Última");
+  });
+  it("rechaza una segunda escritura mientras la primera está pendiente", async () => {
+    let finish!: (b: Book) => void;
+    mocks.mutateAndRead.mockReturnValue(new Promise<Book>((r) => (finish = r)));
+    const store = new BookService();
+    const write = store.mutate(action);
+    await expect(store.mutate(action)).rejects.toThrow("Espera");
+    finish(book("Guardado"));
+    await write;
+    expect(mocks.mutateAndRead).toHaveBeenCalledOnce();
+  });
+  it("mantiene la selección entre periodos y persiste solo preferencias visuales", async () => {
+    mocks.book.mockResolvedValue(book("Libro"));
+    const store = new BookService();
+    store.toggle("entry");
+    await store.load({ from: "2026-01-01", to: "2026-01-31" });
+    expect(store.selected().has("entry")).toBe(true);
+    store.setDensity("compact");
+    expect(new BookService().density()).toBe("compact");
+    expect(localStorage.length).toBe(1);
+  });
+});

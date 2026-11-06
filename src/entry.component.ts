@@ -1,0 +1,523 @@
+import {
+  Component,
+  ChangeDetectionStrategy,
+  inject,
+  signal,
+  OnDestroy,
+} from "@angular/core";
+import { FormControl, FormGroup } from "@angular/forms";
+import {
+  MAT_DIALOG_DATA,
+  MatDialog,
+  MatDialogRef,
+} from "@angular/material/dialog";
+import { MatSnackBar } from "@angular/material/snack-bar";
+import { firstValueFrom, Subscription } from "rxjs";
+import { UI, Icon, ErrorMessage } from "./ui";
+import { ConfirmComponent } from "./confirm.component";
+import { BookService, errorText } from "./book.service";
+import { UpdaterService } from "./updater.service";
+import { kindLabels, sign } from "./domain";
+import { inputMoney, money, parseMoney, today } from "./money";
+import type { Entry, Kind } from "./types";
+
+export interface EntryData {
+  kind: Kind;
+  date?: string;
+  initial?: Entry;
+  beforeId?: string;
+  afterId?: string;
+}
+@Component({
+  standalone: true,
+  host: { class: "entry-panel" },
+  imports: [...UI, Icon, ErrorMessage],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: ` <header class="panel-header">
+      <div>
+        <p class="eyebrow">FONDO GENERAL</p>
+        <h2 id="entry-title">
+          {{
+            data.initial
+              ? "Editar movimiento"
+              : adjustment()
+                ? "Ajustar el fondo"
+                : outgoing()
+                  ? "Nueva salida"
+                  : "Nueva entrada"
+          }}
+        </h2>
+      </div>
+      <button
+        mat-icon-button
+        aria-label="Cerrar ventana"
+        [disabled]="busy()"
+        (click)="close()"
+      >
+        <nx-icon name="close" />
+      </button>
+    </header>
+    @if (busy()) {
+      <mat-progress-bar mode="indeterminate" />
+    }
+    <form [formGroup]="form" (ngSubmit)="save(false)" class="entry-form">
+      <div class="panel-scroll">
+        <div class="direction-note" [class.out]="outgoing()">
+          <nx-icon [name]="outgoing() ? 'up' : 'down'" /><span>{{
+            outgoing()
+              ? "Sale efectivo del fondo general"
+              : "Entra efectivo al fondo general"
+          }}</span>
+        </div>
+        <nx-error [message]="error()" />
+        <div class="form-grid">
+          <mat-form-field appearance="outline"
+            ><mat-label>Fecha</mat-label
+            ><input
+              matInput
+              type="date"
+              formControlName="date"
+              [min]="store.book()!.settings!.opening_date"
+              required /></mat-form-field
+          ><mat-form-field appearance="outline"
+            ><mat-label>Clase</mat-label
+            ><mat-select formControlName="kind">
+              @for (k of kinds(); track k) {
+                <mat-option [value]="k">{{ labels[k] }}</mat-option>
+              }
+            </mat-select></mat-form-field
+          >
+        </div>
+        @if (collection()) {
+          <fieldset>
+            <legend>¿De qué cajas viene?</legend>
+            <div class="box-choices">
+              @for (b of availableBoxes(); track b.id) {
+                <mat-checkbox
+                  [checked]="boxes().includes(b.id)"
+                  (change)="toggleBox(b.id)"
+                  >{{ b.name }}{{ b.active ? "" : " · inactiva" }}</mat-checkbox
+                >
+              }
+            </div>
+            @if (boxError()) {
+              <p class="field-error">Selecciona al menos una caja.</p>
+            }
+          </fieldset>
+        }
+        <mat-form-field appearance="outline"
+          ><mat-label>Concepto</mat-label
+          ><input
+            matInput
+            formControlName="concept"
+            maxlength="500"
+            list="concepts"
+            [placeholder]="suggested() || '¿A qué corresponde?'"
+          /><mat-hint>{{
+            suggested()
+              ? "Si lo dejas vacío, se utilizará «" + suggested() + "»."
+              : "Un nombre que te ayude a reconocerlo después."
+          }}</mat-hint></mat-form-field
+        ><datalist id="concepts">
+          @for (c of store.book()!.concepts; track c) {
+            <option [value]="c"></option>
+          }
+        </datalist>
+        @if (grouped()) {
+          <mat-button-toggle-group
+            aria-label="Distribución de la recaudación"
+            [value]="split()"
+            (change)="split.set($event.value); dirty = true"
+            ><mat-button-toggle [value]="true">Por caja</mat-button-toggle
+            ><mat-button-toggle [value]="false"
+              >Sin desglose</mat-button-toggle
+            ></mat-button-toggle-group
+          >
+        }
+        @if (grouped() && split()) {
+          <div class="allocation-fields">
+            @for (id of boxes(); track id) {
+              <mat-form-field appearance="outline"
+                ><mat-label>Importe {{ boxName(id) }}</mat-label
+                ><input
+                  matInput
+                  [attr.aria-label]="'Importe ' + boxName(id)"
+                  inputmode="decimal"
+                  [value]="amounts()[id] || ''"
+                  (input)="setAmount(id, $any($event.target).value)"
+                /><span matTextSuffix>€</span></mat-form-field
+              >
+            }
+            <div class="allocation-total">
+              <span>Entrada total</span><strong>{{ total() }}</strong>
+            </div>
+          </div>
+        } @else {
+          <mat-form-field appearance="outline" class="amount-field"
+            ><mat-label>Importe</mat-label
+            ><input
+              matInput
+              formControlName="amount"
+              aria-label="Importe"
+              inputmode="decimal"
+              placeholder="0,00"
+            /><span matTextSuffix>€</span>
+            @if (form.controls.amount.hasError("invalid")) {
+              <mat-error>{{
+                form.controls.amount.getError("invalid")
+              }}</mat-error>
+            }
+          </mat-form-field>
+        }
+        @if (grouped() && !split()) {
+          <p class="pending-note">
+            Se suma una sola vez al fondo. La distribución entre cajas quedará
+            pendiente.
+          </p>
+        }
+        @if (adjustment()) {
+          <p class="help">
+            Explica el motivo en el concepto. Los ajustes se muestran separados
+            de recaudaciones y gastos.
+          </p>
+        }
+        <mat-expansion-panel
+          class="additional-options"
+          [expanded]="!!data.initial?.notes || !!data.initial?.category"
+          ><mat-expansion-panel-header
+            ><mat-panel-title
+              >Opciones adicionales</mat-panel-title
+            ></mat-expansion-panel-header
+          ><mat-form-field appearance="outline"
+            ><mat-label>Categoría</mat-label
+            ><input
+              matInput
+              formControlName="category"
+              maxlength="100"
+              list="categories" /></mat-form-field
+          ><datalist id="categories">
+            @for (c of store.book()!.categories; track c) {
+              <option [value]="c"></option>
+            }</datalist
+          ><mat-form-field appearance="outline"
+            ><mat-label>Observaciones</mat-label
+            ><textarea
+              matInput
+              formControlName="notes"
+              rows="3"
+              maxlength="5000"
+            ></textarea></mat-form-field
+          ><mat-form-field appearance="outline"
+            ><mat-label>Posición</mat-label
+            ><mat-select formControlName="position"
+              ><mat-option value="">{{
+                data.initial && data.initial.date === form.controls.date.value
+                  ? "Mantener posición"
+                  : "Al final del día"
+              }}</mat-option>
+              @for (e of sameDay(); track e.id) {
+                <mat-option [value]="'before:' + e.id"
+                  >Antes de {{ e.concept }}</mat-option
+                ><mat-option [value]="'after:' + e.id"
+                  >Después de {{ e.concept }}</mat-option
+                >
+              }
+            </mat-select></mat-form-field
+          ></mat-expansion-panel
+        >
+      </div>
+      <footer class="panel-footer">
+        <button mat-button type="button" [disabled]="busy()" (click)="close()">
+          Cancelar
+        </button>
+        <div>
+          @if (!data.initial) {
+            <button
+              mat-stroked-button
+              type="button"
+              [disabled]="busy() || updaterLocked()"
+              (click)="save(true)"
+            >
+              Guardar y añadir otra
+            </button>
+          }
+          <button mat-flat-button [disabled]="busy() || updaterLocked()">
+            {{ busy() ? "Guardando…" : "Guardar movimiento" }}
+          </button>
+        </div>
+      </footer>
+    </form>`,
+})
+export class EntryComponent implements OnDestroy {
+  data = inject<EntryData>(MAT_DIALOG_DATA);
+  ref = inject(MatDialogRef<EntryComponent>);
+  dialogs = inject(MatDialog);
+  store = inject(BookService);
+  snack = inject(MatSnackBar);
+  updater = inject(UpdaterService);
+  labels = kindLabels;
+  money = money;
+  dirty = false;
+  busy = signal(false);
+  error = signal("");
+  boxError = signal(false);
+  boxes = signal(this.data.initial?.boxes.slice() ?? []);
+  split = signal(this.data.initial?.allocated ?? true);
+  amounts = signal<Record<string, string>>(
+    Object.fromEntries(
+      this.data.initial?.allocations.map((a) => [
+        a.box_id,
+        inputMoney(a.cents),
+      ]) ?? [],
+    ),
+  );
+  form = new FormGroup({
+    date: new FormControl(
+      this.data.initial?.date ?? this.data.date ?? today(),
+      { nonNullable: true },
+    ),
+    kind: new FormControl<Kind>(this.data.initial?.kind ?? this.data.kind, {
+      nonNullable: true,
+    }),
+    concept: new FormControl(this.data.initial?.concept ?? "", {
+      nonNullable: true,
+    }),
+    amount: new FormControl(
+      this.data.initial ? inputMoney(this.data.initial.cents) : "",
+      { nonNullable: true },
+    ),
+    category: new FormControl(this.data.initial?.category ?? "", {
+      nonNullable: true,
+    }),
+    notes: new FormControl(this.data.initial?.notes ?? "", {
+      nonNullable: true,
+    }),
+    position: new FormControl(
+      this.data.beforeId
+        ? "before:" + this.data.beforeId
+        : this.data.afterId
+          ? "after:" + this.data.afterId
+          : "",
+      { nonNullable: true },
+    ),
+  });
+  private sub = new Subscription();
+  constructor() {
+    this.sub.add(this.ref.backdropClick().subscribe(() => void this.close()));
+    this.sub.add(
+      this.ref.keydownEvents().subscribe((e) => {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          void this.close();
+        }
+      }),
+    );
+    this.sub.add(
+      this.form.controls.date.valueChanges.subscribe(() =>
+        this.form.controls.position.setValue(""),
+      ),
+    );
+  }
+  ngOnDestroy() {
+    this.sub.unsubscribe();
+  }
+  outgoing = () => sign(this.form.controls.kind.value) < 0;
+  collection = () => this.form.controls.kind.value === "collection";
+  adjustment = () => this.form.controls.kind.value.startsWith("adjustment");
+  grouped = () => this.collection() && this.boxes().length > 1;
+  updaterLocked = () => this.store.saving() || this.updater.locked();
+  kinds = (): Kind[] =>
+    this.adjustment()
+      ? ["adjustment_positive", "adjustment_negative"]
+      : this.outgoing()
+        ? ["expense", "other_outgoing"]
+        : ["collection", "other_income"];
+  availableBoxes = () =>
+    this.store
+      .book()!
+      .boxes.filter((b) => b.active || this.data.initial?.boxes.includes(b.id));
+  boxName = (id: string) =>
+    this.store.book()!.boxes.find((b) => b.id === id)?.name ?? id;
+  suggested = () =>
+    this.collection()
+      ? this.boxes()
+          .map((id) => this.boxName(id))
+          .join(" + ")
+      : "";
+  sameDay = () =>
+    this.store
+      .book()!
+      .entries.filter(
+        (e) =>
+          e.date === this.form.controls.date.value &&
+          !e.voided &&
+          e.id !== this.data.initial?.id,
+      );
+  toggleBox(id: string) {
+    this.boxes.update((ids) =>
+      ids.includes(id) ? ids.filter((i) => i !== id) : [...ids, id],
+    );
+    this.dirty = true;
+    this.boxError.set(false);
+  }
+  setAmount(id: string, value: string) {
+    this.amounts.update((a) => ({ ...a, [id]: value }));
+    this.dirty = true;
+  }
+  sum() {
+    return this.boxes()
+      .reduce((t, id) => t + BigInt(parseMoney(this.amounts()[id] ?? "")), 0n)
+      .toString();
+  }
+  total() {
+    try {
+      return money(this.sum());
+    } catch {
+      return "—";
+    }
+  }
+  async confirm(title: string, message: string, action = "Continuar") {
+    return firstValueFrom(
+      this.dialogs
+        .open(ConfirmComponent, {
+          data: { title, message, action },
+          width: "440px",
+        })
+        .afterClosed(),
+    );
+  }
+  async close() {
+    if (this.busy()) return;
+    if (
+      (this.dirty || this.form.dirty) &&
+      !(await this.confirm(
+        "¿Descartar los cambios?",
+        "El movimiento todavía no se ha guardado.",
+        "Descartar",
+      ))
+    )
+      return;
+    this.ref.close();
+  }
+  async save(again: boolean) {
+    if (this.busy() || this.updaterLocked()) return;
+    this.error.set("");
+    this.boxError.set(false);
+    const v = this.form.getRawValue();
+    try {
+      if (this.collection() && !this.boxes().length) {
+        this.boxError.set(true);
+        throw Error("Selecciona la caja o las cajas de procedencia.");
+      }
+      let cents: string;
+      try {
+        cents =
+          this.grouped() && this.split() ? this.sum() : parseMoney(v.amount);
+      } catch (e) {
+        this.form.controls.amount.setErrors({ invalid: errorText(e) });
+        throw e;
+      }
+      const concept = v.concept.trim() || this.suggested();
+      if (!concept)
+        throw Error("Escribe un concepto que identifique el movimiento.");
+      const allocations = this.collection()
+        ? this.grouped()
+          ? this.split()
+            ? this.boxes().map((id) => ({
+                box_id: id,
+                cents: parseMoney(this.amounts()[id] ?? ""),
+              }))
+            : []
+          : this.boxes().map((id) => ({ box_id: id, cents }))
+        : [];
+      const old = this.data.initial;
+      const entry: Entry = {
+        id: old?.id ?? "",
+        date: v.date,
+        position: old?.position ?? 0,
+        kind: v.kind,
+        concept,
+        cents,
+        category: v.category,
+        notes: v.notes,
+        boxes: this.collection() ? this.boxes() : [],
+        allocations,
+        allocated: this.collection() && (!this.grouped() || this.split()),
+        voided: old?.voided ?? false,
+        version: old?.version ?? 0,
+        created_at: old?.created_at ?? "",
+        updated_at: "",
+      };
+      const effect =
+        BigInt(cents) * BigInt(sign(v.kind)) -
+        (old ? BigInt(old.cents) * BigInt(sign(old.kind)) : 0n);
+      // Negative balances remain permitted; the warning does not block recording.
+      const negative =
+        effect < 0n &&
+        BigInt(this.store.book()!.totals.closing_cents) + effect < 0n;
+      this.busy.set(true);
+      const previousIds = new Set(this.store.book()!.entries.map((e) => e.id));
+      const [where, id] = v.position.split(":");
+      const book = await this.store.mutate({
+        type: "save_entry",
+        entry,
+        before_id: where === "before" ? id : null,
+        after_id: where === "after" ? id : null,
+      });
+      const saved = old
+        ? book.entries.find((e) => e.id === old.id)
+        : book.entries.find((e) => !previousIds.has(e.id));
+      if (saved) this.store.highlight(saved.id);
+      const visible = !!saved;
+      const note = this.snack.open(
+        visible
+          ? negative
+            ? "Movimiento guardado. El fondo queda en negativo."
+            : "Movimiento guardado."
+          : "Guardado fuera de la consulta actual.",
+        visible ? "" : "Ver movimiento",
+        { duration: visible ? 4000 : 10000 },
+      );
+      if (!visible)
+        note.onAction().subscribe(() => {
+          void this.store.load({
+            ...this.store.query(),
+            from: v.date,
+            to: v.date,
+            text: "",
+            boxes: [],
+            kind: "",
+            category: "",
+            min_cents: "",
+            max_cents: "",
+          });
+        });
+      this.dirty = false;
+      this.form.markAsPristine();
+      if (again) {
+        this.form.patchValue({
+          amount: "",
+          concept: "",
+          category: "",
+          notes: "",
+          position: "",
+        });
+        this.amounts.set({});
+        this.form.markAsPristine();
+        setTimeout(
+          () =>
+            document
+              .querySelector<HTMLInputElement>(
+                '.entry-form input[inputmode="decimal"]',
+              )
+              ?.focus(),
+          0,
+        );
+      } else this.ref.close();
+    } catch (e) {
+      this.error.set(errorText(e));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+}

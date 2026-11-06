@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, renderHook, waitFor, cleanup } from "@testing-library/react";
+import "@angular/compiler";
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   call: vi.fn(),
@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("./api", () => ({ desktop: true, call: mocks.call }));
 vi.mock("@tauri-apps/plugin-updater", () => ({ check: mocks.check }));
 vi.mock("@tauri-apps/api/app", () => ({ getVersion: async () => "1.0.1" }));
-import { useUpdater } from "./useUpdater";
+import { UpdaterService } from "./updater.service";
 const available = () => ({
   version: "1.0.2",
   body: "Mejoras de Nexora",
@@ -30,15 +30,15 @@ beforeEach(() => {
   );
   mocks.check.mockResolvedValue(available());
 });
-afterEach(cleanup);
+
 describe("proceso de actualización", () => {
   it("comprueba sin bloquear el libro y muestra la versión actual", async () => {
-    const { result } = renderHook(() => useUpdater(false));
-    await act(() => result.current.check());
-    expect(result.current.status.phase).toBe("available");
-    expect(result.current.status.version).toBe("1.0.2");
-    await waitFor(() => expect(result.current.currentVersion).toBe("1.0.1"));
-    expect(result.current.locked).toBe(false);
+    const service = new UpdaterService();
+    await service.check();
+    expect(service.status().phase).toBe("available");
+    expect(service.status().version).toBe("1.0.2");
+    await vi.waitFor(() => expect(service.currentVersion()).toBe("1.0.1"));
+    expect(service.locked()).toBe(false);
     expect(mocks.check).toHaveBeenCalledWith({ timeout: 10000 });
   });
   it("muestra el progreso y copia el libro antes de instalar", async () => {
@@ -46,15 +46,15 @@ describe("proceso de actualización", () => {
       listener({ event: "Started", data: { contentLength: 100 } });
       listener({ event: "Progress", data: { chunkLength: 100 } });
     });
-    const { result } = renderHook(() => useUpdater(false));
-    await act(() => result.current.check());
-    await act(() => result.current.download());
-    expect(result.current.status.phase).toBe("downloaded");
-    expect(result.current.status.received).toBe(100);
+    const service = new UpdaterService();
+    await service.check();
+    await service.download();
+    expect(service.status().phase).toBe("downloaded");
+    expect(service.status().received).toBe(100);
     expect(mocks.install).not.toHaveBeenCalled();
-    await act(() => result.current.install());
-    expect(result.current.status.phase).toBe("installing");
-    expect(result.current.locked).toBe(true);
+    await service.install();
+    expect(service.status().phase).toBe("installing");
+    expect(service.locked()).toBe(true);
     expect(mocks.call.mock.calls.some((c) => c[0] === "prepare_update")).toBe(
       true,
     );
@@ -64,11 +64,11 @@ describe("proceso de actualización", () => {
     mocks.download.mockRejectedValue(
       new Error("signature verification failed"),
     );
-    const { result } = renderHook(() => useUpdater(false));
-    await act(() => result.current.check());
-    await act(() => result.current.download());
-    expect(result.current.status.phase).toBe("error");
-    expect(result.current.status.error).toContain("firma");
+    const service = new UpdaterService();
+    await service.check();
+    await service.download();
+    expect(service.status().phase).toBe("error");
+    expect(service.status().error).toContain("firma");
     expect(mocks.install).not.toHaveBeenCalled();
     expect(mocks.call.mock.calls.some((c) => c[0] === "prepare_update")).toBe(
       false,
@@ -79,12 +79,12 @@ describe("proceso de actualización", () => {
       if (command === "prepare_update") throw new Error("Disco lleno");
       return command === "update_configured" ? true : null;
     });
-    const { result } = renderHook(() => useUpdater(false));
-    await act(() => result.current.check());
-    await act(() => result.current.download());
-    await act(() => result.current.install());
-    expect(result.current.status.phase).toBe("error");
-    expect(result.current.locked).toBe(false);
+    const service = new UpdaterService();
+    await service.check();
+    await service.download();
+    await service.install();
+    expect(service.status().phase).toBe("error");
+    expect(service.locked()).toBe(false);
     expect(mocks.install).not.toHaveBeenCalled();
     expect(mocks.call).toHaveBeenCalledWith("finish_update");
   });
@@ -92,10 +92,10 @@ describe("proceso de actualización", () => {
     mocks.check
       .mockRejectedValueOnce(new Error("network error"))
       .mockResolvedValueOnce(null);
-    const { result } = renderHook(() => useUpdater(false));
-    await act(() => result.current.check());
-    expect(result.current.status.error).toContain("Internet");
-    await act(() => result.current.check());
-    expect(result.current.status.phase).toBe("current");
+    const service = new UpdaterService();
+    await service.check();
+    expect(service.status().error).toContain("Internet");
+    await service.check();
+    expect(service.status().phase).toBe("current");
   });
 });

@@ -1,0 +1,133 @@
+import {
+  Component,
+  ChangeDetectionStrategy,
+  inject,
+  signal,
+} from "@angular/core";
+import { MAT_DIALOG_DATA } from "@angular/material/dialog";
+import { UI, ErrorMessage } from "./ui";
+import { api } from "./api";
+import { BookService, errorText } from "./book.service";
+import { kindLabels } from "./domain";
+import { money } from "./money";
+import type { Audit, Kind } from "./types";
+@Component({
+  standalone: true,
+  imports: [...UI, ErrorMessage],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `<h2 mat-dialog-title>
+      {{ data.id ? "Historial del movimiento" : "Historial del libro" }}
+    </h2>
+    <mat-dialog-content
+      ><p class="muted">
+        Los cambios se conservan aunque corrijas fechas anteriores.
+      </p>
+      <nx-error [message]="error()" />
+      @if (loading()) {
+        <mat-progress-bar mode="indeterminate" />
+      }
+      @for (item of items(); track item.id) {
+        <article class="history-item">
+          <div>
+            <strong>{{ actionLabel(item.action) }}</strong
+            ><time>{{ date(item.occurred_at) }}</time>
+          </div>
+          @for (change of changes(item); track change.key) {
+            <dl class="history-change">
+              <dt>{{ change.label }}</dt>
+              <dd>
+                <del>{{ change.before }}</del
+                ><span>→</span><strong>{{ change.after }}</strong>
+              </dd>
+            </dl>
+          } @empty {
+            <p class="help">Operación registrada en el libro.</p>
+          }
+        </article>
+      } @empty {
+        @if (!loading()) {
+          <p>No hay cambios que mostrar.</p>
+        }
+      }</mat-dialog-content
+    ><mat-dialog-actions align="end"
+      ><button mat-button mat-dialog-close>Cerrar</button></mat-dialog-actions
+    >`,
+})
+export class HistoryComponent {
+  data = inject<{ id: string | null }>(MAT_DIALOG_DATA);
+  store = inject(BookService);
+  items = signal<Audit[]>([]);
+  error = signal("");
+  loading = signal(true);
+  labels: Record<string, string> = {
+    date: "Fecha",
+    position: "Orden",
+    kind: "Clase",
+    concept: "Concepto",
+    cents: "Importe",
+    category: "Categoría",
+    notes: "Observaciones",
+    boxes: "Cajas",
+    allocations: "Desglose",
+    voided: "Anulado",
+    business: "Negocio",
+    opening_date: "Fecha de apertura",
+    opening_cents: "Efectivo inicial",
+    backup_dir: "Carpeta de copias",
+    retention: "Copias conservadas",
+    check_updates: "Buscar actualizaciones",
+    name: "Nombre de caja",
+    active: "Activa",
+  };
+  constructor() {
+    api
+      .history(this.data.id)
+      .then((v) => this.items.set(v))
+      .catch((e) => this.error.set(errorText(e)))
+      .finally(() => this.loading.set(false));
+  }
+  date = (v: string) => new Date(v).toLocaleString("es-ES");
+  actionLabel = (v: string) =>
+    ({
+      save_entry: "Movimiento guardado",
+      void_entry: "Anulación o recuperación",
+      move_entry: "Orden modificado",
+      save_settings: "Ajustes modificados",
+      initialize: "Apertura del libro",
+      save_box: "Caja modificada",
+    })[v] ?? v;
+  display(key: string, value: unknown): string {
+    if (value === null || value === undefined || value === "") return "—";
+    if (typeof value === "boolean") return value ? "Sí" : "No";
+    if (key === "cents" || key === "opening_cents") return money(String(value));
+    if (key === "kind") return kindLabels[value as Kind] ?? String(value);
+    if (key === "boxes" && Array.isArray(value))
+      return value
+        .map(
+          (id) => this.store.book()?.boxes.find((b) => b.id === id)?.name ?? id,
+        )
+        .join(" + ");
+    if (key === "allocations" && Array.isArray(value))
+      return (
+        value
+          .map(
+            (a) =>
+              `${this.store.book()?.boxes.find((b) => b.id === a.box_id)?.name ?? a.box_id}: ${money(a.cents)}`,
+          )
+          .join(" · ") || "Sin desglose"
+      );
+    return String(value);
+  }
+  changes(item: Audit) {
+    const before = JSON.parse(item.before_json ?? "{}") ?? {};
+    const after = JSON.parse(item.after_json ?? "{}") ?? {};
+    return Object.keys(this.labels)
+      .filter((k) => JSON.stringify(before[k]) !== JSON.stringify(after[k]))
+      .map((key) => ({
+        key,
+        label: this.labels[key],
+        before: this.display(key, before[key]),
+        after: this.display(key, after[key]),
+      }));
+  }
+}

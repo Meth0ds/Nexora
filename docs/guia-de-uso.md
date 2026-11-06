@@ -6,7 +6,7 @@ Abre Nexora, escribe el nombre del negocio, confirma las cajas e indica el efect
 
 ## Introducir dinero
 
-Pulsa **Entrada**, elige las cajas y escribe el importe. Para varias cajas puedes indicar el importe de cada una o usar **Solo importe conjunto**. Si no conoces el desglose, Nexora suma el total al fondo, pero no inventa una recaudación individual. Puedes completar el desglose después.
+Pulsa **Entrada**, elige las cajas y escribe el importe. Para varias cajas puedes indicar el importe de cada una o usar **Sin desglose**. Si no conoces el desglose, Nexora suma el total al fondo, pero no inventa una recaudación individual. Puedes completar el desglose después.
 
 Usa **Otra entrada** para aportaciones o devoluciones ajenas a las cajas. **Guardar y añadir otra** mantiene la fecha y las cajas. Escribe las cantidades como `1.250,50`, sin importes negativos.
 
@@ -16,27 +16,27 @@ Pulsa **Salida**, escribe concepto e importe y guarda. Usa **Gasto** para compra
 
 ## Revisar y corregir
 
-Pulsa un día para desplegar sus movimientos o activa **Libro detallado**. Pulsa el concepto para editar. El menú de tres puntos permite insertar antes o después, reordenar, consultar el historial y anular. También puedes arrastrar filas dentro de un mismo día cuando no haya filtros activos.
+El mes actual se abre con sus movimientos visibles. Pulsa un día para contraerlo o cambia entre **Movimientos** y **Resumen diario**. Pulsa el concepto para editar. El menú de tres puntos permite insertar antes o después, reordenar, consultar el historial y anular. También puedes arrastrar filas dentro de un mismo día cuando no haya filtros activos.
 
 Las correcciones antiguas recalculan automáticamente los saldos siguientes. No hay bloqueos de jornadas. Anular conserva el registro y ofrece **Deshacer**; también puedes activar **Mostrar anulados** y recuperar desde su menú.
 
-**Ajustar el fondo** permite registrar diferencias justificadas, separadas de entradas y salidas ordinarias. Explica el motivo en el concepto.
+En el menú de más acciones del libro, **Ajustar el fondo** permite registrar diferencias justificadas, separadas de entradas y salidas ordinarias. Explica el motivo en el concepto.
 
 ## Consultar
 
-Usa las flechas de mes, el selector de mes o **Filtros**. Puedes seleccionar un intervalo, una clase, categorías, importes y cajas de procedencia. **Limpiar filtros** ayuda a recuperar la vista completa.
+Usa el selector **Periodo**, la búsqueda o **Filtros**. Puedes seleccionar un intervalo, una clase, categorías, importes y cajas de procedencia. **Limpiar filtros** ayuda a recuperar la vista completa.
 
-Las tarjetas superiores corresponden al fondo real en el periodo. La banda de consulta muestra únicamente los importes filtrados. Una consulta por caja representa recaudación atribuida, no dinero que permanezca físicamente en esa caja.
+Los importes del resumen superior corresponden al fondo real en el periodo. La banda de consulta muestra únicamente los importes filtrados. Una consulta por caja representa recaudación atribuida, no dinero que permanezca físicamente en esa caja.
 
 ## Imprimir y exportar
 
-Selecciona días o movimientos y pulsa **Imprimir / Exportar**. La selección se conserva si cambias de mes y su cantidad permanece visible. Revisa si el contenido es **Consulta completa** o **Movimientos seleccionados**.
+Selecciona días o movimientos y pulsa **Informes**. La selección se conserva si cambias de mes y su cantidad permanece visible. Revisa si el contenido es **Consulta completa** o **Movimientos seleccionados**.
 
 Elige tipo de informe, papel, orientación y estilo. La vista previa es el PDF que se guardará o imprimirá. Los informes parciales omiten el saldo acumulado y explican el alcance. Excel incluye una hoja del informe y otra con registros y cantidades exactas en céntimos. CSV usa punto y coma y codificación UTF-8.
 
 ## Copias y restauración
 
-En **Ajustes → Copias y recuperación** puedes crear una copia manual, cambiar la carpeta y comprobar la última copia. Nexora crea una copia automática antes del primer cambio de cada día. Si falla, el cambio no se guarda: corrige la carpeta desde Ajustes y vuelve a intentarlo.
+En **Ajustes → Copias de seguridad** puedes crear una copia manual, cambiar la carpeta y comprobar la última copia. Nexora crea una copia automática antes del primer cambio de cada día. Si falla, el cambio no se guarda: corrige la carpeta desde Ajustes y vuelve a intentarlo.
 
 Para restaurar, elige una copia y revisa negocio, fecha y movimientos. La confirmación sustituye el contenido actual; antes se guarda una copia de recuperación en la carpeta de datos del programa. Una copia corrupta o incompatible se rechaza.
 

@@ -22,3 +22,6 @@ src-tauri/tauri.release.conf.json
 Entrega/
 *.key
 *.key.pub
+
+.angular/
+out-tsc/

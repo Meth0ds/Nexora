@@ -12,7 +12,7 @@ Consulta [la guía de uso](docs/guia-de-uso.md), [la arquitectura](docs/architec
 
 ## Desarrollo
 
-Requisitos: Node.js 22.12 o posterior, Rust estable MSVC x64, Visual Studio Build Tools con C++ y Windows SDK. En este equipo ya están instalados. El repositorio incluye un lanzador que puede usar el npm portátil de `.tools` si no hay npm global.
+Requisitos: Node.js 22.22.3 o 24.15 o posterior compatible con Angular 22, Rust estable MSVC x64, Visual Studio Build Tools con C++ y Windows SDK. En este equipo ya están instalados. El repositorio incluye un lanzador que puede usar el npm portátil de `.tools` si no hay npm global.
 
 ```powershell
 node scripts/npm.mjs ci
@@ -52,3 +52,7 @@ Las pruebas de interfaz usan el mismo motor Rust mediante un puente HTTP que sol
 El identificador estable es `com.nexora.cashbook`. La base está en la carpeta de datos de esa aplicación dentro del perfil de Windows, separada del ejecutable. Los importes se guardan como enteros en céntimos y se transmiten como cadenas. Las copias son bases SQLite completas y verificadas; una exportación PDF, Excel o CSV no es una copia restaurable.
 
 La instalación local funciona sin un servidor de actualizaciones. Para distribuir futuras versiones hay que configurar el repositorio y las claves descritas en la guía de publicación. No se han incluido credenciales ni una URL ficticia.
+
+## Interfaz 1.1
+
+Angular 22, Angular Material 3 y CDK. Componentes standalone, formularios reactivos y servicios con signals. El mes actual se abre con todos sus movimientos; las entradas y salidas se registran en un panel lateral, con diálogo adaptable en ventanas estrechas. La densidad compacta se guarda como preferencia visual. Informes y su motor PDF se cargan bajo demanda.

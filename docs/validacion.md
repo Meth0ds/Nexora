@@ -36,3 +36,15 @@ El propietario confirmó el 6 de noviembre de 2026: «Sí, ambos problemas resue
 Se interrumpió un proceso de prueba tras escribir la cabecera y los miembros de una recaudación, antes del desglose y del COMMIT, sin ejecutar destructores. Al reabrir, no quedaron movimientos ni miembros parciales; el saldo y el historial previos se conservaron y un nuevo guardado funcionó correctamente. También se comprobó que el fallo de la copia automática impide guardar el movimiento y permite reintentarlo tras recuperar el destino.
 
 No se ha llenado físicamente el disco ni se ha interrumpido la alimentación del ordenador. La interrupción comprobada es la de un proceso separado que usa exclusivamente datos temporales.
+
+## Nexora 1.1.0 · Angular Material 3 (7 de noviembre de 2026)
+
+- 22 pruebas unitarias: importes, servicio del libro, lecturas obsoletas, escrituras duplicadas y estados del actualizador.
+- 17 pruebas de integración del núcleo Rust; el ayudante de subproceso conserva su marca ignored y es ejecutado por la prueba de interrupción.
+- 5 escenarios Playwright completos: registro inmediato, desglose pendiente y completado, corrección de fecha, anulación y deshacer, arrastre persistente, filtros, errores con conservación del formulario, selección entre periodos y dos días no consecutivos, PDF/CSV/XLSX, copia y restauración, teclado, densidad persistente y ventanas equivalentes a 100/125/150 %.
+- Prueba independiente de los archivos de producción con CSP, hashes de scripts y nonce de estilos. Material y las pantallas diferidas funcionan sin infracciones CSP. Angular recibe el nonce generado por Tauri mediante CSP_NONCE.
+- Compilación Angular de producción: aproximadamente 806 kB iniciales; PDF y Excel se cargan en fragmentos diferidos.
+- Instalador firmado para el actualizador, x64, con WebView2 y PDFium incluidos. Instalación silenciosa sobre 1.0.1: salida 0 y registro de Windows actualizado a 1.1.0.
+- Arranque observado de la aplicación instalada: ventana en 521 ms y apertura de SQLite en 7 ms. Son medidas de este equipo, no una garantía de tiempo en todos los equipos.
+- Se conservó una copia consistente antes de instalar. Comparación de todas las tablas del libro y el historial antes y después de la revisión nativa: contenido idéntico, integrity_check correcto. El libro local estaba sin inicializar y se revisó su asistente sin introducir datos ficticios en él; los flujos contables completos se ejecutaron en el libro temporal de Rust.
+- GitHub Actions continúa desactivado. La impresión física en papel no se ha repetido en esta versión; la generación PDF, alcance y motor de impresión existente se conservan.

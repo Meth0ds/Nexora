@@ -1,9 +1,11 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import type { Action, Audit, BackupInfo, Book, Query } from "./types";
+import { environment } from "./environment";
 export const desktop = isTauri();
-const bridge = import.meta.env.DEV
-  ? (import.meta.env.VITE_DEV_BRIDGE as string | undefined)
-  : undefined;
+const bridge =
+  environment.development && !new URLSearchParams(location.search).has("demo")
+    ? "/bridge"
+    : undefined;
 export const previewOnly = !desktop && !bridge;
 export async function call<T>(
   command: string,

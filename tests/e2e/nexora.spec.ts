@@ -26,7 +26,7 @@ test("configuración, recaudación agrupada, gasto, informe y recuperación", as
   await form.getByLabel("Importe Caja 1").fill("175,00");
   await form.getByLabel("Importe Caja 2").fill("125,00");
   await form.getByRole("button", { name: "Guardar movimiento" }).click();
-  await expect(page.locator(".summary-card.dark strong")).toHaveText(
+  await expect(page.locator('[data-testid="closing-balance"]')).toHaveText(
     "750,00 €",
   );
   await expect(page.locator(".movement-row")).toHaveCount(1);
@@ -40,13 +40,9 @@ test("configuración, recaudación agrupada, gasto, informe y recuperación", as
     .fill("Material de limpieza");
   await out.getByLabel("Importe", { exact: true }).fill("24,00");
   await out.getByRole("button", { name: "Guardar movimiento" }).click();
-  await expect(page.locator(".summary-card.dark strong")).toHaveText(
-    "726,00 €",
-  );
+  await expect(page.getByTestId("closing-balance")).toHaveText("726,00 €");
   await expect(page.locator(".movement-row")).toHaveCount(2);
-  await page
-    .getByRole("button", { name: "Libro detallado", exact: true })
-    .click();
+  await page.getByRole("button", { name: "Movimientos", exact: true }).click();
   await expect(
     page.getByRole("button", { name: /^Material de limpieza/ }),
   ).toBeVisible();
@@ -56,12 +52,9 @@ test("configuración, recaudación agrupada, gasto, informe y recuperación", as
     .getByText("Caja 1", { exact: true })
     .click();
   await expect(page.locator(".query-summary")).toContainText("175,00 €");
-  await expect(page.locator(".summary-card.dark strong")).toHaveText(
-    "726,00 €",
-  );
+  await expect(page.getByTestId("closing-balance")).toHaveText("726,00 €");
   await page
-    .locator(".query-summary")
-    .getByRole("button", { name: "Limpiar filtros" })
+    .getByRole("button", { name: "Limpiar filtros", exact: true })
     .click();
   await page.getByLabel("Seleccionar Caja 1 + Caja 2", { exact: true }).check();
   await page
@@ -77,12 +70,20 @@ test("configuración, recaudación agrupada, gasto, informe y recuperación", as
   await page.getByRole("button", { name: "Guardar PDF", exact: true }).click();
   const download = await downloadPromise;
   await download.saveAs(testInfo.outputPath("informe.pdf"));
+  await page
+    .getByRole("button", { name: "Exportar datos", exact: true })
+    .click();
   const csvPromise = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Exportar CSV", exact: true }).click();
+  await page
+    .getByRole("menuitem", { name: "Exportar CSV", exact: true })
+    .click();
   await (await csvPromise).saveAs(testInfo.outputPath("informe.csv"));
+  await page
+    .getByRole("button", { name: "Exportar datos", exact: true })
+    .click();
   const excelPromise = page.waitForEvent("download");
   await page
-    .getByRole("button", { name: "Exportar Excel", exact: true })
+    .getByRole("menuitem", { name: "Exportar Excel", exact: true })
     .click();
   const excelPath = testInfo.outputPath("informe.xlsx");
   await (await excelPromise).saveAs(excelPath);
@@ -103,46 +104,255 @@ test("configuración, recaudación agrupada, gasto, informe y recuperación", as
     .getByRole("button", { name: "Acciones Material de limpieza" })
     .click();
   await page
+    .getByRole("menuitem", { name: "Anular movimiento", exact: true })
+    .click();
+  await page
+    .getByRole("dialog")
     .getByRole("button", { name: "Anular movimiento", exact: true })
     .click();
-  await expect(page.locator(".summary-card.dark strong")).toHaveText(
-    "750,00 €",
-  );
+  await expect(page.getByTestId("closing-balance")).toHaveText("750,00 €");
   await page.getByRole("button", { name: "Deshacer", exact: true }).click();
-  await expect(page.locator(".summary-card.dark strong")).toHaveText(
-    "726,00 €",
-  );
+  await expect(page.getByTestId("closing-balance")).toHaveText("726,00 €");
   await page.reload();
-  await expect(page.locator(".summary-card.dark strong")).toHaveText(
-    "726,00 €",
-  );
+  await expect(page.getByTestId("closing-balance")).toHaveText("726,00 €");
   expect(errors).toEqual([]);
-  await page
-    .getByRole("button", { name: "Libro detallado", exact: true })
-    .click();
+  await page.getByRole("button", { name: "Movimientos", exact: true }).click();
   const first = page
     .locator(".movement-row")
     .filter({ has: page.getByRole("button", { name: /^Caja 1 \+ Caja 2/ }) });
-  const second = page
-    .locator(".movement-row")
-    .filter({
-      has: page.getByRole("button", { name: /^Material de limpieza/ }),
-    });
-  await second
-    .locator(".drag-handle")
-    .dragTo(first, { targetPosition: { x: 100, y: 5 } });
+  const second = page.locator(".movement-row").filter({
+    has: page.getByRole("button", { name: /^Material de limpieza/ }),
+  });
+  const source = await second.locator(".drag-handle").boundingBox();
+  const target = await first.boundingBox();
+  await page.mouse.move(source!.x + 8, source!.y + 8);
+  await page.mouse.down();
+  await page.mouse.move(source!.x + 8, source!.y - 10, { steps: 4 });
+  await page.mouse.move(source!.x + 8, target!.y + 4, { steps: 15 });
+  await page.waitForTimeout(300);
+  await page.mouse.up();
   await expect(page.locator(".movement-row").first()).toContainText(
     "Material de limpieza",
   );
   await expect(page.locator(".movement-row").first()).toContainText("426,00 €");
-  await expect(page.locator(".summary-card.dark strong")).toHaveText(
-    "726,00 €",
-  );
+  await expect(page.getByTestId("closing-balance")).toHaveText("726,00 €");
   await page.reload();
-  await page
-    .getByRole("button", { name: "Libro detallado", exact: true })
-    .click();
+  await page.getByRole("button", { name: "Movimientos", exact: true }).click();
   await expect(page.locator(".movement-row").first()).toContainText(
     "Material de limpieza",
   );
+});
+
+test("edición, desglose pendiente, errores, teclado y selección entre periodos", async ({
+  page,
+  request,
+}, testInfo) => {
+  await page.goto("/");
+  await expect(
+    page.getByRole("heading", { name: "Libro de caja", exact: true }),
+  ).toBeVisible();
+  const originalBalance = await page.getByTestId("closing-balance").innerText();
+  await page.getByRole("button", { name: "Entrada", exact: true }).click();
+  let editor = page.getByRole("dialog", { name: "Nueva entrada" });
+  await editor.getByRole("checkbox", { name: "Caja 1", exact: true }).check();
+  await editor.getByRole("checkbox", { name: "Caja 2", exact: true }).check();
+  await editor
+    .getByRole("radio", { name: "Sin desglose", exact: true })
+    .click();
+  await editor
+    .getByLabel("Concepto", { exact: true })
+    .fill("Recaudación pendiente de prueba");
+  await editor.getByLabel("Importe", { exact: true }).fill("300,00");
+  await editor.getByRole("button", { name: "Guardar movimiento" }).click();
+  const pending = page.locator(".movement-row").filter({
+    has: page.getByRole("button", {
+      name: "Recaudación pendiente de prueba",
+      exact: true,
+    }),
+  });
+  await expect(pending).toContainText("Sin desglose");
+  const groupedBalance = await page.getByTestId("closing-balance").innerText();
+  await pending
+    .getByRole("button", {
+      name: "Recaudación pendiente de prueba",
+      exact: true,
+    })
+    .click();
+  editor = page.getByRole("dialog", { name: "Editar movimiento" });
+  await editor.getByRole("radio", { name: "Por caja", exact: true }).click();
+  await editor.getByLabel("Importe Caja 1").fill("175");
+  await editor.getByLabel("Importe Caja 2").fill("125");
+  await editor.getByRole("button", { name: "Guardar movimiento" }).click();
+  await expect(pending).not.toContainText("Sin desglose");
+  await expect(page.getByTestId("closing-balance")).toHaveText(groupedBalance);
+  // A rejected write must leave the form and all input intact.
+  await page.getByRole("button", { name: "Salida", exact: true }).click();
+  editor = page.getByRole("dialog", { name: "Nueva salida" });
+  await editor
+    .getByLabel("Concepto", { exact: true })
+    .fill("Salida conservada tras fallo");
+  await editor.getByLabel("Importe", { exact: true }).fill("12,345");
+  await editor.getByRole("button", { name: "Guardar movimiento" }).click();
+  await expect(editor.getByRole("alert")).toContainText("dos decimales");
+  await expect(editor.getByLabel("Concepto", { exact: true })).toHaveValue(
+    "Salida conservada tras fallo",
+  );
+  await editor.getByLabel("Importe", { exact: true }).fill("12,34");
+  await page.route(
+    "**/bridge/mutate_and_get_book",
+    (route) =>
+      route.fulfill({ status: 400, json: { error: "Disco lleno de prueba" } }),
+    { times: 1 },
+  );
+  await editor.getByRole("button", { name: "Guardar movimiento" }).click();
+  await expect(editor.getByRole("alert")).toContainText("Disco lleno");
+  await expect(editor.getByLabel("Importe", { exact: true })).toHaveValue(
+    "12,34",
+  );
+  await expect(page.getByTestId("closing-balance")).toHaveText(groupedBalance);
+  await editor.getByRole("button", { name: "Guardar y añadir otra" }).click();
+  await expect(editor.getByLabel("Importe", { exact: true })).toHaveValue("");
+  await expect(editor.getByLabel("Concepto", { exact: true })).toHaveValue("");
+  await editor.getByRole("button", { name: "Cancelar", exact: true }).click();
+  await expect(editor).not.toBeVisible();
+  // Date corrections retain selection across queries and do not duplicate records.
+  await pending
+    .getByRole("button", {
+      name: "Recaudación pendiente de prueba",
+      exact: true,
+    })
+    .click();
+  editor = page.getByRole("dialog", { name: "Editar movimiento" });
+  await editor
+    .getByLabel("Fecha", { exact: true })
+    .fill(today().slice(0, 7) + "-01");
+  await editor.getByRole("button", { name: "Guardar movimiento" }).click();
+  await expect(pending).toHaveCount(1);
+  await pending.getByRole("checkbox").check();
+  await page.getByRole("combobox", { name: "Periodo", exact: true }).click();
+  await page.getByRole("option", { name: "Mes anterior", exact: true }).click();
+  await expect(page.locator(".selection-info")).toContainText(
+    "1 seleccionados",
+  );
+  await page.getByRole("combobox", { name: "Periodo", exact: true }).click();
+  await page.getByRole("option", { name: "Este mes", exact: true }).click();
+  await expect(pending.getByRole("checkbox")).toBeChecked();
+  await page.getByLabel("Quitar selección").click();
+  // Whole-day selection must include exactly the two non-consecutive dates.
+  const groups = page.locator(".day-group");
+  await groups.nth(0).getByRole("checkbox").first().check();
+  await groups.nth(1).getByRole("checkbox").first().check();
+  const snapshotRequest = page.waitForRequest((r) =>
+    r.url().endsWith("/report_snapshot"),
+  );
+  await page
+    .getByRole("button", { name: "Informe de selección", exact: true })
+    .click();
+  const snapshotBody = (await snapshotRequest).postDataJSON();
+  expect(snapshotBody.ids).toHaveLength(4);
+  await expect(page.getByTitle("Vista previa del informe PDF")).toBeVisible();
+  await expect(page.locator(".report-summary")).toContainText(
+    "4 registros seleccionados",
+  );
+  await page.getByRole("button", { name: "Cerrar ventana" }).click();
+  await page.getByLabel("Quitar selección").click();
+  await page.getByRole("button", { name: "Filtros", exact: true }).click();
+  await page
+    .locator(".filter-boxes")
+    .getByRole("checkbox", { name: "Caja 1", exact: true })
+    .check();
+  await expect(page.locator(".drag-handle").first()).toBeDisabled();
+  await page
+    .getByRole("button", { name: "Limpiar filtros", exact: true })
+    .click();
+  await page.screenshot({
+    path: testInfo.outputPath("libro-angular.png"),
+    fullPage: true,
+  });
+  // Verify the native backup/restore path through the same UI.
+  await page.getByRole("button", { name: "Ajustes", exact: true }).click();
+  const settings = page.getByRole("dialog").filter({
+    has: page.getByRole("heading", { name: "Ajustes", exact: true }),
+  });
+  await settings
+    .getByRole("button", { name: "Copias de seguridad", exact: true })
+    .click();
+  await settings
+    .getByRole("button", { name: "Crear copia ahora", exact: true })
+    .click();
+  await expect(settings.getByRole("status")).toContainText(
+    "creada y comprobada",
+  );
+  await settings
+    .getByRole("button", { name: "Comprobar copia", exact: true })
+    .click();
+  await expect(settings.locator(".restore-card")).toBeVisible();
+  await settings
+    .getByRole("button", { name: "Restaurar copia", exact: true })
+    .click();
+  await page
+    .getByRole("dialog")
+    .filter({
+      has: page.getByRole("heading", { name: "¿Restaurar esta copia?" }),
+    })
+    .getByRole("button", { name: "Restaurar copia", exact: true })
+    .click();
+  await expect(settings).not.toBeVisible();
+  await expect(pending).toHaveCount(1);
+  expect(originalBalance).not.toBe("");
+});
+
+test("interfaz legible con escalado, diálogo adaptable y preferencias persistentes", async ({
+  page,
+}, testInfo) => {
+  await page.goto("/");
+  for (const scale of [1, 1.25, 1.5]) {
+    await page.setViewportSize({
+      width: Math.round(1440 / scale),
+      height: Math.round(940 / scale),
+    });
+    await expect(
+      page.getByRole("button", { name: "Entrada", exact: true }),
+    ).toBeInViewport();
+    await page.getByRole("button", { name: "Entrada", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Nueva entrada" });
+    await expect(
+      dialog.getByRole("button", { name: "Guardar movimiento" }),
+    ).toBeInViewport();
+    await page.screenshot({
+      path: testInfo.outputPath(`entrada-${scale}.png`),
+    });
+    await dialog.getByRole("button", { name: "Cancelar", exact: true }).click();
+  }
+  await page.getByRole("button", { name: "Opciones de visualización" }).click();
+  await page.getByRole("menuitem", { name: /Densidad compacta/ }).click();
+  await page.reload();
+  await expect(page.locator(".app-shell")).toHaveClass(/compact/);
+  await page.keyboard.press("Control+f");
+  await expect(
+    page.getByRole("textbox", { name: "Buscar movimientos" }),
+  ).toBeFocused();
+  await page.keyboard.press("Alt+e");
+  await expect(
+    page.getByRole("dialog", { name: "Nueva entrada" }),
+  ).toBeVisible();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Cancelar", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Ajustes", exact: true }).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Aplicación", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Buscar actualizaciones", exact: true })
+    .click();
+  await expect(page.getByRole("dialog").getByRole("alert")).toContainText(
+    "Windows",
+  );
+  await page.getByRole("button", { name: "Cerrar ventana" }).click();
+  await expect(
+    page.getByRole("button", { name: "Entrada", exact: true }),
+  ).toBeEnabled();
 });

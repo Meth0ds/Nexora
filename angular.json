@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "cli": {
+    "analytics": false
+  },
+  "projects": {
+    "nexora": {
+      "projectType": "application",
+      "root": "",
+      "sourceRoot": "src",
+      "architect": {
+        "build": {
+          "builder": "@angular/build:application",
+          "options": {
+            "browser": "src/main.ts",
+            "index": "index.html",
+            "tsConfig": "tsconfig.app.json",
+            "outputPath": "dist",
+            "styles": ["src/styles.scss"],
+            "assets": [
+              {
+                "glob": "**/*",
+                "input": "public"
+              },
+              {
+                "glob": "inter-latin-*-normal.woff",
+                "input": "node_modules/@fontsource/inter/files",
+                "output": "fonts"
+              }
+            ],
+            "allowedCommonJsDependencies": [
+              "buffer",
+              "exceljs",
+              "fontkit",
+              "brotli",
+              "yoga-layout",
+              "crypto-js",
+              "react",
+              "react/jsx-runtime",
+              "queue",
+              "is-url",
+              "abs-svg-path",
+              "parse-svg-path",
+              "unicode-trie",
+              "base64-js",
+              "media-engine",
+              "hsl-to-hex",
+              "postcss-value-parser/lib/parse.js",
+              "postcss-value-parser/lib/unit.js",
+              "scheduler",
+              "object-assign",
+              "hyphen/patterns/en-us.js"
+            ]
+          },
+          "configurations": {
+            "production": {
+              "outputHashing": "all",
+              "budgets": [
+                {
+                  "type": "initial",
+                  "maximumWarning": "1MB",
+                  "maximumError": "1.5MB"
+                }
+              ]
+            },
+            "development": {
+              "optimization": false,
+              "sourceMap": true,
+              "fileReplacements": [
+                {
+                  "replace": "src/environment.ts",
+                  "with": "src/environment.development.ts"
+                }
+              ]
+            }
+          },
+          "defaultConfiguration": "production"
+        },
+        "serve": {
+          "builder": "@angular/build:dev-server",
+          "options": {
+            "host": "127.0.0.1",
+            "port": 1420,
+            "proxyConfig": "proxy.conf.json"
+          },
+          "configurations": {
+            "development": {
+              "buildTarget": "nexora:build:development"
+            }
+          },
+          "defaultConfiguration": "development"
+        }
+      }
+    }
+  }
+}

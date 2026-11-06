@@ -10,11 +10,11 @@ import {
 } from "@react-pdf/renderer";
 import { Buffer } from "buffer";
 Object.assign(globalThis, { Buffer });
-import regular from "@fontsource/inter/files/inter-latin-400-normal.woff?url";
-import bold from "@fontsource/inter/files/inter-latin-600-normal.woff?url";
+const regular = '/fonts/inter-latin-400-normal.woff';
+const bold = '/fonts/inter-latin-600-normal.woff';
 import type { Book, EntryView } from "./types";
 import { dateLabel, money } from "./money";
-import { kindLabels, sign } from "./EntryForm";
+import { kindLabels, sign } from "./domain";
 Font.register({
   family: "Inter",
   fonts: [

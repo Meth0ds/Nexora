@@ -11,6 +11,12 @@ export default defineConfig({
   },
   webServer: [
     {
+      command: "node scripts/serve-production.mjs",
+      url: "http://127.0.0.1:1422",
+      reuseExistingServer: !process.env.CI,
+      timeout: 30000,
+    },
+    {
       command: "node scripts/start-bridge.mjs",
       url: "http://127.0.0.1:1431",
       reuseExistingServer: !process.env.CI,
