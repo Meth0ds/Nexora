@@ -5,7 +5,7 @@ Comprobado en Windows x64 con Rust MSVC y Visual Studio Build Tools instalados.
 ## Resultados
 
 - 17 pruebas de importes, fechas y estados del actualizador en TypeScript: correctas.
-- 12 pruebas de integración del motor Rust y SQLite, incluida la recuperación de un libro dañado antes de iniciar y la devolución inmediata de una entrada guardada: correctas.
+- 15 pruebas de integración del motor Rust y SQLite, incluida la apertura cero confirmada, la recuperación de un libro dañado antes de iniciar, la devolución inmediata de una entrada guardada, 10.000 movimientos y la retención de copias: correctas.
 - Carga del PDFium incluido y renderizado de un PDF: correctos.
 - Dos pruebas de interfaz con Chromium y el motor Rust real: correctas.
 - Prueba interactiva del diálogo nativo y envío a Microsoft Print to PDF: correcta. Se comprobó visualmente el PDF resultante.
@@ -24,6 +24,8 @@ Se generaron y revisaron informes extensos en A4 y A3, con encabezados repetidos
 No hay una impresora física conectada que permita verificar el papel. La prueba de impresión usa el controlador local Microsoft Print to PDF.
 
 Se ha publicado la versión firmada 1.0.0 y se ha configurado el canal público de actualizaciones. La firma se verificó contra la clave de la aplicación y una modificación del instalador fue rechazada. GitHub Actions permanece desactivado por petición del propietario.
+
+La prueba `check_public_update` usa el actualizador real de Tauri con un runtime de prueba aislado y una versión anterior como punto de partida. Se ejecutó contra el canal público: detectó 1.0.1, descargó 228.142.114 bytes, comprobó la firma y rechazó el paquete modificado. No abre el libro del usuario ni ejecuta el instalador. La instalación de 1.0.1 se comprobó por separado mediante su instalador local y el arranque de la aplicación instalada.
 
 La regresión de 1.0.1 comprueba que la primera entrada ya aparece antes de introducir la siguiente, que el arrastre cambia el orden y los saldos intermedios y que ese orden se conserva al recargar. Las pruebas del actualizador cubren progreso, copia previa, error de red, firma inválida y fallo de copia sin iniciar la instalación.
 

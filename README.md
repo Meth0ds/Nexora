@@ -37,6 +37,14 @@ node scripts/npm.mjs exec -- playwright install chromium
 node scripts/npm.mjs run test:e2e
 ```
 
+Para comprobar el canal público mediante el actualizador real (descarga el instalador completo sin ejecutarlo ni modificar datos):
+
+```powershell
+cargo run --manifest-path src-tauri/Cargo.toml --features verify-updater --example check_public_update
+```
+
+Este ejemplo necesita que exista una versión pública posterior a 1.0.0. Solo la opción explícita `verify-updater` compila el runtime de prueba; no se incluye en la aplicación distribuida.
+
 Las pruebas de interfaz usan el mismo motor Rust mediante un puente HTTP que solo escucha en loopback y utiliza una base temporal independiente. Ese puente no forma parte del ejecutable instalado. La vista web sin puente es una demostración de solo lectura y no guarda datos financieros.
 
 ## Datos y recuperación

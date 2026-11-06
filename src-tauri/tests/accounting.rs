@@ -441,6 +441,137 @@ async fn save_response_includes_the_first_movement_immediately() {
     assert_eq!(second.totals.closing_cents, "72600");
 }
 
+#[test]
+fn ten_thousand_movements_keep_exact_balances_and_filter_totals() {
+    let directory = tempfile::tempdir().unwrap();
+    let config = settings(&directory);
+    let mut entries = Vec::with_capacity(10_000);
+    let mut expected = 45_000i64;
+    let mut expected_income = 0i64;
+    let mut expected_outgoing = 0i64;
+    for i in 0..10_000 {
+        let cents = i % 997 + 1;
+        let incoming = i % 3 != 0;
+        let mut e = entry(
+            "2026-11-06",
+            if incoming {
+                Kind::OtherIncome
+            } else {
+                Kind::Expense
+            },
+            &cents.to_string(),
+        );
+        e.id = format!("entry-{i}");
+        e.position = i + 1;
+        e.concept = format!("Operación {i}");
+        if incoming {
+            expected += cents;
+            expected_income += cents;
+        } else {
+            expected -= cents;
+            expected_outgoing += cents;
+        }
+        entries.push(e);
+    }
+    let book = build_view(
+        Some(config.clone()),
+        default_boxes(),
+        entries.clone(),
+        Query::default(),
+        None,
+        None,
+    )
+    .unwrap();
+    assert_eq!(book.entries.len(), 10_000);
+    assert_eq!(book.totals.closing_cents, expected.to_string());
+    assert_eq!(book.totals.income_cents, expected_income.to_string());
+    assert_eq!(book.totals.outgoing_cents, expected_outgoing.to_string());
+    assert_eq!(
+        book.entries.last().unwrap().balance_cents,
+        expected.to_string()
+    );
+    let expenses = build_view(
+        Some(config),
+        default_boxes(),
+        entries,
+        Query {
+            kind: "expense".into(),
+            ..Default::default()
+        },
+        None,
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        expenses.totals.query_outgoing_cents,
+        expected_outgoing.to_string()
+    );
+    assert_eq!(expenses.totals.closing_cents, expected.to_string());
+    assert_eq!(expenses.entries.len(), 3_334);
+}
+
+#[tokio::test]
+async fn backup_retention_keeps_manual_copies_and_latest_automatic_copies() {
+    let (directory, mut store) = setup().await;
+    let mut config = settings(&directory);
+    config.retention = 2;
+    store
+        .mutate(Action::SaveSettings {
+            settings: config.clone(),
+        })
+        .await
+        .unwrap();
+    let destination = std::path::PathBuf::from(config.backup_dir);
+    let manual = store.backup(destination.clone(), false).await.unwrap();
+    let first = store.backup(destination.clone(), true).await.unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    let second = store.backup(destination.clone(), true).await.unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    let third = store.backup(destination.clone(), true).await.unwrap();
+    assert!(!std::path::Path::new(&first.path).exists());
+    assert!(std::path::Path::new(&second.path).exists());
+    assert!(std::path::Path::new(&third.path).exists());
+    assert!(std::path::Path::new(&manual.path).exists());
+    Store::inspect(std::path::Path::new(&third.path))
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn zero_opening_requires_explicit_confirmation() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut store = Store::open(directory.path().join("data")).await.unwrap();
+    let mut config = settings(&directory);
+    config.opening_cents = "0".into();
+    assert!(store
+        .mutate(Action::Initialize {
+            settings: config.clone(),
+            boxes: default_boxes(),
+            confirm_zero: false
+        })
+        .await
+        .is_err());
+    assert!(store.settings().await.unwrap().is_none());
+    assert!(store.boxes().await.unwrap().is_empty());
+    store
+        .mutate(Action::Initialize {
+            settings: config,
+            boxes: default_boxes(),
+            confirm_zero: true,
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        store
+            .view(Query::default())
+            .await
+            .unwrap()
+            .totals
+            .opening_cents,
+        "0"
+    );
+}
+
 #[tokio::test]
 async fn corrupted_book_can_be_recovered_before_startup() {
     let (dir, mut store) = setup().await;
