@@ -48,3 +48,5 @@ No se ha llenado físicamente el disco ni se ha interrumpido la alimentación de
 - Arranque observado de la aplicación instalada: ventana en 521 ms y apertura de SQLite en 7 ms. Son medidas de este equipo, no una garantía de tiempo en todos los equipos.
 - Se conservó una copia consistente antes de instalar. Comparación de todas las tablas del libro y el historial antes y después de la revisión nativa: contenido idéntico, integrity_check correcto. El libro local estaba sin inicializar y se revisó su asistente sin introducir datos ficticios en él; los flujos contables completos se ejecutaron en el libro temporal de Rust.
 - GitHub Actions continúa desactivado. La impresión física en papel no se ha repetido en esta versión; la generación PDF, alcance y motor de impresión existente se conservan.
+
+La comprobación pública final con el actualizador real detectó 1.1.0, descargó los 227.581.004 bytes del instalador, verificó su firma y rechazó una copia alterada. La publicación contiene instalador, firma y latest.json; el código permanece en el repositorio privado. La prueba de descarga no ejecutó el instalador ni abrió el libro del usuario.
