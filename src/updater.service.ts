@@ -78,7 +78,7 @@ export class UpdaterService {
     try {
       if (!desktop || !(await call<boolean>("update_configured")))
         throw new Error(
-          "El canal de actualizaciones no está disponible en esta vista. Abre Nexora en Windows.",
+          "El canal de actualizaciones no está disponible en esta vista. Abre Nexora en la aplicación de escritorio.",
         );
       if (this.update) {
         await this.update.close();

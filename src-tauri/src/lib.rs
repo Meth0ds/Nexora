@@ -7,7 +7,7 @@ pub mod store;
 mod desktop {
     use super::{domain::*, store::*};
     use std::path::PathBuf;
-    use tauri::{Manager, State};
+    use tauri::{Emitter, Manager, State};
     use tokio::sync::{Mutex, OnceCell};
     pub struct AppState {
         store: OnceCell<std::sync::Arc<Mutex<Store>>>,
@@ -235,19 +235,37 @@ mod desktop {
     }
     #[tauri::command]
     pub async fn print_pdf(app: tauri::AppHandle, bytes: Vec<u8>) -> Result<bool> {
-        let resource = app.path().resource_dir().map_err(|e| e.to_string())?;
-        #[cfg(target_os = "windows")]
-        let owner = app
-            .get_webview_window("main")
-            .and_then(|w| w.hwnd().ok())
-            .map_or(0, |hwnd| hwnd.0 as usize);
-        #[cfg(not(target_os = "windows"))]
-        let owner = 0;
-        tauri::async_runtime::spawn_blocking(move || {
-            super::printing::print_pdf(&resource, &bytes, owner)
-        })
-        .await
-        .map_err(|e| e.to_string())?
+        #[cfg(target_os = "macos")]
+        {
+            let (sender, receiver) = tokio::sync::oneshot::channel();
+            app.run_on_main_thread(move || {
+                let _ = sender.send(super::printing::print_pdf(
+                    std::path::Path::new(""),
+                    &bytes,
+                    0,
+                ));
+            })
+            .map_err(|e| format!("No se ha podido abrir la impresión: {e}"))?;
+            receiver
+                .await
+                .map_err(|_| "La impresión se ha cerrado antes de completarse.".to_string())?
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let resource = app.path().resource_dir().map_err(|e| e.to_string())?;
+            #[cfg(target_os = "windows")]
+            let owner = app
+                .get_webview_window("main")
+                .and_then(|w| w.hwnd().ok())
+                .map_or(0, |hwnd| hwnd.0 as usize);
+            #[cfg(not(target_os = "windows"))]
+            let owner = 0;
+            tauri::async_runtime::spawn_blocking(move || {
+                super::printing::print_pdf(&resource, &bytes, owner)
+            })
+            .await
+            .map_err(|e| e.to_string())?
+        }
     }
     #[tauri::command]
     pub fn update_configured(app: tauri::AppHandle) -> bool {
@@ -256,6 +274,47 @@ mod desktop {
                 .and_then(|v| v.as_array())
                 .is_some_and(|v| !v.is_empty())
         })
+    }
+    fn show_main_window(app: &tauri::AppHandle) {
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.unminimize();
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+    }
+    #[cfg(target_os = "macos")]
+    fn install_macos_menu(app: &tauri::App) -> tauri::Result<()> {
+        use tauri::menu::{MenuBuilder, MenuItem, SubmenuBuilder};
+
+        let handle = app.handle();
+        let about = MenuItem::with_id(handle, "about", "Acerca de Nexora", true, None::<&str>)?;
+        let settings =
+            MenuItem::with_id(handle, "settings", "Ajustes…", true, Some("CmdOrCtrl+,"))?;
+        let app_menu = SubmenuBuilder::new(handle, "Nexora")
+            .item(&about)
+            .item(&settings)
+            .separator()
+            .hide_with_text("Ocultar Nexora")
+            .hide_others_with_text("Ocultar otros")
+            .show_all_with_text("Mostrar todos")
+            .separator()
+            .quit_with_text("Salir de Nexora")
+            .build()?;
+        let edit_menu = SubmenuBuilder::new(handle, "Edición")
+            .undo_with_text("Deshacer")
+            .redo_with_text("Rehacer")
+            .separator()
+            .cut_with_text("Cortar")
+            .copy_with_text("Copiar")
+            .paste_with_text("Pegar")
+            .select_all_with_text("Seleccionar todo")
+            .build()?;
+        let menu = MenuBuilder::new(handle)
+            .item(&app_menu)
+            .item(&edit_menu)
+            .build()?;
+        app.set_menu(menu)?;
+        Ok(())
     }
     pub fn run() {
         let context = tauri::generate_context!();
@@ -271,15 +330,69 @@ mod desktop {
         if has_updater {
             builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
         }
-        builder
+        let app = builder
             .setup(|app| {
-                let data_dir=app.path().app_data_dir()?;
-                app.manage(AppState {store:OnceCell::new(),data_dir,updating:std::sync::atomic::AtomicBool::new(false)});
+                let data_dir = app.path().app_data_dir()?;
+                app.manage(AppState {
+                    store: OnceCell::new(),
+                    data_dir,
+                    updating: std::sync::atomic::AtomicBool::new(false),
+                });
+                #[cfg(target_os = "macos")]
+                {
+                    install_macos_menu(app)?;
+                    if let Some(window) = app.get_webview_window("main") {
+                        let window_for_close = window.clone();
+                        window.on_window_event(move |event| {
+                            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                                api.prevent_close();
+                                let _ = window_for_close.hide();
+                            }
+                        });
+                    }
+                }
                 Ok(())
             })
-            .invoke_handler(tauri::generate_handler![get_book,mutate,prepare_update,finish_update,update_event,mutate_and_get_book,recover_book,history,report_preferences,create_backup,inspect_backup,restore_backup,default_backup_dir,report_snapshot,write_export,print_pdf,update_configured])
-            .run(context)
-            .expect("No se ha podido iniciar Nexora. Conserva tus datos y revisa el registro de Windows.");
+            .on_menu_event(|app, event| match event.id().as_ref() {
+                "settings" => {
+                    show_main_window(app);
+                    let _ = app.emit("nexora:settings", ());
+                }
+                "about" => {
+                    show_main_window(app);
+                    let _ = app.emit("nexora:about", ());
+                }
+                _ => {}
+            })
+            .invoke_handler(tauri::generate_handler![
+                get_book,
+                mutate,
+                prepare_update,
+                finish_update,
+                update_event,
+                mutate_and_get_book,
+                recover_book,
+                history,
+                report_preferences,
+                create_backup,
+                inspect_backup,
+                restore_backup,
+                default_backup_dir,
+                report_snapshot,
+                write_export,
+                print_pdf,
+                update_configured
+            ])
+            .build(context)
+            .expect("No se ha podido iniciar Nexora. Conserva tus datos y revisa el registro.");
+        app.run(|app_handle, event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = event {
+                show_main_window(app_handle);
+            }
+            #[cfg(not(target_os = "macos"))]
+            let _ = (app_handle, event);
+        });
     }
 }
 #[cfg(feature = "desktop")]

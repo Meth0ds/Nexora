@@ -234,8 +234,10 @@ test("edición, desglose pendiente, errores, teclado y selección entre periodos
   await expect(page.locator(".selection-info")).toContainText(
     "1 seleccionados",
   );
+  await expect(page.locator(".mat-mdc-select-panel")).toHaveCount(0);
   await page.getByRole("combobox", { name: "Periodo", exact: true }).click();
   await page.getByRole("option", { name: "Este mes", exact: true }).click();
+  await expect(page.locator(".mat-mdc-select-panel")).toHaveCount(0);
   await expect(pending.getByRole("checkbox")).toBeChecked();
   await page.getByLabel("Quitar selección").click();
   // Whole-day selection must include exactly the two non-consecutive dates.
@@ -349,7 +351,7 @@ test("interfaz legible con escalado, diálogo adaptable y preferencias persisten
     .getByRole("button", { name: "Buscar actualizaciones", exact: true })
     .click();
   await expect(page.getByRole("dialog").getByRole("alert")).toContainText(
-    "Windows",
+    "escritorio",
   );
   await page.getByRole("button", { name: "Cerrar ventana" }).click();
   await expect(

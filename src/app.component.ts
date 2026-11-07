@@ -6,6 +6,7 @@ import {
   inject,
   signal,
   HostListener,
+  NgZone,
 } from "@angular/core";
 import { LedgerComponent } from "./ledger.component";
 import type { EditingContext } from "./query-state";
@@ -23,6 +24,7 @@ import { kindLabels } from "./domain";
 import { dateLabel, money, today } from "./money";
 import type { EntryView, Kind } from "./types";
 import { api, call, desktop, previewOnly } from "./api";
+import { listen } from "@tauri-apps/api/event";
 
 @Component({
   selector: "nx-app",
@@ -43,6 +45,7 @@ export class AppComponent {
   updater = inject(UpdaterService);
   dialogs = inject(MatDialog);
   snack = inject(MatSnackBar);
+  zone = inject(NgZone);
   newSet = new Set<string>();
   today = today;
   operationError = signal("");
@@ -95,16 +98,28 @@ export class AppComponent {
         this.store.book()?.settings?.check_updates ?? false,
       );
     });
+    if (desktop) {
+      void listen("nexora:settings", () =>
+        this.zone.run(() => void this.settings()),
+      );
+      void listen("nexora:about", () =>
+        this.zone.run(() => void this.about()),
+      );
+    }
   }
   @HostListener("window:keydown", ["$event"]) shortcut(event: KeyboardEvent) {
     if (this.dialogs.openDialogs.length || !this.store.book()?.settings) return;
-    if (event.ctrlKey && event.key.toLowerCase() === "f") {
+    if (
+      (event.ctrlKey || event.metaKey) &&
+      event.key.toLowerCase() === "f"
+    ) {
       event.preventDefault();
       document.querySelector<HTMLInputElement>(".search-form input")?.focus();
     }
     if (
       event.altKey &&
       !event.ctrlKey &&
+      !event.metaKey &&
       ["e", "s"].includes(event.key.toLowerCase())
     ) {
       event.preventDefault();
@@ -289,6 +304,13 @@ export class AppComponent {
       disableClose: true,
     });
   }
+  async about() {
+    const { AboutComponent } = await import("./about.component");
+    this.dialogs.open(AboutComponent, {
+      width: "440px",
+      maxWidth: "calc(100vw - 32px)",
+    });
+  }
   async history(id: string | null) {
     const { HistoryComponent } = await import("./history.component");
     this.dialogs.open(HistoryComponent, {
@@ -300,7 +322,7 @@ export class AppComponent {
   async recover() {
     try {
       if (!desktop)
-        throw Error("Abre la aplicación de Windows para recuperar el libro.");
+        throw Error("Abre la aplicación de escritorio para recuperar el libro.");
       const { open } = await import("@tauri-apps/plugin-dialog");
       const path = await open({
         multiple: false,

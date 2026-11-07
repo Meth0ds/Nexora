@@ -173,9 +173,36 @@ pub fn print_pdf(resources: &Path, bytes: &[u8], owner: usize) -> Result<bool, S
         result
     }
 }
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "macos")]
+pub fn print_pdf(_: &Path, bytes: &[u8], _: usize) -> Result<bool, String> {
+    use objc2::{AnyThread, MainThreadMarker};
+    use objc2_app_kit::NSPrintInfo;
+    use objc2_foundation::NSData;
+    use objc2_pdf_kit::{PDFDocument, PDFPrintScalingMode};
+
+    let mtm = MainThreadMarker::new()
+        .ok_or_else(|| "La impresión de macOS debe abrirse desde el hilo principal.".to_string())?;
+    let data = NSData::with_bytes(bytes);
+    let document = unsafe { PDFDocument::initWithData(PDFDocument::alloc(), &data) }
+        .ok_or_else(|| "No se ha podido leer el PDF para imprimir.".to_string())?;
+    let info = NSPrintInfo::sharedPrintInfo();
+    let operation = unsafe {
+        document.printOperationForPrintInfo_scalingMode_autoRotate(
+            Some(&info),
+            PDFPrintScalingMode::PageScaleDownToFit,
+            true,
+            mtm,
+        )
+    }
+    .ok_or_else(|| "macOS no ha podido preparar el trabajo de impresión.".to_string())?;
+    operation.setShowsPrintPanel(true);
+    operation.setShowsProgressPanel(true);
+    Ok(operation.runOperation())
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 pub fn print_pdf(_: &Path, _: &[u8], _: usize) -> Result<bool, String> {
-    Err("La impresión nativa está disponible en Windows.".into())
+    Err("La impresión nativa está disponible en Windows y macOS.".into())
 }
 
 #[cfg(all(test, target_os = "windows"))]
