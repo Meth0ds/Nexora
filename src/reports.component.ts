@@ -125,8 +125,7 @@ import type { ReportKind, ReportOptions } from "./reportDocument";
         <nx-error [message]="error()" />
         @if (changed()) {
           <p class="notice">
-            Las opciones han cambiado. Actualiza la vista previa antes de
-            imprimir o exportar.
+            Actualizando la vista previa con las opciones elegidas.
           </p>
         }
         @if (busy() || exporting()) {
@@ -194,7 +193,16 @@ export class ReportsComponent implements OnDestroy {
     notes: new FormControl(false, { nonNullable: true }),
     breakdown: new FormControl(false, { nonNullable: true }),
   });
-  private sub = this.form.valueChanges.subscribe(() => this.changed.set(true));
+  private timer?: ReturnType<typeof setTimeout>;
+  private rendering = false;
+  private queued = false;
+  private destroyed = false;
+  private sub = this.form.valueChanges.subscribe(() => {
+    this.changed.set(true);
+    ++this.generation;
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => void this.generate(), 500);
+  });
   constructor() {
     void this.initialize();
   }
@@ -217,7 +225,7 @@ export class ReportsComponent implements OnDestroy {
     } catch {
       /* preferences are optional */
     }
-    await this.generate();
+    if (!this.destroyed) await this.generate();
   }
   scopeText() {
     const q = this.query;
@@ -226,7 +234,17 @@ export class ReportsComponent implements OnDestroy {
       : `Consulta completa · ${q.from ? dateLabel(q.from) : "Inicio del libro"} — ${q.to ? dateLabel(q.to) : "Último movimiento"}`;
   }
   async generate() {
-    if (this.busy() || this.exporting()) return;
+    if (this.destroyed) return;
+    if (this.exporting()) {
+      this.queued = true;
+      return;
+    }
+    clearTimeout(this.timer);
+    if (this.rendering) {
+      this.queued = true;
+      return;
+    }
+    this.rendering = true;
     const id = ++this.generation;
     this.busy.set(true);
     this.error.set("");
@@ -258,7 +276,7 @@ export class ReportsComponent implements OnDestroy {
         v.scope === "selection" ? this.selected : null,
         options,
       );
-      if (id !== this.generation) return;
+      if (id !== this.generation || this.destroyed) return;
       this.releaseUrl();
       this.url = URL.createObjectURL(r.blob);
       this.safeUrl.set(this.sanitizer.bypassSecurityTrustResourceUrl(this.url));
@@ -267,14 +285,20 @@ export class ReportsComponent implements OnDestroy {
         JSON.stringify(v) !== JSON.stringify(this.form.getRawValue()),
       );
     } catch (e) {
-      this.error.set(errorText(e));
+      if (id === this.generation && !this.destroyed)
+        this.error.set(errorText(e));
     } finally {
-      if (id === this.generation) this.busy.set(false);
+      this.rendering = false;
+      this.busy.set(false);
+      if (this.queued && !this.destroyed) {
+        this.queued = false;
+        void this.generate();
+      }
     }
   }
   async exportFile(type: "pdf" | "csv" | "xlsx") {
     const r = this.report();
-    if (!r || this.exporting() || this.changed()) return;
+    if (!r || this.busy() || this.exporting() || this.changed()) return;
     this.exporting.set(true);
     this.error.set("");
     try {
@@ -286,11 +310,15 @@ export class ReportsComponent implements OnDestroy {
       this.error.set(errorText(e));
     } finally {
       this.exporting.set(false);
+      if (this.queued && !this.destroyed) {
+        this.queued = false;
+        void this.generate();
+      }
     }
   }
   async print() {
     const r = this.report();
-    if (!r || this.exporting() || this.changed()) return;
+    if (!r || this.busy() || this.exporting() || this.changed()) return;
     this.exporting.set(true);
     try {
       if (await this.service.print(r, this.url))
@@ -301,6 +329,10 @@ export class ReportsComponent implements OnDestroy {
       this.error.set(errorText(e));
     } finally {
       this.exporting.set(false);
+      if (this.queued && !this.destroyed) {
+        this.queued = false;
+        void this.generate();
+      }
     }
   }
   async close() {
@@ -318,6 +350,8 @@ export class ReportsComponent implements OnDestroy {
     this.url = "";
   }
   ngOnDestroy() {
+    this.destroyed = true;
+    clearTimeout(this.timer);
     ++this.generation;
     this.releaseUrl();
     this.sub.unsubscribe();

@@ -16,7 +16,7 @@ Pulsa **Salida**, escribe concepto e importe y guarda. Usa **Gasto** para compra
 
 ## Revisar y corregir
 
-El mes actual se abre con sus movimientos visibles. Pulsa un día para contraerlo o cambia entre **Movimientos** y **Resumen diario**. Pulsa el concepto para editar. El menú de tres puntos permite insertar antes o después, reordenar, consultar el historial y anular. También puedes arrastrar filas dentro de un mismo día cuando no haya filtros activos.
+El mes actual se abre con sus movimientos visibles. Pulsa un día para contraerlo o cambia entre **Movimientos** y **Resumen diario**. Pulsa el concepto o el lápiz que aparece al pasar por la fila para editar. El menú de tres puntos permite insertar antes o después, reordenar, consultar el historial y anular. También puedes arrastrar filas dentro de un mismo día cuando no haya filtros activos.
 
 Las correcciones antiguas recalculan automáticamente los saldos siguientes. No hay bloqueos de jornadas. Anular conserva el registro y ofrece **Deshacer**; también puedes activar **Mostrar anulados** y recuperar desde su menú.
 
@@ -24,15 +24,15 @@ En el menú de más acciones del libro, **Ajustar el fondo** permite registrar d
 
 ## Consultar
 
-Usa el selector **Periodo**, la búsqueda o **Filtros**. Puedes seleccionar un intervalo, una clase, categorías, importes y cajas de procedencia. **Limpiar filtros** ayuda a recuperar la vista completa.
+Usa las flechas para ir al mes anterior o siguiente, el selector **Periodo**, la búsqueda o **Filtros**. La búsqueda y los filtros válidos se aplican automáticamente; si un importe o intervalo está incompleto, el libro conserva la consulta anterior. Puedes seleccionar un intervalo, una clase, categorías, importes y cajas de procedencia. **Limpiar filtros** ayuda a recuperar la vista completa.
 
 Los importes del resumen superior corresponden al fondo real en el periodo. La banda de consulta muestra únicamente los importes filtrados. Una consulta por caja representa recaudación atribuida, no dinero que permanezca físicamente en esa caja.
 
 ## Imprimir y exportar
 
-Selecciona días o movimientos y pulsa **Informes**. La selección se conserva si cambias de mes y su cantidad permanece visible. Revisa si el contenido es **Consulta completa** o **Movimientos seleccionados**.
+Selecciona días o movimientos y pulsa **Informes**. La selección se conserva si cambias de mes y su cantidad permanece visible. **Revisar selección** permite comprobar los registros por fecha y quitar los que no quieras incluir. Revisa si el contenido es **Consulta completa** o **Movimientos seleccionados**.
 
-Elige tipo de informe, papel, orientación y estilo. La vista previa es el PDF que se guardará o imprimirá. Los informes parciales omiten el saldo acumulado y explican el alcance. Excel incluye una hoja del informe y otra con registros y cantidades exactas en céntimos. CSV usa punto y coma y codificación UTF-8.
+Elige tipo de informe, papel, orientación y estilo. La vista previa se actualiza automáticamente; imprimir y exportar permanecen desactivados hasta disponer del documento actualizado. La vista previa es el PDF que se guardará o imprimirá. Los informes parciales omiten el saldo acumulado y explican el alcance. Excel incluye una hoja del informe y otra con registros y cantidades exactas en céntimos. CSV usa punto y coma y codificación UTF-8.
 
 ## Copias y restauración
 
@@ -52,3 +52,7 @@ Si un problema del libro impide abrir Nexora, el programa ofrecerá seleccionar 
 | Escape   | Cerrar la ventana abierta |
 
 Antes de usar el libro con datos reales, introduce tus saldos iniciales correctos y comprueba una copia y su restauración con un libro de prueba.
+
+## Columnas del libro
+
+**Debe** muestra las salidas de efectivo y **Haber** las entradas. Esta correspondencia se utiliza en pantalla, PDF, Excel y CSV. Los ajustes se identifican por su clase y el saldo mantiene su cálculo habitual.

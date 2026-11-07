@@ -50,3 +50,13 @@ No se ha llenado físicamente el disco ni se ha interrumpido la alimentación de
 - GitHub Actions continúa desactivado. La impresión física en papel no se ha repetido en esta versión; la generación PDF, alcance y motor de impresión existente se conservan.
 
 La comprobación pública final con el actualizador real detectó 1.1.0, descargó los 227.581.004 bytes del instalador, verificó su firma y rechazó una copia alterada. La publicación contiene instalador, firma y latest.json; el código permanece en el repositorio privado. La prueba de descarga no ejecutó el instalador ni abrió el libro del usuario.
+
+## Nexora 1.2.0 · Experiencia y correspondencia Debe/Haber (7 de noviembre de 2026)
+
+- 27 pruebas unitarias: importes, consultas aplicadas frente a solicitadas, respuestas obsoletas, escrituras simultáneas con navegación, cambio de mes desde días 29/30/31 y correspondencia Debe/Haber en informes y CSV.
+- 17 pruebas del núcleo Rust correctas; no se modifican cálculos ni esquema financiero.
+- 9 escenarios Playwright completos correctos. Incluyen la regresión de 1.1, búsqueda automática, fallo y reintento de consulta, importes inválidos, respuesta antigua retrasada, cinco filas completas visibles en 1366 × 768, revisión de selección, foco inicial, redimensionamiento con formulario abierto, ajustes restituidos, PDF automático y geometría de iconos con su círculo de hover.
+- Se midió una diferencia inferior a 1 px entre el centro del SVG y el centro de la capa de hover en botones de icono de la pantalla y el formulario. Ajustes utiliza un engranaje de contorno conectado.
+- Comparación visual 1.1/1.2 realizada con el mismo libro ficticio: vista principal, concepto extenso, error de guardado y estado vacío. Las capturas se conservan localmente en .tools/ux-1.2; no contienen datos del negocio del propietario.
+- La cabecera única y los controles permanecen visibles durante el desplazamiento del libro. La prueba de producción con CSP y nonce continúa pasando.
+- Debe corresponde a salidas y Haber a entradas en pantalla, PDF, impresión, Excel y CSV. Los saldos y los importes almacenados se conservan.

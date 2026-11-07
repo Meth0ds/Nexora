@@ -4,7 +4,9 @@ import {
   inject,
   signal,
   OnDestroy,
+  HostListener,
 } from "@angular/core";
+import { NgTemplateOutlet } from "@angular/common";
 import { FormControl, FormGroup } from "@angular/forms";
 import {
   MAT_DIALOG_DATA,
@@ -18,7 +20,7 @@ import { ConfirmComponent } from "./confirm.component";
 import { BookService, errorText } from "./book.service";
 import { UpdaterService } from "./updater.service";
 import { kindLabels, sign } from "./domain";
-import { inputMoney, money, parseMoney, today } from "./money";
+import { inputMoney, money, parseMoney, today, dateLabel } from "./money";
 import type { Entry, Kind } from "./types";
 
 export interface EntryData {
@@ -31,7 +33,7 @@ export interface EntryData {
 @Component({
   standalone: true,
   host: { class: "entry-panel" },
-  imports: [...UI, Icon, ErrorMessage],
+  imports: [...UI, Icon, ErrorMessage, NgTemplateOutlet],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: ` <header class="panel-header">
       <div>
@@ -60,6 +62,30 @@ export interface EntryData {
     @if (busy()) {
       <mat-progress-bar mode="indeterminate" />
     }
+    <ng-template #conceptField>
+      <mat-form-field appearance="outline"
+        ><mat-label>Concepto</mat-label
+        ><input
+          matInput
+          data-concept
+          [formControl]="form.controls.concept"
+          maxlength="500"
+          list="concepts"
+          [placeholder]="suggested() || '¿A qué corresponde?'"
+        /><mat-hint>{{
+          suggested()
+            ? "Si lo dejas vacío, se utilizará «" + suggested() + "»."
+            : "Un nombre que te ayude a reconocerlo después."
+        }}</mat-hint>
+        @if (form.controls.concept.errors) {
+          <mat-error>{{ form.controls.concept.getError("field") }}</mat-error>
+        }</mat-form-field
+      ><datalist id="concepts">
+        @for (c of store.book()!.concepts; track c) {
+          <option [value]="c"></option>
+        }
+      </datalist>
+    </ng-template>
     <form [formGroup]="form" (ngSubmit)="save(false)" class="entry-form">
       <div class="panel-scroll">
         <div class="direction-note" [class.out]="outgoing()">
@@ -69,6 +95,17 @@ export interface EntryData {
               : "Entra efectivo al fondo general"
           }}</span>
         </div>
+        @if (data.initial) {
+          <p class="editing-reference">
+            Corrigiendo: {{ data.initial.concept }}
+          </p>
+        }
+        @if (form.controls.date.value < today()) {
+          <p class="past-date-note">
+            Registrando en una jornada anterior:
+            {{ dateLabel(form.controls.date.value) }}
+          </p>
+        }
         <nx-error [message]="error()" />
         <div class="form-grid">
           <mat-form-field appearance="outline"
@@ -78,7 +115,11 @@ export interface EntryData {
               type="date"
               formControlName="date"
               [min]="store.book()!.settings!.opening_date"
-              required /></mat-form-field
+              required
+            />
+            @if (form.controls.date.errors) {
+              <mat-error>{{ form.controls.date.getError("field") }}</mat-error>
+            }</mat-form-field
           ><mat-form-field appearance="outline"
             ><mat-label>Clase</mat-label
             ><mat-select formControlName="kind">
@@ -105,24 +146,9 @@ export interface EntryData {
             }
           </fieldset>
         }
-        <mat-form-field appearance="outline"
-          ><mat-label>Concepto</mat-label
-          ><input
-            matInput
-            formControlName="concept"
-            maxlength="500"
-            list="concepts"
-            [placeholder]="suggested() || '¿A qué corresponde?'"
-          /><mat-hint>{{
-            suggested()
-              ? "Si lo dejas vacío, se utilizará «" + suggested() + "»."
-              : "Un nombre que te ayude a reconocerlo después."
-          }}</mat-hint></mat-form-field
-        ><datalist id="concepts">
-          @for (c of store.book()!.concepts; track c) {
-            <option [value]="c"></option>
-          }
-        </datalist>
+        @if (!collection()) {
+          <ng-container [ngTemplateOutlet]="conceptField" />
+        }
         @if (grouped()) {
           <mat-button-toggle-group
             aria-label="Distribución de la recaudación"
@@ -147,6 +173,11 @@ export interface EntryData {
                   (input)="setAmount(id, $any($event.target).value)"
                 /><span matTextSuffix>€</span></mat-form-field
               >
+              @if (allocationErrors()[id]) {
+                <p class="field-error" role="status">
+                  {{ boxName(id) }}: {{ allocationErrors()[id] }}
+                </p>
+              }
             }
             <div class="allocation-total">
               <span>Entrada total</span><strong>{{ total() }}</strong>
@@ -168,6 +199,9 @@ export interface EntryData {
               }}</mat-error>
             }
           </mat-form-field>
+        }
+        @if (collection()) {
+          <ng-container [ngTemplateOutlet]="conceptField" />
         }
         @if (grouped() && !split()) {
           <p class="pending-note">
@@ -301,8 +335,38 @@ export class EntryComponent implements OnDestroy {
       { nonNullable: true },
     ),
   });
+  today = today;
+  dateLabel = dateLabel;
+  allocationErrors = signal<Record<string, string>>({});
+  private baseline = this.snapshot();
   private sub = new Subscription();
+  @HostListener("window:resize") resize() {
+    const wide = innerWidth >= 1100;
+    this.ref.updateSize(wide ? "480px" : "560px", wide ? "100dvh" : "");
+    this.ref.updatePosition(wide ? { right: "0", top: "0" } : {});
+  }
+  snapshot() {
+    return JSON.stringify({
+      form: this.form.getRawValue(),
+      boxes: this.boxes(),
+      split: this.split(),
+      amounts: this.amounts(),
+    });
+  }
   constructor() {
+    this.sub.add(
+      this.ref
+        .afterOpened()
+        .subscribe(() =>
+          document
+            .querySelector<HTMLInputElement>(
+              this.collection()
+                ? ".entry-form .box-choices input"
+                : ".entry-form input[data-concept]",
+            )
+            ?.focus(),
+        ),
+    );
     this.sub.add(this.ref.backdropClick().subscribe(() => void this.close()));
     this.sub.add(
       this.ref.keydownEvents().subscribe((e) => {
@@ -389,7 +453,7 @@ export class EntryComponent implements OnDestroy {
   async close() {
     if (this.busy()) return;
     if (
-      (this.dirty || this.form.dirty) &&
+      this.snapshot() !== this.baseline &&
       !(await this.confirm(
         "¿Descartar los cambios?",
         "El movimiento todavía no se ha guardado.",
@@ -403,11 +467,33 @@ export class EntryComponent implements OnDestroy {
     if (this.busy() || this.updaterLocked()) return;
     this.error.set("");
     this.boxError.set(false);
+    this.allocationErrors.set({});
     const v = this.form.getRawValue();
     try {
       if (this.collection() && !this.boxes().length) {
         this.boxError.set(true);
-        throw Error("Selecciona la caja o las cajas de procedencia.");
+        return;
+      }
+      if (!v.date || v.date < this.store.book()!.settings!.opening_date) {
+        this.form.controls.date.setErrors({
+          field: "Elige una fecha a partir de la apertura del libro.",
+        });
+        this.form.controls.date.markAsTouched();
+        return;
+      }
+      if (this.grouped() && this.split()) {
+        const failures: Record<string, string> = {};
+        for (const id of this.boxes()) {
+          try {
+            parseMoney(this.amounts()[id] ?? "");
+          } catch (error) {
+            failures[id] = errorText(error);
+          }
+        }
+        if (Object.keys(failures).length) {
+          this.allocationErrors.set(failures);
+          return;
+        }
       }
       let cents: string;
       try {
@@ -415,11 +501,17 @@ export class EntryComponent implements OnDestroy {
           this.grouped() && this.split() ? this.sum() : parseMoney(v.amount);
       } catch (e) {
         this.form.controls.amount.setErrors({ invalid: errorText(e) });
-        throw e;
+        this.form.controls.amount.markAsTouched();
+        return;
       }
       const concept = v.concept.trim() || this.suggested();
-      if (!concept)
-        throw Error("Escribe un concepto que identifique el movimiento.");
+      if (!concept) {
+        this.form.controls.concept.setErrors({
+          field: "Escribe un concepto que identifique el movimiento.",
+        });
+        this.form.controls.concept.markAsTouched();
+        return;
+      }
       const allocations = this.collection()
         ? this.grouped()
           ? this.split()
@@ -480,7 +572,7 @@ export class EntryComponent implements OnDestroy {
       );
       if (!visible)
         note.onAction().subscribe(() => {
-          void this.store.load({
+          void this.store.navigate({
             ...this.store.query(),
             from: v.date,
             to: v.date,
@@ -513,6 +605,7 @@ export class EntryComponent implements OnDestroy {
               ?.focus(),
           0,
         );
+        this.baseline = this.snapshot();
       } else this.ref.close();
     } catch (e) {
       this.error.set(errorText(e));

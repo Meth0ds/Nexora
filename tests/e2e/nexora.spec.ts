@@ -193,7 +193,7 @@ test("edición, desglose pendiente, errores, teclado y selección entre periodos
     .fill("Salida conservada tras fallo");
   await editor.getByLabel("Importe", { exact: true }).fill("12,345");
   await editor.getByRole("button", { name: "Guardar movimiento" }).click();
-  await expect(editor.getByRole("alert")).toContainText("dos decimales");
+  await expect(editor.locator("mat-error")).toContainText("dos decimales");
   await expect(editor.getByLabel("Concepto", { exact: true })).toHaveValue(
     "Salida conservada tras fallo",
   );
@@ -280,7 +280,7 @@ test("edición, desglose pendiente, errores, teclado y selección entre periodos
   await settings
     .getByRole("button", { name: "Crear copia ahora", exact: true })
     .click();
-  await expect(settings.getByRole("status")).toContainText(
+  await expect(settings.locator(".success")).toContainText(
     "creada y comprobada",
   );
   await settings
@@ -355,4 +355,274 @@ test("interfaz legible con escalado, diálogo adaptable y preferencias persisten
   await expect(
     page.getByRole("button", { name: "Entrada", exact: true }),
   ).toBeEnabled();
+});
+
+test("consulta automática, errores recuperables y cinco movimientos visibles", async ({
+  page,
+  request,
+}, testInfo) => {
+  const query = {
+    from: today().slice(0, 7) + "-01",
+    to: today().slice(0, 7) + "-30",
+    text: "",
+    boxes: [],
+    kind: "",
+    category: "",
+    min_cents: "",
+    max_cents: "",
+    include_voided: false,
+    show_empty: false,
+  };
+  for (let i = 1; i <= 10; i++) {
+    const response = await request.post("http://127.0.0.1:1431/mutate", {
+      data: {
+        action: {
+          type: "save_entry",
+          entry: {
+            id: "",
+            date: today(),
+            position: 0,
+            kind: "other_income",
+            concept: "Lectura de prueba " + i,
+            cents: "100",
+            category: "",
+            notes: "",
+            boxes: [],
+            allocations: [],
+            allocated: false,
+            voided: false,
+            version: 0,
+            created_at: "",
+            updated_at: "",
+          },
+          before_id: null,
+          after_id: null,
+        },
+      },
+    });
+    expect(response.ok()).toBe(true);
+  }
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.goto("/");
+  await expect(page.locator(".movement-row")).toHaveCount(14);
+  const fixtureResponse = await request.post("http://127.0.0.1:1431/get_book", {
+    data: { query },
+  });
+  const { writeFile } = await import("node:fs/promises");
+  await writeFile(
+    testInfo.outputPath("comparison-book.json"),
+    JSON.stringify(await fixtureResponse.json()),
+  );
+  await expect(page.locator(".ledger-table thead")).toHaveCount(1);
+  const visible = await page.locator(".movement-row").evaluateAll(
+    (rows) =>
+      rows.filter((row) => {
+        const r = row.getBoundingClientRect();
+        const parent = row.closest(".ledger-scroll")!.getBoundingClientRect();
+        return r.top >= parent.top && r.bottom <= parent.bottom;
+      }).length,
+  );
+  expect(visible).toBeGreaterThanOrEqual(5);
+  await page.screenshot({ path: testInfo.outputPath("nexora-1.2-libro.png") });
+  // Column correspondence requested by the owner: Debe is outgoing, Haber incoming.
+  const expense = page.locator(".movement-row").filter({
+    has: page.getByRole("button", {
+      name: "Material de limpieza",
+      exact: true,
+    }),
+  });
+  await expect(expense.locator("td").nth(4)).toHaveText("24,00 €");
+  await expect(expense.locator("td").nth(5)).toHaveText("—");
+  const search = page.getByRole("textbox", { name: "Buscar movimientos" });
+  await search.fill("Lectura de prueba");
+  await expect(page.locator(".movement-row")).toHaveCount(10);
+  await page.route(
+    "**/bridge/get_book",
+    (route) =>
+      route.fulfill({
+        status: 400,
+        json: { error: "Consulta fallida de prueba" },
+      }),
+    { times: 1 },
+  );
+  await search.fill("limpieza");
+  await expect(page.getByRole("alert")).toContainText("Consulta fallida");
+  await expect(page.locator(".movement-row")).toHaveCount(10);
+  await expect(page.locator(".active-filters")).toContainText(
+    "Lectura de prueba",
+  );
+  await page.getByRole("button", { name: "Reintentar consulta" }).click();
+  await expect(page.locator(".movement-row")).toHaveCount(1);
+  await expect(page.locator(".active-filters")).toContainText("limpieza");
+  await page.getByRole("button", { name: "Filtros", exact: true }).click();
+  await page.getByLabel("Importe mínimo", { exact: true }).fill("1,234");
+  await expect(page.locator("mat-error")).toContainText("dos decimales");
+  await expect(page.locator(".movement-row")).toHaveCount(1);
+  await page
+    .getByRole("button", { name: "Limpiar filtros", exact: true })
+    .click();
+  await expect(search).toHaveValue("");
+  await expect(page.locator(".movement-row")).toHaveCount(14);
+  await page.getByRole("button", { name: "Filtros", exact: true }).click();
+  await page.getByRole("button", { name: "Mes anterior", exact: true }).click();
+  await expect(page.locator(".movement-row")).toHaveCount(0);
+  await page
+    .getByRole("button", { name: "Mes siguiente", exact: true })
+    .click();
+  await expect(page.locator(".movement-row")).toHaveCount(14);
+  const firstRequest = page.waitForRequest(
+    (r) =>
+      r.url().endsWith("/get_book") &&
+      r.postDataJSON().query.text === "Lectura",
+  );
+  await page.route("**/bridge/get_book", async (route) => {
+    if (route.request().postDataJSON().query.text === "Lectura") {
+      await new Promise((r) => setTimeout(r, 900));
+    }
+    await route.continue();
+  });
+  await search.fill("Lectura");
+  await firstRequest;
+  await search.fill("limpieza");
+  await expect(page.locator(".movement-row")).toHaveCount(1);
+  await page.waitForTimeout(1100);
+  await expect(page.locator(".active-filters")).toContainText("limpieza");
+  await expect(expense).toHaveCount(1);
+});
+
+test("formulario adaptable, selección revisable y ajustes sin cambios reales", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Entrada", exact: true }).click();
+  let editor = page.getByRole("dialog", { name: "Nueva entrada" });
+  await expect(
+    editor.getByRole("checkbox", { name: "Caja 1", exact: true }),
+  ).toBeFocused();
+  await editor.getByRole("checkbox", { name: "Caja 3", exact: true }).check();
+  await editor.getByLabel("Importe", { exact: true }).fill("12,50");
+  await page.setViewportSize({ width: 960, height: 600 });
+  await expect(
+    editor.getByRole("button", { name: "Guardar movimiento" }),
+  ).toBeInViewport();
+  await expect(editor.getByLabel("Importe", { exact: true })).toHaveValue(
+    "12,50",
+  );
+  await editor.getByRole("button", { name: "Cancelar", exact: true }).click();
+  await page
+    .getByRole("dialog", { name: "¿Descartar los cambios?" })
+    .getByRole("button", { name: "Descartar", exact: true })
+    .click();
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.locator(".movement-row").first().getByRole("checkbox").check();
+  await page.locator(".movement-row").nth(1).getByRole("checkbox").check();
+  await page
+    .getByRole("button", { name: "Revisar selección", exact: true })
+    .click();
+  const review = page.getByRole("dialog", {
+    name: "Revisar selección",
+    exact: true,
+  });
+  await expect(review.locator(".selection-row")).toHaveCount(2);
+  await review.getByRole("checkbox").first().uncheck();
+  await expect(review.locator(".selection-row")).toHaveCount(1);
+  await review.getByRole("button", { name: "Volver al libro" }).click();
+  await expect(page.locator(".selection-info")).toContainText(
+    "1 seleccionados",
+  );
+  await page.getByLabel("Quitar selección").click();
+  await page.getByRole("button", { name: "Ajustes", exact: true }).click();
+  const settings = page.getByRole("dialog").filter({
+    has: page.getByRole("heading", { name: "Ajustes", exact: true }),
+  });
+  const business = settings.getByLabel("Nombre del negocio", { exact: true });
+  const original = await business.inputValue();
+  await business.fill(original + " x");
+  await expect(settings.locator(".save-state")).toHaveText(
+    "Cambios sin guardar",
+  );
+  await business.fill(original);
+  await expect(settings.locator(".save-state")).toHaveText("Todo guardado");
+  await settings.getByRole("button", { name: "Cerrar ventana" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("la vista previa se actualiza automáticamente y bloquea documentos obsoletos", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: "Preparar informe", exact: true })
+    .click();
+  await expect(page.getByTitle("Vista previa del informe PDF")).toBeVisible({
+    timeout: 60000,
+  });
+  const before = await page
+    .getByTitle("Vista previa del informe PDF")
+    .getAttribute("src");
+  await page
+    .getByRole("combobox", { name: "Tipo de informe", exact: true })
+    .click();
+  await page
+    .getByRole("option", { name: "Resumen diario", exact: true })
+    .click();
+  await expect(
+    page.getByRole("button", { name: "Imprimir", exact: true }),
+  ).toBeDisabled();
+  await expect(
+    page.getByTitle("Vista previa del informe PDF"),
+  ).not.toHaveAttribute("src", before!, { timeout: 60000 });
+  await expect(
+    page.getByRole("button", { name: "Imprimir", exact: true }),
+  ).toBeEnabled();
+  await page.getByRole("button", { name: "Cerrar ventana" }).click();
+});
+
+test("los iconos quedan centrados en su círculo de hover", async ({
+  page,
+}, testInfo) => {
+  await page.goto("/");
+  await expect(
+    page.getByRole("heading", { name: "Libro de caja", exact: true }),
+  ).toBeVisible();
+  await page.locator(".movement-row").first().hover();
+  const verify = async () => {
+    const offsets = await page
+      .locator("button[mat-icon-button]")
+      .evaluateAll((buttons) =>
+        buttons
+          .filter((b) => b.getBoundingClientRect().width > 0)
+          .map((button) => {
+            const icon = button.querySelector("nx-icon svg");
+            const ripple = button.querySelector(
+              ".mat-mdc-button-persistent-ripple",
+            );
+            if (!icon || !ripple) return null;
+            const a = icon.getBoundingClientRect(),
+              b = ripple.getBoundingClientRect();
+            return {
+              label: button.getAttribute("aria-label"),
+              x: Math.abs(a.x + a.width / 2 - b.x - b.width / 2),
+              y: Math.abs(a.y + a.height / 2 - b.y - b.height / 2),
+            };
+          })
+          .filter(Boolean),
+      );
+    expect(offsets.length).toBeGreaterThan(3);
+    for (const offset of offsets) {
+      expect(offset!.x, offset!.label ?? "icono").toBeLessThan(1);
+      expect(offset!.y, offset!.label ?? "icono").toBeLessThan(1);
+    }
+  };
+  await verify();
+  await page.getByRole("button", { name: "Ajustes", exact: true }).hover();
+  await page.screenshot({
+    path: testInfo.outputPath("iconos-hover-centrados.png"),
+  });
+  await page.getByRole("button", { name: "Entrada", exact: true }).click();
+  await expect(
+    page.getByRole("dialog", { name: "Nueva entrada" }),
+  ).toBeVisible();
+  await verify();
+  await page.getByRole("button", { name: "Cerrar ventana" }).click();
 });

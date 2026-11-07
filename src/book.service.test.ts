@@ -17,6 +17,34 @@ beforeEach(() => {
   localStorage.clear();
 });
 describe("estado del libro durante consultas y guardados", () => {
+  it("una consulta fallida conserva datos y filtros aplicados y permite reintentar", async () => {
+    mocks.book
+      .mockResolvedValueOnce(book("Válido"))
+      .mockRejectedValueOnce(Error("Lectura fallida"))
+      .mockResolvedValueOnce(book("Reintentado"));
+    const store = new BookService();
+    await store.load({ text: "actual" });
+    await store.load({ text: "pendiente" });
+    expect(store.query().text).toBe("actual");
+    expect(store.book()?.settings?.business).toBe("Válido");
+    expect(store.requestedQuery().text).toBe("pendiente");
+    await store.load();
+    expect(store.query().text).toBe("pendiente");
+    expect(store.error()).toBe("");
+  });
+  it("una escritura que termina tras navegar no presenta datos de otro periodo", async () => {
+    let finish!: (b: Book) => void;
+    mocks.book.mockResolvedValue(book("Consulta nueva"));
+    mocks.mutateAndRead.mockReturnValue(new Promise<Book>((r) => (finish = r)));
+    const store = new BookService();
+    await store.load({ text: "original" });
+    const write = store.mutate(action);
+    await store.load({ text: "nueva" });
+    finish(book("Escritura antigua"));
+    await write;
+    expect(store.query().text).toBe("nueva");
+    expect(store.book()?.settings?.business).toBe("Consulta nueva");
+  });
   it("un guardado actualiza la vista e invalida una consulta anterior", async () => {
     let finish!: (b: Book) => void;
     mocks.book.mockReturnValue(new Promise<Book>((r) => (finish = r)));

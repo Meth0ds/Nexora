@@ -7,15 +7,11 @@ import {
   signal,
   HostListener,
 } from "@angular/core";
-import { FormControl, FormGroup } from "@angular/forms";
+import { LedgerComponent } from "./ledger.component";
+import type { EditingContext } from "./query-state";
+import { QueryControlsComponent } from "./query-controls.component";
 import { MatDialog } from "@angular/material/dialog";
 import { MatSnackBar } from "@angular/material/snack-bar";
-import {
-  CdkDrag,
-  CdkDragHandle,
-  CdkDropList,
-  CdkDragDrop,
-} from "@angular/cdk/drag-drop";
 import { firstValueFrom } from "rxjs";
 import { UI, Icon, ErrorMessage } from "./ui";
 import { BookService, errorText } from "./book.service";
@@ -23,8 +19,8 @@ import { UpdaterService } from "./updater.service";
 import { SetupComponent } from "./setup.component";
 import { EntryComponent, EntryData } from "./entry.component";
 import { ConfirmComponent } from "./confirm.component";
-import { kindLabels, sign } from "./domain";
-import { dateLabel, money, monthRange, parseMoney, today } from "./money";
+import { kindLabels } from "./domain";
+import { dateLabel, money, today } from "./money";
 import type { EntryView, Kind } from "./types";
 import { api, call, desktop, previewOnly } from "./api";
 
@@ -37,9 +33,8 @@ import { api, call, desktop, previewOnly } from "./api";
     Icon,
     ErrorMessage,
     SetupComponent,
-    CdkDrag,
-    CdkDragHandle,
-    CdkDropList,
+    QueryControlsComponent,
+    LedgerComponent,
   ],
   templateUrl: "./app.component.html",
 })
@@ -49,42 +44,27 @@ export class AppComponent {
   dialogs = inject(MatDialog);
   snack = inject(MatSnackBar);
   newSet = new Set<string>();
-  kindKeys = Object.keys(kindLabels) as Kind[];
+  today = today;
+  operationError = signal("");
+  retryOperation: (() => Promise<void>) | null = null;
+  selectedOutside = computed(
+    () =>
+      this.store.selected().size -
+      (this.store.book()?.entries.filter((e) => this.store.selected().has(e.id))
+        .length ?? 0),
+  );
   money = money;
   dateLabel = dateLabel;
-  sign = sign;
-  labels = kindLabels;
   previewOnly = previewOnly;
   summary = signal(false);
-  filters = signal(false);
   collapsed = signal(new Set<string>());
   activeDate = signal("");
-  period = signal("month");
-  month = signal(today().slice(0, 7));
-  selectedDate = signal("");
   undo = signal<EntryView | null>(null);
-  filterForm = new FormGroup({
-    text: new FormControl("", { nonNullable: true }),
-    kind: new FormControl("", { nonNullable: true }),
-    category: new FormControl("", { nonNullable: true }),
-    min: new FormControl("", { nonNullable: true }),
-    max: new FormControl("", { nonNullable: true }),
-  });
   days = computed(() =>
     [...(this.store.book()?.days ?? [])].sort((a, b) =>
       b.date.localeCompare(a.date),
     ),
   );
-  entriesByDay = computed(() => {
-    const map = new Map<string, EntryView[]>();
-    for (const e of this.store.book()?.entries ?? []) {
-      if (!map.has(e.date)) map.set(e.date, []);
-      map.get(e.date)!.push(e);
-    }
-    for (const list of map.values())
-      list.sort((a, b) => a.position - b.position);
-    return map;
-  });
   chips = computed(() => {
     const q = this.store.query();
     return [
@@ -133,20 +113,6 @@ export class AppComponent {
       );
     }
   }
-  entries = (date: string) => this.entriesByDay().get(date) ?? [];
-  allSelected(date: string) {
-    const es = this.entries(date);
-    return !!es.length && es.every((e) => this.store.selected().has(e.id));
-  }
-  someSelected(date: string) {
-    const es = this.entries(date);
-    return (
-      es.some((e) => this.store.selected().has(e.id)) && !this.allSelected(date)
-    );
-  }
-  expanded(date: string) {
-    return !this.collapsed().has(date);
-  }
   toggleDay(date: string) {
     this.activeDate.set(date);
     this.collapsed.update((s) => {
@@ -158,90 +124,17 @@ export class AppComponent {
   collapseAll() {
     this.collapsed.set(new Set(this.days().map((d) => d.date)));
   }
-  provenance(e: EntryView) {
-    if (e.kind !== "collection") return kindLabels[e.kind];
-    return e.boxes
-      .map(
-        (id) => this.store.book()?.boxes.find((b) => b.id === id)?.name ?? id,
-      )
-      .join(" + ");
-  }
-  async periodChanged(value: string) {
-    this.period.set(value);
-    const now = today();
-    const date = new Date(now + "T12:00:00");
-    let from = "",
-      to = "";
-    if (value === "month") ({ from, to } = monthRange());
-    if (value === "previous") {
-      date.setMonth(date.getMonth() - 1);
-      ({ from, to } = monthRange(
-        `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`,
-      ));
-    }
-    if (value === "today") from = to = now;
-    if (value === "yesterday") {
-      date.setDate(date.getDate() - 1);
-      from =
-        to = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-    }
-    if (value === "week") {
-      const day = date.getDay() || 7;
-      date.setDate(date.getDate() - day + 1);
-      from = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-      to = now;
-    }
-    if (value === "range" || value === "specific") return;
-    await this.store.load({ from, to });
-  }
-  async specificMonth(value: string) {
-    this.month.set(value);
-    if (value) await this.store.load(monthRange(value));
-  }
-  async applyFilters() {
-    try {
-      const v = this.filterForm.getRawValue();
-      await this.store.load({
-        text: v.text,
-        kind: v.kind,
-        category: v.category,
-        min_cents: v.min ? parseMoney(v.min, true) : "",
-        max_cents: v.max ? parseMoney(v.max, true) : "",
-      });
-    } catch (e) {
-      this.snack.open(errorText(e), "Cerrar", { duration: 6000 });
-    }
-  }
   clearFilters() {
-    this.filterForm.reset({
-      text: "",
-      kind: "",
-      category: "",
-      min: "",
-      max: "",
-    });
     void this.store.clearFilters();
   }
   removeChip(key: string) {
-    if (key.startsWith("box:"))
-      void this.store.load({
-        boxes: this.store.query().boxes.filter((id) => id !== key.slice(4)),
-      });
-    else {
-      void this.store.load({ [key]: key === "include_voided" ? false : "" });
-      if (key === "text" || key === "kind" || key === "category")
-        this.filterForm.controls[key].setValue("");
-      if (key === "min_cents") this.filterForm.controls.min.setValue("");
-      if (key === "max_cents") this.filterForm.controls.max.setValue("");
-    }
-  }
-  boxFilter(id: string) {
-    const q = this.store.query();
-    void this.store.load({
-      boxes: q.boxes.includes(id)
-        ? q.boxes.filter((b) => b !== id)
-        : [...q.boxes, id],
-    });
+    void this.store.navigate(
+      key.startsWith("box:")
+        ? {
+            boxes: this.store.query().boxes.filter((id) => id !== key.slice(4)),
+          }
+        : { [key]: key === "include_voided" ? false : "" },
+    );
   }
   openEntry(
     kind: Kind,
@@ -249,13 +142,20 @@ export class AppComponent {
     position?: { beforeId?: string; afterId?: string },
   ) {
     if (this.updater.locked() || this.store.saving()) return;
+    if (initial) this.activeDate.set(initial.date);
     const data: EntryData = {
       kind,
       initial,
       date: this.activeDate() || today(),
       ...position,
     };
-    this.dialogs.open(EntryComponent, {
+    const scroll = document.querySelector<HTMLElement>(".ledger-scroll");
+    const context: EditingContext = {
+      entryId: initial?.id,
+      date: data.date!,
+      scrollTop: scroll?.scrollTop ?? 0,
+    };
+    const ref = this.dialogs.open(EntryComponent, {
       data,
       disableClose: true,
       ariaLabelledBy: "entry-title",
@@ -265,34 +165,23 @@ export class AppComponent {
       height: innerWidth >= 1100 ? "100dvh" : undefined,
       panelClass: "entry-overlay",
       position: innerWidth >= 1100 ? { right: "0", top: "0" } : undefined,
-      autoFocus: "first-tabbable",
+      autoFocus: false,
     });
-  }
-  async move(e: EntryView, delta: number) {
-    const list = this.entries(e.date);
-    const i = list.findIndex((x) => x.id === e.id);
-    const target = list[i + delta];
-    if (!target || this.store.filtered()) return;
-    await this.persistMove(
-      e,
-      delta < 0 ? target.id : null,
-      delta > 0 ? target.id : null,
-    );
-  }
-  async drop(event: CdkDragDrop<EntryView[]>) {
-    if (event.previousIndex === event.currentIndex || this.store.filtered())
-      return;
-    const e = event.item.data as EntryView;
-    const list = event.container.data.filter((x) => x.id !== e.id);
-    const before = list[event.currentIndex]?.id ?? null;
-    const after = before ? null : (list.at(-1)?.id ?? null);
-    await this.persistMove(e, before, after);
+    ref.afterClosed().subscribe(() => {
+      requestAnimationFrame(() => {
+        const ledger = document.querySelector<HTMLElement>(".ledger-scroll");
+        if (ledger) ledger.scrollTop = context.scrollTop;
+      });
+    });
   }
   async persistMove(
     e: EntryView,
     before_id: string | null,
     after_id: string | null,
   ) {
+    const restoreFocus =
+      document.activeElement?.classList.contains("drag-handle");
+    this.operationError.set("");
     try {
       await this.store.mutate({
         type: "move_entry",
@@ -302,9 +191,18 @@ export class AppComponent {
         after_id,
       });
       this.store.highlight(e.id);
+      if (restoreFocus)
+        requestAnimationFrame(() =>
+          document
+            .querySelector<HTMLButtonElement>(
+              "#entry-" + e.id + " .drag-handle",
+            )
+            ?.focus({ preventScroll: true }),
+        );
       this.snack.open("Orden actualizado.", "", { duration: 2500 });
     } catch (err) {
-      this.snack.open(errorText(err), "Cerrar", { duration: 8000 });
+      this.operationError.set(errorText(err));
+      this.retryOperation = () => this.persistMove(e, before_id, after_id);
     }
   }
   async voidEntry(e: EntryView) {
@@ -339,7 +237,7 @@ export class AppComponent {
         ref.onAction().subscribe(() => void this.restoreUndo());
       } else this.snack.open("Movimiento recuperado.", "", { duration: 3000 });
     } catch (err) {
-      this.snack.open(errorText(err), "Cerrar", { duration: 8000 });
+      this.snack.open(errorText(err), "Cerrar");
     }
   }
   async restoreUndo() {
@@ -354,8 +252,18 @@ export class AppComponent {
       });
       this.undo.set(null);
     } catch (err) {
-      this.snack.open(errorText(err), "Cerrar", { duration: 8000 });
+      this.snack.open(errorText(err), "Cerrar");
     }
+  }
+  async reviewSelection() {
+    const { SelectionComponent } = await import("./selection.component");
+    const ref = this.dialogs.open(SelectionComponent, {
+      width: "760px",
+      maxHeight: "90dvh",
+    });
+    ref.afterClosed().subscribe((result) => {
+      if (result === "report") void this.reports();
+    });
   }
   async reports() {
     try {
@@ -369,7 +277,7 @@ export class AppComponent {
         panelClass: "report-overlay",
       });
     } catch (e) {
-      this.snack.open(errorText(e), "Cerrar", { duration: 8000 });
+      this.snack.open(errorText(e), "Cerrar");
     }
   }
   async settings() {

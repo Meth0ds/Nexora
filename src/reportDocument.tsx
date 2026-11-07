@@ -205,8 +205,8 @@ export function reportRows(
       dateLabel(e.date, { day: "2-digit", month: "2-digit", year: "numeric" }),
       `${e.concept}\n${kindLabels[e.kind]}${e.category ? ` · ${e.category}` : ""}${o.notes && e.notes ? `\n${e.notes}` : ""}`,
       provenance(book, e, o.breakdown),
-      sign(e.kind) > 0 ? money(e.query_cents) : "—",
       sign(e.kind) < 0 ? money(e.query_cents) : "—",
+      sign(e.kind) > 0 ? money(e.query_cents) : "—",
       ...(!o.partial ? [money(e.balance_cents)] : []),
     ]),
   };

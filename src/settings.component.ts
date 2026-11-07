@@ -81,7 +81,7 @@ export class SettingsComponent {
   async close() {
     if (this.busy() || this.updater.locked()) return;
     if (
-      (this.form.dirty || this.boxesDirty) &&
+      this.hasChanges() &&
       !(await this.confirm(
         "¿Descartar los cambios?",
         "Hay ajustes que todavía no has guardado.",
@@ -92,8 +92,32 @@ export class SettingsComponent {
     this.ref.close();
   }
   dirtyBoxes = new Set<string>();
+  originalBoxes = this.boxes().map((b) => ({ ...b }));
+  hasChanges() {
+    const v = this.form.getRawValue();
+    try {
+      return (
+        JSON.stringify({
+          ...this.original,
+          ...v,
+          opening: undefined,
+          business: v.business.trim(),
+          opening_cents: parseMoney(v.opening, true),
+        }) !== JSON.stringify({ ...this.original, opening: undefined }) ||
+        this.boxesDirty
+      );
+    } catch {
+      return true;
+    }
+  }
   get boxesDirty() {
-    return this.dirtyBoxes.size > 0;
+    return (
+      !!this.newBox.value.trim() ||
+      this.boxes().some((b) => {
+        const old = this.originalBoxes.find((x) => x.id === b.id);
+        return !old || b.name.trim() !== old.name || b.active !== old.active;
+      })
+    );
   }
   updateBox(id: string, patch: Partial<CashBox>) {
     this.boxes.update((bs) =>
@@ -167,6 +191,9 @@ export class SettingsComponent {
       );
       this.newBox.setValue("");
       this.dirtyBoxes.delete(id);
+      this.originalBoxes = this.originalBoxes.some((b) => b.id === id)
+        ? this.originalBoxes.map((b) => (b.id === id ? { ...box, id } : b))
+        : [...this.originalBoxes, { ...box, id }];
     }, "Caja guardada.");
   }
   async backup() {

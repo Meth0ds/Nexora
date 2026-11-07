@@ -36,3 +36,9 @@ Angular 22 and Material 3 own the complete UI. Signals and OnPush components tra
 ReportsService lazily imports the existing React PDF renderer (React is retained only for this private document engine) and ExcelJS. A prepared report contains its immutable snapshot, options and PDF Blob. Export and print use that same prepared instance. Changed options disable export until regeneration.
 
 The Angular dev server listens on 127.0.0.1:1420. A development-only file replacement enables /bridge, proxied to the isolated Rust harness on 1431. Production builds remove that path and use Tauri IPC. The test report harness is also development-only. Tauri packages dist/browser, retaining the identifier, data path, updater key and endpoint.
+
+## Consulta y presentación (1.2)
+
+BookService separates requestedQuery from the successfully applied query. A failed read retains the last book and its query together; retry uses the requested query. Writes invalidate stale readers and publish a consistent book/query pair before refreshing a newer pending query. QueryControls owns filter drafts and period presets; LedgerComponent owns table presentation and emits actions; SelectionComponent resolves selected IDs through the existing immutable report snapshot. No financial command or database schema changed.
+
+The document preview serializes renders, coalesces changes for 500 ms, discards superseded results and disables exports until its prepared snapshot matches the current options. Icon buttons use the supported Material icon-size token and centered layout for the custom SVG component. Debe presents negative operation effects (outgoing cash), Haber positive effects; this is presentation only.

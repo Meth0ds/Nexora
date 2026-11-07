@@ -56,3 +56,7 @@ La instalación local funciona sin un servidor de actualizaciones. Para distribu
 ## Interfaz 1.1
 
 Angular 22, Angular Material 3 y CDK. Componentes standalone, formularios reactivos y servicios con signals. El mes actual se abre con todos sus movimientos; las entradas y salidas se registran en un panel lateral, con diálogo adaptable en ventanas estrechas. La densidad compacta se guarda como preferencia visual. Informes y su motor PDF se cargan bajo demanda.
+
+## Experiencia 1.2
+
+Libro compacto con cabecera fija, búsqueda y filtros automáticos, flechas de mes, revisión de selección y vista previa PDF automática. Debe muestra salidas y Haber entradas. La consulta aplicada se conserva si falla la siguiente lectura; los botones de icono mantienen el dibujo centrado en su círculo de hover.

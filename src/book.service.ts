@@ -23,6 +23,8 @@ export function errorText(error: unknown): string {
 export class BookService {
   readonly book = signal<Book | null>(null);
   readonly query = signal<Query>(emptyQuery());
+  readonly requestedQuery = signal<Query>(emptyQuery());
+  readonly navigation = signal(0);
   readonly loading = signal(false);
   readonly saving = signal(false);
   readonly error = signal("");
@@ -48,18 +50,26 @@ export class BookService {
   private revision = 0;
   private highlightTimer?: ReturnType<typeof setTimeout>;
   async load(patch?: Partial<Query>) {
-    if (patch) this.query.update((q) => ({ ...q, ...patch }));
+    const requested = patch
+      ? { ...this.requestedQuery(), ...patch }
+      : this.requestedQuery();
+    this.requestedQuery.set(requested);
     const id = ++this.revision;
     this.loading.set(true);
     this.error.set("");
     try {
-      const book = await api.book(this.query());
-      if (id === this.revision) this.book.set(book);
+      const book = await api.book(requested);
+      if (id === this.revision) {
+        this.book.set(book);
+        this.query.set(requested);
+        return true;
+      }
     } catch (e) {
       if (id === this.revision) this.error.set(errorText(e));
     } finally {
       if (id === this.revision) this.loading.set(false);
     }
+    return false;
   }
   async mutate(action: Action): Promise<Book> {
     if (this.saving())
@@ -70,8 +80,10 @@ export class BookService {
       const requested = this.query();
       const book = await api.mutateAndRead(action, requested);
       ++this.revision;
-      if (requested === this.query()) this.book.set(book);
-      else await this.load();
+      this.book.set(book);
+      this.query.set(requested);
+      if (JSON.stringify(requested) !== JSON.stringify(this.requestedQuery()))
+        await this.load();
       return book;
     } finally {
       this.saving.set(false);
@@ -79,7 +91,7 @@ export class BookService {
     }
   }
   clearFilters() {
-    return this.load({
+    return this.navigate({
       text: "",
       boxes: [],
       kind: "",
@@ -88,6 +100,11 @@ export class BookService {
       max_cents: "",
       include_voided: false,
     });
+  }
+  navigate(patch: Partial<Query>) {
+    this.requestedQuery.set({ ...this.requestedQuery(), ...patch });
+    this.navigation.update((n) => n + 1);
+    return this.load();
   }
   toggle(id: string) {
     this.selected.update((old) => {
@@ -108,21 +125,20 @@ export class BookService {
     this.density.set(value);
     localStorage.setItem("nexora.density", value);
   }
-  highlight(id: string) {
+  highlight(id: string, reveal = false) {
     clearTimeout(this.highlightTimer);
     this.highlighted.set(id);
     this.highlightTimer = setTimeout(() => this.highlighted.set(""), 2400);
-    setTimeout(
-      () =>
-        document
-          .getElementById("entry-" + id)
-          ?.scrollIntoView({
+    if (reveal)
+      setTimeout(
+        () =>
+          document.getElementById("entry-" + id)?.scrollIntoView({
             block: "nearest",
             behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
               ? "instant"
               : "smooth",
           }),
-      50,
-    );
+        50,
+      );
   }
 }

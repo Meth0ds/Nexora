@@ -37,3 +37,7 @@ La clave del actualizador verifica paquetes; no sustituye un certificado Authent
 Las migraciones SQL se incorporan de forma incremental. Debe conservarse una copia consistente antes de aplicar una migración sobre un libro existente y detener la apertura si la migración falla. No modifiques una migración ya distribuida: añade otra. Las versiones con un esquema posterior se rechazan en versiones antiguas de la aplicación.
 
 Comprueba una actualización sobre una copia de datos de la versión anterior antes de publicar, incluida la restauración. Las copias y datos deben permanecer separados del directorio instalado.
+
+## Validación desde Codex Desktop en Windows
+
+El proceso de Codex instalado como paquete puede redirigir AppData y el registro de sus procesos hijos a su caché de paquete. Una instalación y lectura del registro desde ese contexto no demuestra que se haya actualizado la instalación que utiliza el propietario. Antes de dar la instalación por comprobada, abrirla desde el Explorador de Windows y verificar versión, negocio y movimientos existentes. No copiar una base vacía de la caché sobre el libro del propietario ni cambiar la ruta de datos de Nexora para compensar esta diferencia del entorno de pruebas.

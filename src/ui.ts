@@ -37,7 +37,7 @@ const paths: Record<string, string> = {
   filter: "M4 6h16M7 12h10M10 18h4",
   print: "M6 9V3h12v6M6 18H3V9h18v9h-3M6 14h12v7H6z",
   settings:
-    "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2",
+    "M18.74 9.21L21.78 9.92L21.78 14.08L18.74 14.79L18.74 14.79L20.39 17.45L17.45 20.39L14.79 18.74L14.79 18.74L14.08 21.78L9.92 21.78L9.21 18.74L9.21 18.74L6.55 20.39L3.61 17.45L5.26 14.79L5.26 14.79L2.22 14.08L2.22 9.92L5.26 9.21L5.26 9.21L3.61 6.55L6.55 3.61L9.21 5.26L9.21 5.26L9.92 2.22L14.08 2.22L14.79 5.26L14.79 5.26L17.45 3.61L20.39 6.55L18.74 9.21Z M15.2 12a3.2 3.2 0 1 1-6.4 0a3.2 3.2 0 1 1 6.4 0",
   more: "M5 12h.01M12 12h.01M19 12h.01",
   edit: "m15 5 4 4M4 20l4-1L20 7l-4-4L4 15z",
   grip: "M9 5h.01M15 5h.01M9 12h.01M15 12h.01M9 19h.01M15 19h.01",
@@ -55,7 +55,7 @@ const paths: Record<string, string> = {
   template:
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path [attr.d]="path()"/></svg>',
   styles: [
-    ":host{display:inline-flex;width:20px;height:20px;flex-shrink:0;vertical-align:middle}svg{width:100%;height:100%}",
+    ":host{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;flex-shrink:0;vertical-align:middle;line-height:0}svg{display:block;width:100%;height:100%}",
   ],
 })
 export class Icon {

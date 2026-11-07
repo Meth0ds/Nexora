@@ -1,0 +1,227 @@
+<div class="ledger-scroll" tabindex="0" aria-label="Movimientos del libro">
+  <table class="ledger-table">
+    <thead>
+      <tr>
+        <th class="check-col">
+          <span class="sr-only">Selección</span>
+        </th>
+        <th class="order-col">Orden</th>
+        <th>Concepto</th>
+        <th class="source-col">Procedencia</th>
+        <th
+          class="number"
+          title="Salidas de efectivo"
+          aria-label="Debe, salidas"
+        >
+          Debe
+        </th>
+        <th
+          class="number"
+          title="Entradas de efectivo"
+          aria-label="Haber, entradas"
+        >
+          Haber
+        </th>
+        <th class="number">Saldo</th>
+        <th><span class="sr-only">Acciones</span></th>
+      </tr>
+    </thead>
+    @for (day of days(); track day.date) {
+      <tbody
+        class="day-group"
+        [class.day-active]="activeDate() === day.date"
+        cdkDropList
+        [cdkDropListData]="entries(day.date)"
+        [cdkDropListDisabled]="
+          store.filtered() || store.saving() || updater.locked()
+        "
+        (cdkDropListDropped)="drop($event)"
+      >
+        <tr class="day-divider">
+          <td colspan="8">
+            <div class="day-header">
+              <mat-checkbox
+                [checked]="allSelected(day.date)"
+                [indeterminate]="someSelected(day.date)"
+                [disabled]="!entries(day.date).length"
+                [aria-label]="'Seleccionar día ' + dateLabel(day.date)"
+                (change)="store.selectDay(entries(day.date))"
+              /><button
+                class="day-toggle"
+                (click)="toggle.emit(day.date)"
+                [attr.aria-expanded]="expanded(day.date)"
+              >
+                <nx-icon
+                  name="chevron"
+                  [class.expanded]="expanded(day.date)"
+                /><strong>{{
+                  dateLabel(day.date, {
+                    weekday: "long",
+                    day: "numeric",
+                    month: "long",
+                  })
+                }}</strong
+                ><span
+                  >{{ day.count }}
+                  {{ day.count === 1 ? "movimiento" : "movimientos" }}</span
+                >
+              </button>
+              <div class="day-amounts">
+                <span
+                  >Entradas <b>{{ money(day.income_cents) }}</b></span
+                ><span
+                  >Salidas <b>{{ money(day.outgoing_cents) }}</b></span
+                ><span
+                  >Saldo <b>{{ money(day.closing_cents) }}</b></span
+                >
+              </div>
+              <button
+                mat-icon-button
+                [matMenuTriggerFor]="dayMenu"
+                [attr.aria-label]="'Acciones del día ' + day.date"
+              >
+                <nx-icon name="more" /></button
+              ><mat-menu #dayMenu="matMenu"
+                ><button
+                  mat-menu-item
+                  (click)="create.emit({ date: day.date, kind: 'collection' })"
+                >
+                  Añadir entrada</button
+                ><button
+                  mat-menu-item
+                  (click)="create.emit({ date: day.date, kind: 'expense' })"
+                >
+                  Añadir salida
+                </button></mat-menu
+              >
+            </div>
+          </td>
+        </tr>
+        @if (!summary() && expanded(day.date)) {
+          @for (e of entries(day.date); track e.id; let i = $index) {
+            <tr
+              class="movement-row"
+              [id]="'entry-' + e.id"
+              cdkDrag
+              cdkDragLockAxis="y"
+              [cdkDragData]="e"
+              [cdkDragDisabled]="e.voided"
+              [class.voided]="e.voided"
+              [class.selected]="store.selected().has(e.id)"
+              [class.highlighted]="store.highlighted() === e.id"
+            >
+              <td>
+                <mat-checkbox
+                  [checked]="store.selected().has(e.id)"
+                  [aria-label]="'Seleccionar ' + e.concept"
+                  (change)="store.toggle(e.id)"
+                />
+              </td>
+              <td class="order-col">
+                <button
+                  class="drag-handle"
+                  cdkDragHandle
+                  [disabled]="store.filtered() || store.saving() || e.voided"
+                  [attr.aria-label]="'Reordenar ' + e.concept"
+                  (keydown.arrowup)="$event.preventDefault(); move(e, -1)"
+                  (keydown.arrowdown)="$event.preventDefault(); move(e, 1)"
+                >
+                  <nx-icon name="grip" /></button
+                ><span>{{ i + 1 }}</span>
+              </td>
+              <td class="concept-cell">
+                <button
+                  class="concept-button"
+                  [title]="e.concept"
+                  (click)="edit.emit(e)"
+                >
+                  {{ e.concept }}</button
+                ><button
+                  mat-icon-button
+                  class="row-edit"
+                  [attr.aria-label]="'Editar ' + e.concept"
+                  (click)="edit.emit(e)"
+                >
+                  <nx-icon name="edit" />
+                </button>
+                @if (e.category) {
+                  <small>{{ e.category }}</small>
+                }
+                @if (e.voided) {
+                  <small>Anulado</small>
+                }
+                @if (e.kind.startsWith("adjustment")) {
+                  <small>Ajuste del fondo</small>
+                }
+              </td>
+              <td class="source-cell">
+                {{ provenance(e) }}
+                @if (e.pending || (e.kind === "collection" && !e.allocated)) {
+                  <small class="pending-label">Sin desglose</small>
+                }
+              </td>
+              <td class="number">
+                {{ sign(e.kind) < 0 ? money(e.cents) : "—" }}
+              </td>
+              <td class="number">
+                {{ sign(e.kind) > 0 ? money(e.cents) : "—" }}
+              </td>
+              <td class="number balance">
+                {{ money(e.balance_cents) }}
+              </td>
+              <td>
+                <button
+                  mat-icon-button
+                  [matMenuTriggerFor]="rowMenu"
+                  [attr.aria-label]="'Acciones ' + e.concept"
+                >
+                  <nx-icon name="more" /></button
+                ><mat-menu #rowMenu="matMenu"
+                  ><button mat-menu-item (click)="edit.emit(e)">
+                    Editar movimiento</button
+                  ><button
+                    mat-menu-item
+                    (click)="insert.emit({ date: e.date, beforeId: e.id })"
+                  >
+                    Insertar antes</button
+                  ><button
+                    mat-menu-item
+                    (click)="insert.emit({ date: e.date, afterId: e.id })"
+                  >
+                    Insertar después</button
+                  ><button
+                    mat-menu-item
+                    [disabled]="store.filtered() || i === 0 || e.voided"
+                    (click)="move(e, -1)"
+                  >
+                    Subir</button
+                  ><button
+                    mat-menu-item
+                    [disabled]="
+                      store.filtered() ||
+                      i === entries(day.date).length - 1 ||
+                      e.voided
+                    "
+                    (click)="move(e, 1)"
+                  >
+                    Bajar</button
+                  ><button mat-menu-item (click)="history.emit(e.id)">
+                    Consultar historial</button
+                  ><button
+                    mat-menu-item
+                    [disabled]="store.saving() || updater.locked()"
+                    (click)="voidEntry.emit(e)"
+                  >
+                    {{
+                      e.voided ? "Recuperar movimiento" : "Anular movimiento"
+                    }}
+                  </button></mat-menu
+                >
+              </td>
+            </tr>
+          }
+        }
+      </tbody>
+    }
+  </table>
+</div>

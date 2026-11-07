@@ -2,6 +2,15 @@
   <div>
     <p class="eyebrow">NEXORA</p>
     <h2>Ajustes</h2>
+    <p class="save-state" [class.unsaved]="hasChanges()" role="status">
+      {{
+        busy()
+          ? "Guardando…"
+          : hasChanges()
+            ? "Cambios sin guardar"
+            : "Todo guardado"
+      }}
+    </p>
   </div>
   <button
     mat-icon-button

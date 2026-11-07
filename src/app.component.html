@@ -45,9 +45,9 @@
     <main class="workspace">
       <section class="page-heading">
         <div>
-          <p class="eyebrow">CONTROL DE CAJAS Y TESORERÍA</p>
+          <p class="eyebrow">TESORERÍA · EFECTIVO</p>
           <h1>Libro de caja</h1>
-          <p class="muted">Cada entrada y salida, en un mismo lugar.</p>
+          <p class="muted">Registro, consulta y control del efectivo.</p>
         </div>
         <div class="primary-actions">
           <button
@@ -98,6 +98,11 @@
         </div>
       }
       <nx-error [message]="store.error()" />
+      @if (store.error()) {
+        <button mat-stroked-button (click)="store.load()">
+          Reintentar consulta
+        </button>
+      }
       <section class="financial-summary" aria-label="Resumen del periodo">
         <div>
           <span>Saldo inicial del periodo</span
@@ -126,80 +131,7 @@
         </p>
       }
       <section class="ledger-surface">
-        <div class="query-toolbar">
-          <mat-form-field appearance="outline" class="period-field"
-            ><mat-label>Periodo</mat-label
-            ><mat-select
-              [value]="period()"
-              (selectionChange)="periodChanged($event.value)"
-              ><mat-option value="today">Hoy</mat-option
-              ><mat-option value="yesterday">Ayer</mat-option
-              ><mat-option value="week">Esta semana</mat-option
-              ><mat-option value="month">Este mes</mat-option
-              ><mat-option value="previous">Mes anterior</mat-option
-              ><mat-option value="specific">Mes concreto</mat-option
-              ><mat-option value="range">Intervalo</mat-option
-              ><mat-option value="all"
-                >Todo el historial</mat-option
-              ></mat-select
-            ></mat-form-field
-          >
-          @if (period() === "specific") {
-            <mat-form-field appearance="outline"
-              ><mat-label>Mes</mat-label
-              ><input
-                matInput
-                type="month"
-                [value]="month()"
-                (change)="specificMonth($any($event.target).value)"
-            /></mat-form-field>
-          }
-          @if (period() === "range") {
-            <mat-form-field appearance="outline"
-              ><mat-label>Desde</mat-label
-              ><input
-                matInput
-                type="date"
-                [value]="store.query().from"
-                (change)="
-                  store.load({ from: $any($event.target).value })
-                " /></mat-form-field
-            ><mat-form-field appearance="outline"
-              ><mat-label>Hasta</mat-label
-              ><input
-                matInput
-                type="date"
-                [value]="store.query().to"
-                (change)="store.load({ to: $any($event.target).value })"
-            /></mat-form-field>
-          }
-          <form
-            class="search-form"
-            (submit)="$event.preventDefault(); applyFilters()"
-          >
-            <mat-form-field appearance="outline"
-              ><mat-label>Buscar movimientos</mat-label
-              ><nx-icon matPrefix name="search" /><input
-                matInput
-                [formControl]="filterForm.controls.text"
-                placeholder="Concepto u observaciones" /><button
-                mat-icon-button
-                matSuffix
-                type="submit"
-                aria-label="Buscar"
-              >
-                <nx-icon name="chevron" /></button
-            ></mat-form-field>
-          </form>
-          <button
-            mat-stroked-button
-            (click)="filters.set(!filters())"
-            [attr.aria-expanded]="filters()"
-          >
-            <nx-icon name="filter" /> Filtros
-            @if (chips().length) {
-              <span class="count">{{ chips().length }}</span>
-            }</button
+        <nx-query-controls
           ><button
             mat-icon-button
             [matMenuTriggerFor]="viewMenu"
@@ -224,64 +156,8 @@
             ><button mat-menu-item (click)="collapseAll()">
               Contraer periodo
             </button></mat-menu
-          >
-        </div>
-        @if (filters()) {
-          <form
-            class="filters-panel"
-            [formGroup]="filterForm"
-            (ngSubmit)="applyFilters()"
-          >
-            <fieldset class="filter-boxes">
-              <legend>Procedencia</legend>
-              @for (b of store.book()!.boxes; track b.id) {
-                <mat-checkbox
-                  [checked]="store.query().boxes.includes(b.id)"
-                  (change)="boxFilter(b.id)"
-                  >{{ b.name }}</mat-checkbox
-                >
-              }
-            </fieldset>
-            <div class="filter-fields">
-              <mat-form-field appearance="outline"
-                ><mat-label>Clase</mat-label
-                ><mat-select formControlName="kind"
-                  ><mat-option value="">Todas</mat-option>
-                  @for (k of kindKeys; track k) {
-                    <mat-option [value]="k">{{ labels[k] }}</mat-option>
-                  }
-                </mat-select></mat-form-field
-              ><mat-form-field appearance="outline"
-                ><mat-label>Categoría</mat-label
-                ><input
-                  matInput
-                  formControlName="category"
-                  list="filter-categories" /></mat-form-field
-              ><datalist id="filter-categories">
-                @for (c of store.book()!.categories; track c) {
-                  <option [value]="c"></option>
-                }</datalist
-              ><mat-form-field appearance="outline"
-                ><mat-label>Importe mínimo</mat-label
-                ><input
-                  matInput
-                  inputmode="decimal"
-                  formControlName="min" /></mat-form-field
-              ><mat-form-field appearance="outline"
-                ><mat-label>Importe máximo</mat-label
-                ><input
-                  matInput
-                  inputmode="decimal"
-                  formControlName="max" /></mat-form-field
-              ><button mat-flat-button>Aplicar</button>
-            </div>
-            <mat-checkbox
-              [checked]="store.query().include_voided"
-              (change)="store.load({ include_voided: $event.checked })"
-              >Mostrar anulados</mat-checkbox
-            >
-          </form>
-        }
+          ></nx-query-controls
+        >
         @if (store.filtered()) {
           <div class="active-filters">
             @for (chip of chips(); track chip.key) {
@@ -327,10 +203,19 @@
           </div>
           <span class="muted"
             >{{ store.book()!.entries.length }} movimientos</span
-          >
+          ><span class="entry-date-context"
+            >Nueva operación: {{ dateLabel(activeDate() || today()) }}
+            @if (activeDate()) {
+              <button mat-button (click)="activeDate.set('')">Usar hoy</button>
+            }
+          </span>
           @if (store.selected().size) {
             <div class="selection-info" role="status">
               <strong>{{ store.selected().size }} seleccionados</strong
+              ><button mat-button (click)="reviewSelection()">
+                Revisar selección</button
+              ><span class="selection-scope"
+                >{{ selectedOutside() }} fuera de esta vista</span
               ><button mat-button (click)="reports()">
                 Informe de selección</button
               ><button
@@ -379,238 +264,32 @@
             }
           </div>
         }
-        <div class="ledger-scroll">
-          @for (day of days(); track day.date) {
-            <section
-              class="day-group"
-              [class.day-active]="activeDate() === day.date"
+        @if (operationError()) {
+          <div class="persistent-error">
+            <nx-error [message]="operationError()" /><button
+              mat-stroked-button
+              [disabled]="store.saving()"
+              (click)="retryOperation?.()"
             >
-              <header class="day-header">
-                <mat-checkbox
-                  [checked]="allSelected(day.date)"
-                  [indeterminate]="someSelected(day.date)"
-                  [disabled]="!entries(day.date).length"
-                  [aria-label]="'Seleccionar día ' + dateLabel(day.date)"
-                  (change)="store.selectDay(entries(day.date))"
-                /><button
-                  class="day-toggle"
-                  (click)="toggleDay(day.date)"
-                  [attr.aria-expanded]="expanded(day.date)"
-                >
-                  <nx-icon
-                    name="chevron"
-                    [class.expanded]="expanded(day.date)"
-                  /><strong>{{
-                    dateLabel(day.date, {
-                      weekday: "long",
-                      day: "numeric",
-                      month: "long",
-                    })
-                  }}</strong
-                  ><span
-                    >{{ day.count }}
-                    {{ day.count === 1 ? "movimiento" : "movimientos" }}</span
-                  >
-                </button>
-                <div class="day-amounts">
-                  <span
-                    >Entradas <b>{{ money(day.income_cents) }}</b></span
-                  ><span
-                    >Salidas <b>{{ money(day.outgoing_cents) }}</b></span
-                  ><span
-                    >Saldo <b>{{ money(day.closing_cents) }}</b></span
-                  >
-                </div>
-                <button
-                  mat-icon-button
-                  [matMenuTriggerFor]="dayMenu"
-                  [attr.aria-label]="'Acciones del día ' + day.date"
-                >
-                  <nx-icon name="more" /></button
-                ><mat-menu #dayMenu="matMenu"
-                  ><button
-                    mat-menu-item
-                    (click)="activeDate.set(day.date); openEntry('collection')"
-                  >
-                    Añadir entrada</button
-                  ><button
-                    mat-menu-item
-                    (click)="activeDate.set(day.date); openEntry('expense')"
-                  >
-                    Añadir salida
-                  </button></mat-menu
-                >
-              </header>
-              @if (!summary() && expanded(day.date)) {
-                <table class="ledger-table">
-                  <thead>
-                    <tr>
-                      <th class="check-col">
-                        <span class="sr-only">Selección</span>
-                      </th>
-                      <th class="order-col">Orden</th>
-                      <th>Concepto</th>
-                      <th class="source-col">Procedencia</th>
-                      <th class="number">Debe</th>
-                      <th class="number">Haber</th>
-                      <th class="number">Saldo</th>
-                      <th><span class="sr-only">Acciones</span></th>
-                    </tr>
-                  </thead>
-                  <tbody
-                    cdkDropList
-                    [cdkDropListData]="entries(day.date)"
-                    [cdkDropListDisabled]="
-                      store.filtered() || store.saving() || updater.locked()
-                    "
-                    (cdkDropListDropped)="drop($event)"
-                  >
-                    @for (e of entries(day.date); track e.id; let i = $index) {
-                      <tr
-                        class="movement-row"
-                        [id]="'entry-' + e.id"
-                        cdkDrag
-                        cdkDragLockAxis="y"
-                        [cdkDragData]="e"
-                        [cdkDragDisabled]="e.voided"
-                        [class.voided]="e.voided"
-                        [class.selected]="store.selected().has(e.id)"
-                        [class.highlighted]="store.highlighted() === e.id"
-                      >
-                        <td>
-                          <mat-checkbox
-                            [checked]="store.selected().has(e.id)"
-                            [aria-label]="'Seleccionar ' + e.concept"
-                            (change)="store.toggle(e.id)"
-                          />
-                        </td>
-                        <td class="order-col">
-                          <button
-                            class="drag-handle"
-                            cdkDragHandle
-                            [disabled]="
-                              store.filtered() || store.saving() || e.voided
-                            "
-                            [attr.aria-label]="'Reordenar ' + e.concept"
-                            (keydown.arrowup)="
-                              $event.preventDefault(); move(e, -1)
-                            "
-                            (keydown.arrowdown)="
-                              $event.preventDefault(); move(e, 1)
-                            "
-                          >
-                            <nx-icon name="grip" /></button
-                          ><span>{{ i + 1 }}</span>
-                        </td>
-                        <td class="concept-cell">
-                          <button
-                            class="concept-button"
-                            (click)="openEntry(e.kind, e)"
-                          >
-                            {{ e.concept }}
-                          </button>
-                          @if (e.category) {
-                            <small>{{ e.category }}</small>
-                          }
-                          @if (e.voided) {
-                            <small>Anulado</small>
-                          }
-                          @if (e.kind.startsWith("adjustment")) {
-                            <small>Ajuste del fondo</small>
-                          }
-                        </td>
-                        <td class="source-cell">
-                          {{ provenance(e) }}
-                          @if (
-                            e.pending ||
-                            (e.kind === "collection" && !e.allocated)
-                          ) {
-                            <small class="pending-label">Sin desglose</small>
-                          }
-                        </td>
-                        <td class="number income">
-                          {{ sign(e.kind) > 0 ? money(e.cents) : "—" }}
-                        </td>
-                        <td class="number">
-                          {{ sign(e.kind) < 0 ? money(e.cents) : "—" }}
-                        </td>
-                        <td class="number balance">
-                          {{ money(e.balance_cents) }}
-                        </td>
-                        <td>
-                          <button
-                            mat-icon-button
-                            [matMenuTriggerFor]="rowMenu"
-                            [attr.aria-label]="'Acciones ' + e.concept"
-                          >
-                            <nx-icon name="more" /></button
-                          ><mat-menu #rowMenu="matMenu"
-                            ><button
-                              mat-menu-item
-                              (click)="openEntry(e.kind, e)"
-                            >
-                              Editar movimiento</button
-                            ><button
-                              mat-menu-item
-                              (click)="
-                                activeDate.set(e.date);
-                                openEntry('collection', undefined, {
-                                  beforeId: e.id,
-                                })
-                              "
-                            >
-                              Insertar antes</button
-                            ><button
-                              mat-menu-item
-                              (click)="
-                                activeDate.set(e.date);
-                                openEntry('collection', undefined, {
-                                  afterId: e.id,
-                                })
-                              "
-                            >
-                              Insertar después</button
-                            ><button
-                              mat-menu-item
-                              [disabled]="
-                                store.filtered() || i === 0 || e.voided
-                              "
-                              (click)="move(e, -1)"
-                            >
-                              Subir</button
-                            ><button
-                              mat-menu-item
-                              [disabled]="
-                                store.filtered() ||
-                                i === entries(day.date).length - 1 ||
-                                e.voided
-                              "
-                              (click)="move(e, 1)"
-                            >
-                              Bajar</button
-                            ><button mat-menu-item (click)="history(e.id)">
-                              Consultar historial</button
-                            ><button
-                              mat-menu-item
-                              [disabled]="store.saving() || updater.locked()"
-                              (click)="voidEntry(e)"
-                            >
-                              {{
-                                e.voided
-                                  ? "Recuperar movimiento"
-                                  : "Anular movimiento"
-                              }}
-                            </button></mat-menu
-                          >
-                        </td>
-                      </tr>
-                    }
-                  </tbody>
-                </table>
-              }
-            </section>
-          }
-        </div>
+              Reintentar orden
+            </button>
+          </div>
+        }
+        <nx-ledger
+          [summary]="summary()"
+          [activeDate]="activeDate()"
+          [collapsed]="collapsed()"
+          (toggle)="toggleDay($event)"
+          (edit)="openEntry($event.kind, $event)"
+          (create)="activeDate.set($event.date); openEntry($event.kind)"
+          (insert)="
+            activeDate.set($event.date);
+            openEntry('collection', undefined, $event)
+          "
+          (history)="history($event)"
+          (voidEntry)="voidEntry($event)"
+          (reorder)="persistMove($event.entry, $event.before, $event.after)"
+        />
         <footer class="ledger-footer">
           <span>Un único fondo general · Solo efectivo</span
           ><span
