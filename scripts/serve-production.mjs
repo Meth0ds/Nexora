@@ -5,6 +5,8 @@ import { readFile } from "node:fs/promises";
 import { resolve, extname, sep } from "node:path";
 import { randomBytes, createHash } from "node:crypto";
 const root = resolve("dist/browser");
+const baseCsp = JSON.parse(await readFile("src-tauri/tauri.conf.json", "utf8"))
+  .app.security.csp;
 const types = {
   ".html": "text/html",
   ".js": "text/javascript",
@@ -45,7 +47,13 @@ createServer(async (req, res) => {
       );
       res.setHeader(
         "Content-Security-Policy",
-        `default-src 'self'; script-src 'self' ${hashes}; style-src 'self' 'nonce-${nonce}'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-src 'self' blob:; worker-src 'self' blob:`,
+        baseCsp
+          .replace(/script-src[^;]*/, (value) => value + " " + hashes)
+          .replace(
+            /style-src[^;]*/,
+            (value) =>
+              value.replace("'unsafe-inline'", "") + ` 'nonce-${nonce}'`,
+          ),
       );
     }
     res.writeHead(200, {

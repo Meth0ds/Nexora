@@ -60,3 +60,7 @@ La comprobación pública final con el actualizador real detectó 1.1.0, descarg
 - Comparación visual 1.1/1.2 realizada con el mismo libro ficticio: vista principal, concepto extenso, error de guardado y estado vacío. Las capturas se conservan localmente en .tools/ux-1.2; no contienen datos del negocio del propietario.
 - La cabecera única y los controles permanecen visibles durante el desplazamiento del libro. La prueba de producción con CSP y nonce continúa pasando.
 - Debe corresponde a salidas y Haber a entradas en pantalla, PDF, impresión, Excel y CSV. Los saldos y los importes almacenados se conservan.
+
+## Corrección 1.2.1 · Motor PDF en producción
+
+El propietario detectó que WebAssembly estaba bloqueado por la política CSP en la instalación nativa. La política incorpora wasm-unsafe-eval para el módulo local del motor documental y data: en connect-src para su carga incorporada; no habilita JavaScript unsafe-eval. El servidor de pruebas obtiene la política directamente de tauri.conf.json para evitar divergencias. Una prueba nueva genera el PDF real con un adaptador IPC ficticio y esa política, sin infracciones CSP ni acceso al libro del propietario. El total automatizado pasa a 54 comprobaciones: 27 unitarias, 17 Rust y 10 escenarios Playwright. La candidata 1.2.0 permanece sin publicación pública; la entrega corregida se identifica como 1.2.1.

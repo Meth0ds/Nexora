@@ -1,4 +1,6 @@
 import { test, expect } from "@playwright/test";
+import { preview } from "../../src/preview";
+import { monthRange } from "../../src/money";
 test("estilos Material y paneles diferidos funcionan en producción con CSP y nonce", async ({
   page,
 }) => {
@@ -40,5 +42,58 @@ test("estilos Material y paneles diferidos funcionan en producción con CSP y no
       .getByRole("dialog")
       .getByRole("button", { name: "Buscar actualizaciones", exact: true }),
   ).toBeVisible();
+  expect(violations).toEqual([]);
+});
+
+test("el PDF real compila WebAssembly con la política de producción", async ({
+  page,
+}) => {
+  const violations: string[] = [];
+  await page.exposeFunction("cspViolation", (value: string) =>
+    violations.push(value),
+  );
+  const book = preview({
+    ...monthRange(),
+    text: "",
+    boxes: [],
+    kind: "",
+    category: "",
+    min_cents: "",
+    max_cents: "",
+    include_voided: false,
+    show_empty: false,
+  });
+  await page.addInitScript((book) => {
+    // Test-only IPC adapter: no commands reach the user's installed application.
+    Object.assign(window, {
+      isTauri: true,
+      __TAURI_INTERNALS__: {
+        invoke: async (command: string, args: Record<string, unknown>) => {
+          if (command === "get_book") return { ...book, query: args.query };
+          if (command === "report_snapshot") return book;
+          if (command === "report_preferences") return null;
+          if (command === "plugin:app|version") return "1.2.0";
+          if (command === "update_configured") return false;
+          if (command === "mutate") return "";
+          throw Error("Comando de prueba inesperado: " + command);
+        },
+      },
+    });
+    document.addEventListener("securitypolicyviolation", (event) => {
+      void (
+        window as unknown as { cspViolation: (value: string) => Promise<void> }
+      ).cspViolation(event.violatedDirective + ": " + event.blockedURI);
+    });
+  }, book);
+  await page.goto("http://127.0.0.1:1422");
+  await page
+    .getByRole("button", { name: "Preparar informe", exact: true })
+    .click();
+  await expect(page.getByTitle("Vista previa del informe PDF")).toBeVisible({
+    timeout: 60000,
+  });
+  await expect(
+    page.getByRole("button", { name: "Imprimir", exact: true }),
+  ).toBeEnabled();
   expect(violations).toEqual([]);
 });

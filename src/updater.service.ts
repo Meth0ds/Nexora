@@ -45,7 +45,7 @@ export function updateError(error: unknown): string {
 @Injectable({ providedIn: "root" })
 export class UpdaterService {
   readonly status = signal<UpdateStatus>(initial);
-  readonly currentVersion = signal("1.2.0");
+  readonly currentVersion = signal("1.2.1");
   readonly locked = computed(() =>
     ["backing_up", "installing"].includes(this.status().phase),
   );
