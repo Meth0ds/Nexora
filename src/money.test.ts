@@ -1,5 +1,12 @@
 import { describe, it, expect } from "vitest";
-import { inputMoney, money, parseMoney, monthRange } from "./money";
+import {
+  debitMoney,
+  inputMoney,
+  isNegative,
+  money,
+  parseMoney,
+  monthRange,
+} from "./money";
 describe("importes españoles exactos", () => {
   it("interpreta miles y céntimos sin coma flotante", () => {
     expect(parseMoney("1.250,50 €")).toBe("125050");
@@ -24,6 +31,14 @@ describe("importes españoles exactos", () => {
     expect(money("-1")).toBe("−0,01 €");
     expect(inputMoney("12345")).toBe("123,45");
     expect(money(null)).toBe("Pendiente");
+  });
+  it("presenta las salidas con signo sin alterar el dato", () => {
+    expect(debitMoney("125050")).toBe("−1.250,50 €");
+    expect(debitMoney("-100")).toBe("−1,00 €");
+    expect(debitMoney("0")).toBe("0,00 €");
+    expect(isNegative("-1")).toBe(true);
+    expect(isNegative("1")).toBe(false);
+    expect(isNegative(null)).toBe(false);
   });
   it("permite cero solo de forma explícita", () => {
     expect(parseMoney("0,00", true)).toBe("0");

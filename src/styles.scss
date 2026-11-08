@@ -95,6 +95,8 @@ html {
   --text: #203743;
   --muted: #647884;
   --line: #e3eaee;
+  --negative: #af3232;
+  --positive: #20645b;
   --surface: #fff;
   --page: #f3f6f8;
   --row: 56px;
@@ -630,12 +632,19 @@ td.order-col {
 .ledger-table th.number {
   font-size: 12px;
 }
-.ledger-table .income {
-  color: #20645b;
+.ledger-table .credit,
+.day-amounts b.credit {
+  color: var(--positive);
 }
 .ledger-table .balance {
   font-weight: 500;
   color: #244354;
+}
+.ledger-table .debit,
+.ledger-table .balance.negative,
+.day-amounts b.debit,
+.day-amounts b.negative {
+  color: var(--negative);
 }
 .concept-button {
   border: 0;

@@ -15,7 +15,7 @@ import {
 import { BookService } from "./book.service";
 import { UpdaterService } from "./updater.service";
 import { UI, Icon } from "./ui";
-import { dateLabel, money } from "./money";
+import { dateLabel, debitMoney, isNegative, money } from "./money";
 import { kindLabels, sign } from "./domain";
 import type { EntryView, Kind } from "./types";
 @Component({
@@ -29,6 +29,8 @@ export class LedgerComponent {
   store = inject(BookService);
   updater = inject(UpdaterService);
   money = money;
+  debitMoney = debitMoney;
+  isNegative = isNegative;
   dateLabel = dateLabel;
   sign = sign;
   summary = input(false);

@@ -68,15 +68,18 @@
               </button>
               <div class="day-amounts">
                 <span
-                  >Entradas <b>{{ money(day.income_cents) }}</b></span
+                  >Entradas <b class="credit">{{ money(day.income_cents) }}</b></span
                 ><span
-                  >Salidas <b>{{ money(day.outgoing_cents) }}</b></span
+                  >Salidas <b class="debit">{{ debitMoney(day.outgoing_cents) }}</b></span
                 >@if (day.adjustment_cents !== "0") {
                   <span
                     >Ajustes <b>{{ money(day.adjustment_cents) }}</b></span
                   >
                 }<span
-                  >Saldo <b>{{ money(day.closing_cents) }}</b></span
+                  >Saldo
+                  <b [class.negative]="isNegative(day.closing_cents)">{{
+                    money(day.closing_cents)
+                  }}</b></span
                 >
               </div>
               <button
@@ -164,13 +167,16 @@
                   <small class="pending-label">Sin desglose</small>
                 }
               </td>
-              <td class="number">
-                {{ sign(e.kind) < 0 ? money(e.query_cents) : "—" }}
+              <td class="number debit">
+                {{ sign(e.kind) < 0 ? debitMoney(e.query_cents) : "—" }}
               </td>
-              <td class="number">
+              <td class="number credit">
                 {{ sign(e.kind) > 0 ? money(e.query_cents) : "—" }}
               </td>
-              <td class="number balance">
+              <td
+                class="number balance"
+                [class.negative]="isNegative(e.balance_cents)"
+              >
                 {{ money(e.balance_cents) }}
               </td>
               <td>

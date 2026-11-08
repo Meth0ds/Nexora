@@ -19,6 +19,16 @@ export function money(cents: string | bigint | null | undefined): string {
   const abs = n < 0n ? -n : n;
   return `${n < 0n ? "−" : ""}${(abs / 100n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".")},${(abs % 100n).toString().padStart(2, "0")} €`;
 }
+/** Importe de una salida: el dato se guarda en positivo y solo la presentación lleva el signo. */
+export function debitMoney(cents: string | bigint | null | undefined): string {
+  if (cents === null || cents === undefined) return "Pendiente";
+  const value = BigInt(cents);
+  return money(value < 0n ? value : -value);
+}
+export function isNegative(cents: string | bigint | null | undefined): boolean {
+  if (cents === null || cents === undefined) return false;
+  return BigInt(cents) < 0n;
+}
 export function inputMoney(cents: string): string {
   const n = BigInt(cents);
   return `${n / 100n},${(n % 100n).toString().padStart(2, "0")}`;

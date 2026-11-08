@@ -45,14 +45,14 @@ describe("Debe y Haber en los documentos", () => {
     expect(table.headers.slice(3, 5)).toEqual(["Debe", "Haber"]);
     expect(table.rows.map((r) => r.slice(3, 5))).toEqual([
       ["—", "1,00 €"],
-      ["1,00 €", "—"],
+      ["−1,00 €", "—"],
       ["—", "1,00 €"],
-      ["1,00 €", "—"],
+      ["−1,00 €", "—"],
       ["—", "1,00 €"],
-      ["1,00 €", "—"],
+      ["−1,00 €", "—"],
     ]);
-    expect(new TextDecoder().decode(generateCsv(book, options))).toContain(
-      '"Debe";"Haber"',
-    );
+    const csv = new TextDecoder().decode(generateCsv(book, options));
+    expect(csv).toContain('"Debe";"Haber"');
+    expect(csv).toContain('"−1,00 €"');
   });
 });

@@ -13,7 +13,7 @@ Object.assign(globalThis, { Buffer });
 const regular = '/fonts/inter-latin-400-normal.woff';
 const bold = '/fonts/inter-latin-600-normal.woff';
 import type { Book, EntryView } from "./types";
-import { dateLabel, money } from "./money";
+import { dateLabel, debitMoney, isNegative, money } from "./money";
 import { kindLabels, sign } from "./domain";
 Font.register({
   family: "Inter",
@@ -76,6 +76,8 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   cell: { paddingHorizontal: 5, lineHeight: 1.35, fontSize: 8 },
+  negative: { color: "#af3232" },
+  positive: { color: "#20645b" },
   tableHead: {
     position: "absolute",
     top: 110,
@@ -205,7 +207,7 @@ export function reportRows(
       dateLabel(e.date, { day: "2-digit", month: "2-digit", year: "numeric" }),
       `${e.concept}\n${kindLabels[e.kind]}${e.category ? ` · ${e.category}` : ""}${o.notes && e.notes ? `\n${e.notes}` : ""}`,
       provenance(book, e, o.breakdown),
-      sign(e.kind) < 0 ? money(e.query_cents) : "—",
+      sign(e.kind) < 0 ? debitMoney(e.query_cents) : "—",
       sign(e.kind) > 0 ? money(e.query_cents) : "—",
       ...(!o.partial ? [money(e.balance_cents)] : []),
     ]),
@@ -280,21 +282,36 @@ export function ReportDocument({
           table.rows.map((row, index) => (
             <View key={index}>
               <View style={styles.row} wrap={false}>
-                {row.map((cell, i) => (
-                  <Text
-                    key={i}
-                    style={[
-                      styles.cell,
-                      {
-                        width: `${table.widths[i]}%`,
-                        textAlign:
-                          i > table.headers.length - 3 ? "right" : "left",
-                      },
-                    ]}
-                  >
-                    {cell}
-                  </Text>
-                ))}
+                {row.map((cell, i) => {
+                  const entry = detailed ? book.entries[index] : undefined;
+                  const debit = !!entry && i === 3 && sign(entry.kind) < 0;
+                  const credit = !!entry && i === 4 && sign(entry.kind) > 0;
+                  const negativeBalance =
+                    !!entry &&
+                    !o.partial &&
+                    i === 5 &&
+                    isNegative(entry.balance_cents);
+                  return (
+                    <Text
+                      key={i}
+                      style={[
+                        styles.cell,
+                        {
+                          width: `${table.widths[i]}%`,
+                          textAlign:
+                            i > table.headers.length - 3 ? "right" : "left",
+                        },
+                        debit || negativeBalance
+                          ? styles.negative
+                          : credit
+                            ? styles.positive
+                            : {},
+                      ]}
+                    >
+                      {cell}
+                    </Text>
+                  );
+                })}
               </View>
               {detailed && o.notes && book.entries[index]?.notes && (
                 <Text
@@ -331,7 +348,9 @@ export function ReportDocument({
           ].map(([label, value]) => (
             <View key={label} style={styles.totalLine}>
               <Text>{label}</Text>
-              <Text>{money(value)}</Text>
+              <Text style={isNegative(value) ? styles.negative : {}}>
+                {money(value)}
+              </Text>
             </View>
           ))}
         </View>
@@ -400,7 +419,25 @@ export async function generateXlsx(
   ]);
   sheet.addRow([]);
   sheet.addRow(t.headers);
-  t.rows.forEach((row) => sheet.addRow(row));
+  const debitColumn = t.headers.indexOf("Debe");
+  const creditColumn = t.headers.indexOf("Haber");
+  const balanceColumn = t.headers.indexOf("Saldo");
+  t.rows.forEach((row, index) => {
+    sheet.addRow(row);
+    const line = 6 + index;
+    if (debitColumn >= 0 && row[debitColumn] !== "—")
+      sheet.getCell(line, debitColumn + 1).font = {
+        color: { argb: "FFAF3232" },
+      };
+    if (creditColumn >= 0 && row[creditColumn] !== "—")
+      sheet.getCell(line, creditColumn + 1).font = {
+        color: { argb: "FF20645B" },
+      };
+    if (balanceColumn >= 0 && isNegative(book.entries[index]?.balance_cents))
+      sheet.getCell(line, balanceColumn + 1).font = {
+        color: { argb: "FFAF3232" },
+      };
+  });
   sheet.columns = t.headers.map((h, i) => ({
     width: i === 1 ? 48 : h.includes("Procedencia") ? 42 : 25,
   }));
