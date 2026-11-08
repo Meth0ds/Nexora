@@ -1,0 +1,41 @@
+.history-item {
+  position: relative;
+  border-left: 2px solid #c8e2dd;
+  border-bottom: 0;
+  padding: 0 0 28px 24px;
+  margin-left: 8px;
+}
+.history-item:before {
+  content: "";
+  position: absolute;
+  left: -6px;
+  top: 5px;
+  width: 10px;
+  height: 10px;
+  background: var(--teal);
+  border-radius: 50%;
+  border: 2px solid white;
+}
+.history-item > div {
+  font-size: 14px;
+}
+.history-change {
+  padding: 10px 12px;
+  background: #f3f7f8;
+  border-radius: 8px;
+  margin: 10px 0;
+  font-size: 13px;
+}
+.history-change dt {
+  font-size: 12px;
+}
+.history-change dd {
+  gap: 12px;
+}
+.history-change del {
+  text-decoration: none;
+}
+.history-change strong {
+  font-weight: 600;
+  color: var(--text);
+}

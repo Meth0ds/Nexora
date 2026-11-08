@@ -1,0 +1,45 @@
+.panel-header {
+  background: #f7fafb;
+  border-top: 3px solid var(--teal);
+}
+.settings-nav {
+  background: #f3f6f8;
+  padding: 16px 8px;
+  gap: 8px;
+}
+.settings-nav > button {
+  border-radius: 8px;
+  font-size: 13px;
+  min-height: 48px;
+  white-space: normal;
+  line-height: 18px;
+}
+.settings-nav > button.active {
+  background: #d8eeea;
+  color: #13443f;
+}
+.settings-nav nx-icon {
+  margin-right: 8px;
+}
+.settings-body {
+  padding: 24px 28px;
+}
+.settings-body > h3 {
+  font-size: 19px;
+}
+.settings-actions {
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.backup-status {
+  border: 1px solid #bddbd3;
+}
+.update-card {
+  background: #f7fafb;
+}
+.save-state {
+  margin: 6px 0 0;
+  font-size: 12px;
+}
+
+.keyboard-help{margin:20px 0;padding:16px;background:#f7fafb;border:1px solid var(--line);border-radius:8px}.keyboard-help h3{font-size:14px;margin-bottom:12px}.keyboard-help dl{display:grid;grid-template-columns:minmax(140px,1fr) 1fr;gap:12px;font-size:12px;margin:0}.keyboard-help dd{margin:0;color:var(--muted)}kbd{display:inline-block;border:1px solid #bacad3;border-bottom-width:2px;border-radius:4px;padding:1px 5px;font:12px/1.5 Inter,sans-serif;background:white}

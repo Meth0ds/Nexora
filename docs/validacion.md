@@ -64,3 +64,19 @@ La comprobación pública final con el actualizador real detectó 1.1.0, descarg
 ## Corrección 1.2.1 · Motor PDF en producción
 
 El propietario detectó que WebAssembly estaba bloqueado por la política CSP en la instalación nativa. La política incorpora wasm-unsafe-eval para el módulo local del motor documental y data: en connect-src para su carga incorporada; no habilita JavaScript unsafe-eval. El servidor de pruebas obtiene la política directamente de tauri.conf.json para evitar divergencias. Una prueba nueva genera el PDF real con un adaptador IPC ficticio y esa política, sin infracciones CSP ni acceso al libro del propietario. El total automatizado pasa a 54 comprobaciones: 27 unitarias, 17 Rust y 10 escenarios Playwright. La candidata 1.2.0 permanece sin publicación pública; la entrega corregida se identifica como 1.2.1.
+
+## Rediseño 1.3.0 — 8 de noviembre de 2026
+
+- Compilación Angular de producción y ejecutable Windows x64: correctos.
+- 29 pruebas unitarias TypeScript y 23 pruebas contables Rust: correctas; el auxiliar de interrupción se ejecuta desde su prueba principal.
+- 12 pruebas Playwright: correctas, incluyendo registro, edición, selección entre periodos, filtros, errores recuperables, exportaciones, CSP/WebAssembly, centrado de iconos y accesibilidad automática.
+- Muestra de 1.000 movimientos: cinco filas completas visibles en 1366 × 768, con conceptos largos; panel adaptable y captura con alto contraste.
+- Axe sobre libro, formulario de entrada y Ajustes: sin infracciones automáticas WCAG A/AA detectadas en esos estados. Esto no equivale a certificar todos los estados ni a una prueba con Narrador.
+- Instalador Windows 1.3.0 y firma del actualizador generados. Firma verificada independientemente con la clave pública incluida en la aplicación.
+- Actualización local de 1.2.6 a 1.3.0: código de salida 0 y versión del ejecutable comprobada.
+- Copia anterior y posterior: integridad SQLite correcta. Comparación completa de las nueve tablas: idénticas, incluidos seis movimientos y 41 eventos de historial.
+- Aplicación instalada abierta y revisada con el libro Osorio: saldo 2.308,94 €, jornadas recientes primero y seis movimientos visibles.
+
+### Comprobaciones todavía pendientes
+
+No se dispone de un entorno macOS en esta ejecución: no se ha compilado ni instalado allí la 1.3.0. Tampoco se ha completado una sesión con Narrador de Windows ni una comparación cronometrada del arranque frente a 1.2.6. Las pruebas de impresión/exportación automatizadas no prueban una nueva impresión física de esta versión.

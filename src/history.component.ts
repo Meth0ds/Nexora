@@ -15,6 +15,7 @@ import type { Audit, Kind } from "./types";
   standalone: true,
   imports: [...UI, ErrorMessage],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  styleUrl: "./history.component.scss",
   template: `<h2 mat-dialog-title>
       {{ data.id ? "Historial del movimiento" : "Historial del libro" }}
     </h2>
@@ -88,15 +89,15 @@ export class HistoryComponent {
   }
   date = (v: string) => new Date(v).toLocaleString("es-ES");
   actions: Record<string, string> = {
-    "creación": "Movimiento creado",
-    "edición": "Movimiento editado",
-    "anulación": "Movimiento anulado",
-    "recuperación": "Movimiento recuperado",
-    "orden": "Orden modificado",
-    "ajustes": "Ajustes modificados",
-    "apertura": "Apertura del libro",
-    "caja": "Caja modificada",
-    "restauración": "Copia restaurada",
+    creación: "Movimiento creado",
+    edición: "Movimiento editado",
+    anulación: "Movimiento anulado",
+    recuperación: "Movimiento recuperado",
+    orden: "Orden modificado",
+    ajustes: "Ajustes modificados",
+    apertura: "Apertura del libro",
+    caja: "Caja modificada",
+    restauración: "Copia restaurada",
     "preferencias de informe": "Preferencias de informe",
     "recuperación al iniciar": "Recuperación al iniciar",
   };

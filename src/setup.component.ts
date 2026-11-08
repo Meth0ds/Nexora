@@ -8,12 +8,15 @@ import { FormControl, FormGroup, Validators } from "@angular/forms";
 import { UI, Icon, ErrorMessage } from "./ui";
 import { BookService, errorText } from "./book.service";
 import { api, call, chooseDirectory } from "./api";
-import { parseMoney, today } from "./money";
+import { parseMoney, today, dateLabel } from "./money";
 @Component({
   selector: "nx-setup",
   standalone: true,
   imports: [...UI, Icon, ErrorMessage],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  styles: [
+    ".setup-story{background:var(--navy);border-right:4px solid #00cbb9}.setup-story h1{font-size:38px;line-height:1.2;letter-spacing:-1px}.setup-story .eyebrow{color:#b5cbd7}.setup-content{max-width:600px}.setup-review{padding:16px;background:#f3f7f8;border:1px solid var(--line);border-radius:12px;margin:20px 0}.setup-review h3{font-size:14px;margin-bottom:12px}.setup-review dl{display:grid;grid-template-columns:100px 1fr;gap:8px;margin:0;font-size:13px}.setup-review dt{color:var(--muted)}.setup-review dd{margin:0;overflow-wrap:anywhere}",
+  ],
   template: ` <main class="setup-shell">
     <aside class="setup-story">
       <img src="/app-icon.png" alt="" />
@@ -97,6 +100,21 @@ import { parseMoney, today } from "./money";
             </p>
           }
         }
+        @if (step() === 4) {
+          <section class="setup-review" aria-label="Resumen de apertura">
+            <h3>Tu libro empezará así</h3>
+            <dl>
+              <dt>Negocio</dt>
+              <dd>{{ form.controls.business.value }}</dd>
+              <dt>Apertura</dt>
+              <dd>{{ dateLabel(form.controls.date.value) }}</dd>
+              <dt>Efectivo inicial</dt>
+              <dd>{{ form.controls.amount.value }} €</dd>
+              <dt>Cajas</dt>
+              <dd>{{ chosenBoxes() }}</dd>
+            </dl>
+          </section>
+        }
         <div class="form-footer">
           <button
             mat-button
@@ -121,6 +139,12 @@ import { parseMoney, today } from "./money";
 })
 export class SetupComponent {
   store = inject(BookService);
+  dateLabel = dateLabel;
+  chosenBoxes = () =>
+    this.boxes
+      .filter((b) => b.active)
+      .map((b) => b.name)
+      .join(" · ");
   step = signal(1);
   error = signal("");
   busy = signal(false);

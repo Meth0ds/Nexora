@@ -19,6 +19,7 @@ import type { BackupInfo, CashBox, Settings } from "./types";
   imports: [...UI, Icon, ErrorMessage],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: "./settings.component.html",
+  styleUrl: "./settings.component.scss",
 })
 export class SettingsComponent {
   store = inject(BookService);
@@ -143,7 +144,11 @@ export class SettingsComponent {
   async save() {
     try {
       const v = this.form.getRawValue();
-      if (!Number.isInteger(v.retention) || v.retention < 1 || v.retention > 365)
+      if (
+        !Number.isInteger(v.retention) ||
+        v.retention < 1 ||
+        v.retention > 365
+      )
         throw Error("Conserva entre 1 y 365 copias automáticas.");
       const next: Settings = {
         business: v.business,

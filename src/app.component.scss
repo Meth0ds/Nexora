@@ -1,0 +1,129 @@
+.app-header {
+  border-bottom: 2px solid #00cbb9;
+}
+.page-heading h1 {
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -0.6px;
+}
+.selection-info {
+  background: #edf7f4;
+  border: 1px solid #c3ded6;
+  border-radius: 8px;
+  margin: 8px 0;
+  padding: 6px 12px;
+  color: #174d43;
+  gap: 12px;
+}
+.selection-info strong {
+  font-size: 13px;
+  white-space: nowrap;
+}
+.selection-info > button:last-child {
+  margin-left: auto;
+}
+.view-tabs {
+  gap: 24px;
+}
+.view-tabs > button {
+  color: var(--muted);
+  font-weight: 500;
+  border-bottom: 2px solid transparent;
+  transition:
+    color 140ms,
+    border-color 140ms;
+}
+.view-tabs > button.active {
+  color: var(--teal);
+  border-bottom-color: var(--teal);
+}
+.entry-date-context {
+  padding: 4px 0;
+  font-variant-numeric: tabular-nums;
+}
+.empty-state {
+  padding: 40px 24px;
+  text-align: center;
+  max-width: 480px;
+  margin: auto;
+}
+.empty-state > nx-icon {
+  width: 36px;
+  height: 36px;
+  color: var(--teal);
+  margin-bottom: 16px;
+}
+.empty-state h2 {
+  font-size: 20px;
+  letter-spacing: -0.3px;
+  margin-bottom: 8px;
+}
+.empty-state p {
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+.ledger-surface {
+  isolation: isolate;
+}
+.primary-actions button {
+  font-weight: 500;
+}
+.primary-actions button[mat-flat-button] {
+  min-width: 120px;
+}
+@media (max-width: 800px) {
+  .brand-name {
+    display: none;
+  }
+  .business-caption {
+    display: none;
+  }
+  .selection-info {
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+  .selection-scope {
+    font-size: 12px;
+  }
+  .primary-actions button[mat-flat-button] {
+    min-width: 96px;
+  }
+}
+@media (max-height: 580px) {
+  .app-shell {
+    height: auto;
+    min-height: 100dvh;
+    overflow: visible;
+  }
+  .workspace {
+    min-height: 540px;
+  }
+  .ledger-surface {
+    min-height: 300px;
+  }
+}
+@media (forced-colors: active) {
+  .app-header {
+    background: Canvas;
+    color: CanvasText;
+    border-bottom: 2px solid CanvasText;
+  }
+  .brand-name,
+  .business-caption {
+    color: CanvasText;
+  }
+  .selection-info {
+    border: 2px solid Highlight;
+    background: Canvas;
+    color: CanvasText;
+  }
+  .view-tabs > button.active {
+    color: Highlight;
+    border-bottom-color: Highlight;
+  }
+}
+
+.query-failure-context{font-size:13px;color:var(--muted);margin:8px 0}.app-header .local-status>span{background:#00cbb9}
+
+.page-heading{margin-bottom:8px}.workspace{padding-top:12px}

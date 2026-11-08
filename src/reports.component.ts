@@ -24,6 +24,7 @@ import type { ReportKind, ReportOptions } from "./reportDocument";
   host: { class: "report-panel" },
   imports: [...UI, Icon, ErrorMessage],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  styleUrl: "./reports.component.scss",
   template: ` <header class="panel-header">
       <div>
         <p class="eyebrow">DOCUMENTOS</p>
@@ -38,7 +39,31 @@ import type { ReportKind, ReportOptions } from "./reportDocument";
         <nx-icon name="close" />
       </button>
     </header>
-    <div class="report-layout">
+    <div
+      class="report-mobile-tabs"
+      role="group"
+      aria-label="Sección del informe"
+    >
+      <button
+        mat-button
+        [attr.aria-pressed]="mobileSection() === 'options'"
+        (click)="mobileSection.set('options')"
+      >
+        Opciones
+      </button>
+      <button
+        mat-button
+        [attr.aria-pressed]="mobileSection() === 'preview'"
+        (click)="mobileSection.set('preview')"
+      >
+        Vista previa
+      </button>
+    </div>
+    <div
+      class="report-layout"
+      [class.show-options]="mobileSection() === 'options'"
+      [class.show-preview]="mobileSection() === 'preview'"
+    >
       <aside class="report-options">
         <form [formGroup]="form" (ngSubmit)="generate()">
           <h3>¿Qué quieres incluir?</h3>
@@ -132,8 +157,9 @@ import type { ReportKind, ReportOptions } from "./reportDocument";
           <mat-progress-bar mode="indeterminate" />
         }
         @if (report(); as r) {
-          <p class="report-summary">
+          <p class="report-summary" aria-live="polite">
             {{ r.options.scope }} · {{ r.snapshot.entries.length }} movimientos
+            <span class="report-dates">{{ reportDates() }}</span>
           </p>
           @if (r.options.partial) {
             <p class="pending-note">
@@ -171,6 +197,7 @@ export class ReportsComponent implements OnDestroy {
   query = { ...this.store.query(), boxes: [...this.store.query().boxes] };
   labels = reportLabels;
   kinds = Object.keys(reportLabels) as ReportKind[];
+  mobileSection = signal<"options" | "preview">("options");
   busy = signal(false);
   exporting = signal(false);
   error = signal("");
@@ -226,6 +253,12 @@ export class ReportsComponent implements OnDestroy {
       /* preferences are optional */
     }
     if (!this.destroyed) await this.generate();
+  }
+  reportDates() {
+    const entries = this.report()?.snapshot.entries ?? [];
+    const dates = entries.map(e => e.date).sort();
+    if (!dates.length) return 'Sin movimientos en este alcance';
+    return dates[0] === dates.at(-1) ? dateLabel(dates[0]) : dateLabel(dates[0]) + ' — ' + dateLabel(dates.at(-1)!);
   }
   scopeText() {
     const q = this.query;

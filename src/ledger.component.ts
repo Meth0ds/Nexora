@@ -24,6 +24,7 @@ import type { EntryView, Kind } from "./types";
   imports: [...UI, Icon, CdkDrag, CdkDragHandle, CdkDropList],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: "./ledger.component.html",
+  styleUrl: "./ledger.component.scss",
 })
 export class LedgerComponent {
   store = inject(BookService);
@@ -37,6 +38,7 @@ export class LedgerComponent {
   activeDate = input("");
   collapsed = input(new Set<string>());
   toggle = output<string>();
+  selectDate = output<string>();
   edit = output<EntryView>();
   create = output<{ date: string; kind: Kind }>();
   insert = output<{ date: string; beforeId?: string; afterId?: string }>();
@@ -49,7 +51,7 @@ export class LedgerComponent {
   }>();
   days = computed(() =>
     [...(this.store.book()?.days ?? [])].sort((a, b) =>
-      a.date.localeCompare(b.date),
+      b.date.localeCompare(a.date),
     ),
   );
   grouped = computed(() => {
@@ -88,6 +90,7 @@ export class LedgerComponent {
       : kindLabels[e.kind];
   }
   move(entry: EntryView, delta: number) {
+    if (this.store.saving() || this.updater.locked() || entry.voided) return;
     const list = this.entries(entry.date);
     const target = list[list.findIndex((e) => e.id === entry.id) + delta];
     if (target && !this.store.filtered())
@@ -101,7 +104,8 @@ export class LedgerComponent {
     if (
       event.previousIndex === event.currentIndex ||
       this.store.filtered() ||
-      this.store.saving()
+      this.store.saving() ||
+      this.updater.locked()
     )
       return;
     const entry = event.item.data as EntryView;

@@ -60,3 +60,9 @@ Angular 22, Angular Material 3 y CDK. Componentes standalone, formularios reacti
 ## Experiencia 1.2
 
 Libro compacto con cabecera fija, búsqueda y filtros automáticos, flechas de mes, revisión de selección y vista previa PDF automática. Debe muestra salidas y Haber entradas. La consulta aplicada se conserva si falla la siguiente lectura; los botones de icono mantienen el dibujo centrado en su círculo de hover.
+
+## Diseño 1.3
+
+Tema claro propio de Nexora sobre Angular Material 3, con cabecera azul tinta, acentos turquesa y libro centrado en la lectura. El tema, los estilos por pantalla y las reglas compartidas de accesibilidad están separados. Los iconos SVG Material Symbols se incluyen localmente con su licencia.
+
+La fecha para una nueva operación se elige explícitamente desde las acciones de la jornada; desplegarla solo cambia su visibilidad. En Ajustes → Aplicación se muestran los atajos de teclado. Los informes adaptan sus opciones y vista previa a ventanas pequeñas.

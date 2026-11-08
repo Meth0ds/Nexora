@@ -16,7 +16,7 @@ Pulsa **Salida**, escribe concepto e importe y guarda. Usa **Gasto** para compra
 
 ## Revisar y corregir
 
-El mes actual se abre con sus movimientos visibles. Pulsa un día para contraerlo o cambia entre **Movimientos** y **Resumen diario**. Pulsa el concepto o el lápiz que aparece al pasar por la fila para editar. El menú de tres puntos permite insertar antes o después, reordenar, consultar el historial y anular. También puedes arrastrar filas dentro de un mismo día cuando no haya filtros activos.
+El mes actual se abre con sus movimientos visibles. Pulsa un día para contraerlo o cambia entre **Movimientos** y **Resumen diario**. Pulsa el concepto o el lápiz de la fila para editar. El menú de tres puntos permite insertar antes o después, reordenar, consultar el historial y anular. También puedes arrastrar filas dentro de un mismo día cuando no haya filtros activos.
 
 Las correcciones antiguas recalculan automáticamente los saldos siguientes. No hay bloqueos de jornadas. Anular conserva el registro y ofrece **Deshacer**; también puedes activar **Mostrar anulados** y recuperar desde su menú.
 
@@ -56,3 +56,9 @@ Antes de usar el libro con datos reales, introduce tus saldos iniciales correcto
 ## Columnas del libro
 
 **Debe** muestra las salidas de efectivo y **Haber** las entradas. Esta correspondencia se utiliza en pantalla, PDF, Excel y CSV. Los ajustes se identifican por su clase y el saldo mantiene su cálculo habitual.
+
+## Fecha de registro y teclado
+
+Desplegar una jornada solo muestra sus movimientos. Para registrar en esa fecha, abre sus tres puntos y elige **Usar esta fecha para registrar**, o **Añadir entrada / Añadir salida**. La fecha de la nueva operación aparece junto al libro; **Usar hoy** vuelve a la fecha actual.
+
+**Ctrl/⌘ + F** enfoca la búsqueda. **Alt + E** abre una entrada y **Alt + S** una salida. Con el foco en el asa de orden, las flechas arriba y abajo reordenan dentro del día. **Tab** recorre los controles y **Esc** permite cerrar el formulario, pidiendo confirmación si contiene cambios.

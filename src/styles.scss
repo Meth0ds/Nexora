@@ -1,99 +1,11 @@
 @use "@angular/material" as mat;
-@font-face {
-  font-family: Inter;
-  src: url("/fonts/inter-latin-400-normal.woff") format("woff");
-  font-weight: 400;
-  font-display: swap;
-}
-@font-face {
-  font-family: Inter;
-  src: url("/fonts/inter-latin-500-normal.woff") format("woff");
-  font-weight: 500;
-  font-display: swap;
-}
-@font-face {
-  font-family: Inter;
-  src: url("/fonts/inter-latin-600-normal.woff") format("woff");
-  font-weight: 600;
-  font-display: swap;
-}
-@font-face {
-  font-family: Inter;
-  src: url("/fonts/inter-latin-700-normal.woff") format("woff");
-  font-weight: 700;
-  font-display: swap;
-}
-html {
-  @include mat.theme(
-    (
-      color: (
-        primary: mat.$cyan-palette,
-        tertiary: mat.$azure-palette,
-      ),
-      typography: Inter,
-      density: 0,
-    )
-  );
-  @include mat.theme-overrides(
-    (
-      primary: #123e56,
-      on-primary: #ffffff,
-      primary-container: #d8f3ef,
-      on-primary-container: #143e3b,
-      secondary: #42686a,
-      secondary-container: #def3ef,
-      on-secondary-container: #133d3b,
-      surface: #ffffff,
-      on-surface: #1b303c,
-      on-surface-variant: #536774,
-      outline: #84959e,
-      outline-variant: #dbe4e8,
-      surface-container: #f0f5f7,
-      surface-container-low: #f7f9fa,
-      surface-container-high: #eaf0f3,
-      error: #af3232,
-    )
-  );
-  @include mat.button-overrides(
-    (
-      filled-container-height: 42px,
-      outlined-container-height: 42px,
-      text-container-height: 40px,
-      filled-container-shape: 12px,
-      outlined-container-shape: 12px,
-    )
-  );
-  @include mat.icon-button-overrides(
-    (
-      icon-size: 20px,
-      state-layer-size: 40px,
-    )
-  );
-  @include mat.form-field-overrides(
-    (
-      container-height: 52px,
-      container-vertical-padding: 14px,
-      outlined-container-shape: 10px,
-    )
-  );
-  @include mat.dialog-overrides(
-    (
-      container-shape: 20px,
-    )
-  );
-  @include mat.expansion-overrides(
-    (
-      container-shape: 12px,
-      container-elevation-shadow: none,
-      header-text-size: 14px,
-    )
-  );
-}
+@use "./theme";
+@use "./accessibility";
 :root {
-  --navy: #10374e;
-  --teal: #087f78;
-  --text: #203743;
-  --muted: #647884;
+  --navy: #082f49;
+  --teal: #006f68;
+  --text: #182d3a;
+  --muted: #526572;
   --line: #e3eaee;
   --negative: #af3232;
   --positive: #20645b;
@@ -139,8 +51,8 @@ h1 {
   margin-bottom: 8px;
 }
 h2 {
-  font-size: 23px;
-  letter-spacing: -0.6px;
+  font-size: 20px;
+  letter-spacing: -0.4px;
   font-weight: 600;
   margin-bottom: 0;
 }
@@ -219,20 +131,17 @@ mat-dialog-content p {
   font-size: 25px;
 }
 .app-header {
-  height: 80px;
   padding: 0 40px;
   display: flex;
   align-items: center;
-  gap: 25px;
-  background: white;
+  background: var(--navy);
+  color: white;
   border-bottom: 1px solid var(--line);
 }
 .brand {
   display: flex;
   align-items: center;
   height: 100%;
-  width: 122px;
-  overflow: hidden;
 }
 .brand img {
   width: 122px;
@@ -258,7 +167,7 @@ mat-dialog-content p {
 }
 .local-status {
   font-size: 12px;
-  color: var(--muted);
+  color: #d5e5ec;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -271,16 +180,13 @@ mat-dialog-content p {
   border-radius: 50%;
 }
 .workspace {
-  max-width: 1640px;
   margin: auto;
-  padding: 34px 40px 32px;
 }
 .page-heading {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 24px;
-  margin-bottom: 28px;
 }
 .page-heading .muted {
   margin: 0;
@@ -288,57 +194,12 @@ mat-dialog-content p {
 }
 .primary-actions {
   display: flex;
-  gap: 10px;
   align-items: center;
   flex-shrink: 0;
-}
-.primary-actions button {
-  min-width: 108px;
 }
 .primary-actions nx-icon,
 .settings-actions nx-icon {
   margin-right: 6px;
-}
-.financial-summary {
-  display: grid;
-  grid-template-columns: 1.1fr 1fr 1fr 1.2fr;
-  gap: 24px;
-  background: white;
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  padding: 23px 28px;
-  margin-bottom: 25px;
-}
-.financial-summary > div {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  padding-left: 24px;
-  border-left: 1px solid var(--line);
-}
-.financial-summary > div:first-child {
-  padding-left: 0;
-  border: 0;
-}
-.financial-summary span {
-  font-size: 12px;
-  color: var(--muted);
-  display: flex;
-  align-items: center;
-  gap: 7px;
-}
-.financial-summary nx-icon {
-  width: 15px;
-  height: 15px;
-}
-.financial-summary strong {
-  font-size: 25px;
-  letter-spacing: -0.7px;
-  font-variant-numeric: tabular-nums;
-}
-.financial-summary .closing-balance strong {
-  color: var(--navy);
-  font-size: 29px;
 }
 .closing-balance span {
   color: var(--navy);
@@ -346,27 +207,15 @@ mat-dialog-content p {
 .ledger-surface {
   background: white;
   border: 1px solid var(--line);
-  border-radius: 16px;
   overflow: hidden;
 }
 .query-toolbar {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 20px 24px 4px;
-  flex-wrap: wrap;
-}
-.query-toolbar mat-form-field {
-  width: 180px;
 }
 .query-toolbar .search-form {
   margin-left: auto;
   flex: 1;
-  max-width: 390px;
-  min-width: 220px;
-}
-.search-form mat-form-field {
-  width: 100%;
 }
 .query-toolbar nx-icon[matPrefix] {
   margin: 0 10px 0 14px;
@@ -383,7 +232,6 @@ mat-dialog-content p {
   margin-left: 4px;
 }
 .filters-panel {
-  padding: 4px 24px 16px;
   background: #f8fafb;
   border-block: 1px solid var(--line);
 }
@@ -398,16 +246,12 @@ legend {
   font-weight: 600;
   margin-bottom: 8px;
 }
-.filter-boxes {
-  margin: 12px 0;
-}
 .filter-boxes mat-checkbox {
   margin-right: 12px;
 }
 .filter-fields {
   display: flex;
   align-items: flex-start;
-  gap: 12px;
 }
 .filter-fields > button {
   margin-top: 5px;
@@ -420,7 +264,6 @@ legend {
   gap: 8px;
   flex-wrap: wrap;
   align-items: center;
-  padding: 0 24px 12px;
 }
 .filter-chip {
   display: flex;
@@ -438,26 +281,16 @@ legend {
   height: 13px;
 }
 .query-summary {
-  margin: 0 24px 16px;
-  padding: 14px 16px;
   border-radius: 10px;
   background: #f0f8f6;
   display: flex;
-  gap: 6px 20px;
   align-items: center;
   flex-wrap: wrap;
-  font-size: 13px;
-}
-.query-summary .help {
-  width: 100%;
 }
 .ledger-toolbar {
   display: flex;
   align-items: center;
-  gap: 22px;
-  padding: 0 24px;
   border-block: 1px solid var(--line);
-  min-height: 55px;
 }
 .ledger-toolbar > .muted {
   font-size: 12px;
@@ -465,16 +298,13 @@ legend {
 .view-tabs {
   display: flex;
   align-self: stretch;
-  gap: 22px;
 }
 .view-tabs > button {
   border: 0;
   border-bottom: 2px solid transparent;
   background: none;
-  font-size: 13px;
   font-weight: 500;
   color: var(--muted);
-  padding: 16px 0 14px;
 }
 .view-tabs > button.active {
   color: var(--navy);
@@ -483,30 +313,20 @@ legend {
 .selection-info {
   margin-left: auto;
   display: flex;
-  gap: 8px;
   align-items: center;
   font-size: 12px;
 }
 .drag-note {
-  padding: 9px 24px;
-  background: #fffbec;
   font-size: 12px;
-  color: #7b652f;
   margin: 0;
-}
-.ledger-scroll {
-  overflow: auto;
 }
 .day-group + .day-group {
   border-top: 1px solid #d6e1e7;
 }
 .day-header {
-  min-height: 62px;
   display: flex;
   align-items: center;
-  padding: 6px 16px 6px 10px;
   background: #f6f8fa;
-  gap: 3px;
 }
 .day-toggle {
   border: 0;
@@ -516,7 +336,6 @@ legend {
   gap: 10px;
   color: var(--text);
   text-align: left;
-  padding: 8px 0;
 }
 .day-toggle nx-icon {
   width: 14px;
@@ -526,33 +345,24 @@ legend {
 .day-toggle nx-icon.expanded {
   transform: rotate(90deg);
 }
-.day-toggle strong {
-  font-size: 13px;
-  text-transform: capitalize;
-}
 .day-toggle > span {
-  font-size: 12px;
   color: var(--muted);
   margin-left: 4px;
 }
 .day-amounts {
   display: flex;
-  gap: 22px;
   align-items: center;
   margin-left: auto;
   padding: 0 12px;
 }
 .day-amounts > span {
   display: flex;
-  flex-direction: column;
   color: var(--muted);
-  font-size: 12px;
   letter-spacing: 0.2px;
   text-align: right;
 }
 .day-amounts b {
   color: #385360;
-  font-size: 12px;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0;
 }
@@ -560,18 +370,14 @@ legend {
   border-collapse: collapse;
   table-layout: fixed;
   width: 100%;
-  min-width: 850px;
 }
 .ledger-table th {
-  height: 36px;
-  background: white;
   color: var(--muted);
   font-size: 12px;
   font-weight: 500;
   text-align: left;
   position: sticky;
   top: 0;
-  z-index: 1;
   border-bottom: 1px solid var(--line);
 }
 .ledger-table td {
@@ -601,7 +407,6 @@ td.order-col {
   padding: 4px;
   background: none;
   border: 0;
-  color: #91a3ad;
   cursor: grab;
   vertical-align: middle;
 }
@@ -611,12 +416,6 @@ td.order-col {
 .drag-handle nx-icon {
   width: 16px;
   height: 16px;
-}
-.ledger-table th:nth-child(3) {
-  width: 28%;
-}
-.ledger-table .source-col {
-  width: 20%;
 }
 .ledger-table th:last-child,
 .ledger-table td:last-child {
@@ -669,7 +468,7 @@ td.order-col {
 }
 .source-cell {
   font-size: 12px;
-  color: #647884;
+  color: var(--muted);
   overflow-wrap: anywhere;
 }
 .source-cell .pending-label {
@@ -685,7 +484,7 @@ td.order-col {
   background: #d9f2e9;
 }
 .movement-row.voided {
-  opacity: 0.6;
+  color: var(--muted);
 }
 .movement-row.voided .concept-button {
   text-decoration: line-through;
@@ -697,11 +496,9 @@ td.order-col {
   min-height: 50px;
 }
 .ledger-footer {
-  padding: 14px 24px;
   border-top: 1px solid var(--line);
   display: flex;
   justify-content: space-between;
-  font-size: 12px;
   color: var(--muted);
 }
 .cdk-drag-preview {
@@ -723,7 +520,6 @@ td.order-col {
   transition: transform 160ms ease;
 }
 .empty-state {
-  padding: 60px 28px 70px;
   text-align: center;
   color: var(--muted);
 }
@@ -731,10 +527,8 @@ td.order-col {
   width: 32px;
   height: 32px;
   color: #73919e;
-  margin-bottom: 16px;
 }
 .empty-state h2 {
-  font-size: 20px;
   margin-bottom: 12px;
   color: var(--navy);
 }
@@ -810,6 +604,7 @@ td.order-col {
   flex: 1;
 }
 .panel-scroll {
+  background: #fff;
   padding: 22px 28px;
   overflow-y: auto;
   flex: 1;
@@ -840,7 +635,7 @@ td.order-col {
 .box-choices {
   display: flex;
   flex-wrap: wrap;
-  gap: 2px 4px;
+  gap: 8px;
   background: #f6f9fa;
   border: 1px solid var(--line);
   border-radius: 12px;
@@ -858,6 +653,7 @@ td.order-col {
   margin-top: 8px;
 }
 .amount-field input {
+  text-align: right;
   font-size: 28px;
   font-weight: 500;
   letter-spacing: -0.6px;
@@ -884,12 +680,9 @@ td.order-col {
 }
 .panel-footer {
   display: flex;
-  flex-direction: column-reverse;
   align-items: center;
-  gap: 12px;
   border-top: 1px solid var(--line);
   background: white;
-  padding: 16px 20px 12px;
   flex-shrink: 0;
 }
 .panel-footer > div {
@@ -900,8 +693,6 @@ td.order-col {
 }
 .panel-footer > div > button {
   flex: 1;
-  font-size: 12px;
-  padding-inline: 12px;
 }
 .panel-footer > button {
   font-size: 12px;
@@ -1223,19 +1014,6 @@ hr {
   .day-toggle > span {
     display: none;
   }
-  .financial-summary {
-    padding: 20px;
-    gap: 16px;
-  }
-  .financial-summary > div {
-    padding-left: 16px;
-  }
-  .financial-summary strong {
-    font-size: 23px;
-  }
-  .financial-summary .closing-balance strong {
-    font-size: 26px;
-  }
   .query-toolbar {
     padding-inline: 18px;
   }
@@ -1267,12 +1045,6 @@ hr {
   }
   .primary-actions button {
     min-width: auto;
-  }
-  .financial-summary strong {
-    font-size: 21px;
-  }
-  .financial-summary .closing-balance strong {
-    font-size: 24px;
   }
   .day-header {
     flex-wrap: wrap;
@@ -1323,14 +1095,6 @@ hr {
   .primary-actions {
     width: 100%;
     justify-content: flex-end;
-  }
-  .financial-summary {
-    grid-template-columns: 1fr 1fr;
-    gap: 18px;
-  }
-  .financial-summary > div:nth-child(3) {
-    border: 0;
-    padding-left: 0;
   }
   .query-toolbar {
     gap: 8px;
@@ -1451,7 +1215,6 @@ hr {
   font-size: 14px;
 }
 
-// Nexora 1.2: the book is the work surface. Controls stay in view while rows scroll.
 .app-shell {
   height: 100dvh;
   display: flex;
@@ -1464,13 +1227,45 @@ hr {
   padding-inline: 24px;
   gap: 20px;
 }
-.brand,
-.brand img {
-  width: 96px;
+.brand {
+  width: auto;
+  gap: 10px;
+  overflow: visible;
+  text-decoration: none;
 }
-.brand img {
-  height: 54px;
+.brand-symbol {
+  display: block;
+  position: relative;
+  width: 36px;
+  height: 36px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: white;
 }
+.brand-symbol img {
+  position: absolute;
+  width: 76px;
+  height: 57px;
+  max-width: none;
+  left: -20px;
+  top: -4px;
+  object-fit: contain;
+  clip-path: inset(0 0 36% 0);
+}
+.brand-name {
+  font-size: 21px;
+  font-weight: 600;
+  letter-spacing: -0.6px;
+  color: white;
+}
+.business-caption {
+  display: block;
+  font-size: 10px;
+  letter-spacing: 1.2px;
+  color: #b5cbd7;
+  line-height: 14px;
+}
+
 .business {
   font-size: 13px;
 }
@@ -1489,7 +1284,7 @@ hr {
   margin-bottom: 12px;
 }
 .page-heading h1 {
-  font-size: 26px;
+  font-size: 24px;
   line-height: 1.15;
   letter-spacing: -0.8px;
   margin: 0;
@@ -1507,44 +1302,9 @@ hr {
 .primary-actions button[mat-icon-button] {
   min-width: 40px;
 }
-.financial-summary {
-  flex-shrink: 0;
-  grid-template-columns: 1.35fr 1fr 1fr 1fr;
-  gap: 20px;
-  border: 1px solid var(--line);
-  border-bottom: 0;
-  border-radius: 14px 14px 0 0;
-  padding: 12px 20px;
-  margin: 0;
-  min-height: 76px;
-}
-.financial-summary > div {
-  padding-left: 20px;
-  gap: 2px;
-  justify-content: center;
-  border-left: 1px solid var(--line);
-}
-.financial-summary > div:first-child {
-  padding-left: 20px;
-  border-left: 1px solid var(--line);
-}
-.financial-summary .closing-balance {
-  order: -1;
-  padding: 0 0 0 12px;
-  border-left: 3px solid var(--teal);
-}
-.financial-summary strong {
-  font-size: 21px;
-  letter-spacing: -0.5px;
-  line-height: 1.25;
-}
-.financial-summary .closing-balance strong {
-  font-size: 27px;
-  line-height: 1.15;
-}
 .ledger-surface {
   position: relative;
-  border-radius: 0 0 14px 14px;
+  border-radius: 0 0 12px 12px;
   flex: 1;
   min-height: 0;
   display: flex;
@@ -1771,7 +1531,7 @@ nx-ledger {
 }
 .concept-cell {
   position: relative;
-  padding-right: 40px !important;
+  padding-right: 40px;
 }
 .concept-button {
   display: -webkit-box;
@@ -1785,10 +1545,10 @@ nx-ledger {
   right: 2px;
   top: 50%;
   transform: translateY(-50%);
-  opacity: 0;
-  width: 34px !important;
-  height: 34px !important;
-  padding: 7px !important;
+  opacity: 1;
+  width: 32px;
+  height: 32px;
+  padding: 0;
   color: var(--muted);
 }
 .ledger-table .row-edit {
@@ -1942,13 +1702,6 @@ nx-ledger {
   .day-toggle > span {
     display: none;
   }
-  .financial-summary {
-    gap: 14px;
-    padding: 12px 16px;
-  }
-  .financial-summary > div {
-    padding-left: 14px;
-  }
   .query-toolbar {
     gap: 8px;
     padding-inline: 10px;
@@ -1989,16 +1742,6 @@ nx-ledger {
   }
   .primary-actions nx-icon {
     display: none;
-  }
-  .financial-summary {
-    grid-template-columns: 1.2fr 1fr;
-    min-height: 110px;
-  }
-  .financial-summary > div:first-child {
-    border: 0;
-  }
-  .financial-summary .closing-balance strong {
-    font-size: 24px;
   }
   .query-toolbar {
     flex-wrap: wrap;
@@ -2042,19 +1785,12 @@ nx-ledger {
   .workspace {
     padding-block: 10px;
   }
-  .financial-summary {
-    min-height: 65px;
-    padding-block: 8px;
-  }
   .page-heading {
     min-height: 38px;
     margin-bottom: 8px;
   }
   .app-header {
     height: 48px;
-  }
-  .financial-summary .closing-balance strong {
-    font-size: 24px;
   }
   .entry-panel .panel-header {
     padding: 12px 20px;
@@ -2064,7 +1800,6 @@ nx-ledger {
   }
 }
 
-// Center the icon against the actual state-layer box, independent of text baselines.
 button[mat-icon-button] {
   display: inline-flex;
   align-items: center;

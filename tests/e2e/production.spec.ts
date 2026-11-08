@@ -23,13 +23,13 @@ test("estilos Material y paneles diferidos funcionan en producción con CSP y no
   const dialog = page.getByRole("dialog", { name: "Nueva entrada" });
   await expect(dialog).toBeVisible();
   const styles = await dialog
-    .getByRole("button", { name: "Guardar movimiento" })
+    .getByRole("button", { name: "Guardar", exact: true })
     .evaluate((e) => ({
       radius: getComputedStyle(e).borderRadius,
       height: parseFloat(getComputedStyle(e).height),
     }));
-  expect(styles.radius).toBe("12px");
-  expect(styles.height).toBe(42);
+  expect(styles.radius).toBe("8px");
+  expect(styles.height).toBe(44);
   await expect(dialog.getByLabel("Importe", { exact: true })).toBeVisible();
   await dialog.getByRole("button", { name: "Cancelar", exact: true }).click();
   await page.getByRole("button", { name: "Ajustes", exact: true }).click();

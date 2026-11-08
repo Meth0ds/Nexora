@@ -25,6 +25,9 @@ import type { Kind } from "./types";
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [...UI, Icon],
+  styles: [
+    ".month-navigation .period-field{width:220px;flex:0 0 220px}.filter-count{display:inline-grid;place-items:center;min-width:24px;height:24px;margin-left:6px;border-radius:12px;background:#d8f3ef;color:#143e3b;font-variant-numeric:tabular-nums}@media(max-width:800px){.month-navigation .period-field{width:190px;flex-basis:190px}}",
+  ],
   template: ` <div class="query-toolbar">
       <div class="month-navigation">
         <button mat-icon-button aria-label="Mes anterior" (click)="step(-1)">
@@ -38,6 +41,7 @@ import type { Kind } from "./types";
             [value]="period()"
             (selectionChange)="choosePeriod($event.value)"
           >
+            <mat-select-trigger>{{ periodLabel() }}</mat-select-trigger>
             @for (p of presets; track p[0]) {
               <mat-option [value]="p[0]">{{ p[1] }}</mat-option>
             }
@@ -55,23 +59,30 @@ import type { Kind } from "./types";
           ><nx-icon matPrefix name="search" /><input
             matInput
             [formControl]="form.controls.text"
-            placeholder="Concepto u observaciones" /><button
-            mat-icon-button
-            matSuffix
-            type="submit"
-            aria-label="Buscar"
-          >
-            <nx-icon name="search" /></button
-        ></mat-form-field>
+            placeholder="Concepto u observaciones"
+          />
+          @if (form.controls.text.value) {
+            <button
+              mat-icon-button
+              matSuffix
+              type="button"
+              (click)="form.controls.text.setValue('')"
+              aria-label="Borrar búsqueda"
+            >
+              <nx-icon name="close" />
+            </button>
+          }
+        </mat-form-field>
       </form>
       <button
         mat-stroked-button
+        aria-label="Filtros"
         (click)="expanded.set(!expanded())"
         [attr.aria-expanded]="expanded()"
       >
         <nx-icon name="filter" /> Filtros
         @if (store.filtered()) {
-          <span class="filter-dot"></span>
+          <span class="filter-count">{{ filterCount() }}</span>
         }</button
       ><ng-content />
     </div>
@@ -207,6 +218,29 @@ export class QueryControlsComponent {
     min: new FormControl("", { nonNullable: true }),
     max: new FormControl("", { nonNullable: true }),
   });
+  periodLabel() {
+    const q = this.store.query();
+    if (["month", "previous", "specific"].includes(this.period()) && q.from)
+      return new Intl.DateTimeFormat("es-ES", {
+        month: "long",
+        year: "numeric",
+      }).format(new Date(q.from + "T12:00:00"));
+    return this.presets.find((p) => p[0] === this.period())?.[1] ?? "Periodo";
+  }
+  filterCount() {
+    const q = this.store.query();
+    return (
+      q.boxes.length +
+      [
+        q.text,
+        q.kind,
+        q.category,
+        q.min_cents,
+        q.max_cents,
+        q.include_voided,
+      ].filter(Boolean).length
+    );
+  }
   constructor() {
     effect(() => {
       const q = this.store.query();
@@ -305,8 +339,8 @@ export class QueryControlsComponent {
   }
   applyFilters() {
     const v = this.form.getRawValue();
-    this.form.controls.min.setErrors(null);
-    this.form.controls.max.setErrors(null);
+    this.form.controls.min.setErrors(null, { emitEvent: false });
+    this.form.controls.max.setErrors(null, { emitEvent: false });
     let min = "",
       max = "";
     let valid = true;
@@ -316,15 +350,21 @@ export class QueryControlsComponent {
         if (key === "min") min = cents;
         else max = cents;
       } catch (e) {
-        this.form.controls[key].setErrors({ amount: errorText(e) });
+        this.form.controls[key].setErrors(
+          { amount: errorText(e) },
+          { emitEvent: false },
+        );
         this.form.controls[key].markAsTouched();
         valid = false;
       }
     }
     if (min && max && BigInt(min) > BigInt(max)) {
-      this.form.controls.max.setErrors({
-        amount: "El máximo debe ser igual o mayor que el mínimo.",
-      });
+      this.form.controls.max.setErrors(
+        {
+          amount: "El máximo debe ser igual o mayor que el mínimo.",
+        },
+        { emitEvent: false },
+      );
       this.form.controls.max.markAsTouched();
       valid = false;
     }

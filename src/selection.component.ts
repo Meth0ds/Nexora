@@ -9,12 +9,14 @@ import { MatDialogRef } from "@angular/material/dialog";
 import { UI, ErrorMessage } from "./ui";
 import { BookService, errorText } from "./book.service";
 import { api } from "./api";
+import { kindLabels, sign } from "./domain";
 import { dateLabel, money } from "./money";
 import type { EntryView } from "./types";
 @Component({
   standalone: true,
   imports: [...UI, ErrorMessage],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  styleUrl: "./selection.component.scss",
   template: `<h2 mat-dialog-title>Revisar selección</h2>
     <mat-dialog-content
       ><p class="muted">
@@ -37,8 +39,14 @@ import type { EntryView } from "./types";
                 [checked]="true"
                 [aria-label]="'Quitar de la selección ' + e.concept"
                 (change)="store.toggle(e.id)"
-              /><span>{{ e.concept }}</span
-              ><strong>{{ money(e.cents) }}</strong>
+              /><span
+                >{{ e.concept
+                }}<small class="selection-kind">{{
+                  labels[e.kind]
+                }}</small></span
+              ><strong>{{
+                money(BigInt(e.cents) * BigInt(sign(e.kind)))
+              }}</strong>
             </div>
           }
         </section>
@@ -71,6 +79,9 @@ export class SelectionComponent {
   error = signal("");
   entries = signal<EntryView[]>([]);
   money = money;
+  labels = kindLabels;
+  sign = sign;
+  BigInt = BigInt;
   dateLabel = dateLabel;
   groups = computed(() => {
     const map = new Map<string, EntryView[]>();

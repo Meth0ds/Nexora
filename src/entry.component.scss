@@ -1,0 +1,96 @@
+.panel-header {
+  background: #f7fafb;
+  border-top: 3px solid var(--teal);
+  padding: 20px 24px;
+}
+.panel-header h2 {
+  font-size: 20px;
+}
+.panel-scroll {
+  padding: 20px 24px;
+}
+.direction-note {
+  margin-bottom: 20px;
+  border: 0;
+  padding: 10px 12px;
+  font-size: 13px;
+}
+.box-choices {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  gap: 8px;
+}
+.box-choices mat-checkbox {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 2px 8px;
+  transition:
+    background-color 140ms,
+    border-color 140ms;
+}
+.box-choices mat-checkbox:has(input:checked) {
+  background: #e3f3f0;
+  border-color: var(--teal);
+}
+.box-choices mat-checkbox:focus-within {
+  outline: 2px solid var(--teal);
+  outline-offset: 2px;
+}
+.amount-field input {
+  text-align: right;
+  font-size: 28px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.additional-options {
+  margin-top: 16px;
+}
+.entry-form mat-form-field {
+  margin-bottom: 6px;
+}
+.panel-footer {
+  background: #f7fafb;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px;
+  padding: 16px;
+}
+.panel-footer > div {
+  width: auto;
+  gap: 8px;
+}
+.panel-footer > div > button {
+  flex: initial;
+  min-height: 44px;
+  padding-inline: 12px;
+}
+.panel-footer > div > button:last-child {
+  min-width: 112px;
+}
+.allocation-total {
+  padding: 12px 16px;
+  margin-bottom: 16px;
+  background: #e3f3f0;
+  border-radius: 8px;
+}
+.additional-options {
+  border: 1px solid var(--line);
+}
+@media (max-width: 520px) {
+  .panel-scroll {
+    padding: 16px;
+  }
+  .panel-footer {
+    grid-template-columns: 1fr;
+  }
+  .panel-footer > button {
+    grid-row: 2;
+  }
+  .panel-footer > div {
+    justify-content: stretch;
+  }
+  .panel-footer > div > button {
+    flex: 1;
+  }
+}

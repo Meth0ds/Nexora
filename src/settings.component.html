@@ -27,9 +27,20 @@
       <button
         mat-button
         [class.active]="tab() === t[0]"
+        [attr.aria-current]="tab() === t[0] ? 'page' : null"
         (click)="tab.set(t[0]); error.set(''); message.set('')"
       >
-        {{ t[1] }}
+        <nx-icon
+          [name]="
+            t[0] === 'general'
+              ? 'book'
+              : t[0] === 'boxes'
+                ? 'folder'
+                : t[0] === 'backups'
+                  ? 'shield'
+                  : 'settings'
+          "
+        />{{ t[1] }}
       </button>
     }
   </nav>
@@ -206,6 +217,13 @@
           </div>
         </div>
         <p class="help">Tu libro se guarda localmente en este equipo.</p>
+        <section class="keyboard-help" aria-label="Atajos de teclado">
+          <h3>Trabaja con el teclado</h3>
+          <dl><dt><kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>F</kbd></dt><dd>Buscar movimientos</dd>
+          <dt><kbd>Alt</kbd> + <kbd>E</kbd></dt><dd>Nueva entrada</dd>
+          <dt><kbd>Alt</kbd> + <kbd>S</kbd></dt><dd>Nueva salida</dd>
+          <dt><kbd>↑</kbd> / <kbd>↓</kbd> en el asa</dt><dd>Reordenar dentro del día</dd></dl>
+        </section>
         <form [formGroup]="form" (ngSubmit)="save()">
           <mat-checkbox formControlName="check_updates"
             >Buscar actualizaciones al abrir</mat-checkbox

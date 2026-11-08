@@ -1,3 +1,4 @@
+import { FinancialSummaryComponent } from "./financial-summary.component";
 import {
   ChangeDetectionStrategy,
   Component,
@@ -35,10 +36,12 @@ import { listen } from "@tauri-apps/api/event";
     Icon,
     ErrorMessage,
     SetupComponent,
+    FinancialSummaryComponent,
     QueryControlsComponent,
     LedgerComponent,
   ],
   templateUrl: "./app.component.html",
+  styleUrl: "./app.component.scss",
 })
 export class AppComponent {
   store = inject(BookService);
@@ -102,17 +105,12 @@ export class AppComponent {
       void listen("nexora:settings", () =>
         this.zone.run(() => void this.settings()),
       );
-      void listen("nexora:about", () =>
-        this.zone.run(() => void this.about()),
-      );
+      void listen("nexora:about", () => this.zone.run(() => void this.about()));
     }
   }
   @HostListener("window:keydown", ["$event"]) shortcut(event: KeyboardEvent) {
     if (this.dialogs.openDialogs.length || !this.store.book()?.settings) return;
-    if (
-      (event.ctrlKey || event.metaKey) &&
-      event.key.toLowerCase() === "f"
-    ) {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f") {
       event.preventDefault();
       document.querySelector<HTMLInputElement>(".search-form input")?.focus();
     }
@@ -129,7 +127,6 @@ export class AppComponent {
     }
   }
   toggleDay(date: string) {
-    this.activeDate.set(date);
     this.collapsed.update((s) => {
       const n = new Set(s);
       n.has(date) ? n.delete(date) : n.add(date);
@@ -186,6 +183,11 @@ export class AppComponent {
       requestAnimationFrame(() => {
         const ledger = document.querySelector<HTMLElement>(".ledger-scroll");
         if (ledger) ledger.scrollTop = context.scrollTop;
+        if (context.entryId)
+          document
+            .getElementById("entry-" + context.entryId)
+            ?.querySelector<HTMLButtonElement>(".concept-button")
+            ?.focus({ preventScroll: true });
       });
     });
   }
@@ -348,7 +350,9 @@ export class AppComponent {
   async recover() {
     try {
       if (!desktop)
-        throw Error("Abre la aplicación de escritorio para recuperar el libro.");
+        throw Error(
+          "Abre la aplicación de escritorio para recuperar el libro.",
+        );
       const { open } = await import("@tauri-apps/plugin-dialog");
       const path = await open({
         multiple: false,

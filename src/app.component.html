@@ -15,13 +15,18 @@
 } @else if (!store.book()!.settings) {
   <nx-setup />
 } @else {
+  <a class="skip-link" href="#main-book">Ir al libro</a>
   <div class="app-shell" [class.compact]="store.density() === 'compact'">
     <header class="app-header">
       <a class="brand" href="/" aria-label="Nexora · Inicio"
-        ><img src="/logo.png" alt="Nexora"
-      /></a>
+        ><span class="brand-symbol"><img src="/logo.png" alt="" /></span
+        ><span class="brand-name">Nexora</span></a
+      >
       <div class="header-divider"></div>
-      <span class="business">{{ store.book()!.settings!.business }}</span>
+      <span class="business"
+        ><span class="business-caption">TU NEGOCIO</span
+        >{{ store.book()!.settings!.business }}</span
+      >
       <div class="header-end">
         <span class="local-status"><span></span>Libro local</span>
         @if (
@@ -42,7 +47,7 @@
         </button>
       </div>
     </header>
-    <main class="workspace">
+    <main class="workspace" id="main-book" tabindex="-1">
       <section class="page-heading">
         <div>
           <p class="eyebrow">TESORERÍA · EFECTIVO</p>
@@ -99,37 +104,12 @@
       }
       <nx-error [message]="store.error()" />
       @if (store.error()) {
+        <p class="query-failure-context">El libro sigue mostrando la última consulta disponible. Reintenta para aplicar el cambio solicitado.</p>
         <button mat-stroked-button (click)="store.load()">
           Reintentar consulta
         </button>
       }
-      <section class="financial-summary" aria-label="Resumen del periodo">
-        <div>
-          <span>Saldo inicial del periodo</span
-          ><strong>{{ money(store.book()!.totals.opening_cents) }}</strong>
-        </div>
-        <div>
-          <span><nx-icon name="down" /> Entradas</span
-          ><strong>{{ money(store.book()!.totals.income_cents) }}</strong>
-        </div>
-        <div>
-          <span><nx-icon name="up" /> Salidas</span
-          ><strong>{{ money(store.book()!.totals.outgoing_cents) }}</strong>
-        </div>
-        <div class="closing-balance">
-          <span>Saldo final del periodo</span
-          ><strong data-testid="closing-balance">{{
-            money(store.book()!.totals.closing_cents)
-          }}</strong>
-        </div>
-      </section>
-      @if (store.book()!.totals.adjustment_cents !== "0") {
-        <p class="help">
-          Ajustes del periodo:
-          {{ money(store.book()!.totals.adjustment_cents) }} · Se incluyen en el
-          saldo final.
-        </p>
-      }
+      <nx-financial-summary [totals]="store.book()!.totals" />
       <section class="ledger-surface">
         <nx-query-controls
           ><button
@@ -249,14 +229,18 @@
               {{
                 store.filtered()
                   ? "No hay coincidencias"
-                  : "Tu libro está preparado"
+                  : store.book()!.concepts.length
+                    ? "Este periodo no tiene movimientos"
+                    : "Tu libro está preparado"
               }}
             </h2>
             <p>
               {{
                 store.filtered()
                   ? "Prueba con otro periodo o quita los filtros."
-                  : "Registra una entrada o una salida para empezar."
+                  : store.book()!.concepts.length
+                    ? "Elige otro periodo o registra una operación en la fecha que corresponda."
+                    : "Registra una entrada o una salida para empezar."
               }}
             </p>
             @if (store.filtered()) {
@@ -281,21 +265,24 @@
             </button>
           </div>
         }
-        <nx-ledger
-          [summary]="summary()"
-          [activeDate]="activeDate()"
-          [collapsed]="collapsed()"
-          (toggle)="toggleDay($event)"
-          (edit)="openEntry($event.kind, $event)"
-          (create)="activeDate.set($event.date); openEntry($event.kind)"
-          (insert)="
-            activeDate.set($event.date);
-            openEntry('collection', undefined, $event)
-          "
-          (history)="history($event)"
-          (voidEntry)="voidEntry($event)"
-          (reorder)="persistMove($event.entry, $event.before, $event.after)"
-        />
+        @if (days().length) {
+          <nx-ledger
+            [summary]="summary()"
+            [activeDate]="activeDate()"
+            [collapsed]="collapsed()"
+            (toggle)="toggleDay($event)"
+            (selectDate)="activeDate.set($event)"
+            (edit)="openEntry($event.kind, $event)"
+            (create)="activeDate.set($event.date); openEntry($event.kind)"
+            (insert)="
+              activeDate.set($event.date);
+              openEntry('collection', undefined, $event)
+            "
+            (history)="history($event)"
+            (voidEntry)="voidEntry($event)"
+            (reorder)="persistMove($event.entry, $event.before, $event.after)"
+          />
+        }
         <footer class="ledger-footer">
           <span>Un único fondo general · Solo efectivo</span
           ><span

@@ -35,6 +35,7 @@ export interface EntryData {
   host: { class: "entry-panel" },
   imports: [...UI, Icon, ErrorMessage, NgTemplateOutlet],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  styleUrl: "./entry.component.scss",
   template: ` <header class="panel-header">
       <div>
         <p class="eyebrow">FONDO GENERAL</p>
@@ -70,7 +71,7 @@ export interface EntryData {
           data-concept
           [formControl]="form.controls.concept"
           maxlength="500"
-          list="concepts"
+          [matAutocomplete]="conceptSuggestions"
           [placeholder]="suggested() || '¿A qué corresponde?'"
         /><mat-hint>{{
           suggested()
@@ -80,11 +81,11 @@ export interface EntryData {
         @if (form.controls.concept.errors) {
           <mat-error>{{ form.controls.concept.getError("field") }}</mat-error>
         }</mat-form-field
-      ><datalist id="concepts">
-        @for (c of store.book()!.concepts; track c) {
-          <option [value]="c"></option>
+      ><mat-autocomplete #conceptSuggestions="matAutocomplete">
+        @for (c of matchingConcepts(); track c) {
+          <mat-option [value]="c">{{ c }}</mat-option>
         }
-      </datalist>
+      </mat-autocomplete>
     </ng-template>
     <form [formGroup]="form" (ngSubmit)="save(false)" class="entry-form">
       <div class="panel-scroll">
@@ -170,11 +171,19 @@ export interface EntryData {
                   [attr.aria-label]="'Importe ' + boxName(id)"
                   inputmode="decimal"
                   [value]="amounts()[id] || ''"
+                  [attr.aria-invalid]="allocationErrors()[id] ? true : null"
+                  [attr.aria-describedby]="
+                    allocationErrors()[id] ? 'allocation-error-' + id : null
+                  "
                   (input)="setAmount(id, $any($event.target).value)"
                 /><span matTextSuffix>€</span></mat-form-field
               >
               @if (allocationErrors()[id]) {
-                <p class="field-error" role="status">
+                <p
+                  class="field-error"
+                  role="status"
+                  [id]="'allocation-error-' + id"
+                >
                   {{ boxName(id) }}: {{ allocationErrors()[id] }}
                 </p>
               }
@@ -192,6 +201,7 @@ export interface EntryData {
               aria-label="Importe"
               inputmode="decimal"
               placeholder="0,00"
+              autocomplete="off"
             /><span matTextSuffix>€</span>
             @if (form.controls.amount.hasError("invalid")) {
               <mat-error>{{
@@ -228,11 +238,11 @@ export interface EntryData {
               matInput
               formControlName="category"
               maxlength="100"
-              list="categories" /></mat-form-field
-          ><datalist id="categories">
-            @for (c of store.book()!.categories; track c) {
-              <option [value]="c"></option>
-            }</datalist
+              [matAutocomplete]="categorySuggestions" /></mat-form-field
+          ><mat-autocomplete #categorySuggestions="matAutocomplete">
+            @for (c of matchingCategories(); track c) {
+              <mat-option [value]="c">{{ c }}</mat-option>
+            }</mat-autocomplete
           ><mat-form-field appearance="outline"
             ><mat-label>Observaciones</mat-label
             ><textarea
@@ -276,7 +286,7 @@ export interface EntryData {
             </button>
           }
           <button mat-flat-button [disabled]="busy() || updaterLocked()">
-            {{ busy() ? "Guardando…" : "Guardar movimiento" }}
+            {{ busy() ? "Guardando…" : "Guardar" }}
           </button>
         </div>
       </footer>
@@ -385,6 +395,24 @@ export class EntryComponent implements OnDestroy {
   ngOnDestroy() {
     this.sub.unsubscribe();
   }
+  matchingConcepts = () =>
+    this.store
+      .book()!
+      .concepts.filter((c) =>
+        c
+          .toLocaleLowerCase("es")
+          .includes(this.form.controls.concept.value.toLocaleLowerCase("es")),
+      )
+      .slice(0, 12);
+  matchingCategories = () =>
+    this.store
+      .book()!
+      .categories.filter((c) =>
+        c
+          .toLocaleLowerCase("es")
+          .includes(this.form.controls.category.value.toLocaleLowerCase("es")),
+      )
+      .slice(0, 12);
   outgoing = () => sign(this.form.controls.kind.value) < 0;
   collection = () => this.form.controls.kind.value === "collection";
   adjustment = () => this.form.controls.kind.value.startsWith("adjustment");
@@ -611,6 +639,21 @@ export class EntryComponent implements OnDestroy {
       this.error.set(errorText(e));
     } finally {
       this.busy.set(false);
+      if (
+        this.boxError() ||
+        this.form.invalid ||
+        Object.keys(this.allocationErrors()).length
+      ) {
+        requestAnimationFrame(() => {
+          const invalid = document.querySelector<HTMLElement>(
+            '.entry-form [aria-invalid="true"]',
+          );
+          const boxes = document.querySelector<HTMLElement>(
+            ".entry-form .box-choices input",
+          );
+          (invalid ?? (this.boxError() ? boxes : null))?.focus();
+        });
+      }
     }
   }
 }

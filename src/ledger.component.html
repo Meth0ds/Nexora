@@ -1,5 +1,9 @@
 <div class="ledger-scroll" tabindex="0" aria-label="Movimientos del libro">
   <table class="ledger-table">
+    <caption class="sr-only">
+      Movimientos agrupados por jornada. Debe: salidas. Haber: entradas. El
+      saldo corresponde al fondo general.
+    </caption>
     <thead>
       <tr>
         <th class="check-col">
@@ -13,14 +17,14 @@
           title="Salidas de efectivo"
           aria-label="Debe, salidas"
         >
-          Debe
+          Debe · Salidas
         </th>
         <th
           class="number"
           title="Entradas de efectivo"
           aria-label="Haber, entradas"
         >
-          Haber
+          Haber · Entradas
         </th>
         <th class="number">Saldo</th>
         <th><span class="sr-only">Acciones</span></th>
@@ -66,16 +70,25 @@
                   {{ day.count === 1 ? "movimiento" : "movimientos" }}</span
                 >
               </button>
+              @if (activeDate() === day.date) {
+                <span class="recording-day">Fecha de registro</span>
+              }
               <div class="day-amounts">
                 <span
-                  >Entradas <b class="credit">{{ money(day.income_cents) }}</b></span
+                  >Entradas
+                  <b class="credit">{{ money(day.income_cents) }}</b></span
                 ><span
-                  >Salidas <b class="debit">{{ debitMoney(day.outgoing_cents) }}</b></span
-                >@if (day.adjustment_cents !== "0") {
+                  >Salidas
+                  <b class="debit">{{
+                    debitMoney(day.outgoing_cents)
+                  }}</b></span
+                >
+                @if (day.adjustment_cents !== "0") {
                   <span
                     >Ajustes <b>{{ money(day.adjustment_cents) }}</b></span
                   >
-                }<span
+                }
+                <span
                   >Saldo
                   <b [class.negative]="isNegative(day.closing_cents)">{{
                     money(day.closing_cents)
@@ -89,6 +102,8 @@
               >
                 <nx-icon name="more" /></button
               ><mat-menu #dayMenu="matMenu"
+                ><button mat-menu-item (click)="selectDate.emit(day.date)">
+                  Usar esta fecha para registrar</button
                 ><button
                   mat-menu-item
                   (click)="create.emit({ date: day.date, kind: 'collection' })"

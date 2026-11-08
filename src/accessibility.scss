@@ -1,0 +1,49 @@
+// Shared interaction rules. Colors follow the operating system in high contrast.
+:where(button, a, input, textarea, select, [tabindex]):focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 3px;
+}
+button {
+  touch-action: manipulation;
+}
+input[inputmode="decimal"] {
+  font-variant-numeric: tabular-nums;
+}
+@media (forced-colors: active) {
+  :root {
+    --text: CanvasText;
+    --muted: CanvasText;
+    --surface: Canvas;
+    --page: Canvas;
+    --line: CanvasText;
+    --teal: Highlight;
+    --positive: CanvasText;
+    --negative: CanvasText;
+  }
+  :where(button, a, input, textarea, select, [tabindex]):focus-visible {
+    outline-color: Highlight;
+  }
+  .filter-chip,
+  .pending-label,
+  .error-message,
+  .notice {
+    border: 1px solid CanvasText;
+  }
+}
+
+.skip-link {
+  position: fixed;
+  left: 16px;
+  top: -64px;
+  z-index: 10000;
+  padding: 12px 20px;
+  background: white;
+  color: #082f49;
+  border: 2px solid #006f68;
+  border-radius: 8px;
+  text-decoration: none;
+  font-weight: 600;
+}
+.skip-link:focus {
+  top: 12px;
+}

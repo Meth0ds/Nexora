@@ -4,6 +4,9 @@ import { UI } from "./ui";
 @Component({
   standalone: true,
   imports: UI,
+  styles: [
+    "h2{font-size:20px;color:var(--navy);letter-spacing:-.3px}p{font-size:14px;line-height:1.6;margin-bottom:0}mat-dialog-actions{padding:16px 24px;border-top:1px solid var(--line);gap:8px}",
+  ],
   template: `<h2 mat-dialog-title>{{ data.title }}</h2>
     <mat-dialog-content
       ><p>{{ data.message }}</p></mat-dialog-content

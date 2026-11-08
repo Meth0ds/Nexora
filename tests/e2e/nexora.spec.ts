@@ -25,7 +25,7 @@ test("configuración, recaudación agrupada, gasto, informe y recuperación", as
   await form.getByText("Caja 2", { exact: true }).click();
   await form.getByLabel("Importe Caja 1").fill("175,00");
   await form.getByLabel("Importe Caja 2").fill("125,00");
-  await form.getByRole("button", { name: "Guardar movimiento" }).click();
+  await form.getByRole("button", { name: "Guardar", exact: true }).click();
   await expect(page.locator('[data-testid="closing-balance"]')).toHaveText(
     "750,00 €",
   );
@@ -39,7 +39,7 @@ test("configuración, recaudación agrupada, gasto, informe y recuperación", as
     .getByLabel("Concepto", { exact: true })
     .fill("Material de limpieza");
   await out.getByLabel("Importe", { exact: true }).fill("24,00");
-  await out.getByRole("button", { name: "Guardar movimiento" }).click();
+  await out.getByRole("button", { name: "Guardar", exact: true }).click();
   await expect(page.getByTestId("closing-balance")).toHaveText("726,00 €");
   await expect(page.locator(".movement-row")).toHaveCount(2);
   await page.getByRole("button", { name: "Movimientos", exact: true }).click();
@@ -169,7 +169,7 @@ test("edición, desglose pendiente, errores, teclado y selección entre periodos
     .getByLabel("Concepto", { exact: true })
     .fill("Recaudación pendiente de prueba");
   await editor.getByLabel("Importe", { exact: true }).fill("300,00");
-  await editor.getByRole("button", { name: "Guardar movimiento" }).click();
+  await editor.getByRole("button", { name: "Guardar", exact: true }).click();
   const pending = page.locator(".movement-row").filter({
     has: page.getByRole("button", {
       name: "Recaudación pendiente de prueba",
@@ -188,7 +188,7 @@ test("edición, desglose pendiente, errores, teclado y selección entre periodos
   await editor.getByRole("radio", { name: "Por caja", exact: true }).click();
   await editor.getByLabel("Importe Caja 1").fill("175");
   await editor.getByLabel("Importe Caja 2").fill("125");
-  await editor.getByRole("button", { name: "Guardar movimiento" }).click();
+  await editor.getByRole("button", { name: "Guardar", exact: true }).click();
   await expect(pending).not.toContainText("Sin desglose");
   await expect(page.getByTestId("closing-balance")).toHaveText(groupedBalance);
   // A rejected write must leave the form and all input intact.
@@ -198,7 +198,7 @@ test("edición, desglose pendiente, errores, teclado y selección entre periodos
     .getByLabel("Concepto", { exact: true })
     .fill("Salida conservada tras fallo");
   await editor.getByLabel("Importe", { exact: true }).fill("12,345");
-  await editor.getByRole("button", { name: "Guardar movimiento" }).click();
+  await editor.getByRole("button", { name: "Guardar", exact: true }).click();
   await expect(editor.locator("mat-error")).toContainText("dos decimales");
   await expect(editor.getByLabel("Concepto", { exact: true })).toHaveValue(
     "Salida conservada tras fallo",
@@ -210,7 +210,7 @@ test("edición, desglose pendiente, errores, teclado y selección entre periodos
       route.fulfill({ status: 400, json: { error: "Disco lleno de prueba" } }),
     { times: 1 },
   );
-  await editor.getByRole("button", { name: "Guardar movimiento" }).click();
+  await editor.getByRole("button", { name: "Guardar", exact: true }).click();
   await expect(editor.getByRole("alert")).toContainText("Disco lleno");
   await expect(editor.getByLabel("Importe", { exact: true })).toHaveValue(
     "12,34",
@@ -232,7 +232,7 @@ test("edición, desglose pendiente, errores, teclado y selección entre periodos
   await editor
     .getByLabel("Fecha", { exact: true })
     .fill(today().slice(0, 7) + "-01");
-  await editor.getByRole("button", { name: "Guardar movimiento" }).click();
+  await editor.getByRole("button", { name: "Guardar", exact: true }).click();
   await expect(pending).toHaveCount(1);
   await pending.getByRole("checkbox").check();
   await page.getByRole("combobox", { name: "Periodo", exact: true }).click();
@@ -249,9 +249,9 @@ test("edición, desglose pendiente, errores, teclado y selección entre periodos
   await expect(page.locator(".selection-info")).toHaveCount(0);
   // Whole-day selection must include exactly the two non-consecutive dates.
   const groups = page.locator(".day-group");
-  await groups.nth(0).getByRole("checkbox").first().click();
-  await expect(page.locator(".selection-info")).toContainText("1 seleccionados");
   await groups.nth(1).getByRole("checkbox").first().click();
+  await expect(page.locator(".selection-info")).toContainText("1 seleccionados");
+  await groups.nth(0).getByRole("checkbox").first().click();
   await expect(page.locator(".selection-info")).toContainText("4 seleccionados");
   const snapshotRequest = page.waitForRequest((r) =>
     r.url().endsWith("/report_snapshot"),
@@ -328,8 +328,9 @@ test("interfaz legible con escalado, diálogo adaptable y preferencias persisten
     await page.getByRole("button", { name: "Entrada", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Nueva entrada" });
     await expect(
-      dialog.getByRole("button", { name: "Guardar movimiento" }),
+      dialog.getByRole("button", { name: "Guardar", exact: true }),
     ).toBeInViewport();
+    await expect(dialog.getByRole("checkbox").first()).toBeFocused();
     await page.screenshot({
       path: testInfo.outputPath(`entrada-${scale}.png`),
     });
@@ -425,7 +426,7 @@ test("consulta automática, errores recuperables y cinco movimientos visibles", 
     JSON.stringify(await fixtureResponse.json()),
   );
   await expect(page.locator(".ledger-table thead")).toHaveCount(1);
-  // Days are chronological, so the latest movements are at the bottom.
+  // All current-month movements are expanded; the latest day is first.
   await page.locator(".ledger-scroll").evaluate((el) => {
     el.scrollTop = el.scrollHeight;
   });
@@ -450,7 +451,7 @@ test("consulta automática, errores recuperables y cinco movimientos visibles", 
       exact: true,
     }),
   });
-  await expect(expense.locator("td").nth(4)).toHaveText("24,00 €");
+  await expect(expense.locator("td").nth(4)).toHaveText("−24,00 €");
   await expect(expense.locator("td").nth(5)).toHaveText("—");
   const search = page.getByRole("textbox", { name: "Buscar movimientos" });
   await search.fill("Lectura de prueba");
@@ -522,7 +523,7 @@ test("formulario adaptable, selección revisable y ajustes sin cambios reales", 
   await editor.getByLabel("Importe", { exact: true }).fill("12,50");
   await page.setViewportSize({ width: 960, height: 600 });
   await expect(
-    editor.getByRole("button", { name: "Guardar movimiento" }),
+    editor.getByRole("button", { name: "Guardar", exact: true }),
   ).toBeInViewport();
   await expect(editor.getByLabel("Importe", { exact: true })).toHaveValue(
     "12,50",

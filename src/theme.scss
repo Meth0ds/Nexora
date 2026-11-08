@@ -1,0 +1,108 @@
+@use "@angular/material" as mat;
+@font-face {
+  font-family: Inter;
+  src: url("/fonts/inter-latin-400-normal.woff") format("woff");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: Inter;
+  src: url("/fonts/inter-latin-500-normal.woff") format("woff");
+  font-weight: 500;
+  font-display: swap;
+}
+@font-face {
+  font-family: Inter;
+  src: url("/fonts/inter-latin-600-normal.woff") format("woff");
+  font-weight: 600;
+  font-display: swap;
+}
+@font-face {
+  font-family: Inter;
+  src: url("/fonts/inter-latin-700-normal.woff") format("woff");
+  font-weight: 700;
+  font-display: swap;
+}
+html {
+  @include mat.theme(
+    (
+      color: (
+        primary: mat.$cyan-palette,
+        tertiary: mat.$azure-palette,
+      ),
+      typography: Inter,
+      density: 0,
+    )
+  );
+  @include mat.theme-overrides(
+    (
+      primary: #082f49,
+      on-primary: #ffffff,
+      primary-container: #d8f3ef,
+      on-primary-container: #143e3b,
+      secondary: #42686a,
+      secondary-container: #def3ef,
+      on-secondary-container: #133d3b,
+      surface: #ffffff,
+      on-surface: #1b303c,
+      on-surface-variant: #536774,
+      outline: #84959e,
+      outline-variant: #dbe4e8,
+      surface-container: #f0f5f7,
+      surface-container-low: #f7f9fa,
+      surface-container-high: #eaf0f3,
+      error: #af3232,
+    )
+  );
+  @include mat.button-overrides(
+    (
+      filled-container-height: 44px,
+      outlined-container-height: 44px,
+      text-container-height: 40px,
+      filled-container-shape: 8px,
+      outlined-container-shape: 8px,
+    )
+  );
+  @include mat.icon-button-overrides(
+    (
+      icon-size: 20px,
+      state-layer-size: 40px,
+    )
+  );
+  @include mat.form-field-overrides(
+    (
+      container-height: 52px,
+      container-vertical-padding: 14px,
+      outlined-container-shape: 8px,
+    )
+  );
+  @include mat.dialog-overrides(
+    (
+      container-shape: 16px,
+    )
+  );
+  @include mat.expansion-overrides(
+    (
+      container-shape: 12px,
+      container-elevation-shadow: none,
+      header-text-size: 14px,
+    )
+  );
+}
+
+.app-header {
+  @include mat.icon-button-overrides(
+    (
+      icon-color: #e4f0f5,
+      state-layer-color: #ffffff,
+    )
+  );
+  @include mat.button-overrides(
+    (
+      text-label-text-color: #e4f0f5,
+    )
+  );
+}
+
+.entry-overlay { @include mat.dialog-overrides((container-shape:16px 0 0 16px)); }
+@media(max-width:1099px) { .entry-overlay { @include mat.dialog-overrides((container-shape:16px)); } }

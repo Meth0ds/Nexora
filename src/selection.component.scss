@@ -1,0 +1,10 @@
+.selection-kind {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+.selection-row strong {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
