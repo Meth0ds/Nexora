@@ -202,7 +202,7 @@
           <div class="restore-card">
             <strong>{{ c.business }}</strong>
             <p>{{ c.entries }} movimientos · {{ date(c.created_at) }}</p>
-            <button mat-flat-button [disabled]="busy()" (click)="restore()">
+            <button mat-flat-button [disabled]="busy() || c.path !== restorePath.value" (click)="restore()">
               Restaurar copia
             </button>
           </div>
@@ -257,9 +257,10 @@
             <p>
               Firma verificada. Se creará una copia del libro antes de instalar.
             </p>
+            @if (hasChanges()) { <p class="help">Guarda o descarta los cambios de Ajustes antes de instalar la actualización.</p> }
             <button
               mat-flat-button
-              [disabled]="store.saving() || busy()"
+              [disabled]="store.saving() || busy() || hasChanges()"
               (click)="updater.install()"
             >
               Instalar actualización

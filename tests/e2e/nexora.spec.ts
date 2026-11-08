@@ -561,7 +561,10 @@ test("formulario adaptable, selección revisable y ajustes sin cambios reales", 
   await expect(settings.locator(".save-state")).toHaveText(
     "Cambios sin guardar",
   );
-  await business.fill(original);
+  await business.fill('  ' + original + '  ');
+  await settings.getByRole('button', {name:'Guardar ajustes',exact:true}).click();
+  await expect(settings.locator('.success')).toContainText('Ajustes guardados');
+  await expect(business).toHaveValue(original);
   await expect(settings.locator(".save-state")).toHaveText("Todo guardado");
   await settings.getByRole("button", { name: "Cerrar ventana" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -645,4 +648,25 @@ test("los iconos quedan centrados en su círculo de hover", async ({
   ).toBeVisible();
   await verify();
   await page.getByRole("button", { name: "Cerrar ventana" }).click();
+});
+
+
+test('las preferencias tardías no pisan opciones de informe ya elegidas', async ({page}) => {
+  await page.goto('/');
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => release = resolve);
+  await page.route('**/bridge/report_preferences', async route => {
+    await gate;
+    await route.fulfill({json:{paper:'A3',landscape:true,corporate:false,notes:true,breakdown:true}});
+  });
+  await page.getByRole('button',{name:'Preparar informe',exact:true}).click();
+  const report = page.getByRole('dialog').filter({has:page.getByRole('heading',{name:'Preparar informe',exact:true})});
+  await report.getByRole('combobox',{name:'Tipo de informe',exact:true}).click();
+  await page.getByRole('option',{name:'Resumen diario',exact:true}).click();
+  release();
+  await report.getByRole('button',{name:'Presentación y detalle',exact:true}).click();
+  await expect(report.getByRole('combobox',{name:'Papel',exact:true})).toHaveText('A4');
+  await expect(page.getByTitle('Vista previa del informe PDF')).toBeVisible();
+  await expect(report.getByRole('combobox',{name:'Tipo de informe',exact:true})).toHaveText('Resumen diario');
+  await expect(report.getByRole('combobox',{name:'Papel',exact:true})).toHaveText('A4');
 });

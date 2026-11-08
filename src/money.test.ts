@@ -50,3 +50,5 @@ describe("importes españoles exactos", () => {
     });
   });
 });
+
+it('formatea céntimos negativos para edición sin signo dentro de los decimales', () => { expect(inputMoney('-1')).toBe('-0,01'); expect(inputMoney('-12550')).toBe('-125,50'); });

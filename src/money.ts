@@ -31,7 +31,8 @@ export function isNegative(cents: string | bigint | null | undefined): boolean {
 }
 export function inputMoney(cents: string): string {
   const n = BigInt(cents);
-  return `${n / 100n},${(n % 100n).toString().padStart(2, "0")}`;
+  const abs = n < 0n ? -n : n;
+  return `${n < 0n ? "-" : ""}${abs / 100n},${(abs % 100n).toString().padStart(2, "0")}`;
 }
 export function today(): string {
   const d = new Date();

@@ -236,7 +236,7 @@ export class ReportsComponent implements OnDestroy {
   async initialize() {
     try {
       const p = await call<Partial<ReportOptions> | null>("report_preferences");
-      if (p) {
+      if (p && !this.destroyed && this.form.pristine) {
         const { paper, landscape, corporate, notes, breakdown } = p;
         this.form.patchValue(
           {

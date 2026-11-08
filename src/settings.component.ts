@@ -151,7 +151,7 @@ export class SettingsComponent {
       )
         throw Error("Conserva entre 1 y 365 copias automáticas.");
       const next: Settings = {
-        business: v.business,
+        business: v.business.trim(),
         opening_date: v.opening_date,
         opening_cents: parseMoney(v.opening, true),
         backup_dir: v.backup_dir,
@@ -171,6 +171,7 @@ export class SettingsComponent {
       await this.work(async () => {
         await api.mutate({ type: "save_settings", settings: next });
         this.original = next;
+        this.form.controls.business.setValue(next.business, { emitEvent: false });
         this.form.markAsPristine();
       }, "Ajustes guardados.");
     } catch (e) {
@@ -196,7 +197,7 @@ export class SettingsComponent {
           ? bs.map((b) => (b.id === id ? { ...box, id } : b))
           : [...bs, { ...box, id }],
       );
-      this.newBox.setValue("");
+      if (!box.id) this.newBox.setValue("");
       this.dirtyBoxes.delete(id);
       this.originalBoxes = this.originalBoxes.some((b) => b.id === id)
         ? this.originalBoxes.map((b) => (b.id === id ? { ...box, id } : b))
@@ -242,7 +243,7 @@ export class SettingsComponent {
   async restore() {
     const c = this.candidate();
     if (
-      !c ||
+      !c || c.path !== this.restorePath.value ||
       !(await this.confirm(
         "¿Restaurar esta copia?",
         `${c.business} · ${c.entries} movimientos. Se sustituirá el libro actual después de conservar una copia de recuperación.`,

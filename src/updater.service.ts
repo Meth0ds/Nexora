@@ -1,3 +1,4 @@
+import { version } from "../package.json";
 import { Injectable, signal, computed } from "@angular/core";
 import type { Update } from "@tauri-apps/plugin-updater";
 import { call, desktop } from "./api";
@@ -45,7 +46,7 @@ export function updateError(error: unknown): string {
 @Injectable({ providedIn: "root" })
 export class UpdaterService {
   readonly status = signal<UpdateStatus>(initial);
-  readonly currentVersion = signal("1.2.1");
+  readonly currentVersion = signal(version);
   readonly locked = computed(() =>
     ["backing_up", "installing"].includes(this.status().phase),
   );

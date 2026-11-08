@@ -2,7 +2,7 @@ import "@angular/compiler";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ book: vi.fn(), mutateAndRead: vi.fn() }));
 vi.mock("./api", () => ({ api: mocks }));
-import { BookService } from "./book.service";
+import { BookService, SavedRefreshError } from "./book.service";
 import type { Book, Action } from "./types";
 const action: Action = {
   type: "void_entry",
@@ -108,4 +108,24 @@ describe("estado del libro durante consultas y guardados", () => {
     expect(new BookService().density()).toBe("compact");
     expect(localStorage.length).toBe(1);
   });
+});
+
+it("una lectura anterior no levanta el bloqueo de una escritura confirmada", async () => {
+  let fail!: (e: Error) => void;
+  let finish!: (b: Book) => void;
+  mocks.mutateAndRead.mockReturnValue(new Promise<Book>((_, reject) => fail = reject));
+  mocks.book.mockReturnValueOnce(new Promise<Book>(resolve => finish = resolve));
+  const store = new BookService();
+  const write = store.mutate(action);
+  const read = store.load();
+  fail(new Error('NEXORA_WRITE_COMMITTED:Lectura fallida'));
+  await expect(write).rejects.toBeInstanceOf(SavedRefreshError);
+  finish(book('Respuesta anterior'));
+  await read;
+  expect(store.refreshRequired()).toBe(true);
+  await expect(store.mutate(action)).rejects.toThrow('Actualiza');
+  expect(mocks.mutateAndRead).toHaveBeenCalledOnce();
+  mocks.book.mockResolvedValue(book('Recuperado'));
+  expect(await store.load()).toBe(true);
+  expect(store.refreshRequired()).toBe(false);
 });

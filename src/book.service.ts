@@ -99,6 +99,7 @@ export class BookService {
       return book;
     } catch (e) {
       if (errorText(e).startsWith("NEXORA_WRITE_COMMITTED:")) {
+        ++this.revision; // reads already in flight cannot clear the recovery barrier
         this.refreshRequired.set(true);
         const saved = new SavedRefreshError();
         this.error.set(saved.message);
