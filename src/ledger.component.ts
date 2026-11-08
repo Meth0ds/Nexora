@@ -47,7 +47,7 @@ export class LedgerComponent {
   }>();
   days = computed(() =>
     [...(this.store.book()?.days ?? [])].sort((a, b) =>
-      b.date.localeCompare(a.date),
+      a.date.localeCompare(b.date),
     ),
   );
   grouped = computed(() => {

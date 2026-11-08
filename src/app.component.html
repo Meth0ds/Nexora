@@ -182,6 +182,12 @@
               Salidas:
               {{ money(store.book()!.totals.query_outgoing_cents) }}</span
             >
+            @if (store.book()!.totals.query_adjustment_cents !== "0") {
+              <span
+                >Ajustes:
+                {{ money(store.book()!.totals.query_adjustment_cents) }}</span
+              >
+            }
             @if (store.book()!.totals.pending_count) {
               <span
                 >{{ store.book()!.totals.pending_count }} agrupaciones

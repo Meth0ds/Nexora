@@ -75,6 +75,7 @@ export class BookService {
     if (this.saving())
       throw new Error("Espera a que termine la operación en curso.");
     this.saving.set(true);
+    this.error.set("");
     ++this.revision; // invalidate reads started before this write
     try {
       const requested = this.query();

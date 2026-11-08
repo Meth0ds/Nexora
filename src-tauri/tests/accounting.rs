@@ -73,7 +73,7 @@ async fn save(store: &mut Store, e: Entry) -> String {
 #[tokio::test]
 async fn grouped_and_individual_totals_are_exact() {
     let (_dir, mut store) = setup().await;
-    save(&mut store, collection("2026-11-06", "30000", true)).await;
+    let id = save(&mut store, collection("2026-11-06", "30000", true)).await;
     save(&mut store, entry("2026-11-06", Kind::Expense, "2400")).await;
     let book = store.view(Query::default()).await.unwrap();
     assert_eq!(book.totals.closing_cents, "72600");
@@ -88,6 +88,17 @@ async fn grouped_and_individual_totals_are_exact() {
     assert_eq!(one.totals.query_income_cents, "17500");
     assert_eq!(one.entries[0].query_cents.as_deref(), Some("17500"));
     assert_eq!(one.totals.closing_cents, "72600");
+    // The PDF is built from this same report shape: the filtered row and its
+    // totals show the box share, while cents keeps the real movement amount.
+    let report = store
+        .report(one.query.clone(), None, "custom")
+        .await
+        .unwrap();
+    let row = report.entries.iter().find(|e| e.entry.id == id).unwrap();
+    assert_eq!(row.entry.cents, "30000");
+    assert_eq!(row.query_cents.as_deref(), Some("17500"));
+    assert_eq!(report.totals.query_income_cents, "17500");
+    assert_eq!(report.totals.closing_cents, "72600");
 }
 #[tokio::test]
 async fn unknown_split_never_invents_revenue() {
@@ -705,4 +716,242 @@ async fn corrupted_book_can_be_recovered_before_startup() {
         .unwrap()
         .iter()
         .any(|a| a.action == "recuperación al iniciar"));
+}
+
+#[tokio::test]
+async fn setup_preserves_inactive_boxes_and_requires_one_active() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut store = Store::open(directory.path().join("data")).await.unwrap();
+    let mut boxes = default_boxes();
+    for b in &mut boxes {
+        if b.id == "2" || b.id == "10" {
+            b.active = false;
+        }
+    }
+    store
+        .mutate(Action::Initialize {
+            settings: settings(&directory),
+            boxes,
+            confirm_zero: false,
+        })
+        .await
+        .unwrap();
+    let stored = store.boxes().await.unwrap();
+    assert!(!stored.iter().find(|b| b.id == "2").unwrap().active);
+    assert!(!stored.iter().find(|b| b.id == "10").unwrap().active);
+    assert!(stored.iter().find(|b| b.id == "1").unwrap().active);
+
+    let other = tempfile::tempdir().unwrap();
+    let mut empty = Store::open(other.path().join("data")).await.unwrap();
+    let mut all_off = default_boxes();
+    for b in &mut all_off {
+        b.active = false;
+    }
+    assert!(empty
+        .mutate(Action::Initialize {
+            settings: settings(&other),
+            boxes: all_off,
+            confirm_zero: false,
+        })
+        .await
+        .is_err());
+}
+
+#[test]
+fn text_limits_count_characters_not_bytes() {
+    let directory = tempfile::tempdir().unwrap();
+    let config = settings(&directory);
+    let mut concept = entry("2026-11-06", Kind::OtherIncome, "100");
+    concept.concept = "ó".repeat(500);
+    assert!(validate_entry(&concept, &config, &default_boxes(), None).is_ok());
+    concept.concept.push('ó');
+    assert!(validate_entry(&concept, &config, &default_boxes(), None).is_err());
+
+    let mut notes = entry("2026-11-06", Kind::OtherIncome, "100");
+    notes.notes = "ñ".repeat(5000);
+    assert!(validate_entry(&notes, &config, &default_boxes(), None).is_ok());
+    notes.notes.push('ñ');
+    assert!(validate_entry(&notes, &config, &default_boxes(), None).is_err());
+
+    let mut emoji = entry("2026-11-06", Kind::OtherIncome, "100");
+    emoji.concept = "😀".repeat(500);
+    assert!(validate_entry(&emoji, &config, &default_boxes(), None).is_ok());
+    emoji.concept.push('😀');
+    assert!(validate_entry(&emoji, &config, &default_boxes(), None).is_err());
+
+    let mut long_business = settings(&directory);
+    long_business.business = "á".repeat(200);
+    assert!(validate_settings(&long_business).is_ok());
+    long_business.business.push('á');
+    assert!(validate_settings(&long_business).is_err());
+}
+
+#[tokio::test]
+async fn retention_failure_does_not_discard_a_fresh_backup() {
+    let (directory, mut store) = setup().await;
+    let mut config = settings(&directory);
+    config.retention = 1;
+    store
+        .mutate(Action::SaveSettings {
+            settings: config.clone(),
+        })
+        .await
+        .unwrap();
+    let destination = std::path::PathBuf::from(&config.backup_dir);
+    // Matches the automatic-backup naming, so retention selects it, but a
+    // directory cannot be removed with remove_file.
+    let blocked = destination.join(
+        "nexora-auto-00000000-000000-00000000-0000-0000-0000-000000000000.sqlite",
+    );
+    std::fs::create_dir(&blocked).unwrap();
+    let fresh = store.backup(destination.clone(), true).await.unwrap();
+    assert!(std::path::Path::new(&fresh.path).exists());
+    assert!(blocked.is_dir());
+    assert!(std::fs::read_dir(&destination)
+        .unwrap()
+        .filter_map(|p| p.ok())
+        .any(|p| p.path().is_file()
+            && p.file_name().to_string_lossy().starts_with("nexora-auto-")));
+}
+
+#[tokio::test]
+async fn settings_backup_only_when_accounting_changes() {
+    let (directory, mut store) = setup().await;
+    let config = settings(&directory);
+    let destination = std::path::PathBuf::from(&config.backup_dir);
+    let count = || {
+        std::fs::read_dir(&destination)
+            .map(|d| d.filter_map(|p| p.ok()).count())
+            .unwrap_or(0)
+    };
+    assert_eq!(count(), 0);
+    let mut preference = config.clone();
+    preference.check_updates = true;
+    store
+        .mutate(Action::SaveSettings {
+            settings: preference,
+        })
+        .await
+        .unwrap();
+    assert_eq!(count(), 0);
+    let mut renamed = config.clone();
+    renamed.business = "Otro negocio".into();
+    store
+        .mutate(Action::SaveSettings { settings: renamed })
+        .await
+        .unwrap();
+    assert_eq!(count(), 1);
+}
+
+#[tokio::test]
+async fn box_members_and_allocations_follow_the_box_order() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut store = Store::open(directory.path().join("data")).await.unwrap();
+    let boxes = default_boxes();
+    store
+        .mutate(Action::Initialize {
+            settings: settings(&directory),
+            boxes,
+            confirm_zero: false,
+        })
+        .await
+        .unwrap();
+    let mut e = entry("2026-11-06", Kind::Collection, "30000");
+    e.boxes = vec!["10".into(), "2".into(), "1".into()];
+    e.allocated = true;
+    e.allocations = vec![
+        Allocation {
+            box_id: "10".into(),
+            cents: "10000".into(),
+        },
+        Allocation {
+            box_id: "2".into(),
+            cents: "10000".into(),
+        },
+        Allocation {
+            box_id: "1".into(),
+            cents: "10000".into(),
+        },
+    ];
+    save(&mut store, e).await;
+    let entries = store.entries().await.unwrap();
+    assert_eq!(entries[0].boxes, vec!["1", "2", "10"]);
+    let allocation_boxes: Vec<_> = entries[0]
+        .allocations
+        .iter()
+        .map(|a| a.box_id.as_str())
+        .collect();
+    assert_eq!(allocation_boxes, vec!["1", "2", "10"]);
+    let ids: Vec<_> = store
+        .boxes()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|b| b.id)
+        .collect();
+    assert_eq!(ids, vec!["1", "2", "3", "10", "11"]);
+    let new_id = store
+        .mutate(Action::SaveBox {
+            cash_box: CashBox {
+                id: String::new(),
+                name: "Caja nueva".into(),
+                active: true,
+            },
+        })
+        .await
+        .unwrap();
+    let ids: Vec<_> = store
+        .boxes()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|b| b.id)
+        .collect();
+    assert_eq!(ids.last(), Some(&new_id));
+}
+
+#[tokio::test]
+async fn reordering_retries_with_the_current_version() {
+    let (_dir, mut store) = setup().await;
+    let first = save(&mut store, entry("2026-11-06", Kind::OtherIncome, "100")).await;
+    let second = save(&mut store, entry("2026-11-06", Kind::OtherIncome, "200")).await;
+    let stale = store
+        .entries()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|e| e.id == first)
+        .unwrap();
+    let mut edited = stale.clone();
+    edited.concept = "Movimiento editado".into();
+    save(&mut store, edited).await;
+    let error = store
+        .mutate(Action::MoveEntry {
+            id: first.clone(),
+            version: stale.version,
+            before_id: None,
+            after_id: Some(second.clone()),
+        })
+        .await
+        .unwrap_err();
+    assert!(error.contains("ha cambiado"));
+    let fresh = store
+        .entries()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|e| e.id == first)
+        .unwrap();
+    assert!(fresh.version > stale.version);
+    store
+        .mutate(Action::MoveEntry {
+            id: first.clone(),
+            version: fresh.version,
+            before_id: None,
+            after_id: Some(second.clone()),
+        })
+        .await
+        .unwrap();
+    let order: Vec<_> = store.entries().await.unwrap().into_iter().map(|e| e.id).collect();
+    assert_eq!(order, vec![second, first]);
 }

@@ -171,6 +171,8 @@ export class SetupComponent {
       const v = this.form.getRawValue();
       if (this.step() === 1 && !v.business.trim())
         throw Error("Escribe el nombre de tu negocio.");
+      if (this.step() === 2 && !this.boxes.some((box) => box.active))
+        throw Error("Selecciona al menos una caja de venta.");
       if (this.step() === 3 && parseMoney(v.amount, true) === "0" && !v.zero)
         throw Error("Confirma que el efectivo inicial es cero.");
       if (this.step() < 4) {

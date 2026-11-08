@@ -87,15 +87,20 @@ export class HistoryComponent {
       .finally(() => this.loading.set(false));
   }
   date = (v: string) => new Date(v).toLocaleString("es-ES");
-  actionLabel = (v: string) =>
-    ({
-      save_entry: "Movimiento guardado",
-      void_entry: "Anulación o recuperación",
-      move_entry: "Orden modificado",
-      save_settings: "Ajustes modificados",
-      initialize: "Apertura del libro",
-      save_box: "Caja modificada",
-    })[v] ?? v;
+  actions: Record<string, string> = {
+    "creación": "Movimiento creado",
+    "edición": "Movimiento editado",
+    "anulación": "Movimiento anulado",
+    "recuperación": "Movimiento recuperado",
+    "orden": "Orden modificado",
+    "ajustes": "Ajustes modificados",
+    "apertura": "Apertura del libro",
+    "caja": "Caja modificada",
+    "restauración": "Copia restaurada",
+    "preferencias de informe": "Preferencias de informe",
+    "recuperación al iniciar": "Recuperación al iniciar",
+  };
+  actionLabel = (v: string) => this.actions[v] ?? v;
   display(key: string, value: unknown): string {
     if (value === null || value === undefined || value === "") return "—";
     if (typeof value === "boolean") return value ? "Sí" : "No";

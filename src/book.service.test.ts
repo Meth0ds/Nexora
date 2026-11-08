@@ -57,6 +57,16 @@ describe("estado del libro durante consultas y guardados", () => {
     expect(store.book()?.settings?.business).toBe("Guardado");
     expect(store.loading()).toBe(false);
   });
+  it("un guardado correcto descarta el error de la lectura anterior", async () => {
+    mocks.book.mockRejectedValueOnce(Error("Lectura fallida"));
+    mocks.mutateAndRead.mockResolvedValue(book("Guardado"));
+    const store = new BookService();
+    await store.load();
+    expect(store.error()).toContain("Lectura fallida");
+    await store.mutate(action);
+    expect(store.error()).toBe("");
+    expect(store.book()?.settings?.business).toBe("Guardado");
+  });
   it("conserva el último libro si falla la escritura", async () => {
     mocks.book.mockResolvedValue(book("Conservado"));
     mocks.mutateAndRead.mockRejectedValue(Error("Disco lleno"));

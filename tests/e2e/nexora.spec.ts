@@ -52,6 +52,12 @@ test("configuración, recaudación agrupada, gasto, informe y recuperación", as
     .getByText("Caja 1", { exact: true })
     .click();
   await expect(page.locator(".query-summary")).toContainText("175,00 €");
+  await expect(page.locator(".movement-row").first()).toContainText(
+    "175,00 €",
+  );
+  await expect(page.locator(".movement-row").first()).not.toContainText(
+    "300,00 €",
+  );
   await expect(page.getByTestId("closing-balance")).toHaveText("726,00 €");
   await page
     .getByRole("button", { name: "Limpiar filtros", exact: true })
@@ -240,10 +246,13 @@ test("edición, desglose pendiente, errores, teclado y selección entre periodos
   await expect(page.locator(".mat-mdc-select-panel")).toHaveCount(0);
   await expect(pending.getByRole("checkbox")).toBeChecked();
   await page.getByLabel("Quitar selección").click();
+  await expect(page.locator(".selection-info")).toHaveCount(0);
   // Whole-day selection must include exactly the two non-consecutive dates.
   const groups = page.locator(".day-group");
-  await groups.nth(0).getByRole("checkbox").first().check();
-  await groups.nth(1).getByRole("checkbox").first().check();
+  await groups.nth(0).getByRole("checkbox").first().click();
+  await expect(page.locator(".selection-info")).toContainText("1 seleccionados");
+  await groups.nth(1).getByRole("checkbox").first().click();
+  await expect(page.locator(".selection-info")).toContainText("4 seleccionados");
   const snapshotRequest = page.waitForRequest((r) =>
     r.url().endsWith("/report_snapshot"),
   );
@@ -416,6 +425,11 @@ test("consulta automática, errores recuperables y cinco movimientos visibles", 
     JSON.stringify(await fixtureResponse.json()),
   );
   await expect(page.locator(".ledger-table thead")).toHaveCount(1);
+  // Days are chronological, so the latest movements are at the bottom.
+  await page.locator(".ledger-scroll").evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  await page.waitForTimeout(100);
   const visible = await page.locator(".movement-row").evaluateAll(
     (rows) =>
       rows.filter((row) => {
@@ -425,6 +439,9 @@ test("consulta automática, errores recuperables y cinco movimientos visibles", 
       }).length,
   );
   expect(visible).toBeGreaterThanOrEqual(5);
+  await page.locator(".ledger-scroll").evaluate((el) => {
+    el.scrollTop = 0;
+  });
   await page.screenshot({ path: testInfo.outputPath("nexora-1.2-libro.png") });
   // Column correspondence requested by the owner: Debe is outgoing, Haber incoming.
   const expense = page.locator(".movement-row").filter({

@@ -196,7 +196,7 @@ impl Store {
     }
     pub async fn boxes(&mut self) -> Result<Vec<CashBox>> {
         Ok(
-            sqlx::query("SELECT id,name,active FROM cash_boxes ORDER BY CAST(id AS INTEGER),name")
+            sqlx::query("SELECT id,name,active FROM cash_boxes ORDER BY (id GLOB '*[^0-9]*'), CAST(id AS INTEGER), rowid")
                 .fetch_all(&mut self.conn)
                 .await
                 .map_err(err)?
@@ -214,15 +214,22 @@ impl Store {
             .fetch_all(&mut self.conn)
             .await
             .map_err(err)?;
-        let members = sqlx::query("SELECT entry_id,box_id FROM entry_box_members ORDER BY box_id")
-            .fetch_all(&mut self.conn)
-            .await
-            .map_err(err)?;
-        let allocations =
-            sqlx::query("SELECT entry_id,box_id,cents FROM entry_allocations ORDER BY box_id")
-                .fetch_all(&mut self.conn)
-                .await
-                .map_err(err)?;
+        let members = sqlx::query(
+            "SELECT m.entry_id,m.box_id FROM entry_box_members m \
+             JOIN cash_boxes b ON b.id=m.box_id \
+             ORDER BY (b.id GLOB '*[^0-9]*'), CAST(b.id AS INTEGER), b.rowid",
+        )
+        .fetch_all(&mut self.conn)
+        .await
+        .map_err(err)?;
+        let allocations = sqlx::query(
+            "SELECT a.entry_id,a.box_id,a.cents FROM entry_allocations a \
+             JOIN cash_boxes b ON b.id=a.box_id \
+             ORDER BY (b.id GLOB '*[^0-9]*'), CAST(b.id AS INTEGER), b.rowid",
+        )
+        .fetch_all(&mut self.conn)
+        .await
+        .map_err(err)?;
         let mut member_map = std::collections::HashMap::<String, Vec<String>>::new();
         for m in members {
             member_map
@@ -322,9 +329,18 @@ impl Store {
         // Changing backup destination must remain possible when the old disk is unavailable.
         if let Action::SaveSettings { settings } = &action {
             validate_settings(settings)?;
-            if self.settings().await?.is_some() {
-                self.backup(PathBuf::from(&settings.backup_dir), false)
-                    .await?;
+            if let Some(old) = self.settings().await? {
+                // Only accounting-relevant changes need a fresh snapshot. Preferences
+                // such as check_updates must remain editable when the backup disk is offline.
+                if old.business != settings.business
+                    || old.opening_date != settings.opening_date
+                    || old.opening_cents != settings.opening_cents
+                    || old.backup_dir != settings.backup_dir
+                    || old.retention != settings.retention
+                {
+                    self.backup(PathBuf::from(&settings.backup_dir), false)
+                        .await?;
+                }
             }
         } else {
             self.auto_backup().await?;
@@ -397,11 +413,15 @@ impl Store {
                 if boxes.len() != 5 || boxes.iter().any(|b| b.name.trim().is_empty()) {
                     return Err("Confirma las cinco cajas iniciales.".into());
                 }
+                if !boxes.iter().any(|b| b.active) {
+                    return Err("cajas: Selecciona al menos una caja activa.".into());
+                }
                 std::fs::create_dir_all(&settings.backup_dir).map_err(err)?;
                 for b in boxes {
-                    sqlx::query("INSERT INTO cash_boxes(id,name,active) VALUES(?,?,1)")
+                    sqlx::query("INSERT INTO cash_boxes(id,name,active) VALUES(?,?,?)")
                         .bind(b.id)
                         .bind(b.name.trim())
+                        .bind(b.active)
                         .execute(&mut self.conn)
                         .await
                         .map_err(err)?;
@@ -458,7 +478,7 @@ impl Store {
                     .await?
                     .ok_or("Primero configura el libro.")?;
                 cash_box.name = cash_box.name.trim().into();
-                if cash_box.name.is_empty() || cash_box.name.len() > 100 {
+                if cash_box.name.is_empty() || cash_box.name.chars().count() > 100 {
                     return Err("caja: Escribe un nombre de hasta 100 caracteres.".into());
                 }
                 let boxes = self.boxes().await?;
@@ -715,29 +735,29 @@ impl Store {
         if automatic {
             let day = Local::now().format("%Y-%m-%d").to_string();
             self.auto_day = Some(day.clone());
-            let mut paths: Vec<_> = std::fs::read_dir(&destination)
-                .map_err(err)?
-                .filter_map(|p| p.ok())
-                .filter(|p| {
-                    p.file_name().to_string_lossy().starts_with("nexora-auto-")
-                        && p.path().extension().is_some_and(|x| x == "sqlite")
-                })
-                .collect();
-            paths.sort_by_key(|p| p.file_name());
-            let remove = paths.len().saturating_sub(s.retention);
-            for p in paths.into_iter().take(remove) {
-                std::fs::remove_file(p.path()).map_err(err)?;
+            // Retention is best-effort: a locked or unreadable old copy must not
+            // discard a fresh backup or block the financial write that follows.
+            if let Ok(directory) = std::fs::read_dir(&destination) {
+                let mut paths: Vec<_> = directory
+                    .filter_map(|p| p.ok())
+                    .filter(|p| {
+                        p.file_name().to_string_lossy().starts_with("nexora-auto-")
+                            && p.path().extension().is_some_and(|x| x == "sqlite")
+                    })
+                    .collect();
+                paths.sort_by_key(|p| p.file_name());
+                let remove = paths.len().saturating_sub(s.retention);
+                for p in paths.into_iter().take(remove) {
+                    let _ = std::fs::remove_file(p.path());
+                }
             }
         }
-        std::fs::write(
-            self.data_dir.join("backup-status.json"),
-            serde_json::to_vec(&(
-                info.created_at.clone(),
-                self.auto_day.clone().unwrap_or_default(),
-            ))
-            .map_err(err)?,
-        )
-        .map_err(err)?;
+        if let Ok(status) = serde_json::to_vec(&(
+            info.created_at.clone(),
+            self.auto_day.clone().unwrap_or_default(),
+        )) {
+            let _ = std::fs::write(self.data_dir.join("backup-status.json"), status);
+        }
         Ok(info)
     }
     pub async fn report(
