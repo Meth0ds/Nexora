@@ -46,7 +46,6 @@ export const api = {
       query,
       ids,
       report_kind: reportKind,
-      reportKind,
     }),
 };
 export async function chooseDirectory(): Promise<string | null> {

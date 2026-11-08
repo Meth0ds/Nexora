@@ -71,7 +71,11 @@
                   >Entradas <b>{{ money(day.income_cents) }}</b></span
                 ><span
                   >Salidas <b>{{ money(day.outgoing_cents) }}</b></span
-                ><span
+                >@if (day.adjustment_cents !== "0") {
+                  <span
+                    >Ajustes <b>{{ money(day.adjustment_cents) }}</b></span
+                  >
+                }<span
                   >Saldo <b>{{ money(day.closing_cents) }}</b></span
                 >
               </div>
@@ -161,10 +165,10 @@
                 }
               </td>
               <td class="number">
-                {{ sign(e.kind) < 0 ? money(e.cents) : "—" }}
+                {{ sign(e.kind) < 0 ? money(e.query_cents) : "—" }}
               </td>
               <td class="number">
-                {{ sign(e.kind) > 0 ? money(e.cents) : "—" }}
+                {{ sign(e.kind) > 0 ? money(e.query_cents) : "—" }}
               </td>
               <td class="number balance">
                 {{ money(e.balance_cents) }}

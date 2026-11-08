@@ -178,6 +178,7 @@ export class AppComponent {
     e: EntryView,
     before_id: string | null,
     after_id: string | null,
+    autoRetried = false,
   ) {
     const restoreFocus =
       document.activeElement?.classList.contains("drag-handle");
@@ -201,8 +202,21 @@ export class AppComponent {
         );
       this.snack.open("Orden actualizado.", "", { duration: 2500 });
     } catch (err) {
-      this.operationError.set(errorText(err));
-      this.retryOperation = () => this.persistMove(e, before_id, after_id);
+      const text = errorText(err);
+      if (!autoRetried && text.includes("ha cambiado")) {
+        await this.store.load();
+        const fresh = this.store.book()?.entries.find((x) => x.id === e.id);
+        if (fresh && fresh.version !== e.version) {
+          await this.persistMove(fresh, before_id, after_id, true);
+          return;
+        }
+      }
+      this.operationError.set(text);
+      this.retryOperation = async () => {
+        await this.store.load();
+        const fresh = this.store.book()?.entries.find((x) => x.id === e.id);
+        if (fresh) await this.persistMove(fresh, before_id, after_id, true);
+      };
     }
   }
   async voidEntry(e: EntryView) {
@@ -256,14 +270,18 @@ export class AppComponent {
     }
   }
   async reviewSelection() {
-    const { SelectionComponent } = await import("./selection.component");
-    const ref = this.dialogs.open(SelectionComponent, {
-      width: "760px",
-      maxHeight: "90dvh",
-    });
-    ref.afterClosed().subscribe((result) => {
-      if (result === "report") void this.reports();
-    });
+    try {
+      const { SelectionComponent } = await import("./selection.component");
+      const ref = this.dialogs.open(SelectionComponent, {
+        width: "760px",
+        maxHeight: "90dvh",
+      });
+      ref.afterClosed().subscribe((result) => {
+        if (result === "report") void this.reports();
+      });
+    } catch (e) {
+      this.snack.open(errorText(e), "Cerrar");
+    }
   }
   async reports() {
     try {
@@ -281,21 +299,29 @@ export class AppComponent {
     }
   }
   async settings() {
-    const { SettingsComponent } = await import("./settings.component");
-    this.dialogs.open(SettingsComponent, {
-      width: "840px",
-      maxWidth: "calc(100vw - 32px)",
-      maxHeight: "calc(100dvh - 32px)",
-      disableClose: true,
-    });
+    try {
+      const { SettingsComponent } = await import("./settings.component");
+      this.dialogs.open(SettingsComponent, {
+        width: "840px",
+        maxWidth: "calc(100vw - 32px)",
+        maxHeight: "calc(100dvh - 32px)",
+        disableClose: true,
+      });
+    } catch (e) {
+      this.snack.open(errorText(e), "Cerrar");
+    }
   }
   async history(id: string | null) {
-    const { HistoryComponent } = await import("./history.component");
-    this.dialogs.open(HistoryComponent, {
-      data: { id },
-      width: "800px",
-      maxHeight: "90dvh",
-    });
+    try {
+      const { HistoryComponent } = await import("./history.component");
+      this.dialogs.open(HistoryComponent, {
+        data: { id },
+        width: "800px",
+        maxHeight: "90dvh",
+      });
+    } catch (e) {
+      this.snack.open(errorText(e), "Cerrar");
+    }
   }
   async recover() {
     try {

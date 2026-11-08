@@ -52,6 +52,12 @@ test("configuración, recaudación agrupada, gasto, informe y recuperación", as
     .getByText("Caja 1", { exact: true })
     .click();
   await expect(page.locator(".query-summary")).toContainText("175,00 €");
+  await expect(page.locator(".movement-row").first()).toContainText(
+    "175,00 €",
+  );
+  await expect(page.locator(".movement-row").first()).not.toContainText(
+    "300,00 €",
+  );
   await expect(page.getByTestId("closing-balance")).toHaveText("726,00 €");
   await page
     .getByRole("button", { name: "Limpiar filtros", exact: true })

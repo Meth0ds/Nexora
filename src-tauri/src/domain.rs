@@ -181,7 +181,7 @@ pub fn date(s: &str) -> Result<NaiveDate> {
     Ok(d)
 }
 pub fn validate_settings(s: &Settings) -> Result<()> {
-    if s.business.trim().is_empty() || s.business.len() > 200 {
+    if s.business.trim().is_empty() || s.business.chars().count() > 200 {
         return Err("negocio: Escribe un nombre de hasta 200 caracteres.".into());
     }
     date(&s.opening_date)?;
@@ -207,10 +207,10 @@ pub fn validate_entry(
                 .into(),
         );
     }
-    if e.concept.trim().is_empty() || e.concept.len() > 500 {
+    if e.concept.trim().is_empty() || e.concept.chars().count() > 500 {
         return Err("concepto: Escribe un concepto de hasta 500 caracteres.".into());
     }
-    if e.notes.len() > 5000 || e.category.len() > 100 {
+    if e.notes.chars().count() > 5000 || e.category.chars().count() > 100 {
         return Err("observaciones: El texto es demasiado largo.".into());
     }
     let total = amount(&e.cents, false)?;
