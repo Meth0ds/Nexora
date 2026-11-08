@@ -62,7 +62,7 @@ test("una escritura confirmada con lectura fallida nunca se repite al recuperar 
   await page.route("**/bridge/mutate_and_get_book", async (route) => {
     writes++;
     const result = await route.fetch();
-    expect(result.ok()).toBe(true);
+    expect(result.ok(), await result.text()).toBe(true);
     await route.fulfill({
       status: 400,
       json: {
@@ -83,14 +83,12 @@ test("una escritura confirmada con lectura fallida nunca se repite al recuperar 
     .click();
   await expect(form).not.toBeVisible();
   await expect(
-    page
-      .locator(".movement-row")
-      .filter({
-        has: page.getByRole("button", {
-          name: "Guardado confirmado con recuperación de lectura",
-          exact: true,
-        }),
+    page.locator(".movement-row").filter({
+      has: page.getByRole("button", {
+        name: "Guardado confirmado con recuperación de lectura",
+        exact: true,
       }),
+    }),
   ).toHaveCount(1);
   expect(writes).toBe(1);
 });

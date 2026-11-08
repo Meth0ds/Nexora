@@ -52,9 +52,7 @@ test("configuración, recaudación agrupada, gasto, informe y recuperación", as
     .getByText("Caja 1", { exact: true })
     .click();
   await expect(page.locator(".query-summary")).toContainText("175,00 €");
-  await expect(page.locator(".movement-row").first()).toContainText(
-    "175,00 €",
-  );
+  await expect(page.locator(".movement-row").first()).toContainText("175,00 €");
   await expect(page.locator(".movement-row").first()).not.toContainText(
     "300,00 €",
   );
@@ -96,6 +94,10 @@ test("configuración, recaudación agrupada, gasto, informe y recuperación", as
   const ExcelJS = (await import("exceljs")).default;
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.readFile(excelPath);
+  expect(workbook.getWorksheet("Informe")?.getCell("E6").value).toBe(300);
+  expect(workbook.getWorksheet("Informe")?.getCell("D7").value).toBe(-24);
+  expect(workbook.getWorksheet("Movimientos")?.getCell("M3").value).toBe(-24);
+  expect(workbook.getWorksheet("Resumen")?.getCell("B7").value).toBe(-24);
   expect(workbook.getWorksheet("Movimientos")?.getCell("E2").value).toBe(
     "30000",
   );
@@ -250,9 +252,13 @@ test("edición, desglose pendiente, errores, teclado y selección entre periodos
   // Whole-day selection must include exactly the two non-consecutive dates.
   const groups = page.locator(".day-group");
   await groups.nth(1).getByRole("checkbox").first().click();
-  await expect(page.locator(".selection-info")).toContainText("1 seleccionados");
+  await expect(page.locator(".selection-info")).toContainText(
+    "1 seleccionados",
+  );
   await groups.nth(0).getByRole("checkbox").first().click();
-  await expect(page.locator(".selection-info")).toContainText("4 seleccionados");
+  await expect(page.locator(".selection-info")).toContainText(
+    "4 seleccionados",
+  );
   const snapshotRequest = page.waitForRequest((r) =>
     r.url().endsWith("/report_snapshot"),
   );
@@ -561,9 +567,11 @@ test("formulario adaptable, selección revisable y ajustes sin cambios reales", 
   await expect(settings.locator(".save-state")).toHaveText(
     "Cambios sin guardar",
   );
-  await business.fill('  ' + original + '  ');
-  await settings.getByRole('button', {name:'Guardar ajustes',exact:true}).click();
-  await expect(settings.locator('.success')).toContainText('Ajustes guardados');
+  await business.fill("  " + original + "  ");
+  await settings
+    .getByRole("button", { name: "Guardar ajustes", exact: true })
+    .click();
+  await expect(settings.locator(".success")).toContainText("Ajustes guardados");
   await expect(business).toHaveValue(original);
   await expect(settings.locator(".save-state")).toHaveText("Todo guardado");
   await settings.getByRole("button", { name: "Cerrar ventana" }).click();
@@ -650,23 +658,50 @@ test("los iconos quedan centrados en su círculo de hover", async ({
   await page.getByRole("button", { name: "Cerrar ventana" }).click();
 });
 
-
-test('las preferencias tardías no pisan opciones de informe ya elegidas', async ({page}) => {
-  await page.goto('/');
+test("las preferencias tardías no pisan opciones de informe ya elegidas", async ({
+  page,
+}) => {
+  await page.goto("/");
   let release!: () => void;
-  const gate = new Promise<void>(resolve => release = resolve);
-  await page.route('**/bridge/report_preferences', async route => {
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/bridge/report_preferences", async (route) => {
     await gate;
-    await route.fulfill({json:{paper:'A3',landscape:true,corporate:false,notes:true,breakdown:true}});
+    await route.fulfill({
+      json: {
+        paper: "A3",
+        landscape: true,
+        corporate: false,
+        notes: true,
+        breakdown: true,
+      },
+    });
   });
-  await page.getByRole('button',{name:'Preparar informe',exact:true}).click();
-  const report = page.getByRole('dialog').filter({has:page.getByRole('heading',{name:'Preparar informe',exact:true})});
-  await report.getByRole('combobox',{name:'Tipo de informe',exact:true}).click();
-  await page.getByRole('option',{name:'Resumen diario',exact:true}).click();
+  await page
+    .getByRole("button", { name: "Preparar informe", exact: true })
+    .click();
+  const report = page
+    .getByRole("dialog")
+    .filter({
+      has: page.getByRole("heading", { name: "Preparar informe", exact: true }),
+    });
+  await report
+    .getByRole("combobox", { name: "Tipo de informe", exact: true })
+    .click();
+  await page
+    .getByRole("option", { name: "Resumen diario", exact: true })
+    .click();
   release();
-  await report.getByRole('button',{name:'Presentación y detalle',exact:true}).click();
-  await expect(report.getByRole('combobox',{name:'Papel',exact:true})).toHaveText('A4');
-  await expect(page.getByTitle('Vista previa del informe PDF')).toBeVisible();
-  await expect(report.getByRole('combobox',{name:'Tipo de informe',exact:true})).toHaveText('Resumen diario');
-  await expect(report.getByRole('combobox',{name:'Papel',exact:true})).toHaveText('A4');
+  await report
+    .getByRole("button", { name: "Presentación y detalle", exact: true })
+    .click();
+  await expect(
+    report.getByRole("combobox", { name: "Papel", exact: true }),
+  ).toHaveText("A4");
+  await expect(page.getByTitle("Vista previa del informe PDF")).toBeVisible();
+  await expect(
+    report.getByRole("combobox", { name: "Tipo de informe", exact: true }),
+  ).toHaveText("Resumen diario");
+  await expect(
+    report.getByRole("combobox", { name: "Papel", exact: true }),
+  ).toHaveText("A4");
 });

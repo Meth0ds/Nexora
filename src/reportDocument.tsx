@@ -9,9 +9,9 @@ import {
   pdf,
 } from "@react-pdf/renderer";
 import { Buffer } from "buffer";
-Object.assign(globalThis, { Buffer });
-const regular = '/fonts/inter-latin-400-normal.woff';
-const bold = '/fonts/inter-latin-600-normal.woff';
+if (!("Buffer" in globalThis)) Object.assign(globalThis, { Buffer });
+const regular = "/fonts/inter-latin-400-normal.woff";
+const bold = "/fonts/inter-latin-600-normal.woff";
 import type { Book, EntryView } from "./types";
 import { dateLabel, debitMoney, isNegative, money } from "./money";
 import { kindLabels, sign } from "./domain";
@@ -177,7 +177,7 @@ export function reportRows(
         .map((d) => [
           dateLabel(d.date),
           money(d.income_cents),
-          money(d.outgoing_cents),
+          debitMoney(d.outgoing_cents),
           money(d.adjustment_cents),
           ...(!o.partial ? [money(d.closing_cents)] : []),
         ]),
@@ -189,7 +189,7 @@ export function reportRows(
       rows: book.months.map((m) => [
         dateLabel(`${m.month}-01`, { month: "long", year: "numeric" }),
         money(m.income_cents),
-        money(m.outgoing_cents),
+        debitMoney(m.outgoing_cents),
         money(m.adjustment_cents),
       ]),
     };
@@ -349,7 +349,7 @@ export function ReportDocument({
             <View key={label} style={styles.totalLine}>
               <Text>{label}</Text>
               <Text style={isNegative(value) ? styles.negative : {}}>
-                {money(value)}
+                {label === "Salidas" ? debitMoney(value) : money(value)}
               </Text>
             </View>
           ))}
@@ -400,6 +400,21 @@ export function generateCsv(book: Book, options: ReportOptions): Uint8Array {
         .join("\r\n"),
   );
 }
+// Preserve exact text when cents exceed the integer precision available to Excel/JS.
+export function excelMoney(value: string): number | string {
+  if (!/^[−-]?[0-9.]+,[0-9]{2} €$/.test(value)) return value;
+  const cents = BigInt(
+    value
+      .replaceAll(".", "")
+      .replace(",", "")
+      .replace(" €", "")
+      .replace("−", "-"),
+  );
+  return cents > BigInt(Number.MAX_SAFE_INTEGER) ||
+    cents < -BigInt(Number.MAX_SAFE_INTEGER)
+    ? value
+    : Number(cents) / 100;
+}
 export async function generateXlsx(
   book: Book,
   options: ReportOptions,
@@ -419,24 +434,21 @@ export async function generateXlsx(
   ]);
   sheet.addRow([]);
   sheet.addRow(t.headers);
-  const debitColumn = t.headers.indexOf("Debe");
-  const creditColumn = t.headers.indexOf("Haber");
-  const balanceColumn = t.headers.indexOf("Saldo");
-  t.rows.forEach((row, index) => {
-    sheet.addRow(row);
-    const line = 6 + index;
-    if (debitColumn >= 0 && row[debitColumn] !== "—")
-      sheet.getCell(line, debitColumn + 1).font = {
-        color: { argb: "FFAF3232" },
-      };
-    if (creditColumn >= 0 && row[creditColumn] !== "—")
-      sheet.getCell(line, creditColumn + 1).font = {
-        color: { argb: "FF20645B" },
-      };
-    if (balanceColumn >= 0 && isNegative(book.entries[index]?.balance_cents))
-      sheet.getCell(line, balanceColumn + 1).font = {
-        color: { argb: "FFAF3232" },
-      };
+  t.rows.forEach((row) => {
+    const line = sheet.addRow(row.map(excelMoney));
+    row.forEach((value, index) => {
+      if (!value.endsWith(" €")) return;
+      const cell = line.getCell(index + 1);
+      cell.numFmt = '#,##0.00 "€";[Red]-#,##0.00 "€"';
+      cell.alignment = { horizontal: "right", vertical: "top", wrapText: true };
+      if (/^[−-]/.test(value)) cell.font = { color: { argb: "FFAF3232" } };
+      else if (
+        ["Haber", "Entradas", "Recaudación atribuida"].includes(
+          t.headers[index],
+        )
+      )
+        cell.font = { color: { argb: "FF20645B" } };
+    });
   });
   sheet.columns = t.headers.map((h, i) => ({
     width: i === 1 ? 48 : h.includes("Procedencia") ? 42 : 25,
@@ -454,6 +466,10 @@ export async function generateXlsx(
   };
   sheet.eachRow((row) => {
     row.alignment = { vertical: "top", wrapText: true };
+    row.eachCell((cell) => {
+      if (typeof cell.value === "number")
+        cell.alignment = { ...cell.alignment, horizontal: "right" };
+    });
   });
   const raw = workbook.addWorksheet("Movimientos");
   raw.addRow([
@@ -468,6 +484,9 @@ export async function generateXlsx(
     "Observaciones",
     "Importe atribuible céntimos",
     "Saldo real céntimos",
+    "Efecto fondo céntimos",
+    "Efecto fondo euros",
+    "Estado",
   ]);
   book.entries.forEach((e) =>
     raw.addRow([
@@ -482,13 +501,51 @@ export async function generateXlsx(
       e.notes,
       e.query_cents ?? "Pendiente",
       e.balance_cents,
+      (e.voided ? 0n : BigInt(e.cents) * BigInt(sign(e.kind))).toString(),
+      excelMoney(money(e.voided ? 0n : BigInt(e.cents) * BigInt(sign(e.kind)))),
+      e.voided ? "Anulado" : "Activo",
     ]),
   );
   raw.getColumn(6).numFmt = "#,##0.00";
+  raw.getColumn(13).numFmt = '#,##0.00 "€";[Red]-#,##0.00 "€"';
+  raw.views = [{ state: "frozen", ySplit: 1 }];
+  raw.autoFilter = {
+    from: { row: 1, column: 1 },
+    to: { row: Math.max(1, raw.rowCount), column: 14 },
+  };
   raw.columns.forEach((c) => {
     c.width = 25;
   });
   raw.getColumn(4).width = 45;
   raw.getColumn(9).width = 50;
+  const summary = workbook.addWorksheet("Resumen");
+  summary.addRow(["Nexora", book.settings?.business ?? ""]);
+  summary.addRow(["Informe", reportLabels[options.kind]]);
+  summary.addRow(["Alcance", options.scope]);
+  summary.addRow(["Movimientos", book.entries.length]);
+  summary.addRow([
+    "Aviso",
+    options.partial
+      ? "Informe parcial: no representa el efectivo disponible"
+      : "Libro del fondo general",
+  ]);
+  for (const [label, cents] of [
+    ["Entradas", book.totals.query_income_cents],
+    ["Salidas", (-BigInt(book.totals.query_outgoing_cents)).toString()],
+    ["Ajustes", book.totals.query_adjustment_cents],
+    ...(!options.partial
+      ? [
+          ["Saldo inicial del periodo", book.totals.opening_cents],
+          ["Saldo final del periodo", book.totals.closing_cents],
+        ]
+      : []),
+  ]) {
+    const row = summary.addRow([label, excelMoney(money(cents))]);
+    row.getCell(2).numFmt = '#,##0.00 "€";[Red]-#,##0.00 "€"';
+  }
+  summary.columns = [{ width: 30 }, { width: 70 }];
+  summary.eachRow(
+    (row) => (row.alignment = { vertical: "top", wrapText: true }),
+  );
   return new Uint8Array(await workbook.xlsx.writeBuffer());
 }

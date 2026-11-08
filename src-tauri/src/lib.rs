@@ -244,15 +244,16 @@ mod desktop {
     pub async fn write_export(path: String, bytes: Vec<u8>) -> Result<()> {
         let target = PathBuf::from(&path);
         if !matches!(
-            target.extension().and_then(|s| s.to_str()),
+            target.extension().and_then(|s| s.to_str()).map(|s| s.to_ascii_lowercase()).as_deref(),
             Some("pdf" | "xlsx" | "csv")
         ) {
             return Err("Selecciona un archivo PDF, XLSX o CSV.".into());
         }
         let temp = target.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
-        tokio::fs::write(&temp, &bytes)
-            .await
-            .map_err(|e| format!("No se ha guardado el archivo: {e}"))?;
+        if let Err(e) = tokio::fs::write(&temp, &bytes).await {
+            let _ = tokio::fs::remove_file(&temp).await;
+            return Err(format!("No se ha guardado el archivo: {e}"));
+        }
         if let Err(e) = tokio::fs::rename(&temp, &target).await {
             let _ = tokio::fs::remove_file(&temp).await;
             return Err(format!("No se ha guardado el archivo: {e}"));

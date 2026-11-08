@@ -1,0 +1,108 @@
+# Lista de revisión y depuración de Nexora
+
+Fecha: 8 de noviembre de 2026. Revisión del código de la candidata 1.3.0. Se distingue entre errores, carencias de exportación, protecciones añadidas y comprobaciones pendientes. Una revisión de código o compilación no se presenta como una prueba manual en Excel o en Windows.
+
+## Correcciones de esta segunda pasada
+
+| ID | Tipo | Hallazgo y efecto | Corrección / evidencia |
+|---|---|---|---|
+| E01 | Error funcional | «Informe» guardaba los importes como cadenas con símbolo €, impidiendo sumas y filtros numéricos normales en Excel. | Celdas numéricas con formato monetario, verificadas reabriendo el XLSX en pruebas unitarias y desde la interfaz. |
+| E02 | Error de presentación | Los resúmenes diarios mostraban las salidas positivas, a diferencia del libro detallado. | Salidas negativas mediante la misma utilidad del libro. Prueba de filas del informe. |
+| E03 | Error de presentación | Los resúmenes mensuales tenían la misma incoherencia de signo. | Misma corrección y prueba específica. |
+| E04 | Error de presentación | El total de salidas del PDF aparecía positivo aunque las filas mostraran salidas negativas. | Total firmado coherente. La generación PDF y la paginación se comprueban en Playwright; falta revisión manual del PDF impreso actualizado. |
+| E05 | Carencia de exportación | XLSX no incluía el resumen económico y el alcance que sí figuraban en el PDF. | Hoja «Resumen» con negocio, tipo, alcance, número de movimientos, aviso parcial y totales de la instantánea. En informes parciales omite saldos contables. |
+| E06 | Carencia de exportación | La hoja de datos tenía importes originales positivos pero carecía de columnas explícitas del efecto sobre el fondo. | Se conservan las columnas originales y se añaden efecto en céntimos y euros y estado. Las salidas tienen efecto negativo; anulados, efecto cero. |
+| E07 | Error de compatibilidad | El módulo documental sobrescribía Buffer global incluso cuando existía una implementación nativa. Las pruebas reales de escritura XLSX en Node reproducían rechazos de streams. | Instalar el polyfill solo cuando Buffer no existe. Pruebas XLSX sin rechazos no controlados y exportación en navegador. |
+| E08 | Error de validación | El comando nativo rechazaba extensiones válidas escritas en mayúsculas, como .XLSX. | Comparación de extensión sin distinguir mayúsculas. Compilación Rust de escritorio correcta; pendiente prueba manual del guardado nativo con extensión mayúscula. |
+| E09 | Error de limpieza | Si fallaba la escritura del temporal de exportación, podía quedar un archivo parcial. | Intentar eliminar el temporal también cuando falla write, manteniendo el error y el destino original. Revisado y compilado; pendiente simulación nativa de disco lleno durante esta exportación. |
+| E10 | Protección de precisión | Convertir todo saldo agregado a número podía perder precisión si sus céntimos superaban el límite entero seguro. | Conservar el valor como texto exacto cuando supera ese límite. Prueba de un saldo extremo. No se afirma que Excel pueda sumar esos valores extremos como números sin redondeo. |
+
+## Correcciones de la primera pasada
+
+| ID | Área | Corrección |
+|---|---|---|
+| A01 | Concurrencia | Una lectura antigua ya no levanta la barrera de recuperación de una escritura confirmada. |
+| A02 | Ajustes | El nombre normalizado coincide con lo persistido; desaparecen avisos falsos de cambios pendientes. |
+| A03 | Cajas | Guardar una caja existente conserva el borrador de una caja nueva. |
+| A04 | Informes | Las preferencias tardías respetan las opciones que el usuario ya ha cambiado. |
+| A05 | Restauración | No se restaura un candidato cuya ruta ya no coincide con la seleccionada. |
+| A06 | Versión | El valor inicial de versión procede del manifiesto, en lugar de estar fijado a 1.2.1. |
+| A07 | Actualizaciones | No se inicia instalación desde Ajustes con cambios sin guardar. |
+| A08 | Importes | El formato de edición de céntimos negativos mantiene el signo fuera de la parte decimal. |
+
+## Matriz detallada de comprobaciones
+
+Estados: **Prueba** = comprobación automatizada existente o ejecutada en esta revisión; **Revisión** = inspección del código y/o compilación; **Pendiente** = falta evidencia suficiente en esta ejecución.
+
+| Área | Comprobación | Estado / evidencia |
+|---|---|---|
+| Excel | El XLSX generado se puede reabrir | Prueba unitaria y exportación desde interfaz |
+| Excel | Debe contiene salidas y Haber entradas | Prueba de columnas y XLSX reabierto |
+| Excel | Importes del informe son números | Prueba de tipos y valores de celdas |
+| Excel | Formato monetario conservado | Prueba de numFmt |
+| Excel | Efecto firmado de una salida | Prueba de columnas nuevas en XLSX |
+| Excel | Céntimos originales conservados como texto exacto | Prueba de celdas de Movimientos |
+| Excel | Conceptos que empiezan por = no se convierten en fórmulas | Prueba de tipo String y ausencia de formula |
+| Excel | Observaciones con comillas, separadores y saltos | Prueba de lectura del contenido original |
+| Excel | Saldos extremos no se redondean al exportar | Prueba del límite de precisión |
+| Excel | Parciales no presentan una cadena ficticia de saldo | Prueba de encabezados y Resumen |
+| Excel | Resumen de salidas coincide con el alcance | Prueba unitaria y de interfaz |
+| Excel | Filtros y paneles inmovilizados | Revisión de configuración del archivo |
+| Excel | Apertura manual en Microsoft Excel y LibreOffice | Pendiente |
+| CSV | UTF-8 con BOM y separador punto y coma | Revisión del generador; CSV en pruebas de interfaz |
+| CSV | Escape de comillas, separadores y saltos | Prueba directa |
+| CSV | Protección de fórmulas en texto | Prueba directa de = y @ con espacios |
+| CSV | Correspondencia Debe/Haber y signos | Prueba de documento |
+| PDF | Generación real con la CSP de producción | Prueba Playwright de WebAssembly |
+| PDF | Paginación A4 y A3, conceptos y notas extensas | Prueba Playwright |
+| PDF | Rechazo de imprimir/exportar una vista previa obsoleta | Prueba Playwright |
+| PDF | Preferencias tardías no sobrescriben opciones | Prueba Playwright con respuesta controlada |
+| PDF | Alcance y número de registros visibles | Pruebas de selección e informes |
+| PDF | Impresión física del código actualizado | Pendiente |
+| Archivos | Extensiones válidas en mayúsculas | Revisión y compilación Rust; prueba manual pendiente |
+| Archivos | Error si el destino no se puede escribir | Revisión del comando nativo |
+| Archivos | Limpieza del temporal tras fallo | Revisión y compilación; disco lleno nativo pendiente |
+| Archivos | Sustitución de un XLSX abierto en Excel | Pendiente |
+| Libro | El primer movimiento aparece al guardar | Pruebas Rust e interfaz |
+| Libro | Respuestas fuera de orden | Pruebas del servicio y Playwright |
+| Libro | Datos y filtros anteriores ante consulta fallida | Pruebas del servicio y Playwright |
+| Libro | Guardado confirmado con lectura fallida no se repite | Prueba con escritura real y respuesta simulada |
+| Libro | Una respuesta antigua no levanta el bloqueo anterior | Prueba de promesas fuera de orden |
+| Libro | Doble envío durante escritura pendiente | Prueba del servicio |
+| Libro | Selección entre periodos | Prueba del servicio y Playwright |
+| Libro | Consulta por caja sin saldo ficticio | Pruebas Rust e interfaz |
+| Libro | Agrupaciones sin desglose y atribución pendiente | Pruebas Rust e interfaz |
+| Libro | Completar desglose sin sumar dos veces | Pruebas Rust e interfaz |
+| Libro | Correcciones retroactivas, fechas y orden | Pruebas Rust e interfaz |
+| Libro | Anulación, recuperación e historial | Pruebas Rust e interfaz |
+| Libro | Fecha de apertura y cero confirmado | Pruebas Rust e interfaz |
+| Libro | 10.000 movimientos sin perder exactitud | Prueba Rust |
+| Interfaz | 1.000 filas, conceptos largos y ventana pequeña | Prueba Playwright |
+| Interfaz | Foco, teclado y escalado | Pruebas Playwright; Narrador pendiente |
+| Interfaz | Iconos centrados en su área de interacción | Prueba Playwright |
+| Interfaz | Contraste y reglas automáticas de accesibilidad | Axe en estados cubiertos; no es una certificación total |
+| Ajustes | Guardar nombres con espacios | Prueba Playwright |
+| Ajustes | Cambios reales frente a volver al valor original | Prueba Playwright |
+| Copias | Restauración y reapertura completas | Pruebas Rust |
+| Copias | Copia corrupta rechazada | Prueba Rust |
+| Copias | Destino de copia ausente/inválido | Prueba Rust |
+| Copias | Retención conserva copias manuales | Prueba Rust |
+| Copias | Interrupción de proceso sin transacciones parciales | Prueba Rust con subproceso |
+| Actualizador | Descarga, progreso y copia antes de instalar | Pruebas del servicio |
+| Actualizador | Firma inválida y red caída | Pruebas del servicio |
+| Actualizador | Fallo de copia impide instalar | Prueba del servicio |
+| Código | Tipos y compilación Angular de producción | Correctos |
+| Código | Compilación Rust con escritorio | Correcta |
+| Código | Vulnerabilidades conocidas npm | Ninguna en la auditoría anterior del mismo lockfile |
+| Plataformas | macOS y su instalador | Pendiente; esta ejecución es Windows |
+
+## Resultado de esta ejecución
+
+- 35 pruebas unitarias TypeScript correctas, incluidas escritura y reapertura de XLSX, precisión, signos y escape CSV.
+- Suite completa: 14 escenarios Playwright correctos en la última ejecución, incluida exportación XLSX desde el navegador y reapertura en Node.
+- Compilación Angular de producción y compilación Rust de escritorio correctas.
+- Una ejecución anterior falló en el escenario de recuperación porque la petición de escritura devolvió HTTP 400 antes de la simulación del fallo de lectura. La repetición completa pasó. Se añadió el cuerpo de la respuesta al diagnóstico de esa prueba. La causa de esa incidencia intermitente no está confirmada y no se considera un fallo resuelto; debe revisarse si vuelve a aparecer.
+
+## Alcance de la entrega
+
+Estas correcciones pertenecen al código. El instalador preparado anteriormente todavía no las contiene. No se ha modificado el libro real ni se ha publicado una nueva actualización durante esta revisión. La lista recoge los problemas y controles examinados; no asegura que no puedan existir otros errores.
