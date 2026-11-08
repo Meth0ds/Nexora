@@ -100,6 +100,32 @@ mod desktop {
             .store(false, std::sync::atomic::Ordering::SeqCst);
     }
     #[tauri::command]
+    pub fn restart_app(app: tauri::AppHandle) -> Result<()> {
+        #[cfg(target_os = "macos")]
+        {
+            let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+            let bundle = exe
+                .parent()
+                .and_then(|p| p.parent())
+                .and_then(|p| p.parent())
+                .ok_or("No se ha podido localizar la aplicación instalada.")?;
+            let pid = std::process::id();
+            let path = bundle.to_string_lossy().replace('\'', r"'\''");
+            std::process::Command::new("/bin/sh")
+                .arg("-c")
+                .arg(format!(
+                    "while kill -0 {pid} 2>/dev/null; do sleep 0.2; done; /usr/bin/open -n '{path}'"
+                ))
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .map_err(|e| e.to_string())?;
+        }
+        app.exit(0);
+        Ok(())
+    }
+    #[tauri::command]
     pub async fn update_event(
         state: State<'_, AppState>,
         event: String,
@@ -369,6 +395,7 @@ mod desktop {
                 mutate,
                 prepare_update,
                 finish_update,
+                restart_app,
                 update_event,
                 mutate_and_get_book,
                 recover_book,

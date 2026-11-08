@@ -33,18 +33,73 @@ if (index < 0)
     "*.exe",
     "--pattern",
     "*.sig",
+    "--pattern",
+    "*.tar.gz",
+    "--pattern",
+    "*.dmg",
     "--clobber",
   ]);
-const installers = readdirSync(directory).filter(
-  (name) => name === `Nexora_${version}_x64-setup.exe`,
-);
-if (installers.length !== 1)
-  throw new Error("Debe haber exactamente un instalador x64 en la carpeta.");
-const installer = installers[0];
-const signature = readFileSync(
-  join(directory, `${installer}.sig`),
-  "utf8",
-).trim();
+const files = new Set(readdirSync(directory));
+const baseUrl = `https://github.com/${distribution}/releases/download/${tag}`;
+const platforms = {};
+const uploads = [];
+const windowsInstaller = `Nexora_${version}_x64-setup.exe`;
+if (files.has(windowsInstaller)) {
+  if (!files.has(`${windowsInstaller}.sig`))
+    throw new Error(`Falta la firma ${windowsInstaller}.sig de Windows.`);
+  platforms["windows-x86_64"] = {
+    signature: readFileSync(
+      join(directory, `${windowsInstaller}.sig`),
+      "utf8",
+    ).trim(),
+    url: `${baseUrl}/${windowsInstaller}`,
+  };
+  uploads.push(
+    join(directory, windowsInstaller),
+    join(directory, `${windowsInstaller}.sig`),
+  );
+}
+const macArchive = "Nexora.app.tar.gz";
+if (files.has(macArchive)) {
+  if (!files.has(`${macArchive}.sig`))
+    throw new Error(`Falta la firma ${macArchive}.sig de macOS.`);
+  platforms["darwin-aarch64"] = {
+    signature: readFileSync(join(directory, `${macArchive}.sig`), "utf8").trim(),
+    url: `${baseUrl}/${macArchive}`,
+  };
+  uploads.push(
+    join(directory, macArchive),
+    join(directory, `${macArchive}.sig`),
+  );
+  const diskImage = `Nexora_${version}_aarch64.dmg`;
+  if (files.has(diskImage)) uploads.push(join(directory, diskImage));
+}
+if (Object.keys(platforms).length === 0)
+  throw new Error(
+    "No hay artefactos que publicar: se esperaba un instalador de Windows o un paquete .app.tar.gz de macOS.",
+  );
+const previousDirectory = join(directory, "previous");
+let previous = {};
+try {
+  mkdirSync(previousDirectory, { recursive: true });
+  run([
+    "release",
+    "download",
+    tag,
+    "--repo",
+    distribution,
+    "--dir",
+    previousDirectory,
+    "--pattern",
+    "latest.json",
+    "--clobber",
+  ]);
+  previous = JSON.parse(
+    readFileSync(join(previousDirectory, "latest.json"), "utf8"),
+  );
+} catch {
+  /* Primera publicación de esta versión. */
+}
 let releaseNotes;
 try {
   releaseNotes = readFileSync(`docs/releases/${version}.md`, "utf8");
@@ -55,12 +110,7 @@ const manifest = {
   version,
   notes: releaseNotes,
   pub_date: new Date().toISOString(),
-  platforms: {
-    "windows-x86_64": {
-      signature,
-      url: `https://github.com/${distribution}/releases/download/${tag}/${installer}`,
-    },
-  },
+  platforms: { ...(previous.platforms ?? {}), ...platforms },
 };
 const manifestPath = join(directory, "latest.json");
 writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
@@ -75,8 +125,8 @@ try {
   /* First publication. */
 }
 if (existing && !existing.isDraft)
-  throw new Error(
-    "Esta versión ya está publicada. Utiliza una versión nueva; no se sustituyen versiones públicas.",
+  console.log(
+    `La versión ${version} ya está publicada: se actualizan los artefactos sin sustituir versiones anteriores.`,
   );
 if (!existing)
   run([
@@ -95,8 +145,7 @@ run([
   "release",
   "upload",
   tag,
-  join(directory, installer),
-  join(directory, `${installer}.sig`),
+  ...uploads,
   manifestPath,
   "--repo",
   distribution,
@@ -113,3 +162,4 @@ if (process.argv.includes("--publish"))
     "--latest",
   ]);
 console.log(`https://github.com/${distribution}/releases/tag/${tag}`);
+console.log(`Plataformas en latest.json: ${Object.keys(manifest.platforms).join(", ")}`);

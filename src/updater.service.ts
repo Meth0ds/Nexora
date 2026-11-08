@@ -143,6 +143,16 @@ export class UpdaterService {
       this.set({ phase: "installing", backupPath: path });
       this.log("install_started", this.update.version);
       await this.update.install();
+      try {
+        await call("restart_app");
+      } catch {
+        await call("finish_update").catch(() => {});
+        this.set({
+          phase: "error",
+          error:
+            "La actualización ya está instalada. Cierra y vuelve a abrir Nexora para usarla.",
+        });
+      }
     } catch (e) {
       await call("finish_update").catch(() => {});
       this.set({ phase: "error", error: updateError(e) });
