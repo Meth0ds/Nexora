@@ -64,13 +64,17 @@
           ><button
             mat-stroked-button
             (click)="openEntry('expense')"
-            [disabled]="updater.locked() || store.saving()"
+            [disabled]="
+              updater.locked() || store.saving() || store.refreshRequired()
+            "
           >
             <nx-icon name="minus" /> Salida</button
           ><button
             mat-flat-button
             (click)="openEntry('collection')"
-            [disabled]="updater.locked() || store.saving()"
+            [disabled]="
+              updater.locked() || store.saving() || store.refreshRequired()
+            "
           >
             <nx-icon name="plus" /> Entrada</button
           ><button
@@ -82,7 +86,9 @@
           ><mat-menu #bookMenu="matMenu"
             ><button
               mat-menu-item
-              [disabled]="updater.locked() || store.saving()"
+              [disabled]="
+                updater.locked() || store.saving() || store.refreshRequired()
+              "
               (click)="openEntry('adjustment_positive')"
             >
               Ajustar el fondo</button
@@ -104,7 +110,10 @@
       }
       <nx-error [message]="store.error()" />
       @if (store.error()) {
-        <p class="query-failure-context">El libro sigue mostrando la última consulta disponible. Reintenta para aplicar el cambio solicitado.</p>
+        <p class="query-failure-context">
+          El libro sigue mostrando la última consulta disponible. Reintenta para
+          aplicar el cambio solicitado.
+        </p>
         <button mat-stroked-button (click)="store.load()">
           Reintentar consulta
         </button>

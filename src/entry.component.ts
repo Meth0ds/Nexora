@@ -17,7 +17,7 @@ import { MatSnackBar } from "@angular/material/snack-bar";
 import { firstValueFrom, Subscription } from "rxjs";
 import { UI, Icon, ErrorMessage } from "./ui";
 import { ConfirmComponent } from "./confirm.component";
-import { BookService, errorText } from "./book.service";
+import { BookService, errorText, SavedRefreshError } from "./book.service";
 import { UpdaterService } from "./updater.service";
 import { kindLabels, sign } from "./domain";
 import { inputMoney, money, parseMoney, today, dateLabel } from "./money";
@@ -108,6 +108,16 @@ export interface EntryData {
           </p>
         }
         <nx-error [message]="error()" />
+        @if (committed()) {
+          <button
+            mat-stroked-button
+            type="button"
+            [disabled]="store.loading()"
+            (click)="refreshSaved()"
+          >
+            Actualizar libro
+          </button>
+        }
         <div class="form-grid">
           <mat-form-field appearance="outline"
             ><mat-label>Fecha</mat-label
@@ -303,6 +313,7 @@ export class EntryComponent implements OnDestroy {
   money = money;
   dirty = false;
   busy = signal(false);
+  committed = signal(false);
   error = signal("");
   boxError = signal(false);
   boxes = signal(this.data.initial?.boxes.slice() ?? []);
@@ -417,7 +428,11 @@ export class EntryComponent implements OnDestroy {
   collection = () => this.form.controls.kind.value === "collection";
   adjustment = () => this.form.controls.kind.value.startsWith("adjustment");
   grouped = () => this.collection() && this.boxes().length > 1;
-  updaterLocked = () => this.store.saving() || this.updater.locked();
+  updaterLocked = () =>
+    this.committed() ||
+    this.store.refreshRequired() ||
+    this.store.saving() ||
+    this.updater.locked();
   kinds = (): Kind[] =>
     this.adjustment()
       ? ["adjustment_positive", "adjustment_negative"]
@@ -480,6 +495,10 @@ export class EntryComponent implements OnDestroy {
   }
   async close() {
     if (this.busy()) return;
+    if (this.committed()) {
+      this.ref.close();
+      return;
+    }
     if (
       this.snapshot() !== this.baseline &&
       !(await this.confirm(
@@ -490,6 +509,13 @@ export class EntryComponent implements OnDestroy {
     )
       return;
     this.ref.close();
+  }
+  async refreshSaved() {
+    if (await this.store.load()) this.ref.close();
+    else
+      this.error.set(
+        "El movimiento ya está guardado. No se ha podido actualizar la vista; vuelve a intentarlo.",
+      );
   }
   async save(again: boolean) {
     if (this.busy() || this.updaterLocked()) return;
@@ -636,6 +662,7 @@ export class EntryComponent implements OnDestroy {
         this.baseline = this.snapshot();
       } else this.ref.close();
     } catch (e) {
+      if (e instanceof SavedRefreshError) this.committed.set(true);
       this.error.set(errorText(e));
     } finally {
       this.busy.set(false);

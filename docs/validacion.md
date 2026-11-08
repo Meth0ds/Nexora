@@ -69,7 +69,7 @@ El propietario detectó que WebAssembly estaba bloqueado por la política CSP en
 
 - Compilación Angular de producción y ejecutable Windows x64: correctos.
 - 29 pruebas unitarias TypeScript y 23 pruebas contables Rust: correctas; el auxiliar de interrupción se ejecuta desde su prueba principal.
-- 12 pruebas Playwright: correctas, incluyendo registro, edición, selección entre periodos, filtros, errores recuperables, exportaciones, CSP/WebAssembly, centrado de iconos y accesibilidad automática.
+- 13 pruebas Playwright: correctas, incluyendo registro, edición, selección entre periodos, filtros, errores recuperables, exportaciones, CSP/WebAssembly, centrado de iconos y accesibilidad automática.
 - Muestra de 1.000 movimientos: cinco filas completas visibles en 1366 × 768, con conceptos largos; panel adaptable y captura con alto contraste.
 - Axe sobre libro, formulario de entrada y Ajustes: sin infracciones automáticas WCAG A/AA detectadas en esos estados. Esto no equivale a certificar todos los estados ni a una prueba con Narrador.
 - Instalador Windows 1.3.0 y firma del actualizador generados. Firma verificada independientemente con la clave pública incluida en la aplicación.
@@ -80,3 +80,9 @@ El propietario detectó que WebAssembly estaba bloqueado por la política CSP en
 ### Comprobaciones todavía pendientes
 
 No se dispone de un entorno macOS en esta ejecución: no se ha compilado ni instalado allí la 1.3.0. Tampoco se ha completado una sesión con Narrador de Windows ni una comparación cronometrada del arranque frente a 1.2.6. Las pruebas de impresión/exportación automatizadas no prueban una nueva impresión física de esta versión.
+
+### Recuperación después de una escritura confirmada
+
+El núcleo distingue un fallo de lectura posterior al guardado mediante el marcador NEXORA_WRITE_COMMITTED. La interfaz conserva el contexto, impide repetir la escritura y ofrece actualizar el libro. La prueba reproduce una escritura real seguida de una respuesta de lectura fallida: se recupera exactamente un movimiento con una sola petición de escritura. Suite final: 13 escenarios Playwright y 23 pruebas contables correctos.
+
+La vista previa de la instalación nativa 1.3.0 se ha abierto con el libro Osorio y se ha comprobado el diálogo de impresión de Windows con Microsoft Print to PDF. El guardado final del archivo está pendiente por un fallo del controlador de automatización al localizar el campo de nombre; no se considera impresión completada.

@@ -19,6 +19,13 @@ export function emptyQuery(): Query {
 export function errorText(error: unknown): string {
   return String(error).replace(/^Error: /, "");
 }
+export class SavedRefreshError extends Error {
+  constructor() {
+    super(
+      "El cambio se ha guardado, pero no se ha podido actualizar el libro. Actualiza la vista para continuar.",
+    );
+  }
+}
 @Injectable({ providedIn: "root" })
 export class BookService {
   readonly book = signal<Book | null>(null);
@@ -27,6 +34,7 @@ export class BookService {
   readonly navigation = signal(0);
   readonly loading = signal(false);
   readonly saving = signal(false);
+  readonly refreshRequired = signal(false);
   readonly error = signal("");
   readonly selected = signal(new Set<string>());
   readonly highlighted = signal("");
@@ -61,6 +69,7 @@ export class BookService {
       const book = await api.book(requested);
       if (id === this.revision) {
         this.book.set(book);
+        this.refreshRequired.set(false);
         this.query.set(requested);
         return true;
       }
@@ -72,6 +81,8 @@ export class BookService {
     return false;
   }
   async mutate(action: Action): Promise<Book> {
+    if (this.refreshRequired())
+      throw new Error("Actualiza el libro antes de registrar otro cambio.");
     if (this.saving())
       throw new Error("Espera a que termine la operación en curso.");
     this.saving.set(true);
@@ -86,6 +97,14 @@ export class BookService {
       if (JSON.stringify(requested) !== JSON.stringify(this.requestedQuery()))
         await this.load();
       return book;
+    } catch (e) {
+      if (errorText(e).startsWith("NEXORA_WRITE_COMMITTED:")) {
+        this.refreshRequired.set(true);
+        const saved = new SavedRefreshError();
+        this.error.set(saved.message);
+        throw saved;
+      }
+      throw e;
     } finally {
       this.saving.set(false);
       this.loading.set(false);

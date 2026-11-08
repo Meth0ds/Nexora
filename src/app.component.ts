@@ -153,7 +153,12 @@ export class AppComponent {
     initial?: EntryView,
     position?: { beforeId?: string; afterId?: string },
   ) {
-    if (this.updater.locked() || this.store.saving()) return;
+    if (
+      this.updater.locked() ||
+      this.store.saving() ||
+      this.store.refreshRequired()
+    )
+      return;
     if (initial) this.activeDate.set(initial.date);
     const data: EntryData = {
       kind,

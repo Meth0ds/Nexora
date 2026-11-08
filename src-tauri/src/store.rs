@@ -287,7 +287,7 @@ impl Store {
     pub async fn mutate_and_view(&mut self, action: Action, query: Query) -> Result<BookView> {
         self.view(query.clone()).await?;
         self.mutate(action).await?;
-        self.view(query).await
+        self.view(query).await.map_err(|e| format!("NEXORA_WRITE_COMMITTED:{e}"))
     }
     async fn audit(
         &mut self,
