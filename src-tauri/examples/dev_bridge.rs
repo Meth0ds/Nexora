@@ -108,9 +108,10 @@ async fn main() {
         .route("/{command}", post(handle))
         .layer(cors)
         .with_state(Arc::new(Mutex::new(store)));
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:1431")
+    let port: u16 = std::env::var("NEXORA_TEST_PORT").unwrap_or_else(|_| "1431".into()).parse().expect("Puerto de pruebas válido");
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
         .await
         .unwrap();
-    println!("Puente de pruebas en http://127.0.0.1:1431");
+    println!("Puente de pruebas en http://{}", listener.local_addr().unwrap());
     axum::serve(listener, app).await.unwrap();
 }

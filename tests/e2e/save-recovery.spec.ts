@@ -1,10 +1,39 @@
-import { test, expect } from "@playwright/test";
+import { spawn } from "node:child_process";
+import { resolve } from "node:path";
+import { randomUUID } from "node:crypto";
+import { test as base, expect } from "@playwright/test";
 import { monthRange, today } from "../../src/money";
+
+const test = base.extend<{ isolatedBridge: string }>({
+  isolatedBridge: async ({}, use, info) => {
+    const child = spawn(resolve('src-tauri/target/debug/examples/dev_bridge' + (process.platform === 'win32' ? '.exe' : '')), [], {
+      windowsHide: true,
+      env: {...process.env, NEXORA_TEST_PORT:'0', NEXORA_TEST_DATA:info.outputPath('isolated-book')},
+      stdio:['ignore','pipe','pipe']
+    });
+    try {
+      const url = await new Promise<string>((resolve, reject) => {
+        const timer=setTimeout(()=>reject(new Error('El libro aislado no abrió en 25 segundos')),25000);
+        let output='';
+        child.once('error', e=>{clearTimeout(timer);reject(e);});
+        child.once('exit', code=>{clearTimeout(timer);reject(new Error('El puente terminó: '+code));});
+        child.stdout.on('data', data=>{
+          output+=String(data);
+          const match=output.match(/http:\/\/127\.0\.0\.1:\d+/);
+          if(match){clearTimeout(timer);resolve(match[0]);}
+        });
+      });
+      await use(url);
+    } finally { child.kill(); }
+  }
+});
 
 test("una escritura confirmada con lectura fallida nunca se repite al recuperar la vista", async ({
   page,
   request,
-}) => {
+  isolatedBridge,
+}, testInfo) => {
+  const concept = "Guardado confirmado con recuperación de lectura " + randomUUID();
   const query = {
     ...monthRange(),
     text: "",
@@ -17,15 +46,15 @@ test("una escritura confirmada con lectura fallida nunca se repite al recuperar 
     show_empty: false,
   };
   const initial = await (
-    await request.post("http://127.0.0.1:1431/get_book", { data: { query } })
+    await request.post(isolatedBridge + "/get_book", { data: { query } })
   ).json();
   if (!initial.settings) {
     const directory = await (
-      await request.post("http://127.0.0.1:1431/default_backup_dir", {
+      await request.post(isolatedBridge + "/default_backup_dir", {
         data: {},
       })
     ).json();
-    const setup = await request.post("http://127.0.0.1:1431/mutate", {
+    const setup = await request.post(isolatedBridge + "/mutate", {
       data: {
         action: {
           type: "initialize",
@@ -48,6 +77,11 @@ test("una escritura confirmada con lectura fallida nunca se repite al recuperar 
     });
     expect(setup.ok(), await setup.text()).toBe(true);
   }
+  await page.route('**/bridge/**', async route => {
+    const command = new URL(route.request().url()).pathname.split('/').at(-1);
+    const response = await route.fetch({url:isolatedBridge + '/' + command});
+    await route.fulfill({response});
+  });
   await page.goto("/");
   await expect(
     page.getByRole("heading", { name: "Libro de caja", exact: true }),
@@ -56,13 +90,18 @@ test("una escritura confirmada con lectura fallida nunca se repite al recuperar 
   const form = page.getByRole("dialog", { name: "Nueva salida" });
   await form
     .getByLabel("Concepto", { exact: true })
-    .fill("Guardado confirmado con recuperación de lectura");
+    .fill(concept);
   await form.getByLabel("Importe", { exact: true }).fill("1,00");
   let writes = 0;
   await page.route("**/bridge/mutate_and_get_book", async (route) => {
     writes++;
-    const result = await route.fetch();
-    expect(result.ok(), await result.text()).toBe(true);
+    const result = await route.fetch({url:isolatedBridge + "/mutate_and_get_book"});
+    const responseBody = await result.text();
+    if (!result.ok()) {
+      const evidence = { action:route.request().postDataJSON(), status:result.status(), response:responseBody, initialSettings:initial.settings };
+      await testInfo.attach('write-failure', {body:JSON.stringify(evidence,null,2),contentType:'application/json'});
+    }
+    expect(result.ok(), responseBody).toBe(true);
     await route.fulfill({
       status: 400,
       json: {
@@ -85,7 +124,7 @@ test("una escritura confirmada con lectura fallida nunca se repite al recuperar 
   await expect(
     page.locator(".movement-row").filter({
       has: page.getByRole("button", {
-        name: "Guardado confirmado con recuperación de lectura",
+        name: concept,
         exact: true,
       }),
     }),

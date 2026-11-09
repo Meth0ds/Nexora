@@ -13,8 +13,8 @@ Fecha: 8 de noviembre de 2026. Revisión del código de la candidata 1.3.0. Se d
 | E05 | Carencia de exportación | XLSX no incluía el resumen económico y el alcance que sí figuraban en el PDF. | Hoja «Resumen» con negocio, tipo, alcance, número de movimientos, aviso parcial y totales de la instantánea. En informes parciales omite saldos contables. |
 | E06 | Carencia de exportación | La hoja de datos tenía importes originales positivos pero carecía de columnas explícitas del efecto sobre el fondo. | Se conservan las columnas originales y se añaden efecto en céntimos y euros y estado. Las salidas tienen efecto negativo; anulados, efecto cero. |
 | E07 | Error de compatibilidad | El módulo documental sobrescribía Buffer global incluso cuando existía una implementación nativa. Las pruebas reales de escritura XLSX en Node reproducían rechazos de streams. | Instalar el polyfill solo cuando Buffer no existe. Pruebas XLSX sin rechazos no controlados y exportación en navegador. |
-| E08 | Error de validación | El comando nativo rechazaba extensiones válidas escritas en mayúsculas, como .XLSX. | Comparación de extensión sin distinguir mayúsculas. Compilación Rust de escritorio correcta; pendiente prueba manual del guardado nativo con extensión mayúscula. |
-| E09 | Error de limpieza | Si fallaba la escritura del temporal de exportación, podía quedar un archivo parcial. | Intentar eliminar el temporal también cuando falla write, manteniendo el error y el destino original. Revisado y compilado; pendiente simulación nativa de disco lleno durante esta exportación. |
+| E08 | Error de validación | El comando nativo rechazaba extensiones válidas escritas en mayúsculas, como .XLSX. | Comparación de extensión sin distinguir mayúsculas. Prueba nativa en Windows de .XLSX, .CSV y .PDF, incluida sustitución de un destino existente. |
+| E09 | Error de limpieza | Si fallaba la escritura del temporal de exportación, podía quedar un archivo parcial. | Intentar eliminar el temporal también cuando falla write, manteniendo el error y el destino original. Prueba nativa con escritura parcial seguida de fallo simulado: se conserva el original y no queda temporal. |
 | E10 | Protección de precisión | Convertir todo saldo agregado a número podía perder precisión si sus céntimos superaban el límite entero seguro. | Conservar el valor como texto exacto cuando supera ese límite. Prueba de un saldo extremo. No se afirma que Excel pueda sumar esos valores extremos como números sin redondeo. |
 
 ## Correcciones de la primera pasada
@@ -59,10 +59,11 @@ Estados: **Prueba** = comprobación automatizada existente o ejecutada en esta r
 | PDF | Preferencias tardías no sobrescriben opciones | Prueba Playwright con respuesta controlada |
 | PDF | Alcance y número de registros visibles | Pruebas de selección e informes |
 | PDF | Impresión física del código actualizado | Pendiente |
-| Archivos | Extensiones válidas en mayúsculas | Revisión y compilación Rust; prueba manual pendiente |
+| Archivos | Extensiones válidas en mayúsculas | Prueba nativa Windows de escritura y sustitución |
 | Archivos | Error si el destino no se puede escribir | Revisión del comando nativo |
-| Archivos | Limpieza del temporal tras fallo | Revisión y compilación; disco lleno nativo pendiente |
-| Archivos | Sustitución de un XLSX abierto en Excel | Pendiente |
+| Archivos | Limpieza del temporal tras fallo | Prueba nativa de fallo de escritura parcial; original intacto y temporal eliminado |
+| Archivos | Destino bloqueado por otro proceso | Prueba nativa Windows con acceso exclusivo: error sin alterar el original ni dejar temporales |
+| Archivos | Sustitución con Microsoft Excel abierto | Pendiente de prueba en la aplicación |
 | Libro | El primer movimiento aparece al guardar | Pruebas Rust e interfaz |
 | Libro | Respuestas fuera de orden | Pruebas del servicio y Playwright |
 | Libro | Datos y filtros anteriores ante consulta fallida | Pruebas del servicio y Playwright |
@@ -105,4 +106,18 @@ Estados: **Prueba** = comprobación automatizada existente o ejecutada en esta r
 
 ## Alcance de la entrega
 
-Estas correcciones pertenecen al código. El instalador preparado anteriormente todavía no las contiene. No se ha modificado el libro real ni se ha publicado una nueva actualización durante esta revisión. La lista recoge los problemas y controles examinados; no asegura que no puedan existir otros errores.
+Estas correcciones están incluidas en el instalador Windows 1.3.1 preparado el 9 de noviembre. Se ha verificado su firma con la clave pública del actualizador y el rechazo de un contenido alterado. No se ha instalado esta candidata sobre el libro real ni se ha publicado como actualización durante esta revisión. La lista recoge los problemas y controles examinados; no asegura que no puedan existir otros errores.
+
+## Continuación — 9 de noviembre de 2026
+
+El guardado documental se ha aislado en un módulo Rust utilizado por el comando Tauri. Cuatro pruebas nativas Windows comprueban extensiones, sustitución, escritura parcial fallida, destino bloqueado y rutas inválidas. Las cuatro pasan, igual que las 23 pruebas contables. El escenario de recuperación de guardado se ha ejecutado 20 veces con conceptos únicos y sin fallos; no se declara resuelta la causa del HTTP 400 anterior solo por esa repetición.
+
+## Candidata Windows 1.3.1
+
+- Instalador: `Entrega/Nexora_1.3.1_x64-setup.exe`, 227614662 bytes.
+- SHA-256: `5e6e73b3d3a8115e2874603aa47834787565c6f6c599375e1a06736e3a897788`.
+- Firma del actualizador válida; contenido alterado rechazado.
+- 14 escenarios de interfaz correctos en la ejecución previa a esta compilación. El escenario de recuperación utiliza ahora su propia base y puerto efímero para evitar compartir estado con otros casos.
+- Clippy sin advertencias.
+- Archivo ficticio de validación copiado a `C:/Users/Roberto/Downloads/Nexora-validacion-exportacion.xlsx`; escritura y reapertura automatizada confirman las tres hojas. La apertura manual en Microsoft Excel continúa pendiente.
+- La tarea programada utilizada para intentar entregar el archivo falló por falta de sesión interactiva disponible; se eliminó y se realizó la copia directa.
