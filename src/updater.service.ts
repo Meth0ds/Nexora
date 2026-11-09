@@ -47,6 +47,8 @@ export function updateError(error: unknown): string {
 export class UpdaterService {
   readonly status = signal<UpdateStatus>(initial);
   readonly currentVersion = signal(version);
+  readonly retryInstall = signal(false);
+  readonly retryDownload = signal(false);
   readonly locked = computed(() =>
     ["backing_up", "installing"].includes(this.status().phase),
   );
@@ -74,6 +76,8 @@ export class UpdaterService {
   async check() {
     if (this.running || this.locked()) return;
     this.running = true;
+    this.retryInstall.set(false);
+    this.retryDownload.set(false);
     this.set({ phase: "checking", error: "" });
     this.log("checking");
     try {
@@ -107,8 +111,14 @@ export class UpdaterService {
     }
   }
   async download() {
-    if (this.running || !this.update) return;
+    if (
+      this.running ||
+      !this.update ||
+      (this.status().phase !== "available" && !this.retryDownload())
+    )
+      return;
     this.running = true;
+    this.retryDownload.set(false);
     this.set({ phase: "downloading", error: "", received: 0, total: 0 });
     this.log("download_started", this.update.version);
     try {
@@ -127,6 +137,9 @@ export class UpdaterService {
       this.set({ phase: "downloaded" });
       this.log("download_verified", this.update.version);
     } catch (e) {
+      this.retryDownload.set(
+        !/signature|pubkey|public key|minisign/i.test(String(e)),
+      );
       this.set({ phase: "error", error: updateError(e) });
       this.log("download_failed", updateError(e));
     } finally {
@@ -134,13 +147,20 @@ export class UpdaterService {
     }
   }
   async install() {
-    if (this.running || !this.update || this.status().phase !== "downloaded")
+    if (
+      this.running ||
+      !this.update ||
+      (this.status().phase !== "downloaded" && !this.retryInstall())
+    )
       return;
     this.running = true;
-    this.set({ phase: "backing_up", error: "" });
+    this.retryInstall.set(false);
+    this.set({ phase: "backing_up", error: "", backupPath: "" });
     this.log("backup_started");
+    let prepared = false;
     try {
       const path = await call<string>("prepare_update");
+      prepared = true;
       this.set({ phase: "installing", backupPath: path });
       this.log("install_started", this.update.version);
       await this.update.install();
@@ -155,7 +175,8 @@ export class UpdaterService {
         });
       }
     } catch (e) {
-      await call("finish_update").catch(() => {});
+      if (prepared) await call("finish_update").catch(() => {});
+      this.retryInstall.set(true);
       this.set({ phase: "error", error: updateError(e) });
       this.log("install_failed", updateError(e));
     } finally {

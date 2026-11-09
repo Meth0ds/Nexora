@@ -9,7 +9,7 @@ import { UI, ErrorMessage } from "./ui";
 import { api } from "./api";
 import { BookService, errorText } from "./book.service";
 import { kindLabels } from "./domain";
-import { money } from "./money";
+import { dateLabel, money } from "./money";
 import type { Audit, Kind } from "./types";
 @Component({
   standalone: true,
@@ -24,6 +24,11 @@ import type { Audit, Kind } from "./types";
         Los cambios se conservan aunque corrijas fechas anteriores.
       </p>
       <nx-error [message]="error()" />
+      @if (error()) {
+        <button mat-stroked-button (click)="load()">
+          Reintentar historial
+        </button>
+      }
       @if (loading()) {
         <mat-progress-bar mode="indeterminate" />
       }
@@ -31,14 +36,21 @@ import type { Audit, Kind } from "./types";
         <article class="history-item">
           <div>
             <strong>{{ actionLabel(item.action) }}</strong
-            ><time>{{ date(item.occurred_at) }}</time>
+            ><time [attr.datetime]="item.occurred_at"
+              ><span class="sr-only">Fecha del cambio: </span
+              >{{ date(item.occurred_at) }}</time
+            >
           </div>
           @for (change of changes(item); track change.key) {
             <dl class="history-change">
               <dt>{{ change.label }}</dt>
               <dd>
-                <del>{{ change.before }}</del
-                ><span>→</span><strong>{{ change.after }}</strong>
+                <span class="before"
+                  ><small>Antes</small>{{ change.before }}</span
+                >
+                <span class="after"
+                  ><small>Después</small>{{ change.after }}</span
+                >
               </dd>
             </dl>
           } @empty {
@@ -46,9 +58,14 @@ import type { Audit, Kind } from "./types";
           }
         </article>
       } @empty {
-        @if (!loading()) {
+        @if (!loading() && !error()) {
           <p>No hay cambios que mostrar.</p>
         }
+      }
+      @if (hasMore() && !loading() && !error()) {
+        <button mat-stroked-button (click)="load()">
+          Ver cambios anteriores
+        </button>
       }</mat-dialog-content
     ><mat-dialog-actions align="end"
       ><button mat-button mat-dialog-close>Cerrar</button></mat-dialog-actions
@@ -59,9 +76,10 @@ export class HistoryComponent {
   store = inject(BookService);
   items = signal<Audit[]>([]);
   error = signal("");
-  loading = signal(true);
+  loading = signal(false);
+  hasMore = signal(false);
   labels: Record<string, string> = {
-    date: "Fecha",
+    date: "Fecha contable",
     position: "Orden",
     kind: "Clase",
     concept: "Concepto",
@@ -79,13 +97,27 @@ export class HistoryComponent {
     check_updates: "Buscar actualizaciones",
     name: "Nombre de caja",
     active: "Activa",
+    source: "Archivo de copia",
   };
   constructor() {
-    api
-      .history(this.data.id)
-      .then((v) => this.items.set(v))
-      .catch((e) => this.error.set(errorText(e)))
-      .finally(() => this.loading.set(false));
+    void this.load();
+  }
+  async load() {
+    if (this.loading()) return;
+    this.loading.set(true);
+    this.error.set("");
+    try {
+      const page = await api.history(
+        this.data.id,
+        this.items().at(-1)?.id ?? null,
+      );
+      this.items.update((items) => [...items, ...page]);
+      this.hasMore.set(page.length === 100);
+    } catch (error) {
+      this.error.set(errorText(error));
+    } finally {
+      this.loading.set(false);
+    }
   }
   date = (v: string) => new Date(v).toLocaleString("es-ES");
   actions: Record<string, string> = {
@@ -105,6 +137,8 @@ export class HistoryComponent {
   display(key: string, value: unknown): string {
     if (value === null || value === undefined || value === "") return "—";
     if (typeof value === "boolean") return value ? "Sí" : "No";
+    if (key === "date" || key === "opening_date")
+      return dateLabel(String(value));
     if (key === "cents" || key === "opening_cents") return money(String(value));
     if (key === "kind") return kindLabels[value as Kind] ?? String(value);
     if (key === "boxes" && Array.isArray(value))

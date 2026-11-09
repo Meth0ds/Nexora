@@ -14,27 +14,32 @@ import { parseMoney, today, dateLabel } from "./money";
   standalone: true,
   imports: [...UI, Icon, ErrorMessage],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  styles: [
-    ".setup-story{background:var(--navy);border-right:4px solid #00cbb9}.setup-story h1{font-size:38px;line-height:1.2;letter-spacing:-1px}.setup-story .eyebrow{color:#b5cbd7}.setup-content{max-width:600px}.setup-review{padding:16px;background:#f3f7f8;border:1px solid var(--line);border-radius:12px;margin:20px 0}.setup-review h3{font-size:14px;margin-bottom:12px}.setup-review dl{display:grid;grid-template-columns:100px 1fr;gap:8px;margin:0;font-size:13px}.setup-review dt{color:var(--muted)}.setup-review dd{margin:0;overflow-wrap:anywhere}",
-  ],
+  styleUrl: "./setup.component.scss",
   template: ` <main class="setup-shell">
     <aside class="setup-story">
       <img src="/app-icon.png" alt="" />
       <div>
-        <span class="eyebrow">CONTROL DE CAJAS Y TESORERÍA</span>
-        <h1>Cada movimiento.<br />Todo en su sitio.</h1>
-        <p>Tu efectivo, claro y al día.</p>
+        <span class="eyebrow">Nexora</span>
+        <h1>Tu libro de caja</h1>
+        <p>
+          Configura el negocio, las cajas y el efectivo inicial para empezar.
+        </p>
       </div>
       <p><nx-icon name="shield" /> Tu información permanece en este equipo.</p>
     </aside>
     <section class="setup-content">
       <img src="/logo.png" alt="Nexora" class="setup-logo" />
-      <div class="step-track">
+      <div class="step-track" role="list" aria-label="Progreso de apertura">
         @for (n of [1, 2, 3, 4]; track n) {
-          <span [class.active]="n <= step()">{{ n }}</span>
+          <span
+            role="listitem"
+            [class.active]="n <= step()"
+            [attr.aria-current]="n === step() ? 'step' : null"
+            >{{ n }}</span
+          >
         }
       </div>
-      <p class="eyebrow">PASO {{ step() }} DE 4</p>
+      <p class="eyebrow">Paso {{ step() }} de 4</p>
       <h2>{{ titles[step() - 1] }}</h2>
       <p class="muted">{{ descriptions[step() - 1] }}</p>
       <nx-error [message]="error()" />

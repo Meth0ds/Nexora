@@ -13,7 +13,7 @@ import { UpdaterService } from "./updater.service";
 import { ConfirmComponent } from "./confirm.component";
 import { api, chooseDirectory, desktop } from "./api";
 import { inputMoney, parseMoney } from "./money";
-import type { BackupInfo, CashBox, Settings } from "./types";
+import type { RestorePreview, CashBox, Settings } from "./types";
 @Component({
   standalone: true,
   imports: [...UI, Icon, ErrorMessage],
@@ -30,7 +30,7 @@ export class SettingsComponent {
   error = signal("");
   message = signal("");
   busy = signal(false);
-  candidate = signal<BackupInfo | null>(null);
+  candidate = signal<RestorePreview | null>(null);
   restorePath = new FormControl("", { nonNullable: true });
   desktop = desktop;
   original = { ...this.store.book()!.settings! };
@@ -69,6 +69,13 @@ export class SettingsComponent {
     installing: "Iniciando la instalación…",
     error: "No se ha completado la actualización",
   };
+  downloadedSize() {
+    return (
+      new Intl.NumberFormat("es-ES", { maximumFractionDigits: 1 }).format(
+        this.updater.status().received / (1024 * 1024),
+      ) + " MB"
+    );
+  }
   async confirm(title: string, message: string, action: string) {
     return firstValueFrom(
       this.dialogs
@@ -126,20 +133,46 @@ export class SettingsComponent {
     );
     this.dirtyBoxes.add(id);
   }
-  async work(fn: () => Promise<void>, success: string) {
-    if (this.busy() || this.updater.locked()) return;
+  async work(
+    fn: () => Promise<void>,
+    success: string,
+    refresh: "write" | "backup" | "none" = "write",
+  ) {
+    if (
+      this.busy() ||
+      this.updater.locked() ||
+      (refresh === "write" && this.store.refreshRequired())
+    )
+      return false;
     this.busy.set(true);
     this.error.set("");
     this.message.set("");
     try {
       await fn();
-      await this.store.load();
+      if (refresh !== "none" && !(await this.store.load())) {
+        if (refresh === "write") throw this.store.requireRefresh();
+        this.error.set(
+          "La copia se ha creado. Actualiza el libro para consultar su estado.",
+        );
+        return false;
+      }
       this.message.set(success);
+      return true;
     } catch (e) {
       this.error.set(errorText(e));
+      return false;
     } finally {
       this.busy.set(false);
     }
+  }
+  async refreshBook() {
+    await this.work(
+      async () => {
+        if (!(await this.store.load())) throw this.store.requireRefresh();
+      },
+      "Libro actualizado.",
+      "none",
+    );
   }
   async save() {
     try {
@@ -171,7 +204,9 @@ export class SettingsComponent {
       await this.work(async () => {
         await api.mutate({ type: "save_settings", settings: next });
         this.original = next;
-        this.form.controls.business.setValue(next.business, { emitEvent: false });
+        this.form.controls.business.setValue(next.business, {
+          emitEvent: false,
+        });
         this.form.markAsPristine();
       }, "Ajustes guardados.");
     } catch (e) {
@@ -211,10 +246,14 @@ export class SettingsComponent {
         ? await chooseDirectory()
         : this.form.controls.backup_dir.value;
       if (!destination) return;
-      await this.work(async () => {
-        const copy = await api.backup(destination);
-        this.restorePath.setValue(copy.path);
-      }, "Copia de seguridad creada y comprobada.");
+      await this.work(
+        async () => {
+          const copy = await api.backup(destination);
+          this.restorePath.setValue(copy.path);
+        },
+        "Copia de seguridad creada y comprobada.",
+        "backup",
+      );
     } catch (e) {
       this.error.set(errorText(e));
     }
@@ -237,14 +276,19 @@ export class SettingsComponent {
   }
   async inspect() {
     this.candidate.set(null);
-    await this.work(async () => {
-      this.candidate.set(await api.inspect(this.restorePath.value));
-    }, "Copia comprobada. Revisa sus datos antes de restaurar.");
+    await this.work(
+      async () => {
+        this.candidate.set(await api.inspect(this.restorePath.value));
+      },
+      "Copia comprobada. Revisa sus datos antes de restaurar.",
+      "none",
+    );
   }
   async restore() {
     const c = this.candidate();
     if (
-      !c || c.path !== this.restorePath.value ||
+      !c ||
+      c.path !== this.restorePath.value ||
       !(await this.confirm(
         "¿Restaurar esta copia?",
         `${c.business} · ${c.entries} movimientos. Se sustituirá el libro actual después de conservar una copia de recuperación.`,
@@ -252,12 +296,17 @@ export class SettingsComponent {
       ))
     )
       return;
-    await this.work(async () => {
-      await api.restore(c.path);
-      this.store.selected.set(new Set());
+    if (
+      this.candidate()?.token !== c.token ||
+      c.path !== this.restorePath.value
+    )
+      return;
+    const restored = await this.work(async () => {
       this.candidate.set(null);
-      this.ref.close();
+      await api.restore(c.token);
+      this.store.selected.set(new Set());
     }, "Copia restaurada.");
+    if (restored) this.ref.close();
   }
   async history() {
     const { HistoryComponent } = await import("./history.component");

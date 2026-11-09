@@ -1,4 +1,11 @@
-<div class="ledger-scroll" tabindex="0" aria-label="Movimientos del libro">
+<div
+  #viewport
+  class="ledger-scroll"
+  cdkScrollable
+  (scroll)="scheduleViewport()"
+  tabindex="0"
+  aria-label="Movimientos del libro"
+>
   <table class="ledger-table">
     <caption class="sr-only">
       Movimientos agrupados por jornada. Debe: salidas. Haber: entradas. El
@@ -6,28 +13,42 @@
     </caption>
     <thead>
       <tr>
-        <th class="check-col">
+        <th scope="col" class="check-col">
           <span class="sr-only">Selección</span>
         </th>
-        <th class="order-col">Orden</th>
-        <th>Concepto</th>
-        <th class="source-col">Procedencia</th>
+        <th scope="col" class="order-col">Orden</th>
+        <th scope="col">
+          <div class="concept-heading">
+            Concepto
+            @if (readingDate() && !summary()) {
+              <span class="reading-date">
+                Leyendo
+                {{
+                  dateLabel(readingDate(), { day: "numeric", month: "short" })
+                }}
+              </span>
+            }
+          </div>
+        </th>
+        <th scope="col" class="source-col">Procedencia</th>
         <th
           class="number"
+          scope="col"
           title="Salidas de efectivo"
           aria-label="Debe, salidas"
         >
-          Debe · Salidas
+          Debe <span class="column-role">· Salidas</span>
         </th>
         <th
           class="number"
+          scope="col"
           title="Entradas de efectivo"
           aria-label="Haber, entradas"
         >
-          Haber · Entradas
+          Haber <span class="column-role">· Entradas</span>
         </th>
-        <th class="number">Saldo</th>
-        <th><span class="sr-only">Acciones</span></th>
+        <th scope="col" class="number balance-rule">Saldo</th>
+        <th scope="col"><span class="sr-only">Acciones</span></th>
       </tr>
     </thead>
     @for (day of days(); track day.date) {
@@ -37,12 +58,16 @@
         cdkDropList
         [cdkDropListData]="entries(day.date)"
         [cdkDropListDisabled]="
-          store.filtered() || store.saving() || updater.locked()
+          store.filtered() ||
+          store.saving() ||
+          store.refreshRequired() ||
+          updater.locked()
         "
+        [cdkDropListAutoScrollStep]="6"
         (cdkDropListDropped)="drop($event)"
       >
-        <tr class="day-divider">
-          <td colspan="8">
+        <tr class="day-divider" [attr.data-day]="day.date">
+          <td class="day-context" [attr.colspan]="narrow() ? 2 : 4">
             <div class="day-header">
               <mat-checkbox
                 [checked]="allSelected(day.date)"
@@ -53,70 +78,71 @@
               /><button
                 class="day-toggle"
                 (click)="toggle.emit(day.date)"
-                [attr.aria-expanded]="expanded(day.date)"
+                [attr.aria-expanded]="!summary() && expanded(day.date)"
               >
                 <nx-icon
                   name="chevron"
-                  [class.expanded]="expanded(day.date)"
-                /><strong>{{
-                  dateLabel(day.date, {
-                    weekday: "long",
-                    day: "numeric",
-                    month: "long",
-                  })
-                }}</strong
-                ><span
-                  >{{ day.count }}
-                  {{ day.count === 1 ? "movimiento" : "movimientos" }}</span
-                >
+                  [class.expanded]="!summary() && expanded(day.date)"
+                />
+                <span class="day-caption">
+                  <strong>{{
+                    dateLabel(day.date, {
+                      weekday: narrow() ? "short" : "long",
+                      day: "numeric",
+                      month: "short",
+                    })
+                  }}</strong>
+                  <span class="day-meta">
+                    {{ day.count }}
+                    {{ day.count === 1 ? "movimiento" : "movimientos" }}
+                    @if (activeDate() === day.date) {
+                      <span class="recording-day">Fecha de registro</span>
+                    }
+                  </span>
+                </span>
               </button>
-              @if (activeDate() === day.date) {
-                <span class="recording-day">Fecha de registro</span>
+              @if (day.adjustment_cents !== "0") {
+                <span class="day-adjustment"
+                  >Ajustes {{ money(day.adjustment_cents) }}</span
+                >
               }
-              <div class="day-amounts">
-                <span
-                  >Entradas
-                  <b class="credit">{{ money(day.income_cents) }}</b></span
-                ><span
-                  >Salidas
-                  <b class="debit">{{
-                    debitMoney(day.outgoing_cents)
-                  }}</b></span
-                >
-                @if (day.adjustment_cents !== "0") {
-                  <span
-                    >Ajustes <b>{{ money(day.adjustment_cents) }}</b></span
-                  >
-                }
-                <span
-                  >Saldo
-                  <b [class.negative]="isNegative(day.closing_cents)">{{
-                    money(day.closing_cents)
-                  }}</b></span
-                >
-              </div>
-              <button
-                mat-icon-button
-                [matMenuTriggerFor]="dayMenu"
-                [attr.aria-label]="'Acciones del día ' + day.date"
-              >
-                <nx-icon name="more" /></button
-              ><mat-menu #dayMenu="matMenu"
-                ><button mat-menu-item (click)="selectDate.emit(day.date)">
-                  Usar esta fecha para registrar</button
-                ><button
-                  mat-menu-item
-                  (click)="create.emit({ date: day.date, kind: 'collection' })"
-                >
-                  Añadir entrada</button
-                ><button
-                  mat-menu-item
-                  (click)="create.emit({ date: day.date, kind: 'expense' })"
-                >
-                  Añadir salida
-                </button></mat-menu
-              >
             </div>
+          </td>
+          <td class="number day-total debit">
+            {{ debitMoney(day.outgoing_cents) }}
+          </td>
+          <td class="number day-total credit">
+            {{ money(day.income_cents) }}
+          </td>
+          <td
+            class="number day-total balance-rule"
+            [class.negative]="isNegative(day.closing_cents)"
+          >
+            {{ money(day.closing_cents) }}
+          </td>
+          <td>
+            <button
+              mat-icon-button
+              [matMenuTriggerFor]="dayMenu"
+              [attr.aria-label]="'Acciones del día ' + day.date"
+              matTooltip="Acciones de la jornada"
+            >
+              <nx-icon name="more" /></button
+            ><mat-menu #dayMenu="matMenu"
+              ><button mat-menu-item (click)="selectDate.emit(day.date)">
+                Usar esta fecha para registrar</button
+              ><button
+                mat-menu-item
+                (click)="create.emit({ date: day.date, kind: 'collection' })"
+              >
+                Añadir entrada</button
+              ><button
+                mat-menu-item
+                (click)="create.emit({ date: day.date, kind: 'expense' })"
+              >
+                Añadir salida
+              </button></mat-menu
+            >
           </td>
         </tr>
         @if (!summary() && expanded(day.date)) {
@@ -126,6 +152,7 @@
               [id]="'entry-' + e.id"
               cdkDrag
               cdkDragLockAxis="y"
+              (cdkDragStarted)="lockPreviewColumns()"
               [cdkDragData]="e"
               [cdkDragDisabled]="e.voided"
               [class.voided]="e.voided"
@@ -142,14 +169,26 @@
               <td class="order-col">
                 <button
                   class="drag-handle"
+                  (pointerdown)="rememberColumns($event)"
                   cdkDragHandle
-                  [disabled]="store.filtered() || store.saving() || e.voided"
+                  [disabled]="
+                    store.filtered() ||
+                    store.saving() ||
+                    store.refreshRequired() ||
+                    updater.locked() ||
+                    e.voided
+                  "
                   [attr.aria-label]="'Reordenar ' + e.concept"
+                  [matTooltip]="
+                    store.filtered()
+                      ? 'Limpia los filtros para reordenar'
+                      : 'Arrastra o usa las flechas para reordenar'
+                  "
                   (keydown.arrowup)="$event.preventDefault(); move(e, -1)"
                   (keydown.arrowdown)="$event.preventDefault(); move(e, 1)"
                 >
                   <nx-icon name="grip" /></button
-                ><span>{{ i + 1 }}</span>
+                ><span>{{ e.position }}</span>
               </td>
               <td class="concept-cell">
                 <button
@@ -162,6 +201,7 @@
                   mat-icon-button
                   class="row-edit"
                   [attr.aria-label]="'Editar ' + e.concept"
+                  matTooltip="Editar movimiento"
                   (click)="edit.emit(e)"
                 >
                   <nx-icon name="edit" />
@@ -182,14 +222,14 @@
                   <small class="pending-label">Sin desglose</small>
                 }
               </td>
-              <td class="number debit">
+              <td class="number" [class.debit]="sign(e.kind) < 0">
                 {{ sign(e.kind) < 0 ? debitMoney(e.query_cents) : "—" }}
               </td>
-              <td class="number credit">
+              <td class="number" [class.credit]="sign(e.kind) > 0">
                 {{ sign(e.kind) > 0 ? money(e.query_cents) : "—" }}
               </td>
               <td
-                class="number balance"
+                class="number balance balance-rule"
                 [class.negative]="isNegative(e.balance_cents)"
               >
                 {{ money(e.balance_cents) }}
@@ -197,13 +237,27 @@
               <td>
                 <button
                   mat-icon-button
+                  class="row-menu"
                   [matMenuTriggerFor]="rowMenu"
+                  matTooltip="Acciones del movimiento"
                   [attr.aria-label]="'Acciones ' + e.concept"
                 >
                   <nx-icon name="more" /></button
                 ><mat-menu #rowMenu="matMenu"
                   ><button mat-menu-item (click)="edit.emit(e)">
                     Editar movimiento</button
+                  ><button
+                    mat-menu-item
+                    (click)="
+                      dialogs.open(movementDetails, {
+                        data: e,
+                        width: '480px',
+                        maxWidth: 'calc(100vw - 32px)',
+                        ariaLabel: 'Detalle del movimiento',
+                      })
+                    "
+                  >
+                    Ver detalle</button
                   ><button
                     mat-menu-item
                     (click)="insert.emit({ date: e.date, beforeId: e.id })"
@@ -213,10 +267,19 @@
                     mat-menu-item
                     (click)="insert.emit({ date: e.date, afterId: e.id })"
                   >
-                    Insertar después</button
-                  ><button
+                    Insertar después
+                  </button>
+                  <mat-divider />
+                  <button
                     mat-menu-item
-                    [disabled]="store.filtered() || i === 0 || e.voided"
+                    [disabled]="
+                      store.filtered() ||
+                      store.saving() ||
+                      store.refreshRequired() ||
+                      updater.locked() ||
+                      i === 0 ||
+                      e.voided
+                    "
                     (click)="move(e, -1)"
                   >
                     Subir</button
@@ -224,15 +287,21 @@
                     mat-menu-item
                     [disabled]="
                       store.filtered() ||
+                      store.saving() ||
+                      store.refreshRequired() ||
+                      updater.locked() ||
                       i === entries(day.date).length - 1 ||
                       e.voided
                     "
                     (click)="move(e, 1)"
                   >
-                    Bajar</button
-                  ><button mat-menu-item (click)="history.emit(e.id)">
-                    Consultar historial</button
-                  ><button
+                    Bajar
+                  </button>
+                  <button mat-menu-item (click)="history.emit(e.id)">
+                    Consultar historial
+                  </button>
+                  <mat-divider />
+                  <button
                     mat-menu-item
                     [disabled]="store.saving() || updater.locked()"
                     (click)="voidEntry.emit(e)"
@@ -250,3 +319,31 @@
     }
   </table>
 </div>
+
+<ng-template #movementDetails let-entry>
+  <h2 mat-dialog-title>Detalle del movimiento</h2>
+  <mat-dialog-content>
+    <dl class="movement-details">
+      <dt>Fecha contable</dt>
+      <dd>{{ dateLabel(entry.date) }}</dd>
+      <dt>Concepto</dt>
+      <dd>{{ entry.concept }}</dd>
+      <dt>Procedencia</dt>
+      <dd>
+        {{ provenance(entry)
+        }}{{
+          entry.pending || (entry.kind === "collection" && !entry.allocated)
+            ? " · Sin desglose"
+            : ""
+        }}
+      </dd>
+      <dt>Posición en la jornada</dt>
+      <dd>{{ entry.position }}</dd>
+      <dt>Observaciones</dt>
+      <dd>{{ entry.notes || "Sin observaciones" }}</dd>
+    </dl>
+  </mat-dialog-content>
+  <mat-dialog-actions align="end">
+    <button mat-button mat-dialog-close>Volver al libro</button>
+  </mat-dialog-actions>
+</ng-template>

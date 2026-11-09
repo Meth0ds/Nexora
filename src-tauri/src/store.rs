@@ -8,6 +8,9 @@ use sqlx::{
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
+const BOOK_FILES: [&str; 3] = ["nexora.sqlite", "nexora.sqlite-wal", "nexora.sqlite-shm"];
+const RECOVERY_INTENT: &str = "startup-recovery.json";
+
 fn err(e: impl std::fmt::Display) -> String {
     format!("No se ha guardado la operación: {e}")
 }
@@ -49,7 +52,7 @@ pub enum Action {
         after_id: Option<String>,
     },
 }
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReportPreferences {
     pub kind: String,
@@ -59,13 +62,88 @@ pub struct ReportPreferences {
     pub notes: bool,
     pub breakdown: bool,
 }
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct BackupInfo {
     pub path: String,
     pub created_at: String,
     pub business: String,
     pub entries: i64,
     pub opening_date: String,
+}
+
+#[derive(Serialize)]
+pub struct RestorePreview {
+    #[serde(flatten)]
+    info: BackupInfo,
+    token: String,
+}
+
+pub struct PreparedRestore {
+    directory: tempfile::TempDir,
+    info: BackupInfo,
+    token: String,
+}
+
+impl PreparedRestore {
+    pub async fn new(data_dir: &Path, source: &Path) -> Result<Self> {
+        std::fs::create_dir_all(data_dir).map_err(err)?;
+        let directory = tempfile::tempdir_in(data_dir).map_err(err)?;
+        let snapshot = directory.path().join("snapshot.sqlite");
+        let mut conn = Store::open_backup(source).await?;
+        sqlx::query("VACUUM main INTO ?")
+            .bind(snapshot.to_string_lossy().as_ref())
+            .execute(&mut conn)
+            .await
+            .map_err(err)?;
+        conn.close().await.map_err(err)?;
+        let mut info = Store::inspect(&snapshot).await?;
+        info.path = source.to_string_lossy().into();
+        info.created_at = Store::backup_date(source)?;
+        Ok(Self {
+            directory,
+            info,
+            token: Uuid::new_v4().to_string(),
+        })
+    }
+
+    pub fn preview(&self) -> RestorePreview {
+        RestorePreview {
+            info: self.info.clone(),
+            token: self.token.clone(),
+        }
+    }
+
+    pub fn take(candidate: &mut Option<Self>, token: &str) -> Result<Self> {
+        if candidate
+            .as_ref()
+            .is_some_and(|candidate| candidate.token == token)
+        {
+            Ok(candidate.take().unwrap())
+        } else {
+            Err("Vuelve a comprobar la copia antes de restaurarla.".into())
+        }
+    }
+
+    fn snapshot(&self) -> PathBuf {
+        self.directory.path().join("snapshot.sqlite")
+    }
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct BackupStatus {
+    last_backup: Option<String>,
+    auto_day: Option<String>,
+    backup_error: Option<String>,
+}
+
+fn write_status<T: Serialize>(path: &Path, value: &T) -> Result<()> {
+    use std::io::Write;
+    let mut temporary = tempfile::NamedTempFile::new_in(path.parent().unwrap()).map_err(err)?;
+    serde_json::to_writer(&mut temporary, value).map_err(err)?;
+    temporary.flush().map_err(err)?;
+    temporary.as_file().sync_all().map_err(err)?;
+    temporary.persist(path).map_err(err)?;
+    Ok(())
 }
 
 pub struct Store {
@@ -77,43 +155,71 @@ pub struct Store {
 }
 impl Store {
     pub async fn recover_unopened(data_dir: &Path, source: &Path) -> Result<()> {
-        std::fs::create_dir_all(data_dir).map_err(err)?;
-        let staged = data_dir.join(format!("candidate-{}.sqlite", Uuid::new_v4()));
-        std::fs::copy(source, &staged).map_err(err)?;
-        if let Err(e) = Self::inspect(&staged).await {
-            let _ = std::fs::remove_file(&staged);
-            return Err(e);
-        }
+        let candidate = PreparedRestore::new(data_dir, source).await?;
+        Self::recover_prepared(data_dir, &candidate)
+    }
+
+    pub fn recover_prepared(data_dir: &Path, candidate: &PreparedRestore) -> Result<()> {
+        Self::resume_startup_recovery(data_dir)?;
+        let id = Uuid::new_v4();
         let rescue = data_dir
             .join("recovery")
-            .join(format!("previo-arranque-{}", Uuid::new_v4()));
+            .join(format!("previo-arranque-{id}"));
         std::fs::create_dir_all(&rescue).map_err(err)?;
-        let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
-        for name in ["nexora.sqlite", "nexora.sqlite-wal", "nexora.sqlite-shm"] {
-            let original = data_dir.join(name);
-            let preserved = rescue.join(name);
-            if original.exists() {
-                if let Err(e) = std::fs::rename(&original, &preserved) {
-                    for (from, to) in moved.iter().rev() {
-                        let _ = std::fs::rename(to, from);
-                    }
-                    let _ = std::fs::remove_file(&staged);
-                    return Err(format!("No se ha podido conservar el libro anterior: {e}"));
+        let staged = rescue.join("candidate.sqlite");
+        std::fs::copy(candidate.snapshot(), &staged).map_err(err)?;
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&staged)
+            .and_then(|file| file.sync_all())
+            .map_err(err)?;
+        write_status(&data_dir.join(RECOVERY_INTENT), &id)?;
+        let result = (|| -> std::io::Result<()> {
+            for name in BOOK_FILES {
+                let original = data_dir.join(name);
+                if original.try_exists()? {
+                    std::fs::rename(original, rescue.join(name))?;
                 }
-                moved.push((original, preserved));
             }
+            std::fs::rename(staged, data_dir.join(BOOK_FILES[0]))
+        })();
+        Self::resume_startup_recovery(data_dir)?;
+        result.map_err(err)
+    }
+
+    fn resume_startup_recovery(data_dir: &Path) -> Result<()> {
+        let intent = data_dir.join(RECOVERY_INTENT);
+        let bytes = match std::fs::read(&intent) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(err(e)),
+        };
+        let id: Uuid = serde_json::from_slice(&bytes).map_err(err)?;
+        let rescue = data_dir
+            .join("recovery")
+            .join(format!("previo-arranque-{id}"));
+        let staged = rescue.join("candidate.sqlite");
+        if staged.try_exists().map_err(err)? {
+            for name in BOOK_FILES {
+                let preserved = rescue.join(name);
+                if preserved.try_exists().map_err(err)? {
+                    std::fs::rename(preserved, data_dir.join(name)).map_err(err)?;
+                }
+            }
+            // Remove the intent first so interruption during cleanup cannot be mistaken for a commit.
+            std::fs::remove_file(&intent).map_err(err)?;
+            let _ = std::fs::remove_file(staged);
+            return Ok(());
         }
-        if let Err(e) = std::fs::rename(&staged, data_dir.join("nexora.sqlite")) {
-            for (from, to) in moved.iter().rev() {
-                let _ = std::fs::rename(to, from);
-            }
-            return Err(format!("No se ha podido recuperar el libro: {e}"));
+        if !data_dir.join(BOOK_FILES[0]).is_file() {
+            return Err("La recuperación quedó incompleta. Selecciona una copia comprobada antes de abrir el libro.".into());
         }
         let _ = std::fs::remove_file(data_dir.join("backup-status.json"));
-        Ok(())
+        std::fs::remove_file(intent).map_err(err)
     }
     pub async fn open(data_dir: PathBuf) -> Result<Self> {
         std::fs::create_dir_all(&data_dir).map_err(err)?;
+        Self::resume_startup_recovery(&data_dir)?;
         let path = data_dir.join("nexora.sqlite");
         // Preserve the pre-migration database before SQLx changes its schema.
         let options = SqliteConnectOptions::new()
@@ -170,15 +276,28 @@ impl Store {
             format!("No se ha podido migrar el libro. Se ha detenido la apertura: {e}")
         })?;
         let status = data_dir.join("backup-status.json");
-        let previous: Option<(String, String)> = std::fs::read(status)
+        let previous = std::fs::read(status)
             .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok());
+            .and_then(|bytes| {
+                serde_json::from_slice::<BackupStatus>(&bytes)
+                    .ok()
+                    .or_else(|| {
+                        let (last_backup, auto_day) =
+                            serde_json::from_slice::<(String, String)>(&bytes).ok()?;
+                        Some(BackupStatus {
+                            last_backup: Some(last_backup),
+                            auto_day: Some(auto_day),
+                            backup_error: None,
+                        })
+                    })
+            })
+            .unwrap_or_default();
         Ok(Self {
             conn,
             data_dir,
-            last_backup: previous.as_ref().map(|p| p.0.clone()),
-            auto_day: previous.map(|p| p.1),
-            backup_error: None,
+            last_backup: previous.last_backup,
+            auto_day: previous.auto_day,
+            backup_error: previous.backup_error,
         })
     }
     pub async fn settings(&mut self) -> Result<Option<Settings>> {
@@ -286,8 +405,37 @@ impl Store {
     }
     pub async fn mutate_and_view(&mut self, action: Action, query: Query) -> Result<BookView> {
         self.view(query.clone()).await?;
-        self.mutate(action).await?;
-        self.view(query).await.map_err(|e| format!("NEXORA_WRITE_COMMITTED:{e}"))
+        let saved_date = match &action {
+            Action::SaveEntry { entry, .. } => Some(entry.date.clone()),
+            _ => None,
+        };
+        let id = self.mutate(action).await?;
+        let mut view = self
+            .view(query)
+            .await
+            .map_err(|e| format!("NEXORA_WRITE_COMMITTED:{e}"))?;
+        if let Some(date) = saved_date {
+            let balance_for = |rows: &[EntryView]| {
+                rows.iter()
+                    .find(|row| row.entry.id == id)
+                    .map(|row| row.balance_cents.clone())
+            };
+            view.saved_balance_cents = balance_for(&view.entries);
+            if view.saved_balance_cents.is_none() {
+                if let Ok(day) = self
+                    .view(Query {
+                        from: date.clone(),
+                        to: date,
+                        ..Default::default()
+                    })
+                    .await
+                {
+                    view.saved_balance_cents = balance_for(&day.entries);
+                }
+            }
+        }
+        view.saved_id = Some(id);
+        Ok(view)
     }
     async fn audit(
         &mut self,
@@ -300,7 +448,15 @@ impl Store {
         Ok(())
     }
     pub async fn history(&mut self, id: Option<String>) -> Result<Vec<Audit>> {
-        let rows=sqlx::query("SELECT * FROM audit_events WHERE (? IS NULL OR entry_id=?) ORDER BY id DESC LIMIT 1000").bind(&id).bind(&id).fetch_all(&mut self.conn).await.map_err(err)?;
+        self.history_page(id, None).await
+    }
+    pub async fn history_page(
+        &mut self,
+        id: Option<String>,
+        before: Option<i64>,
+    ) -> Result<Vec<Audit>> {
+        let rows = sqlx::query("SELECT * FROM audit_events WHERE (?1 IS NULL OR entry_id=?1) AND (?2 IS NULL OR id<?2) ORDER BY id DESC LIMIT 100")
+            .bind(&id).bind(before).fetch_all(&mut self.conn).await.map_err(err)?;
         Ok(rows
             .iter()
             .map(|r| Audit {
@@ -320,10 +476,25 @@ impl Store {
         if let Some(s) = self.settings().await? {
             if let Err(e) = self.backup(PathBuf::from(&s.backup_dir), true).await {
                 self.backup_error = Some(e.clone());
+                self.persist_backup_status();
                 return Err(format!("La copia automática ha fallado. No se ha guardado el cambio. Revisa la carpeta en Ajustes. {e}"));
             }
         }
         Ok(())
+    }
+    fn persist_backup_status(&self) {
+        let _ = write_status(
+            &self.data_dir.join("backup-status.json"),
+            &BackupStatus {
+                last_backup: self.last_backup.clone(),
+                auto_day: self.auto_day.clone(),
+                backup_error: self.backup_error.clone(),
+            },
+        );
+    }
+    fn clear_backup_error(&mut self) {
+        self.backup_error = None;
+        self.persist_backup_status();
     }
     pub async fn mutate(&mut self, action: Action) -> Result<String> {
         // Changing backup destination must remain possible when the old disk is unavailable.
@@ -342,7 +513,7 @@ impl Store {
                         .await?;
                 }
             }
-        } else {
+        } else if !matches!(&action, Action::SaveReportPreferences { .. }) {
             self.auto_backup().await?;
         }
         sqlx::query("BEGIN IMMEDIATE")
@@ -385,9 +556,11 @@ impl Store {
                 {
                     return Err("Preferencias de informe inválidas.".into());
                 }
-                let before = self
-                    .report_preferences()
-                    .await?
+                let old = self.report_preferences().await?;
+                if old.as_ref() == Some(&preferences) {
+                    return Ok("report_preferences".into());
+                }
+                let before = old
                     .map(|p| serde_json::to_string(&p))
                     .transpose()
                     .map_err(err)?;
@@ -453,7 +626,6 @@ impl Store {
                             .into(),
                     );
                 }
-                std::fs::create_dir_all(&settings.backup_dir).map_err(err)?;
                 // Snapshot current database before modifying any accounting settings.
                 // A consistent backup was created before BEGIN IMMEDIATE.
                 let json = serde_json::to_string(&settings).map_err(err)?;
@@ -469,8 +641,10 @@ impl Store {
                     Some(json),
                 )
                 .await?;
-                self.auto_day = None;
-                self.backup_error = None;
+                if old.backup_dir != settings.backup_dir {
+                    self.auto_day = None;
+                    self.clear_backup_error();
+                }
                 Ok("settings".into())
             }
             Action::SaveBox { mut cash_box } => {
@@ -731,7 +905,9 @@ impl Store {
             .map_err(err)?;
         let info = Self::inspect(&path).await?;
         self.last_backup = Some(info.created_at.clone());
-        self.backup_error = None;
+        if automatic || destination == Path::new(&s.backup_dir) {
+            self.backup_error = None;
+        }
         if automatic {
             let day = Local::now().format("%Y-%m-%d").to_string();
             self.auto_day = Some(day.clone());
@@ -752,12 +928,7 @@ impl Store {
                 }
             }
         }
-        if let Ok(status) = serde_json::to_vec(&(
-            info.created_at.clone(),
-            self.auto_day.clone().unwrap_or_default(),
-        )) {
-            let _ = std::fs::write(self.data_dir.join("backup-status.json"), status);
-        }
+        self.persist_backup_status();
         Ok(info)
     }
     pub async fn report(
@@ -769,12 +940,18 @@ impl Store {
         let all = self.entries().await?;
         let settings = self.settings().await?;
         let boxes = self.boxes().await?;
+        let selection: Option<std::collections::HashSet<_>> =
+            ids.map(|ids| ids.into_iter().collect());
+        let include_voided = q.include_voided || selection.is_some();
         let base = build_view(
             settings.clone(),
             boxes.clone(),
-            all.clone(),
-            if ids.is_some() {
-                Query::default()
+            all,
+            if selection.is_some() {
+                Query {
+                    include_voided,
+                    ..Query::default()
+                }
             } else {
                 q.clone()
             },
@@ -784,7 +961,11 @@ impl Store {
         let mut selected: Vec<_> = base
             .entries
             .iter()
-            .filter(|e| !e.entry.voided && ids.as_ref().is_none_or(|ids| ids.contains(&e.entry.id)))
+            .filter(|e| {
+                selection
+                    .as_ref()
+                    .is_none_or(|ids| ids.contains(&e.entry.id))
+            })
             .map(|e| e.entry.clone())
             .collect();
         selected.retain(|e| match report_kind {
@@ -797,34 +978,50 @@ impl Store {
             settings,
             boxes,
             selected,
-            if ids.is_some() {
-                Query::default()
+            if selection.is_some() {
+                Query {
+                    include_voided,
+                    ..Query::default()
+                }
             } else {
-                q.clone()
+                Query {
+                    show_empty: false,
+                    ..q.clone()
+                }
             },
             self.last_backup.clone(),
             self.backup_error.clone(),
         )?;
-        let original = build_view(
-            result.settings.clone(),
-            result.boxes.clone(),
-            all,
-            Query::default(),
-            None,
-            None,
-        )?;
+        let original_balances: std::collections::HashMap<_, _> = base
+            .entries
+            .iter()
+            .map(|row| (row.entry.id.as_str(), &row.balance_cents))
+            .collect();
         for row in &mut result.entries {
-            if let Some(real) = original.entries.iter().find(|e| e.entry.id == row.entry.id) {
-                row.balance_cents = real.balance_cents.clone();
+            if let Some(real) = original_balances.get(row.entry.id.as_str()) {
+                row.balance_cents = (*real).clone();
             }
         }
-        for day in &mut result.days {
-            if let Some(real) = original.days.iter().find(|d| d.date == day.date) {
-                day.opening_cents = real.opening_cents.clone();
-                day.closing_cents = real.closing_cents.clone();
+        let mut result_days: std::collections::HashMap<_, _> = std::mem::take(&mut result.days)
+            .into_iter()
+            .map(|day| (day.date.clone(), day))
+            .collect();
+        for real in base.days {
+            if let Some(mut day) = result_days.remove(&real.date) {
+                day.opening_cents = real.opening_cents;
+                day.closing_cents = real.closing_cents;
+                result.days.push(day);
+            } else if selection.is_none() && q.show_empty {
+                result.days.push(Day {
+                    count: 0,
+                    income_cents: "0".into(),
+                    outgoing_cents: "0".into(),
+                    adjustment_cents: "0".into(),
+                    ..real
+                });
             }
         }
-        if ids.is_none() {
+        if selection.is_none() {
             result.totals.opening_cents = base.totals.opening_cents;
             result.totals.closing_cents = base.totals.closing_cents;
         }
@@ -841,19 +1038,28 @@ impl Store {
             .map(|v| serde_json::from_str(&v).map_err(err))
             .transpose()
     }
-    pub async fn inspect(path: &Path) -> Result<BackupInfo> {
+    async fn open_backup(path: &Path) -> Result<SqliteConnection> {
         if !path.is_file() {
             return Err("No se encuentra el archivo de copia.".into());
         }
         let options = SqliteConnectOptions::new()
             .filename(path)
             .read_only(true)
+            .busy_timeout(std::time::Duration::from_secs(3))
             .foreign_keys(true);
-        let mut conn = SqliteConnection::connect_with(&options)
-            .await
-            .map_err(|_| {
-                "No se puede abrir la copia. Selecciona una copia SQLite de Nexora.".to_string()
-            })?;
+        SqliteConnection::connect_with(&options).await.map_err(|_| {
+            "No se puede abrir la copia. Selecciona una copia SQLite de Nexora.".to_string()
+        })
+    }
+    fn backup_date(path: &Path) -> Result<String> {
+        std::fs::metadata(path)
+            .and_then(|m| m.modified())
+            .map(|modified| chrono::DateTime::<Utc>::from(modified).to_rfc3339())
+            .map_err(err)
+    }
+    pub async fn inspect(path: &Path) -> Result<BackupInfo> {
+        use sqlx::migrate::Migrate;
+        let mut conn = Self::open_backup(path).await?;
         let integrity: String = sqlx::query_scalar("PRAGMA integrity_check")
             .fetch_one(&mut conn)
             .await
@@ -864,6 +1070,21 @@ impl Store {
             .map_err(err)?;
         if integrity != "ok" || version != 1 {
             return Err("La copia está dañada o pertenece a una versión incompatible.".into());
+        }
+        let applied = conn
+            .list_applied_migrations()
+            .await
+            .map_err(|_| "La copia carece del historial de migraciones de Nexora.")?;
+        let migrator = sqlx::migrate!("./migrations");
+        if conn.dirty_version().await.map_err(err)?.is_some()
+            || applied.len() != migrator.iter().count()
+            || migrator.iter().any(|migration| {
+                !applied.iter().any(|applied| {
+                    applied.version == migration.version && applied.checksum == migration.checksum
+                })
+            })
+        {
+            return Err("La copia tiene un esquema de Nexora incompatible.".into());
         }
         if !sqlx::query("PRAGMA foreign_key_check")
             .fetch_all(&mut conn)
@@ -895,30 +1116,20 @@ impl Store {
         }
         validate_total(&settings, &entries)?;
         let count = entries.len() as i64;
-        let modified = std::fs::metadata(path)
-            .and_then(|m| m.modified())
-            .map(chrono::DateTime::<Utc>::from)
-            .map_err(err)?;
         Ok(BackupInfo {
             path: path.to_string_lossy().into(),
-            created_at: modified.to_rfc3339(),
+            created_at: Self::backup_date(path)?,
             business: settings.business,
             entries: count,
             opening_date: settings.opening_date,
         })
     }
     pub async fn restore(&mut self, path: PathBuf) -> Result<()> {
-        // Freeze a private candidate to avoid restoring a file changed after inspection.
-        let staged = self
-            .data_dir
-            .join(format!("restore-{}.sqlite", Uuid::new_v4()));
-        std::fs::copy(&path, &staged).map_err(err)?;
-        let result = self.restore_staged(&staged).await;
-        let _ = std::fs::remove_file(&staged);
-        result
+        let candidate = PreparedRestore::new(&self.data_dir, &path).await?;
+        self.restore_prepared(&candidate).await
     }
-    async fn restore_staged(&mut self, path: &Path) -> Result<()> {
-        Self::inspect(path).await?;
+    pub async fn restore_prepared(&mut self, candidate: &PreparedRestore) -> Result<()> {
+        let path = candidate.snapshot();
         if self.settings().await?.is_some() {
             self.backup(self.data_dir.join("recovery"), false).await?;
         }
@@ -927,14 +1138,11 @@ impl Store {
             .execute(&mut self.conn)
             .await
             .map_err(err)?;
-        sqlx::query("BEGIN IMMEDIATE")
-            .execute(&mut self.conn)
-            .await
-            .map_err(err)?;
         let result:Result<()>=async {
+            sqlx::query("BEGIN IMMEDIATE").execute(&mut self.conn).await.map_err(err)?;
             for table in ["entry_allocations","entry_box_members","journal_entries","cash_boxes","settings","audit_events","report_profiles"] { sqlx::query(&format!("DELETE FROM main.{table}")).execute(&mut self.conn).await.map_err(err)?; }
             for table in ["settings","cash_boxes","journal_entries","entry_box_members","entry_allocations","audit_events","report_profiles"] { sqlx::query(&format!("INSERT INTO main.{table} SELECT * FROM recovery.{table}")).execute(&mut self.conn).await.map_err(err)?; }
-            self.audit(None,"restauración",None,Some(serde_json::json!({"source":path.file_name().unwrap_or_default().to_string_lossy()}).to_string())).await?;
+            self.audit(None,"restauración",None,Some(serde_json::json!({"source":Path::new(&candidate.info.path).file_name().unwrap_or_default().to_string_lossy()}).to_string())).await?;
             sqlx::query("COMMIT").execute(&mut self.conn).await.map_err(err)?;
             Ok(())
         }.await;
@@ -946,11 +1154,15 @@ impl Store {
             .await
             .map_err(err);
         result?;
-        detach?;
         self.auto_day = None;
-        self.last_backup = None;
-        self.backup_error = None;
-        let _ = std::fs::remove_file(self.data_dir.join("backup-status.json"));
+        self.clear_backup_error();
+        if detach.is_err() {
+            // The restoration is already committed. Release any cached recovery statements and retry cleanup.
+            let _ = self.conn.clear_cached_statements().await;
+            let _ = sqlx::query("DETACH DATABASE recovery")
+                .execute(&mut self.conn)
+                .await;
+        }
         Ok(())
     }
 }

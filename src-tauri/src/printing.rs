@@ -108,8 +108,42 @@ pub fn print_pdf(resources: &Path, bytes: &[u8], owner: usize) -> Result<bool, S
             };
         }
         let dc = dialog.hDC;
+        if dc.is_null() {
+            return Err("La impresora no ha devuelto una configuración válida.".into());
+        }
         let mut document_started = false;
         let result = (|| -> Result<bool, String> {
+            let (from, to) = if dialog.Flags & PD_PAGENUMS != 0 {
+                (dialog.nFromPage, dialog.nToPage)
+            } else {
+                (1, dialog.nMaxPage)
+            };
+            if from == 0 || from > to || to > dialog.nMaxPage {
+                return Err("Selecciona un intervalo de páginas válido.".into());
+            }
+            let first_page = document.pages().get(from - 1).map_err(|e| e.to_string())?;
+            let width_mm = first_page.width().value as f64 * 25.4 / 72.0;
+            let height_mm = first_page.height().value as f64 * 25.4 / 72.0;
+            let dpi_x = GetDeviceCaps(dc, LOGPIXELSX as i32);
+            let dpi_y = GetDeviceCaps(dc, LOGPIXELSY as i32);
+            let physical_width = GetDeviceCaps(dc, PHYSICALWIDTH as i32);
+            let physical_height = GetDeviceCaps(dc, PHYSICALHEIGHT as i32);
+            if dpi_x > 0 && dpi_y > 0 && physical_width > 0 && physical_height > 0 {
+                let printer_width = f64::from(physical_width) * 25.4 / f64::from(dpi_x);
+                let printer_height = f64::from(physical_height) * 25.4 / f64::from(dpi_y);
+                if (width_mm - printer_width).abs() > 5.0
+                    || (height_mm - printer_height).abs() > 5.0
+                {
+                    let orientation = if width_mm > height_mm {
+                        "horizontal"
+                    } else {
+                        "vertical"
+                    };
+                    return Err(format!(
+                        "En las propiedades de la impresora, selecciona el papel del informe ({width_mm:.0} × {height_mm:.0} mm, {orientation}) y vuelve a imprimir."
+                    ));
+                }
+            }
             let mut output_path = None;
             if !dialog.hDevNames.is_null() {
                 let raw = windows_sys::Win32::System::Memory::GlobalLock(dialog.hDevNames);
@@ -168,16 +202,6 @@ pub fn print_pdf(resources: &Path, bytes: &[u8], owner: usize) -> Result<bool, S
             document_started = true;
             let width = GetDeviceCaps(dc, HORZRES as i32);
             let height = GetDeviceCaps(dc, VERTRES as i32);
-            let from = if dialog.Flags & PD_PAGENUMS != 0 {
-                dialog.nFromPage
-            } else {
-                1
-            };
-            let to = if dialog.Flags & PD_PAGENUMS != 0 {
-                dialog.nToPage
-            } else {
-                dialog.nMaxPage
-            };
             for index in from..=to {
                 let page = document.pages().get(index - 1).map_err(|e| e.to_string())?;
                 let target_width = width.clamp(1, 4000);

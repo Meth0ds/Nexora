@@ -19,9 +19,13 @@ import type { EntryView } from "./types";
   styleUrl: "./selection.component.scss",
   template: `<h2 mat-dialog-title>Revisar selección</h2>
     <mat-dialog-content
-      ><p class="muted">
-        {{ store.selected().size }} seleccionados. Puedes quitar movimientos
-        antes de preparar el informe.
+      ><p class="muted" aria-live="polite">
+        {{ store.selected().size }}
+        {{
+          store.selected().size === 1
+            ? "movimiento seleccionado"
+            : "movimientos seleccionados"
+        }}. Puedes quitar movimientos antes de preparar el informe.
       </p>
       <nx-error [message]="error()" />
       @if (error()) {
@@ -34,17 +38,17 @@ import type { EntryView } from "./types";
         <section class="selection-group">
           <h3>{{ dateLabel(group.date) }}</h3>
           @for (e of group.entries; track e.id) {
-            <div class="selection-row">
+            <div class="selection-row" [attr.data-selection-id]="e.id">
               <mat-checkbox
                 [checked]="true"
                 [aria-label]="'Quitar de la selección ' + e.concept"
-                (change)="store.toggle(e.id)"
+                (change)="remove(e.id)"
               /><span
                 >{{ e.concept
                 }}<small class="selection-kind">{{
                   labels[e.kind]
                 }}</small></span
-              ><strong>{{
+              ><strong [class.negative]="sign(e.kind) < 0">{{
                 money(BigInt(e.cents) * BigInt(sign(e.kind)))
               }}</strong>
             </div>
@@ -60,7 +64,8 @@ import type { EntryView } from "./types";
         </button>
       }</mat-dialog-content
     ><mat-dialog-actions align="end"
-      ><button mat-button (click)="ref.close()">Volver al libro</button
+      ><button mat-button data-selection-return (click)="ref.close()">
+        Volver al libro</button
       ><button
         mat-flat-button
         [disabled]="
@@ -92,7 +97,7 @@ export class SelectionComponent {
       map.set(e.date, list);
     }
     return [...map]
-      .sort(([a], [b]) => b.localeCompare(a))
+      .sort(([a], [b]) => a.localeCompare(b))
       .map(([date, entries]) => ({ date, entries }));
   });
   unavailable = computed(
@@ -103,6 +108,22 @@ export class SelectionComponent {
   );
   constructor() {
     void this.load();
+  }
+  remove(id: string) {
+    const entries = this.groups().flatMap((group) => group.entries);
+    const index = entries.findIndex((entry) => entry.id === id);
+    const next = entries[index + 1] ?? entries[index - 1];
+    this.store.toggle(id);
+    requestAnimationFrame(() => {
+      const target = next
+        ? document.querySelector<HTMLElement>(
+            `[data-selection-id="${CSS.escape(next.id)}"] input`,
+          )
+        : null;
+      (
+        target ?? document.querySelector<HTMLElement>("[data-selection-return]")
+      )?.focus();
+    });
   }
   async load() {
     this.loading.set(true);

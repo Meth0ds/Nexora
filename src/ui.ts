@@ -56,11 +56,11 @@ export class Icon {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [MatButtonModule],
   styles: [
-    ":host{display:block}.error-message{border:1px solid #e5bab5;border-left:3px solid #af3232;background:#fff7f6;border-radius:8px;padding:14px 16px;gap:6px}.error-message strong{font-size:14px}.error-description{font-size:13px;margin:0;line-height:1.5}.technical-error{margin-top:6px;font-size:12px}.technical-error summary{cursor:pointer;color:#70352f;padding:4px 0}.technical-error pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:160px;overflow:auto;font:12px/1.6 Inter, sans-serif;background:white;border:1px solid #ead4d1;padding:12px;border-radius:6px}",
+    ":host{display:block}.error-description{font-size:13px;margin:0;line-height:1.5}.technical-error{margin-top:6px;font-size:12px}.technical-error summary{cursor:pointer;color:#70352f;padding:4px 0}.technical-error pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:160px;overflow:auto;font:12px/1.6 Inter, sans-serif;background:white;border:1px solid #ead4d1;padding:12px;border-radius:6px}",
   ],
   template: `@if (message()) {
     <div class="error-message" role="alert">
-      <strong>No se ha completado la operación</strong>
+      <strong>{{ heading() }}</strong>
       @if (technical()) {
         <p class="error-description">
           Se ha producido un problema. Puedes volver a intentarlo. Si continúa,
@@ -80,6 +80,7 @@ export class Icon {
   }`,
 })
 export class ErrorMessage {
+  heading = input("No se ha completado la operación");
   message = input("");
   copied = signal(false);
   technical = () =>

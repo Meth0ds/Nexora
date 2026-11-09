@@ -1,6 +1,6 @@
 const MAX = 9_000_000_000_000n;
 export function parseMoney(value: string, allowZero = false): string {
-  const clean = value.trim().replace(/\s|€/g, "");
+  const clean = value.trim().replace(/\s*€$/, "");
   if (!/^(?:\d+|\d{1,3}(?:\.\d{3})+)(?:,\d{1,2})?$/.test(clean))
     throw new Error(
       "Introduce un importe como 125,50, con un máximo de dos decimales.",

@@ -16,11 +16,6 @@ export interface FilterDraft {
   min: string;
   max: string;
 }
-export interface EditingContext {
-  entryId?: string;
-  date: string;
-  scrollTop: number;
-}
 export function shiftMonth(month: string, delta: number): string {
   const [year, value] = month.slice(0, 7).split("-").map(Number);
   const d = new Date(year, value - 1 + delta, 1, 12);

@@ -1,5 +1,7 @@
 import { test, expect } from "@playwright/test";
-import { today } from "../../src/money";
+import { monthRange, today } from "../../src/money";
+import { preview } from "../../src/preview";
+import type { EntryView, Query } from "../../src/types";
 test("configuración, recaudación agrupada, gasto, informe y recuperación", async ({
   page,
 }, testInfo) => {
@@ -67,6 +69,14 @@ test("configuración, recaudación agrupada, gasto, informe y recuperación", as
   await page
     .getByRole("button", { name: "Preparar informe", exact: true })
     .click();
+  await expect(page.getByRole("combobox", { name: "Contenido" })).toHaveText(
+    "Consulta completa",
+  );
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page
+    .getByRole("button", { name: "Informe de selección", exact: true })
+    .click();
   await expect(page.getByTitle("Vista previa del informe PDF")).toBeVisible({
     timeout: 60000,
   });
@@ -96,7 +106,9 @@ test("configuración, recaudación agrupada, gasto, informe y recuperación", as
   await workbook.xlsx.readFile(excelPath);
   expect(workbook.getWorksheet("Informe")?.getCell("E6").value).toBe(300);
   expect(workbook.getWorksheet("Informe")?.getCell("D7").value).toBe(-24);
-  expect(workbook.getWorksheet("Informe")?.getCell("F5").value).toBe("Saldo real (referencia)");
+  expect(workbook.getWorksheet("Informe")?.getCell("F5").value).toBe(
+    "Saldo real (referencia)",
+  );
   expect(workbook.getWorksheet("Informe")?.getCell("F6").value).toBe(750);
   expect(workbook.getWorksheet("Informe")?.getCell("F7").value).toBe(726);
   expect(workbook.getWorksheet("Movimientos")?.getCell("O3").value).toBe(726);
@@ -153,6 +165,158 @@ test("configuración, recaudación agrupada, gasto, informe y recuperación", as
   await expect(page.locator(".movement-row").first()).toContainText(
     "Material de limpieza",
   );
+  await page.route(
+    "**/bridge/mutate_and_get_book",
+    (route) =>
+      route.fulfill({
+        status: 400,
+        json: { error: "Fallo de escritura de prueba" },
+      }),
+    { times: 1 },
+  );
+  const reorderHandle = second.locator(".drag-handle");
+  await reorderHandle.press("ArrowDown");
+  await expect(page.locator(".persistent-error")).toContainText(
+    "Fallo de escritura de prueba",
+  );
+  await expect(page.locator(".movement-row").first()).toContainText(
+    "Material de limpieza",
+  );
+  await expect(reorderHandle).toBeFocused();
+  await page
+    .getByRole("button", { name: "Reintentar orden", exact: true })
+    .press("Enter");
+  await expect(page.locator(".movement-row").last()).toContainText(
+    "Material de limpieza",
+  );
+  await expect(second.locator(".concept-button")).toBeFocused();
+  await expect(page.getByTestId("closing-balance")).toHaveText("726,00 €");
+});
+
+test("Ver movimiento enfoca la inserción exacta y Ajustes recupera una lectura fallida", async ({
+  page,
+}) => {
+  const date = today();
+  const fixture = preview({
+    ...monthRange(),
+    text: "",
+    boxes: [],
+    kind: "",
+    category: "",
+    min_cents: "",
+    max_cents: "",
+    include_voided: false,
+    show_empty: false,
+  });
+  const last: EntryView = {
+    id: "last",
+    date,
+    position: 2,
+    kind: "expense",
+    concept: "Último del día",
+    cents: "200",
+    category: "",
+    notes: "",
+    boxes: [],
+    allocations: [],
+    allocated: false,
+    voided: false,
+    version: 1,
+    created_at: "",
+    updated_at: "",
+    balance_cents: "800",
+    query_cents: "200",
+    pending: false,
+  };
+  const anchor: EntryView = {
+    ...last,
+    id: "anchor",
+    position: 1,
+    concept: "Fila de referencia",
+  };
+  fixture.entries = [anchor, last];
+  fixture.days = [
+    {
+      date,
+      opening_cents: "1000",
+      closing_cents: "800",
+      income_cents: "0",
+      outgoing_cents: "200",
+      adjustment_cents: "0",
+      count: 2,
+    },
+  ];
+  let failedRefresh = false;
+  const view = (query: Query) => {
+    const entries = fixture.entries.filter(
+      (row) => !query.text || row.concept.includes(query.text),
+    );
+    return {
+      ...fixture,
+      query,
+      entries,
+      days: fixture.days.map((day) => ({ ...day, count: entries.length })),
+    };
+  };
+  await page.route("**/bridge/get_book", async (route) => {
+    if (failedRefresh) {
+      failedRefresh = false;
+      return route.fulfill({
+        status: 500,
+        json: { error: "Lectura simulada fallida" },
+      });
+    }
+    return route.fulfill({ json: view(route.request().postDataJSON().query) });
+  });
+  await page.route("**/bridge/mutate_and_get_book", async (route) => {
+    const { action, query } = route.request().postDataJSON();
+    expect(action.before_id).toBe(anchor.id);
+    fixture.entries.unshift({
+      ...last,
+      ...action.entry,
+      id: "inserted",
+      position: 1,
+      balance_cents: "1500",
+    });
+    anchor.position = 2;
+    last.position = 3;
+    return route.fulfill({ json: { ...view(query), saved_id: "inserted" } });
+  });
+  await page.route("**/bridge/mutate", async (route) => {
+    fixture.settings = route.request().postDataJSON().action.settings;
+    failedRefresh = true;
+    return route.fulfill({ json: "settings" });
+  });
+  await page.goto("/");
+  await page
+    .getByRole("textbox", { name: "Buscar movimientos" })
+    .fill("Fila de referencia");
+  await expect(page.locator(".movement-row")).toHaveCount(1);
+  await page
+    .getByRole("button", { name: "Acciones Fila de referencia", exact: true })
+    .click();
+  await page.getByRole("menuitem", { name: "Insertar antes" }).click();
+  const entry = page.getByRole("dialog", { name: "Nueva entrada" });
+  await entry.getByRole("checkbox", { name: "Caja 1", exact: true }).check();
+  await entry.getByLabel("Importe", { exact: true }).fill("5,00");
+  await entry.getByRole("combobox", { name: "Concepto" }).fill("Fila nueva");
+  await entry.getByRole("button", { name: "Guardar", exact: true }).click();
+  await expect(entry).toHaveCount(0);
+  await page.getByRole("button", { name: "Ver movimiento" }).click();
+  await expect(
+    page.getByRole("button", { name: "Fila nueva", exact: true }),
+  ).toBeFocused();
+
+  await page.getByRole("button", { name: "Ajustes", exact: true }).click();
+  const settings = page.getByRole("dialog");
+  await settings.getByLabel("Nombre del negocio").fill("Nombre actualizado");
+  await settings.getByRole("button", { name: /Guardar ajustes/ }).click();
+  await expect(settings.getByRole("alert")).toContainText(
+    "El cambio se ha guardado",
+  );
+  await expect(page.locator(".business")).toHaveText("Mi negocio");
+  await settings.getByRole("button", { name: "Actualizar libro" }).click();
+  await expect(page.locator(".business")).toHaveText("Nombre actualizado");
 });
 
 test("edición, desglose pendiente, errores, teclado y selección entre periodos", async ({
@@ -164,7 +328,7 @@ test("edición, desglose pendiente, errores, teclado y selección entre periodos
     page.getByRole("heading", { name: "Libro de caja", exact: true }),
   ).toBeVisible();
   const originalBalance = await page.getByTestId("closing-balance").innerText();
-  await page.getByRole("button", { name: "Entrada", exact: true }).click();
+  await page.keyboard.press("Alt+e");
   let editor = page.getByRole("dialog", { name: "Nueva entrada" });
   await editor.getByRole("checkbox", { name: "Caja 1", exact: true }).check();
   await editor.getByRole("checkbox", { name: "Caja 2", exact: true }).check();
@@ -198,8 +362,25 @@ test("edición, desglose pendiente, errores, teclado y selección entre periodos
   await expect(pending).not.toContainText("Sin desglose");
   await expect(page.getByTestId("closing-balance")).toHaveText(groupedBalance);
   // A rejected write must leave the form and all input intact.
-  await page.getByRole("button", { name: "Salida", exact: true }).click();
+  await page.keyboard.press("Alt+s");
   editor = page.getByRole("dialog", { name: "Nueva salida" });
+  const conceptInput = editor.getByRole("combobox", { name: "Concepto" });
+  await expect(conceptInput).toBeFocused();
+  await conceptInput.fill("Recaudación pendiente");
+  await expect(
+    page.getByRole("option", { name: "Recaudación pendiente de prueba" }),
+  ).toBeVisible();
+  await conceptInput.press("Escape");
+  await expect(page.getByRole("listbox")).toHaveCount(0);
+  await expect(editor).toBeVisible();
+  await conceptInput.press("ArrowDown");
+  await expect(
+    page.getByRole("option", { name: "Recaudación pendiente de prueba" }),
+  ).toBeVisible();
+  await conceptInput.press("ArrowDown");
+  await conceptInput.press("Enter");
+  await expect(conceptInput).toHaveValue("Recaudación pendiente de prueba");
+  await expect(editor).toBeVisible();
   await editor
     .getByLabel("Concepto", { exact: true })
     .fill("Salida conservada tras fallo");
@@ -239,13 +420,14 @@ test("edición, desglose pendiente, errores, teclado y selección entre periodos
     .getByLabel("Fecha", { exact: true })
     .fill(today().slice(0, 7) + "-01");
   await editor.getByRole("button", { name: "Guardar", exact: true }).click();
+  await expect(editor).not.toBeVisible();
   await expect(pending).toHaveCount(1);
   await pending.getByRole("checkbox").check();
+  await expect(pending.getByRole("checkbox")).toBeChecked();
   await page.getByRole("combobox", { name: "Periodo", exact: true }).click();
   await page.getByRole("option", { name: "Mes anterior", exact: true }).click();
-  await expect(page.locator(".selection-info")).toContainText(
-    "1 seleccionados",
-  );
+  await expect(page.locator(".selection-info")).toContainText("1 seleccionado");
+  await expect(pending).toHaveCount(0);
   await expect(page.locator(".mat-mdc-select-panel")).toHaveCount(0);
   await page.getByRole("combobox", { name: "Periodo", exact: true }).click();
   await page.getByRole("option", { name: "Este mes", exact: true }).click();
@@ -255,11 +437,13 @@ test("edición, desglose pendiente, errores, teclado y selección entre periodos
   await expect(page.locator(".selection-info")).toHaveCount(0);
   // Whole-day selection must include exactly the two non-consecutive dates.
   const groups = page.locator(".day-group");
-  await groups.nth(1).getByRole("checkbox").first().click();
-  await expect(page.locator(".selection-info")).toContainText(
-    "1 seleccionados",
-  );
-  await groups.nth(0).getByRole("checkbox").first().click();
+  await groups.filter({ has: pending }).getByRole("checkbox").first().click();
+  await expect(page.locator(".selection-info")).toContainText("1 seleccionado");
+  await groups
+    .filter({ hasNot: pending })
+    .getByRole("checkbox")
+    .first()
+    .click();
   await expect(page.locator(".selection-info")).toContainText(
     "4 seleccionados",
   );
@@ -311,9 +495,13 @@ test("edición, desglose pendiente, errores, teclado y selección entre periodos
   const inspectedPath = settings.getByLabel("Ruta de copia", { exact: true });
   const originalPath = await inspectedPath.inputValue();
   await inspectedPath.fill(originalPath + ".otra");
-  await expect(settings.getByRole("button", { name: "Restaurar copia", exact: true })).toBeDisabled();
+  await expect(
+    settings.getByRole("button", { name: "Restaurar copia", exact: true }),
+  ).toBeDisabled();
   await inspectedPath.fill(originalPath);
-  await expect(settings.getByRole("button", { name: "Restaurar copia", exact: true })).toBeEnabled();
+  await expect(
+    settings.getByRole("button", { name: "Restaurar copia", exact: true }),
+  ).toBeEnabled();
   await settings
     .getByRole("button", { name: "Restaurar copia", exact: true })
     .click();
@@ -432,6 +620,29 @@ test("consulta automática, errores recuperables y cinco movimientos visibles", 
   }
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.goto("/");
+  await expect(page.locator(".movement-row")).toHaveCount(14);
+  const period = page.getByRole("combobox", { name: "Periodo", exact: true });
+  const appliedPeriod = await period.innerText();
+  await page.route(
+    "**/bridge/get_book",
+    (route) =>
+      route.fulfill({
+        status: 400,
+        json: { error: "No se pudo cambiar el periodo" },
+      }),
+    { times: 1 },
+  );
+  await period.click();
+  await page.getByRole("option", { name: "Hoy", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText(
+    "No se pudo cambiar el periodo",
+  );
+  await expect(period).toHaveText(appliedPeriod);
+  await expect(page.locator(".movement-row")).toHaveCount(14);
+  await page.getByRole("button", { name: "Reintentar consulta" }).click();
+  await expect(period).toHaveText("Hoy");
+  await period.click();
+  await page.getByRole("option", { name: "Este mes", exact: true }).click();
   await expect(page.locator(".movement-row")).toHaveCount(14);
   const fixtureResponse = await request.post("http://127.0.0.1:1431/get_book", {
     data: { query },
@@ -563,9 +774,7 @@ test("formulario adaptable, selección revisable y ajustes sin cambios reales", 
   await review.getByRole("checkbox").first().uncheck();
   await expect(review.locator(".selection-row")).toHaveCount(1);
   await review.getByRole("button", { name: "Volver al libro" }).click();
-  await expect(page.locator(".selection-info")).toContainText(
-    "1 seleccionados",
-  );
+  await expect(page.locator(".selection-info")).toContainText("1 seleccionado");
   await page.getByLabel("Quitar selección").click();
   await page.getByRole("button", { name: "Ajustes", exact: true }).click();
   const settings = page.getByRole("dialog").filter({
@@ -589,7 +798,9 @@ test("formulario adaptable, selección revisable y ajustes sin cambios reales", 
   await newBox.fill("Caja pendiente de crear");
   const existingBox = settings.locator(".box-edit").first();
   await existingBox.getByRole("textbox").fill("  Caja 1  ");
-  await existingBox.getByRole("button", { name: "Guardar", exact: true }).click();
+  await existingBox
+    .getByRole("button", { name: "Guardar", exact: true })
+    .click();
   await expect(settings.locator(".success")).toContainText("Caja guardada");
   await expect(existingBox.getByRole("textbox")).toHaveValue("Caja 1");
   await expect(newBox).toHaveValue("Caja pendiente de crear");
@@ -627,12 +838,23 @@ test("la vista previa se actualiza automáticamente y bloquea documentos obsolet
   await expect(
     page.getByRole("button", { name: "Imprimir", exact: true }),
   ).toBeEnabled();
-  await page.evaluate(() => { window.open = () => null; });
+  await page.evaluate(() => {
+    window.open = () => null;
+  });
   await page.getByRole("button", { name: "Imprimir", exact: true }).click();
-  await expect(page.locator(".report-preview nx-error [role=alert]")).toContainText("Permite abrir la vista PDF");
-  await page.evaluate(() => { window.open = () => window; });
+  await expect(page.locator(".report-error [role=alert]")).toContainText(
+    "Permite abrir la vista PDF",
+  );
+  await page.evaluate(() => {
+    window.open = () => window;
+  });
   await page.getByRole("button", { name: "Imprimir", exact: true }).click();
-  await expect(page.locator(".report-preview nx-error [role=alert]")).toHaveCount(0);
+  await expect(page.locator(".report-error [role=alert]")).toHaveCount(0);
+  await page.setViewportSize({ width: 800, height: 600 });
+  await expect(page.locator(".report-context")).toContainText("Resumen diario");
+  await page.getByRole("button", { name: "Vista previa", exact: true }).click();
+  await expect(page.locator(".report-context")).toBeInViewport();
+  await expect(page.getByTitle("Vista previa del informe PDF")).toBeVisible();
   await page.getByRole("button", { name: "Cerrar ventana" }).click();
 });
 
@@ -706,11 +928,9 @@ test("las preferencias tardías no pisan opciones de informe ya elegidas", async
   await page
     .getByRole("button", { name: "Preparar informe", exact: true })
     .click();
-  const report = page
-    .getByRole("dialog")
-    .filter({
-      has: page.getByRole("heading", { name: "Preparar informe", exact: true }),
-    });
+  const report = page.getByRole("dialog").filter({
+    has: page.getByRole("heading", { name: "Preparar informe", exact: true }),
+  });
   await report
     .getByRole("combobox", { name: "Tipo de informe", exact: true })
     .click();

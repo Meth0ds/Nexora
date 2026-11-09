@@ -83,6 +83,8 @@ export interface Book {
   concepts: string[];
   query: Query;
   generated_at: string;
+  saved_id?: string;
+  saved_balance_cents?: string;
   box_totals: {
     id: string;
     name: string;
@@ -110,6 +112,9 @@ export interface BackupInfo {
   business: string;
   entries: number;
   opening_date: string;
+}
+export interface RestorePreview extends BackupInfo {
+  token: string;
 }
 export type Action =
   | {

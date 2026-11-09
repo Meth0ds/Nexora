@@ -5,6 +5,19 @@ use std::{future::Future, path::PathBuf};
 pub async fn write_export_file(target: PathBuf, bytes: Vec<u8>) -> Result<()> {
     write_with(target, bytes, tokio::fs::write).await
 }
+pub async fn write_export_as(target: PathBuf, format: &str, bytes: Vec<u8>) -> Result<()> {
+    if !matches!(format, "pdf" | "xlsx" | "csv")
+        || !target
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| extension.eq_ignore_ascii_case(format))
+    {
+        return Err(
+            "La extensión del archivo debe coincidir con el formato de exportación elegido.".into(),
+        );
+    }
+    write_export_file(target, bytes).await
+}
 
 async fn write_with<W, F>(target: PathBuf, bytes: Vec<u8>, writer: W) -> Result<()>
 where
@@ -34,6 +47,16 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn format_mismatch_leaves_the_existing_document_intact() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("informe.pdf");
+        std::fs::write(&path, b"PDF original").unwrap();
+        assert!(write_export_as(path.clone(), "xlsx", b"Excel".to_vec())
+            .await
+            .is_err());
+        assert_eq!(std::fs::read(path).unwrap(), b"PDF original");
+    }
     #[tokio::test]
     async fn extensions_and_replacement_preserve_exact_bytes() {
         let dir = tempfile::tempdir().unwrap();

@@ -7,6 +7,7 @@ import {
   untracked,
 } from "@angular/core";
 import { FormControl, FormGroup } from "@angular/forms";
+import { MatSelect } from "@angular/material/select";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { debounceTime } from "rxjs";
 import { BookService, errorText } from "./book.service";
@@ -25,12 +26,15 @@ import type { Kind } from "./types";
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [...UI, Icon],
-  styles: [
-    ".month-navigation .period-field{width:220px;flex:0 0 220px}.filter-count{display:inline-grid;place-items:center;min-width:24px;height:24px;margin-left:6px;border-radius:12px;background:#d8f3ef;color:#143e3b;font-variant-numeric:tabular-nums}@media(max-width:800px){.month-navigation .period-field{width:190px;flex-basis:190px}}",
-  ],
+  styleUrl: "./query-controls.component.scss",
   template: ` <div class="query-toolbar">
       <div class="month-navigation">
-        <button mat-icon-button aria-label="Mes anterior" (click)="step(-1)">
+        <button
+          mat-icon-button
+          aria-label="Mes anterior"
+          matTooltip="Mes anterior"
+          (click)="step(-1)"
+        >
           <nx-icon name="chevron" class="back-chevron" /></button
         ><mat-form-field
           subscriptSizing="dynamic"
@@ -39,14 +43,19 @@ import type { Kind } from "./types";
           ><mat-label>Periodo</mat-label
           ><mat-select
             [value]="period()"
-            (selectionChange)="choosePeriod($event.value)"
+            (selectionChange)="choosePeriod($event.value, $event.source)"
           >
             <mat-select-trigger>{{ periodLabel() }}</mat-select-trigger>
             @for (p of presets; track p[0]) {
               <mat-option [value]="p[0]">{{ p[1] }}</mat-option>
             }
           </mat-select></mat-form-field
-        ><button mat-icon-button aria-label="Mes siguiente" (click)="step(1)">
+        ><button
+          mat-icon-button
+          aria-label="Mes siguiente"
+          matTooltip="Mes siguiente"
+          (click)="step(1)"
+        >
           <nx-icon name="chevron" />
         </button>
       </div>
@@ -68,6 +77,7 @@ import type { Kind } from "./types";
               type="button"
               (click)="form.controls.text.setValue('')"
               aria-label="Borrar búsqueda"
+              matTooltip="Borrar búsqueda"
             >
               <nx-icon name="close" />
             </button>
@@ -88,6 +98,9 @@ import type { Kind } from "./types";
     </div>
     @if (period() === "specific" || period() === "range") {
       <div class="period-details">
+        <span class="sr-only"
+          >Editando un periodo. Las fechas aplicadas figuran debajo.</span
+        >
         @if (period() === "specific") {
           <mat-form-field subscriptSizing="dynamic" appearance="outline"
             ><mat-label>Mes</mat-label
@@ -183,10 +196,6 @@ import type { Kind } from "./types";
       >
       @if (store.loading()) {
         <span role="status">Actualizando consulta…</span>
-      } @else if (store.error()) {
-        <span class="field-error"
-          >Se mantiene la última consulta disponible.</span
-        >
       }
     </div>`,
 })
@@ -220,12 +229,13 @@ export class QueryControlsComponent {
   });
   periodLabel() {
     const q = this.store.query();
-    if (["month", "previous", "specific"].includes(this.period()) && q.from)
+    const applied = inferPeriod(q);
+    if (["month", "previous", "specific"].includes(applied) && q.from)
       return new Intl.DateTimeFormat("es-ES", {
         month: "long",
         year: "numeric",
       }).format(new Date(q.from + "T12:00:00"));
-    return this.presets.find((p) => p[0] === this.period())?.[1] ?? "Periodo";
+    return this.presets.find((p) => p[0] === applied)?.[1] ?? "Periodo";
   }
   filterCount() {
     const q = this.store.query();
@@ -282,10 +292,15 @@ export class QueryControlsComponent {
       .pipe(debounceTime(300), takeUntilDestroyed())
       .subscribe(() => this.range());
   }
-  async choosePeriod(p: PeriodPreset) {
-    this.period.set(p);
+  async choosePeriod(p: PeriodPreset, select: MatSelect) {
     this.rangeError.set("");
-    if (p === "specific" || p === "range") return;
+    if (p === "specific" || p === "range") {
+      this.period.set(p);
+      return;
+    }
+    const applied = inferPeriod(this.store.query());
+    this.period.set(applied);
+    select.writeValue(applied);
     this.from.markAsPristine();
     this.to.markAsPristine();
     await this.store.load(presetRange(p));
@@ -295,7 +310,8 @@ export class QueryControlsComponent {
     this.to.markAsPristine();
     this.rangeError.set("");
     const month = shiftMonth(
-      this.store.requestedQuery().from || today(),
+      (this.store.error() ? this.store.query() : this.store.requestedQuery())
+        .from || today(),
       delta,
     );
     this.month.set(month);
@@ -320,6 +336,7 @@ export class QueryControlsComponent {
     );
   }
   range() {
+    if (this.period() !== "range") return;
     const from = this.from.value,
       to = this.to.value;
     if (!from || !to) {

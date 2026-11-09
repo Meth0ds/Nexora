@@ -86,7 +86,23 @@ describe("proceso de actualización", () => {
     expect(service.status().phase).toBe("error");
     expect(service.locked()).toBe(false);
     expect(mocks.install).not.toHaveBeenCalled();
+    expect(service.retryInstall()).toBe(true);
+    mocks.call.mockResolvedValue("C:/recovery/copy.sqlite");
+    await service.install();
+    expect(mocks.download).toHaveBeenCalledOnce();
+    expect(mocks.install).toHaveBeenCalledOnce();
+  });
+  it("reintenta una instalación rechazada con la descarga ya verificada", async () => {
+    mocks.install.mockRejectedValueOnce(new Error("Instalador ocupado"));
+    const service = new UpdaterService();
+    await service.check();
+    await service.download();
+    await service.install();
     expect(mocks.call).toHaveBeenCalledWith("finish_update");
+    expect(service.retryInstall()).toBe(true);
+    await service.install();
+    expect(mocks.download).toHaveBeenCalledOnce();
+    expect(mocks.install).toHaveBeenCalledTimes(2);
   });
   it("permite reintentar después de perder la conexión", async () => {
     mocks.check

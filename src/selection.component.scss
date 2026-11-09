@@ -1,3 +1,27 @@
+.selection-group {
+  margin: 20px 0;
+}
+.selection-group h3 {
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface-subtle);
+  font-size: 14px;
+  margin: 0;
+}
+.selection-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 56px;
+  padding-block: var(--space-2);
+  border-bottom: 1px solid var(--line);
+}
+.selection-row > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .selection-kind {
   display: block;
   font-size: 12px;
@@ -5,6 +29,18 @@
   margin-top: 2px;
 }
 .selection-row strong {
+  font-size: 14px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+.selection-row strong.negative {
+  color: var(--negative);
+}
+@media (max-width: 460px) {
+  .selection-row {
+    flex-wrap: wrap;
+  }
+  .selection-row > strong {
+    margin-left: 48px;
+  }
 }

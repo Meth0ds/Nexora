@@ -1,5 +1,5 @@
-pub mod exports;
 pub mod domain;
+pub mod exports;
 #[cfg(feature = "desktop")]
 mod printing;
 pub mod store;
@@ -14,6 +14,8 @@ mod desktop {
         store: OnceCell<std::sync::Arc<Mutex<Store>>>,
         data_dir: PathBuf,
         updating: std::sync::atomic::AtomicBool,
+        startup: Mutex<()>,
+        restore_candidate: Mutex<Option<PreparedRestore>>,
     }
     impl AppState {
         fn writable(&self) -> Result<()> {
@@ -24,6 +26,10 @@ mod desktop {
             }
         }
         async fn store(&self) -> Result<std::sync::Arc<Mutex<Store>>> {
+            if let Some(store) = self.store.get() {
+                return Ok(store.clone());
+            }
+            let _startup = self.startup.lock().await;
             let path = self.data_dir.clone();
             self.store
                 .get_or_try_init(|| async move {
@@ -175,11 +181,16 @@ mod desktop {
         .map_err(|e| e.to_string())
     }
     #[tauri::command]
-    pub async fn recover_book(state: State<'_, AppState>, path: String) -> Result<()> {
+    pub async fn recover_book(state: State<'_, AppState>, token: String) -> Result<()> {
+        let startup = state.startup.lock().await;
         if state.store.get().is_some() {
             return Err("El libro ya está abierto. Utiliza Restaurar copia desde Ajustes.".into());
         }
-        Store::recover_unopened(&state.data_dir, &PathBuf::from(path)).await?;
+        let mut prepared = state.restore_candidate.lock().await;
+        let candidate = PreparedRestore::take(&mut prepared, &token)?;
+        drop(prepared);
+        Store::recover_prepared(&state.data_dir, &candidate)?;
+        drop(startup);
         state
             .store()
             .await?
@@ -189,8 +200,18 @@ mod desktop {
             .await
     }
     #[tauri::command]
-    pub async fn history(state: State<'_, AppState>, id: Option<String>) -> Result<Vec<Audit>> {
-        state.store().await?.lock().await.history(id).await
+    pub async fn history(
+        state: State<'_, AppState>,
+        id: Option<String>,
+        before: Option<i64>,
+    ) -> Result<Vec<Audit>> {
+        state
+            .store()
+            .await?
+            .lock()
+            .await
+            .history_page(id, before)
+            .await
     }
     #[tauri::command]
     pub async fn report_preferences(
@@ -212,15 +233,26 @@ mod desktop {
             .await
     }
     #[tauri::command]
-    pub async fn inspect_backup(path: String) -> Result<BackupInfo> {
-        Store::inspect(&PathBuf::from(path)).await
+    pub async fn inspect_backup(
+        state: State<'_, AppState>,
+        path: String,
+    ) -> Result<RestorePreview> {
+        let mut prepared = state.restore_candidate.lock().await;
+        *prepared = None;
+        let candidate = PreparedRestore::new(&state.data_dir, &PathBuf::from(path)).await?;
+        let preview = candidate.preview();
+        *prepared = Some(candidate);
+        Ok(preview)
     }
     #[tauri::command]
-    pub async fn restore_backup(state: State<'_, AppState>, path: String) -> Result<()> {
+    pub async fn restore_backup(state: State<'_, AppState>, token: String) -> Result<()> {
         let shared = state.store().await?;
         let mut store = shared.lock().await;
         state.writable()?;
-        store.restore(PathBuf::from(path)).await
+        let mut prepared = state.restore_candidate.lock().await;
+        let candidate = PreparedRestore::take(&mut prepared, &token)?;
+        drop(prepared);
+        store.restore_prepared(&candidate).await
     }
     #[tauri::command]
     pub async fn default_backup_dir(state: State<'_, AppState>) -> Result<String> {
@@ -242,8 +274,8 @@ mod desktop {
             .await
     }
     #[tauri::command]
-    pub async fn write_export(path: String, bytes: Vec<u8>) -> Result<()> {
-        super::exports::write_export_file(PathBuf::from(path), bytes).await
+    pub async fn write_export(path: String, format: String, bytes: Vec<u8>) -> Result<()> {
+        super::exports::write_export_as(PathBuf::from(path), &format, bytes).await
     }
     #[tauri::command]
     pub async fn print_pdf(app: tauri::AppHandle, bytes: Vec<u8>) -> Result<bool> {
@@ -349,6 +381,8 @@ mod desktop {
                     store: OnceCell::new(),
                     data_dir,
                     updating: std::sync::atomic::AtomicBool::new(false),
+                    startup: Mutex::new(()),
+                    restore_candidate: Mutex::new(None),
                 });
                 #[cfg(target_os = "macos")]
                 {

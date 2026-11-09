@@ -6,7 +6,7 @@ import {
   OnDestroy,
 } from "@angular/core";
 import { FormControl, FormGroup } from "@angular/forms";
-import { MatDialogRef } from "@angular/material/dialog";
+import { MAT_DIALOG_DATA, MatDialogRef } from "@angular/material/dialog";
 import { MatSnackBar } from "@angular/material/snack-bar";
 import { DomSanitizer, SafeResourceUrl } from "@angular/platform-browser";
 import { UI, Icon, ErrorMessage } from "./ui";
@@ -33,12 +33,48 @@ import type { ReportKind, ReportOptions } from "./reportDocument";
       <button
         mat-icon-button
         aria-label="Cerrar ventana"
+        matTooltip="Cerrar ventana"
         [disabled]="exporting()"
         (click)="close()"
       >
         <nx-icon name="close" />
       </button>
     </header>
+    <div class="report-context" aria-live="polite">
+      @if (report(); as r) {
+        <strong>{{ labels[r.options.kind] }}</strong>
+        <p class="report-summary">
+          {{ r.options.scope }} · {{ r.snapshot.entries.length }}
+          {{ r.snapshot.entries.length === 1 ? "movimiento" : "movimientos" }}
+          @if (
+            r.options.scope.startsWith("Movimientos seleccionados") &&
+            r.snapshot.entries.length !== selected.length
+          ) {
+            · {{ r.snapshot.entries.length }} de {{ selected.length }} registros
+            incluidos según el tipo de informe
+          }
+        </p>
+        <span class="report-dates">{{ reportDates() }}</span>
+        @if (changed()) {
+          <span class="preview-state"
+            >Vista previa anterior ·
+            {{
+              error() ? "Vuelve a generar el informe" : "Actualizando…"
+            }}</span
+          >
+        }
+      } @else {
+        <strong>{{ labels[form.controls.kind.value] }}</strong>
+        <p class="report-summary">{{ scopeText() }}</p>
+      }
+    </div>
+    @if (error()) {
+      <nx-error
+        class="report-error"
+        [message]="error()"
+        [heading]="errorTitle()"
+      />
+    }
     <div
       class="report-mobile-tabs"
       role="group"
@@ -83,7 +119,6 @@ import type { ReportKind, ReportOptions } from "./reportDocument";
               }
             </mat-select></mat-form-field
           >
-          <p class="scope-description">{{ scopeText() }}</p>
           <mat-expansion-panel
             ><mat-expansion-panel-header
               ><mat-panel-title
@@ -103,7 +138,7 @@ import type { ReportKind, ReportOptions } from "./reportDocument";
               >Mostrar desglose por caja</mat-checkbox
             ></mat-expansion-panel
           ><button
-            mat-flat-button
+            mat-stroked-button
             class="generate-report"
             [disabled]="busy() || exporting()"
           >
@@ -145,20 +180,10 @@ import type { ReportKind, ReportOptions } from "./reportDocument";
         </div>
       </aside>
       <section class="report-preview">
-        <nx-error [message]="error()" />
-        @if (changed()) {
-          <p class="notice">
-            Actualizando la vista previa con las opciones elegidas.
-          </p>
-        }
         @if (busy() || exporting()) {
           <mat-progress-bar mode="indeterminate" />
         }
         @if (report(); as r) {
-          <p class="report-summary" aria-live="polite">
-            {{ r.options.scope }} · {{ r.snapshot.entries.length }} movimientos
-            <span class="report-dates">{{ reportDates() }}</span>
-          </p>
           @if (r.options.partial) {
             <p class="pending-note">
               Informe parcial. Sus totales no representan el efectivo disponible
@@ -192,6 +217,9 @@ export class ReportsComponent implements OnDestroy {
   snack = inject(MatSnackBar);
   sanitizer = inject(DomSanitizer);
   selected = Array.from(this.store.selected());
+  private initialScope = inject<{ scope: "query" | "selection" }>(
+    MAT_DIALOG_DATA,
+  ).scope;
   query = { ...this.store.query(), boxes: [...this.store.query().boxes] };
   labels = reportLabels;
   kinds = Object.keys(reportLabels) as ReportKind[];
@@ -199,17 +227,18 @@ export class ReportsComponent implements OnDestroy {
   busy = signal(false);
   exporting = signal(false);
   error = signal("");
+  errorTitle = signal("No se ha preparado el informe");
   report = signal<PreparedReport | null>(null);
   safeUrl = signal<SafeResourceUrl | null>(null);
   changed = signal(false);
   url = "";
   generation = 0;
   form = new FormGroup({
-    scope: new FormControl(this.selected.length ? "selection" : "query", {
+    scope: new FormControl(this.initialScope, {
       nonNullable: true,
     }),
     kind: new FormControl<ReportKind>(
-      this.selected.length ? "custom" : "detailed",
+      this.initialScope === "selection" ? "custom" : "detailed",
       { nonNullable: true },
     ),
     paper: new FormControl<"A4" | "A3">("A4", { nonNullable: true }),
@@ -222,6 +251,7 @@ export class ReportsComponent implements OnDestroy {
   private rendering = false;
   private queued = false;
   private destroyed = false;
+  private closing = false;
   private sub = this.form.valueChanges.subscribe(() => {
     this.changed.set(true);
     ++this.generation;
@@ -229,6 +259,12 @@ export class ReportsComponent implements OnDestroy {
     this.timer = setTimeout(() => void this.generate(), 500);
   });
   constructor() {
+    this.ref.keydownEvents().subscribe((event) => {
+      if (event.key === "Escape" && !event.defaultPrevented) {
+        event.preventDefault();
+        void this.close();
+      }
+    });
     void this.initialize();
   }
   async initialize() {
@@ -254,14 +290,16 @@ export class ReportsComponent implements OnDestroy {
   }
   reportDates() {
     const entries = this.report()?.snapshot.entries ?? [];
-    const dates = entries.map(e => e.date).sort();
-    if (!dates.length) return 'Sin movimientos en este alcance';
-    return dates[0] === dates.at(-1) ? dateLabel(dates[0]) : dateLabel(dates[0]) + ' — ' + dateLabel(dates.at(-1)!);
+    const dates = entries.map((e) => e.date).sort();
+    if (!dates.length) return "Sin movimientos en este alcance";
+    return dates[0] === dates.at(-1)
+      ? dateLabel(dates[0])
+      : dateLabel(dates[0]) + " — " + dateLabel(dates.at(-1)!);
   }
   scopeText() {
     const q = this.query;
     return this.form.controls.scope.value === "selection"
-      ? `${this.selected.length} registros seleccionados · varios periodos si procede`
+      ? `Movimientos seleccionados · ${this.selected.length} registros seleccionados`
       : `Consulta completa · ${q.from ? dateLabel(q.from) : "Inicio del libro"} — ${q.to ? dateLabel(q.to) : "Último movimiento"}`;
   }
   async generate() {
@@ -278,6 +316,7 @@ export class ReportsComponent implements OnDestroy {
     this.rendering = true;
     const id = ++this.generation;
     this.busy.set(true);
+    this.errorTitle.set("No se ha preparado el informe");
     this.error.set("");
     try {
       const v = this.form.getRawValue();
@@ -331,6 +370,7 @@ export class ReportsComponent implements OnDestroy {
     const r = this.report();
     if (!r || this.busy() || this.exporting() || this.changed()) return;
     this.exporting.set(true);
+    this.errorTitle.set("No se ha guardado el archivo");
     this.error.set("");
     try {
       if (await this.service.export(r, type))
@@ -351,6 +391,7 @@ export class ReportsComponent implements OnDestroy {
     const r = this.report();
     if (!r || this.busy() || this.exporting() || this.changed()) return;
     this.exporting.set(true);
+    this.errorTitle.set("No se ha enviado el documento a la impresora");
     this.error.set("");
     try {
       if (await this.service.print(r, this.url))
@@ -368,10 +409,12 @@ export class ReportsComponent implements OnDestroy {
     }
   }
   async close() {
-    if (this.exporting()) return;
+    if (this.exporting() || this.closing) return;
+    this.closing = true;
     const { scope, ...preferences } = this.form.getRawValue();
     try {
-      await api.mutate({ type: "save_report_preferences", preferences });
+      if (this.form.dirty)
+        await api.mutate({ type: "save_report_preferences", preferences });
     } catch {
       /* optional presentation preference */
     }

@@ -8,15 +8,15 @@ import {
   signal,
   HostListener,
   NgZone,
+  viewChild,
 } from "@angular/core";
 import { LedgerComponent } from "./ledger.component";
-import type { EditingContext } from "./query-state";
 import { QueryControlsComponent } from "./query-controls.component";
 import { MatDialog } from "@angular/material/dialog";
 import { MatSnackBar } from "@angular/material/snack-bar";
 import { firstValueFrom } from "rxjs";
 import { UI, Icon, ErrorMessage } from "./ui";
-import { BookService, errorText } from "./book.service";
+import { BookService, errorText, SavedRefreshError } from "./book.service";
 import { UpdaterService } from "./updater.service";
 import { SetupComponent } from "./setup.component";
 import { EntryComponent, EntryData } from "./entry.component";
@@ -65,12 +65,20 @@ export class AppComponent {
   summary = signal(false);
   collapsed = signal(new Set<string>());
   activeDate = signal("");
+  ledger = viewChild(LedgerComponent);
+  recordingDate = computed(() => {
+    const date = this.activeDate();
+    const now = today();
+    return !date || date === now
+      ? "Hoy"
+      : dateLabel(date, {
+          day: "numeric",
+          month: "long",
+          year: date.slice(0, 4) === now.slice(0, 4) ? undefined : "numeric",
+        });
+  });
   undo = signal<EntryView | null>(null);
-  days = computed(() =>
-    [...(this.store.book()?.days ?? [])].sort((a, b) =>
-      b.date.localeCompare(a.date),
-    ),
-  );
+  days = this.store.days;
   chips = computed(() => {
     const q = this.store.query();
     return [
@@ -127,6 +135,13 @@ export class AppComponent {
     }
   }
   toggleDay(date: string) {
+    if (this.summary()) {
+      this.summary.set(false);
+      this.collapsed.update(
+        (days) => new Set([...days].filter((day) => day !== date)),
+      );
+      return;
+    }
     this.collapsed.update((s) => {
       const n = new Set(s);
       n.has(date) ? n.delete(date) : n.add(date);
@@ -138,6 +153,30 @@ export class AppComponent {
   }
   clearFilters() {
     void this.store.clearFilters();
+  }
+  choosePeriod() {
+    document.querySelector<HTMLElement>(".period-field mat-select")?.focus();
+  }
+  setDensity(value: string) {
+    const anchor = this.ledger()?.captureAnchor();
+    this.store.setDensity(value);
+    if (anchor)
+      requestAnimationFrame(() => this.ledger()?.restoreAnchor(anchor));
+  }
+  jumpToLast() {
+    const last = this.ledger()?.lastEntry();
+    if (last) this.revealMovement(last.date, last.id);
+  }
+  private revealMovement(date: string, id?: string) {
+    this.summary.set(false);
+    this.collapsed.update(
+      (days) => new Set([...days].filter((day) => day !== date)),
+    );
+    requestAnimationFrame(() => {
+      const ledger = this.ledger();
+      const target = id ?? ledger?.entries(date).at(-1)?.id;
+      if (target) ledger?.focusMovement(target, { jump: true });
+    });
   }
   removeChip(key: string) {
     void this.store.navigate(
@@ -151,7 +190,7 @@ export class AppComponent {
   openEntry(
     kind: Kind,
     initial?: EntryView,
-    position?: { beforeId?: string; afterId?: string },
+    position?: { beforeId?: string; afterId?: string; date?: string },
   ) {
     if (
       this.updater.locked() ||
@@ -159,18 +198,19 @@ export class AppComponent {
       this.store.refreshRequired()
     )
       return;
-    if (initial) this.activeDate.set(initial.date);
+    const anchor = this.ledger()?.captureAnchor();
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const data: EntryData = {
       kind,
       initial,
-      date: this.activeDate() || today(),
-      ...position,
-    };
-    const scroll = document.querySelector<HTMLElement>(".ledger-scroll");
-    const context: EditingContext = {
-      entryId: initial?.id,
-      date: data.date!,
-      scrollTop: scroll?.scrollTop ?? 0,
+      date: initial?.date ?? position?.date ?? (this.activeDate() || today()),
+      beforeId: position?.beforeId,
+      afterId: position?.afterId,
+      restoreReading: () => {
+        if (anchor)
+          requestAnimationFrame(() => this.ledger()?.restoreAnchor(anchor));
+      },
+      reveal: (date, id) => this.revealMovement(date, id),
     };
     const ref = this.dialogs.open(EntryComponent, {
       data,
@@ -183,16 +223,14 @@ export class AppComponent {
       panelClass: "entry-overlay",
       position: innerWidth >= 1100 ? { right: "0", top: "0" } : undefined,
       autoFocus: false,
+      enterAnimationDuration: reduced ? 0 : 180,
+      exitAnimationDuration: reduced ? 0 : 160,
     });
     ref.afterClosed().subscribe(() => {
       requestAnimationFrame(() => {
-        const ledger = document.querySelector<HTMLElement>(".ledger-scroll");
-        if (ledger) ledger.scrollTop = context.scrollTop;
-        if (context.entryId)
-          document
-            .getElementById("entry-" + context.entryId)
-            ?.querySelector<HTMLButtonElement>(".concept-button")
-            ?.focus({ preventScroll: true });
+        const ledger = this.ledger();
+        if (ledger && anchor) ledger.restoreAnchor(anchor, initial?.id);
+        else if (initial) document.getElementById("ledger-toolbar")?.focus();
       });
     });
   }
@@ -202,9 +240,13 @@ export class AppComponent {
     after_id: string | null,
     autoRetried = false,
   ) {
-    const restoreFocus =
-      document.activeElement?.classList.contains("drag-handle");
+    const useHandle = document.activeElement?.classList.contains("drag-handle");
+    const restoreFocus = () =>
+      requestAnimationFrame(() =>
+        this.ledger()?.focusMovement(e.id, { handle: useHandle }),
+      );
     this.operationError.set("");
+    this.retryOperation = null;
     try {
       await this.store.mutate({
         type: "move_entry",
@@ -214,16 +256,10 @@ export class AppComponent {
         after_id,
       });
       this.store.highlight(e.id);
-      if (restoreFocus)
-        requestAnimationFrame(() =>
-          document
-            .querySelector<HTMLButtonElement>(
-              "#entry-" + e.id + " .drag-handle",
-            )
-            ?.focus({ preventScroll: true }),
-        );
-      this.snack.open("Orden actualizado.", "", { duration: 2500 });
+      restoreFocus();
+      this.snack.open("Orden guardado.", "", { duration: 4000 });
     } catch (err) {
+      if (err instanceof SavedRefreshError) return;
       const text = errorText(err);
       if (!autoRetried && text.includes("ha cambiado")) {
         await this.store.load();
@@ -234,8 +270,9 @@ export class AppComponent {
         }
       }
       this.operationError.set(text);
+      restoreFocus();
       this.retryOperation = async () => {
-        await this.store.load();
+        if (!(await this.store.load())) return;
         const fresh = this.store.book()?.entries.find((x) => x.id === e.id);
         if (fresh) await this.persistMove(fresh, before_id, after_id, true);
       };
@@ -299,16 +336,17 @@ export class AppComponent {
         maxHeight: "90dvh",
       });
       ref.afterClosed().subscribe((result) => {
-        if (result === "report") void this.reports();
+        if (result === "report") void this.reports("selection");
       });
     } catch (e) {
       this.snack.open(errorText(e), "Cerrar");
     }
   }
-  async reports() {
+  async reports(scope: "query" | "selection" = "query") {
     try {
       const { ReportsComponent } = await import("./reports.component");
       this.dialogs.open(ReportsComponent, {
+        data: { scope },
         width: "1240px",
         maxWidth: "calc(100vw - 48px)",
         height: "calc(100dvh - 48px)",
@@ -379,7 +417,7 @@ export class AppComponent {
           .afterClosed(),
       );
       if (!yes) return;
-      await call("recover_book", { path });
+      await call("recover_book", { token: copy.token });
       await this.store.load();
     } catch (e) {
       this.store.error.set(errorText(e));

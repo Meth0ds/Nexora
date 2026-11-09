@@ -1,6 +1,6 @@
 @if (!store.book()) {
   <main class="boot-screen">
-    <img src="/logo.png" alt="Nexora" />
+    <img src="/app-icon.png" alt="Nexora" width="64" height="64" />
     <h1>Tu libro de caja</h1>
     @if (store.loading()) {
       <mat-progress-bar mode="indeterminate" />
@@ -19,16 +19,19 @@
   <div class="app-shell" [class.compact]="store.density() === 'compact'">
     <header class="app-header">
       <a class="brand" href="/" aria-label="Nexora · Inicio"
-        ><span class="brand-symbol"><img src="/logo.png" alt="" /></span
+        ><span class="brand-symbol"
+          ><img src="/app-icon.png" alt="" width="30" height="30" /></span
         ><span class="brand-name">Nexora</span></a
       >
       <div class="header-divider"></div>
-      <span class="business"
-        ><span class="business-caption">TU NEGOCIO</span
+      <span
+        class="business"
+        tabindex="0"
+        [matTooltip]="store.book()!.settings!.business"
         >{{ store.book()!.settings!.business }}</span
       >
       <div class="header-end">
-        <span class="local-status"><span></span>Libro local</span>
+        <span class="local-status"><nx-icon name="book" />Libro local</span>
         @if (
           updater.status().phase === "available" ||
           updater.status().phase === "downloaded"
@@ -50,17 +53,17 @@
     <main class="workspace" id="main-book" tabindex="-1">
       <section class="page-heading">
         <div>
-          <p class="eyebrow">TESORERÍA · EFECTIVO</p>
           <h1>Libro de caja</h1>
-          <p class="muted">Registro, consulta y control del efectivo.</p>
         </div>
         <div class="primary-actions">
           <button
-            mat-stroked-button
-            (click)="reports()"
-            aria-label="Preparar informe"
+            mat-flat-button
+            (click)="openEntry('collection')"
+            [disabled]="
+              updater.locked() || store.saving() || store.refreshRequired()
+            "
           >
-            <nx-icon name="print" /> Informes</button
+            <nx-icon name="plus" /> Entrada</button
           ><button
             mat-stroked-button
             (click)="openEntry('expense')"
@@ -70,17 +73,17 @@
           >
             <nx-icon name="minus" /> Salida</button
           ><button
-            mat-flat-button
-            (click)="openEntry('collection')"
-            [disabled]="
-              updater.locked() || store.saving() || store.refreshRequired()
-            "
+            mat-stroked-button
+            class="report-action"
+            (click)="reports()"
+            aria-label="Preparar informe"
           >
-            <nx-icon name="plus" /> Entrada</button
+            <nx-icon name="print" /> Informes</button
           ><button
             mat-icon-button
             [matMenuTriggerFor]="bookMenu"
             aria-label="Más acciones del libro"
+            matTooltip="Más acciones del libro"
           >
             <nx-icon name="more" /></button
           ><mat-menu #bookMenu="matMenu"
@@ -108,14 +111,26 @@
           ><button mat-button (click)="settings()">Revisar copias</button>
         </div>
       }
-      <nx-error [message]="store.error()" />
+      <nx-error
+        [message]="store.error()"
+        [heading]="
+          store.refreshRequired()
+            ? 'El movimiento ya está guardado'
+            : 'No se ha actualizado la consulta'
+        "
+      />
       @if (store.error()) {
         <p class="query-failure-context">
-          El libro sigue mostrando la última consulta disponible. Reintenta para
-          aplicar el cambio solicitado.
+          {{
+            store.refreshRequired()
+              ? "Actualiza la vista para continuar. No vuelvas a registrar el movimiento."
+              : "El cambio solicitado todavía no se ha aplicado. Sigues viendo la consulta anterior."
+          }}
         </p>
-        <button mat-stroked-button (click)="store.load()">
-          Reintentar consulta
+        <button class="query-retry" mat-stroked-button (click)="store.load()">
+          {{
+            store.refreshRequired() ? "Actualizar libro" : "Reintentar consulta"
+          }}
         </button>
       }
       <nx-financial-summary [totals]="store.book()!.totals" />
@@ -125,13 +140,14 @@
             mat-icon-button
             [matMenuTriggerFor]="viewMenu"
             aria-label="Opciones de visualización"
+            matTooltip="Opciones de visualización"
           >
             <nx-icon name="more" /></button
           ><mat-menu #viewMenu="matMenu"
-            ><button mat-menu-item (click)="store.setDensity('comfortable')">
+            ><button mat-menu-item (click)="setDensity('comfortable')">
               Densidad cómoda
               {{ store.density() === "comfortable" ? "✓" : "" }}</button
-            ><button mat-menu-item (click)="store.setDensity('compact')">
+            ><button mat-menu-item (click)="setDensity('compact')">
               Densidad compacta
               {{ store.density() === "compact" ? "✓" : "" }}</button
             ><button
@@ -188,34 +204,72 @@
             >
           </div>
         }
-        <div class="ledger-toolbar">
+        <div
+          class="ledger-toolbar"
+          id="ledger-toolbar"
+          tabindex="-1"
+          aria-label="Controles del libro"
+        >
           <div class="view-tabs">
-            <button [class.active]="!summary()" (click)="summary.set(false)">
+            <button
+              [class.active]="!summary()"
+              [attr.aria-pressed]="!summary()"
+              (click)="summary.set(false)"
+            >
               Movimientos</button
-            ><button [class.active]="summary()" (click)="summary.set(true)">
+            ><button
+              [class.active]="summary()"
+              [attr.aria-pressed]="summary()"
+              (click)="summary.set(true)"
+            >
               Resumen diario
             </button>
           </div>
           <span class="muted"
-            >{{ store.book()!.entries.length }} movimientos</span
+            >{{ store.book()!.entries.length }}
+            {{
+              store.book()!.entries.length === 1 ? "movimiento" : "movimientos"
+            }}</span
           ><span class="entry-date-context"
-            >Nueva operación: {{ dateLabel(activeDate() || today()) }}
-            @if (activeDate()) {
+            >Nuevos movimientos:
+            <strong>{{ recordingDate() }}</strong>
+            @if (activeDate() && activeDate() !== today()) {
               <button mat-button (click)="activeDate.set('')">Usar hoy</button>
             }
           </span>
           @if (store.selected().size) {
-            <div class="selection-info" role="status">
-              <strong>{{ store.selected().size }} seleccionados</strong
-              ><button mat-button (click)="reviewSelection()">
-                Revisar selección</button
-              ><span class="selection-scope"
-                >{{ selectedOutside() }} fuera de esta vista</span
-              ><button mat-button (click)="reports()">
-                Informe de selección</button
-              ><button
+            <div
+              class="selection-info"
+              role="group"
+              aria-label="Acciones de selección"
+            >
+              <strong role="status"
+                >{{ store.selected().size }}
+                {{
+                  store.selected().size === 1 ? "seleccionado" : "seleccionados"
+                }}</strong
+              >
+              @if (selectedOutside()) {
+                <span class="selection-scope"
+                  >{{ selectedOutside() }} fuera de esta consulta</span
+                >
+              }
+              <div class="selection-actions">
+                <button
+                  mat-button
+                  (click)="reviewSelection()"
+                  aria-label="Revisar selección"
+                >
+                  Revisar
+                </button>
+                <button mat-button (click)="reports('selection')">
+                  Informe de selección
+                </button>
+              </div>
+              <button
                 mat-icon-button
                 aria-label="Quitar selección"
+                matTooltip="Quitar selección"
                 (click)="store.selected.set(newSet)"
               >
                 <nx-icon name="close" />
@@ -256,6 +310,10 @@
               <button mat-stroked-button (click)="clearFilters()">
                 Limpiar filtros
               </button>
+            } @else if (store.book()!.concepts.length) {
+              <button mat-stroked-button (click)="choosePeriod()">
+                Cambiar periodo
+              </button>
             } @else {
               <button mat-flat-button (click)="openEntry('collection')">
                 Registrar entrada
@@ -282,19 +340,21 @@
             (toggle)="toggleDay($event)"
             (selectDate)="activeDate.set($event)"
             (edit)="openEntry($event.kind, $event)"
-            (create)="activeDate.set($event.date); openEntry($event.kind)"
-            (insert)="
-              activeDate.set($event.date);
-              openEntry('collection', undefined, $event)
-            "
+            (create)="openEntry($event.kind, undefined, $event)"
+            (insert)="openEntry('collection', undefined, $event)"
             (history)="history($event)"
             (voidEntry)="voidEntry($event)"
             (reorder)="persistMove($event.entry, $event.before, $event.after)"
           />
         }
         <footer class="ledger-footer">
-          <span>Un único fondo general · Solo efectivo</span
-          ><span
+          <span>Un único fondo general · Solo efectivo</span>
+          @if (ledger()?.canJump()) {
+            <button class="jump-latest" (click)="jumpToLast()">
+              Ir al último movimiento <nx-icon name="chevron" />
+            </button>
+          }
+          <span
             >{{
               store.query().from
                 ? dateLabel(store.query().from)

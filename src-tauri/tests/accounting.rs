@@ -1,5 +1,242 @@
 use nexora_lib::{domain::*, store::*};
 use tempfile::TempDir;
+
+#[tokio::test]
+async fn hidden_save_returns_its_exact_id_and_intermediate_balance() {
+    let (_directory, mut store) = setup().await;
+    save(&mut store, entry("2026-11-05", Kind::OtherIncome, "60000")).await;
+    let view = store
+        .mutate_and_view(
+            Action::SaveEntry {
+                entry: entry("2026-11-03", Kind::Expense, "50000"),
+                before_id: None,
+                after_id: None,
+            },
+            Query {
+                from: "2026-11-05".into(),
+                to: "2026-11-05".into(),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(view.entries.len(), 1);
+    let saved = store.entries().await.unwrap().remove(0);
+    assert_eq!(view.saved_id.as_deref(), Some(saved.id.as_str()));
+    assert_eq!(view.saved_balance_cents.as_deref(), Some("-5000"));
+    assert_eq!(view.totals.closing_cents, "55000");
+}
+
+#[tokio::test]
+async fn daily_report_preserves_real_closings_on_days_without_activity() {
+    let (_directory, mut store) = setup().await;
+    save(&mut store, entry("2026-11-03", Kind::OtherIncome, "30000")).await;
+    save(&mut store, entry("2026-12-03", Kind::Expense, "2400")).await;
+    let query = Query {
+        from: "2026-12-01".into(),
+        to: "2026-12-05".into(),
+        show_empty: true,
+        ..Default::default()
+    };
+    let report = store.report(query, None, "daily").await.unwrap();
+    let closings: Vec<_> = report
+        .days
+        .iter()
+        .rev()
+        .map(|day| day.closing_cents.as_str())
+        .collect();
+    assert_eq!(closings, ["75000", "75000", "72600", "72600", "72600"]);
+    assert_eq!(report.totals.closing_cents, "72600");
+    assert_eq!(report.days[0].outgoing_cents, "0");
+    let full = store
+        .view(Query {
+            show_empty: true,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert!(full.days.iter().any(|day| day.date == "2026-11-02"));
+}
+
+#[tokio::test]
+async fn reported_voided_rows_are_visible_without_affecting_money() {
+    let (_directory, mut store) = setup().await;
+    let id = save(&mut store, entry("2026-11-03", Kind::Expense, "2400")).await;
+    store
+        .mutate(Action::VoidEntry {
+            id: id.clone(),
+            version: 1,
+            voided: true,
+        })
+        .await
+        .unwrap();
+    let query = Query {
+        include_voided: true,
+        ..Default::default()
+    };
+    let visible = store.view(query.clone()).await.unwrap();
+    assert_eq!(visible.days[0].count, 1);
+    for report in [
+        store.report(query, None, "detailed").await.unwrap(),
+        store
+            .report(Query::default(), Some(vec![id]), "custom")
+            .await
+            .unwrap(),
+    ] {
+        assert!(report.entries[0].entry.voided);
+        assert_eq!(report.entries[0].balance_cents, "45000");
+        assert_eq!(report.totals.query_outgoing_cents, "0");
+    }
+}
+
+#[tokio::test]
+async fn prepared_restore_keeps_wal_contents_and_freezes_the_preview() {
+    let (directory, mut target) = setup().await;
+    let original = target
+        .backup(directory.path().join("baseline"), false)
+        .await
+        .unwrap();
+    let source_dir = directory.path().join("source");
+    std::fs::create_dir(&source_dir).unwrap();
+    let source_path = source_dir.join("nexora.sqlite");
+    std::fs::copy(original.path, &source_path).unwrap();
+    let mut source = Store::open(source_dir).await.unwrap();
+    let first = save(&mut source, entry("2026-11-03", Kind::OtherIncome, "30000")).await;
+    assert!(source_path.with_extension("sqlite-wal").is_file());
+    let candidate = PreparedRestore::new(&target.data_dir, &source_path)
+        .await
+        .unwrap();
+    save(&mut source, entry("2026-11-04", Kind::Expense, "2400")).await;
+    assert_eq!(source.entries().await.unwrap().len(), 2);
+    target.restore_prepared(&candidate).await.unwrap();
+    let rows = target.entries().await.unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].id, first);
+}
+
+#[tokio::test]
+async fn incompatible_copy_and_interrupted_recovery_preserve_the_original_book() {
+    let (directory, mut store) = setup().await;
+    let id = save(&mut store, entry("2026-11-03", Kind::OtherIncome, "30000")).await;
+    let copy = store
+        .backup(directory.path().join("backup"), false)
+        .await
+        .unwrap();
+    let mut probe = <sqlx::SqliteConnection as sqlx::Connection>::connect_with(
+        &sqlx::sqlite::SqliteConnectOptions::new().filename(&copy.path),
+    )
+    .await
+    .unwrap();
+    sqlx::query("DROP TABLE _sqlx_migrations")
+        .execute(&mut probe)
+        .await
+        .unwrap();
+    <sqlx::SqliteConnection as sqlx::Connection>::close(probe)
+        .await
+        .unwrap();
+    assert!(
+        PreparedRestore::new(&store.data_dir, std::path::Path::new(&copy.path))
+            .await
+            .is_err()
+    );
+
+    let data = store.data_dir.clone();
+    <sqlx::SqliteConnection as sqlx::Connection>::close(store.conn)
+        .await
+        .unwrap();
+    let attempt = uuid::Uuid::new_v4();
+    let rescue = data
+        .join("recovery")
+        .join(format!("previo-arranque-{attempt}"));
+    std::fs::create_dir_all(&rescue).unwrap();
+    std::fs::write(
+        data.join("startup-recovery.json"),
+        serde_json::to_vec(&attempt).unwrap(),
+    )
+    .unwrap();
+    std::fs::copy(copy.path, rescue.join("candidate.sqlite")).unwrap();
+    std::fs::rename(data.join("nexora.sqlite"), rescue.join("nexora.sqlite")).unwrap();
+    let mut reopened = Store::open(data.clone()).await.unwrap();
+    assert_eq!(reopened.entries().await.unwrap()[0].id, id);
+    assert!(!data.join("startup-recovery.json").exists());
+}
+
+#[tokio::test]
+async fn backup_failure_survives_restart_and_presentation_preferences_remain_editable() {
+    let (directory, mut store) = setup().await;
+    let mut config = settings(&directory);
+    std::fs::remove_dir(&config.backup_dir).unwrap();
+    std::fs::write(&config.backup_dir, "Destino inaccesible simulado").unwrap();
+    let action = Action::SaveEntry {
+        entry: entry("2026-11-03", Kind::OtherIncome, "30000"),
+        before_id: None,
+        after_id: None,
+    };
+    assert!(store.mutate(action).await.is_err());
+    let data_dir = store.data_dir.clone();
+    <sqlx::SqliteConnection as sqlx::Connection>::close(store.conn)
+        .await
+        .unwrap();
+    let mut store = Store::open(data_dir).await.unwrap();
+    assert!(store
+        .view(Query::default())
+        .await
+        .unwrap()
+        .backup_error
+        .is_some());
+    config.check_updates = true;
+    store
+        .mutate(Action::SaveSettings { settings: config })
+        .await
+        .unwrap();
+    let preferences = Action::SaveReportPreferences {
+        preferences: ReportPreferences {
+            kind: "daily".into(),
+            paper: "A3".into(),
+            landscape: false,
+            corporate: false,
+            notes: true,
+            breakdown: false,
+        },
+    };
+    store.mutate(preferences.clone()).await.unwrap();
+    store.mutate(preferences).await.unwrap();
+    assert_eq!(
+        store
+            .history(None)
+            .await
+            .unwrap()
+            .iter()
+            .filter(|event| event.action == "preferencias de informe")
+            .count(),
+        1
+    );
+    assert!(store
+        .view(Query::default())
+        .await
+        .unwrap()
+        .backup_error
+        .is_some());
+}
+
+#[tokio::test]
+async fn history_paginates_by_id_without_losing_older_events() {
+    let (_directory, mut store) = setup().await;
+    sqlx::query("WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < 1000) INSERT INTO audit_events(occurred_at, action) SELECT '2026-11-01T00:00:00Z', 'test' FROM n")
+        .execute(&mut store.conn).await.unwrap();
+    let mut before = None;
+    let mut total = 0;
+    loop {
+        let events = store.history_page(None, before).await.unwrap();
+        let Some(last) = events.last() else {
+            break;
+        };
+        assert!(before.is_none_or(|before| events[0].id < before));
+        before = Some(last.id);
+        total += events.len();
+    }
+    assert_eq!(total, 1001);
+}
 fn settings(dir: &TempDir) -> Settings {
     Settings {
         business: "Negocio de prueba".into(),
@@ -800,18 +1037,19 @@ async fn retention_failure_does_not_discard_a_fresh_backup() {
     let destination = std::path::PathBuf::from(&config.backup_dir);
     // Matches the automatic-backup naming, so retention selects it, but a
     // directory cannot be removed with remove_file.
-    let blocked = destination.join(
-        "nexora-auto-00000000-000000-00000000-0000-0000-0000-000000000000.sqlite",
-    );
+    let blocked =
+        destination.join("nexora-auto-00000000-000000-00000000-0000-0000-0000-000000000000.sqlite");
     std::fs::create_dir(&blocked).unwrap();
     let fresh = store.backup(destination.clone(), true).await.unwrap();
     assert!(std::path::Path::new(&fresh.path).exists());
     assert!(blocked.is_dir());
-    assert!(std::fs::read_dir(&destination)
-        .unwrap()
-        .filter_map(|p| p.ok())
-        .any(|p| p.path().is_file()
-            && p.file_name().to_string_lossy().starts_with("nexora-auto-")));
+    assert!(
+        std::fs::read_dir(&destination)
+            .unwrap()
+            .filter_map(|p| p.ok())
+            .any(|p| p.path().is_file()
+                && p.file_name().to_string_lossy().starts_with("nexora-auto-"))
+    );
 }
 
 #[tokio::test]
@@ -952,6 +1190,12 @@ async fn reordering_retries_with_the_current_version() {
         })
         .await
         .unwrap();
-    let order: Vec<_> = store.entries().await.unwrap().into_iter().map(|e| e.id).collect();
+    let order: Vec<_> = store
+        .entries()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|e| e.id)
+        .collect();
     assert_eq!(order, vec![second, first]);
 }

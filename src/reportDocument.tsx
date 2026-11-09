@@ -145,7 +145,12 @@ export function provenance(book: Book, e: EntryView, breakdown = false) {
 export function reportRows(
   book: Book,
   o: ReportOptions,
-): { headers: string[]; rows: string[][]; widths: number[]; moneyColumns: number[] } {
+): {
+  headers: string[];
+  rows: string[][];
+  widths: number[];
+  moneyColumns: number[];
+} {
   if (o.kind === "boxes")
     return {
       headers: [
@@ -203,10 +208,10 @@ export function reportRows(
     moneyColumns: o.partial ? [3, 4] : [3, 4, 5],
     rows: book.entries.map((e) => [
       dateLabel(e.date, { day: "2-digit", month: "2-digit", year: "numeric" }),
-      `${e.concept}\n${kindLabels[e.kind]}${e.category ? ` · ${e.category}` : ""}${o.notes && e.notes ? `\n${e.notes}` : ""}`,
+      `${e.concept}\n${e.voided ? `Anulado (${money(e.cents)}) · ` : ""}${kindLabels[e.kind]}${e.category ? ` · ${e.category}` : ""}${o.notes && e.notes ? `\n${e.notes}` : ""}`,
       provenance(book, e, o.breakdown),
-      sign(e.kind) < 0 ? debitMoney(e.query_cents) : "—",
-      sign(e.kind) > 0 ? money(e.query_cents) : "—",
+      !e.voided && sign(e.kind) < 0 ? debitMoney(e.query_cents) : "—",
+      !e.voided && sign(e.kind) > 0 ? money(e.query_cents) : "—",
       ...(!o.partial ? [money(e.balance_cents)] : []),
     ]),
   };
@@ -234,9 +239,7 @@ export function ReportDocument({
       >
         <View style={styles.header} fixed>
           <View style={styles.heading}>
-            <Text style={styles.title}>
-              {reportLabels[o.kind]}
-            </Text>
+            <Text style={styles.title}>{reportLabels[o.kind]}</Text>
             <Text style={styles.business}>{book.settings?.business}</Text>
             <Text style={styles.scope}>{o.scope}</Text>
           </View>
@@ -282,8 +285,9 @@ export function ReportDocument({
                         styles.cell,
                         {
                           width: `${table.widths[i]}%`,
-                          textAlign:
-                            table.moneyColumns.includes(i) ? "right" : "left",
+                          textAlign: table.moneyColumns.includes(i)
+                            ? "right"
+                            : "left",
                         },
                         debit || negativeBalance
                           ? styles.negative
@@ -354,7 +358,9 @@ export function ReportDocument({
           </Text>
         )}
         <View style={styles.footer} fixed>
-          <Text>Generado: {new Date(book.generated_at).toLocaleString("es-ES")}</Text>
+          <Text>
+            Generado: {new Date(book.generated_at).toLocaleString("es-ES")}
+          </Text>
           <Text
             render={({ pageNumber, totalPages }) =>
               `Página ${pageNumber} de ${totalPages}`
@@ -412,30 +418,37 @@ export async function generateXlsx(
   const table = reportRows(book, options);
   // A partial selection has no running balance of its own. Expose the actual
   // ledger balance as an explicitly labelled reference, never recompute it.
-  const referenceBalances = options.partial &&
-    !["daily", "monthly", "boxes"].includes(options.kind);
-  const t = referenceBalances ? {
-    ...table,
-    headers: [...table.headers, "Saldo real (referencia)"],
-    rows: table.rows.map((row, index) => [
-      ...row, money(book.entries[index].balance_cents),
-    ]),
-    moneyColumns: [...table.moneyColumns, table.headers.length],
-  } : table;
+  const referenceBalances =
+    options.partial && !["daily", "monthly", "boxes"].includes(options.kind);
+  const t = referenceBalances
+    ? {
+        ...table,
+        headers: [...table.headers, "Saldo real (referencia)"],
+        rows: table.rows.map((row, index) => [
+          ...row,
+          money(book.entries[index].balance_cents),
+        ]),
+        moneyColumns: [...table.moneyColumns, table.headers.length],
+      }
+    : table;
   sheet.addRow([reportLabels[options.kind], book.settings?.business]);
   sheet.addRow([options.scope]);
   sheet.addRow([
     options.partial
       ? "INFORME PARCIAL · No representa el saldo disponible" +
-        (referenceBalances ? ". El saldo de cada fila es el real del libro, no un acumulado de la selección." : "")
+        (referenceBalances
+          ? ". El saldo de cada fila es el real del libro, no un acumulado de la selección."
+          : "")
       : "Libro del fondo general",
   ]);
   if (options.partial) {
     sheet.addRow([]);
   } else {
     const balances = sheet.addRow([
-      "Saldo inicial", excelMoney(money(book.totals.opening_cents)),
-      "Saldo final", excelMoney(money(book.totals.closing_cents)),
+      "Saldo inicial",
+      excelMoney(money(book.totals.opening_cents)),
+      "Saldo final",
+      excelMoney(money(book.totals.closing_cents)),
     ]);
     balances.font = { bold: true };
     for (const index of [2, 4]) {
@@ -445,7 +458,9 @@ export async function generateXlsx(
   sheet.addRow(t.headers);
   t.rows.forEach((row) => {
     const line = sheet.addRow(
-      row.map((value, index) => t.moneyColumns.includes(index) ? excelMoney(value) : value),
+      row.map((value, index) =>
+        t.moneyColumns.includes(index) ? excelMoney(value) : value,
+      ),
     );
     row.forEach((value, index) => {
       if (!t.moneyColumns.includes(index)) return;
@@ -462,11 +477,19 @@ export async function generateXlsx(
     });
   });
   sheet.columns = t.headers.map((h, i) => ({
-    width: t.moneyColumns.includes(i) ? 22
-      : h === "Concepto" ? 36
-      : h === "Procedencia" ? 26
-      : i === 0 ? (options.kind === "boxes" ? 28 : options.kind === "monthly" ? 24 : 14)
-      : 24,
+    width: t.moneyColumns.includes(i)
+      ? 22
+      : h === "Concepto"
+        ? 36
+        : h === "Procedencia"
+          ? 26
+          : i === 0
+            ? options.kind === "boxes"
+              ? 28
+              : options.kind === "monthly"
+                ? 24
+                : 14
+            : 24,
   }));
   sheet.mergeCells(2, 1, 2, t.headers.length);
   sheet.mergeCells(3, 1, 3, t.headers.length);

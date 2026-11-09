@@ -22,6 +22,9 @@ describe("importes españoles exactos", () => {
     "1e3",
     "Infinity",
     "1,2,3",
+    "1 2",
+    "1€2",
+    "1, 2",
     "90.000.000.000,01",
   ])("rechaza %s", (value) => {
     expect(() => parseMoney(value)).toThrow();
@@ -51,4 +54,7 @@ describe("importes españoles exactos", () => {
   });
 });
 
-it('formatea céntimos negativos para edición sin signo dentro de los decimales', () => { expect(inputMoney('-1')).toBe('-0,01'); expect(inputMoney('-12550')).toBe('-125,50'); });
+it("formatea céntimos negativos para edición sin signo dentro de los decimales", () => {
+  expect(inputMoney("-1")).toBe("-0,01");
+  expect(inputMoney("-12550")).toBe("-125,50");
+});

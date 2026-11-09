@@ -145,6 +145,10 @@ pub struct BookView {
     pub concepts: Vec<String>,
     pub query: Query,
     pub generated_at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub saved_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub saved_balance_cents: Option<String>,
     pub box_totals: Vec<BoxTotal>,
     pub months: Vec<MonthTotal>,
 }
@@ -289,6 +293,22 @@ pub fn build_view(
         return Err("importe: El mínimo supera al máximo.".into());
     }
     entries.sort_by(|a, b| (&a.date, a.position, &a.id).cmp(&(&b.date, b.position, &b.id)));
+    let empty_from = if q.from.is_empty() {
+        settings
+            .as_ref()
+            .map(|s| s.opening_date.clone())
+            .or_else(|| entries.first().map(|e| e.date.clone()))
+    } else {
+        Some(q.from.clone())
+    };
+    let empty_to = if q.to.is_empty() {
+        entries
+            .last()
+            .map(|e| e.date.clone())
+            .or_else(|| empty_from.clone())
+    } else {
+        Some(q.to.clone())
+    };
     let opening = settings
         .as_ref()
         .map(|s| amount(&s.opening_cents, true))
@@ -303,6 +323,7 @@ pub fn build_view(
     let mut visible = Vec::new();
     let mut categories = HashSet::new();
     let mut concepts = Vec::new();
+    let mut seen_concepts = HashSet::new();
     let search = q.text.trim().to_lowercase();
     for e in entries {
         let cents = amount(&e.cents, false)?;
@@ -319,7 +340,7 @@ pub fn build_view(
         if !e.category.is_empty() {
             categories.insert(e.category.clone());
         }
-        if !concepts.contains(&e.concept) {
+        if seen_concepts.insert(e.concept.clone()) {
             concepts.push(e.concept.clone());
         }
         if (!q.from.is_empty() && e.date < q.from) || (!q.to.is_empty() && e.date > q.to) {
@@ -380,8 +401,8 @@ pub fn build_view(
             }
         }
         let pending = !e.allocated && e.kind == Kind::Collection;
+        d.count += 1;
         if !e.voided {
-            d.count += 1;
             if let Some(value) = attributed {
                 if e.kind.is_adjustment() {
                     query_adjustment = add(query_adjustment, value * e.kind.sign())?;
@@ -413,9 +434,9 @@ pub fn build_view(
     let visible_dates: HashSet<_> = visible.iter().map(|e| e.entry.date.clone()).collect();
     let real_days = days.clone();
     days.retain(|date, _| visible_dates.contains(date));
-    if q.show_empty && !q.from.is_empty() && !q.to.is_empty() {
-        let mut cursor = date(&q.from)?;
-        let end = date(&q.to)?;
+    if let (true, Some(from), Some(to)) = (q.show_empty, empty_from, empty_to) {
+        let mut cursor = date(&from)?;
+        let end = date(&to)?;
         if (end - cursor).num_days() > 3660 {
             return Err(
                 "periodo: Para mostrar días vacíos, elige un periodo de hasta diez años.".into(),
@@ -516,6 +537,8 @@ pub fn build_view(
         concepts,
         query: q,
         generated_at: chrono::Utc::now().to_rfc3339(),
+        saved_id: None,
+        saved_balance_cents: None,
         box_totals,
         months,
     })

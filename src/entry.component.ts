@@ -5,6 +5,7 @@ import {
   signal,
   OnDestroy,
   HostListener,
+  viewChildren,
 } from "@angular/core";
 import { NgTemplateOutlet } from "@angular/common";
 import { FormControl, FormGroup } from "@angular/forms";
@@ -14,13 +15,21 @@ import {
   MatDialogRef,
 } from "@angular/material/dialog";
 import { MatSnackBar } from "@angular/material/snack-bar";
+import { MatAutocompleteTrigger } from "@angular/material/autocomplete";
 import { firstValueFrom, Subscription } from "rxjs";
 import { UI, Icon, ErrorMessage } from "./ui";
 import { ConfirmComponent } from "./confirm.component";
 import { BookService, errorText, SavedRefreshError } from "./book.service";
 import { UpdaterService } from "./updater.service";
 import { kindLabels, sign } from "./domain";
-import { inputMoney, money, parseMoney, today, dateLabel } from "./money";
+import {
+  inputMoney,
+  isNegative,
+  money,
+  parseMoney,
+  today,
+  dateLabel,
+} from "./money";
 import type { Entry, Kind } from "./types";
 
 export interface EntryData {
@@ -29,6 +38,8 @@ export interface EntryData {
   initial?: Entry;
   beforeId?: string;
   afterId?: string;
+  restoreReading?: () => void;
+  reveal?: (date: string, id?: string) => void;
 }
 @Component({
   standalone: true,
@@ -54,6 +65,7 @@ export interface EntryData {
       <button
         mat-icon-button
         aria-label="Cerrar ventana"
+        matTooltip="Cerrar ventana"
         [disabled]="busy()"
         (click)="close()"
       >
@@ -103,11 +115,18 @@ export interface EntryData {
         }
         @if (form.controls.date.value < today()) {
           <p class="past-date-note">
-            Registrando en una jornada anterior:
+            Jornada anterior ·
             {{ dateLabel(form.controls.date.value) }}
           </p>
         }
-        <nx-error [message]="error()" />
+        <nx-error
+          [message]="error()"
+          [heading]="
+            committed()
+              ? 'El movimiento ya está guardado'
+              : 'No se ha guardado el movimiento'
+          "
+        />
         @if (committed()) {
           <button
             mat-stroked-button
@@ -186,6 +205,7 @@ export interface EntryData {
                     allocationErrors()[id] ? 'allocation-error-' + id : null
                   "
                   (input)="setAmount(id, $any($event.target).value)"
+                  (blur)="formatAllocation(id)"
                 /><span matTextSuffix>€</span></mat-form-field
               >
               @if (allocationErrors()[id]) {
@@ -212,6 +232,7 @@ export interface EntryData {
               inputmode="decimal"
               placeholder="0,00"
               autocomplete="off"
+              (blur)="formatAmount()"
             /><span matTextSuffix>€</span>
             @if (form.controls.amount.hasError("invalid")) {
               <mat-error>{{
@@ -237,7 +258,12 @@ export interface EntryData {
         }
         <mat-expansion-panel
           class="additional-options"
-          [expanded]="!!data.initial?.notes || !!data.initial?.category"
+          [expanded]="
+            !!data.initial?.notes ||
+            !!data.initial?.category ||
+            !!data.beforeId ||
+            !!data.afterId
+          "
           ><mat-expansion-panel-header
             ><mat-panel-title
               >Opciones adicionales</mat-panel-title
@@ -306,6 +332,7 @@ export class EntryComponent implements OnDestroy {
   data = inject<EntryData>(MAT_DIALOG_DATA);
   ref = inject(MatDialogRef<EntryComponent>);
   dialogs = inject(MatDialog);
+  suggestions = viewChildren(MatAutocompleteTrigger);
   store = inject(BookService);
   snack = inject(MatSnackBar);
   updater = inject(UpdaterService);
@@ -391,7 +418,8 @@ export class EntryComponent implements OnDestroy {
     this.sub.add(this.ref.backdropClick().subscribe(() => void this.close()));
     this.sub.add(
       this.ref.keydownEvents().subscribe((e) => {
-        if (e.key === "Escape") {
+        if (e.key === "Escape" && !e.defaultPrevented) {
+          if (this.suggestions().some((trigger) => trigger.panelOpen)) return;
           e.preventDefault();
           void this.close();
         }
@@ -470,6 +498,29 @@ export class EntryComponent implements OnDestroy {
   setAmount(id: string, value: string) {
     this.amounts.update((a) => ({ ...a, [id]: value }));
     this.dirty = true;
+  }
+  formatAmount() {
+    try {
+      this.form.controls.amount.setValue(
+        inputMoney(parseMoney(this.form.controls.amount.value)),
+        { emitEvent: false },
+      );
+    } catch {
+      /* Invalid input stays untouched so it can be corrected. */
+    }
+  }
+  formatAllocation(id: string) {
+    try {
+      const value = inputMoney(parseMoney(this.amounts()[id] ?? ""));
+      this.amounts.update((amounts) => ({ ...amounts, [id]: value }));
+      this.allocationErrors.update((errors) => {
+        const remaining = { ...errors };
+        delete remaining[id];
+        return remaining;
+      });
+    } catch {
+      /* Validation identifies the affected box when saving. */
+    }
   }
   sum() {
     return this.boxes()
@@ -594,15 +645,7 @@ export class EntryComponent implements OnDestroy {
         created_at: old?.created_at ?? "",
         updated_at: "",
       };
-      const effect =
-        BigInt(cents) * BigInt(sign(v.kind)) -
-        (old ? BigInt(old.cents) * BigInt(sign(old.kind)) : 0n);
-      // Negative balances remain permitted; the warning does not block recording.
-      const negative =
-        effect < 0n &&
-        BigInt(this.store.book()!.totals.closing_cents) + effect < 0n;
       this.busy.set(true);
-      const previousIds = new Set(this.store.book()!.entries.map((e) => e.id));
       const [where, id] = v.position.split(":");
       const book = await this.store.mutate({
         type: "save_entry",
@@ -610,37 +653,43 @@ export class EntryComponent implements OnDestroy {
         before_id: where === "before" ? id : null,
         after_id: where === "after" ? id : null,
       });
-      const saved = old
-        ? book.entries.find((e) => e.id === old.id)
-        : book.entries.find((e) => !previousIds.has(e.id));
+      const savedId = book.saved_id ?? old?.id;
+      const saved = this.store.book()?.entries.find((e) => e.id === savedId);
+      const postedBalance = saved?.balance_cents ?? book.saved_balance_cents;
       if (saved) this.store.highlight(saved.id);
       const visible = !!saved;
       const note = this.snack.open(
-        visible
-          ? negative
-            ? "Movimiento guardado. El fondo queda en negativo."
-            : "Movimiento guardado."
-          : "Guardado fuera de la consulta actual.",
+        (visible
+          ? "Movimiento guardado."
+          : "Guardado fuera de la consulta actual.") +
+          (isNegative(postedBalance)
+            ? ` Saldo tras esta operación el ${dateLabel(v.date)}: ${money(postedBalance)}.`
+            : ""),
         visible ? "" : "Ver movimiento",
         { duration: visible ? 4000 : 10000 },
       );
       if (!visible)
         note.onAction().subscribe(() => {
-          void this.store.navigate({
-            ...this.store.query(),
-            from: v.date,
-            to: v.date,
-            text: "",
-            boxes: [],
-            kind: "",
-            category: "",
-            min_cents: "",
-            max_cents: "",
-          });
+          void this.store
+            .navigate({
+              ...this.store.query(),
+              from: v.date,
+              to: v.date,
+              text: "",
+              boxes: [],
+              kind: "",
+              category: "",
+              min_cents: "",
+              max_cents: "",
+            })
+            .then((ok) => {
+              if (ok && savedId) this.data.reveal?.(v.date, savedId);
+            });
         });
       this.dirty = false;
       this.form.markAsPristine();
       if (again) {
+        this.data.restoreReading?.();
         this.form.patchValue({
           amount: "",
           concept: "",

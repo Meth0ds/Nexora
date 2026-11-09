@@ -7,19 +7,20 @@ use axum::{
 };
 use nexora_lib::{
     domain::*,
-    store::{Action, Store},
+    store::{Action, PreparedRestore, Store},
 };
 use serde_json::{json, Value};
 use std::{path::PathBuf, sync::Arc};
 use tokio::sync::Mutex;
 use tower_http::cors::{AllowOrigin, CorsLayer};
 async fn handle(
-    State(store): State<Arc<Mutex<Store>>>,
+    State(state): State<Arc<Mutex<(Store, Option<PreparedRestore>)>>>,
     Path(command): Path<String>,
     Json(args): Json<Value>,
 ) -> (StatusCode, Json<Value>) {
     let result: Result<Value> = async {
-        let mut store = store.lock().await;
+        let mut state = state.lock().await;
+        let (store, prepared) = &mut *state;
         let parse = |key: &str| args.get(key).cloned().ok_or_else(|| format!("Falta {key}"));
         match command.as_str() {
             "mutate_and_get_book" => Ok(json!(
@@ -47,7 +48,10 @@ async fn handle(
             "default_backup_dir" => Ok(json!(store.data_dir.join("backups").to_string_lossy())),
             "history" => Ok(json!(
                 store
-                    .history(args.get("id").and_then(Value::as_str).map(str::to_string))
+                    .history_page(
+                        args.get("id").and_then(Value::as_str).map(str::to_string),
+                        args.get("before").and_then(Value::as_i64)
+                    )
                     .await?
             )),
             "create_backup" => Ok(json!(
@@ -58,13 +62,23 @@ async fn handle(
                     )
                     .await?
             )),
-            "inspect_backup" => Ok(json!(
-                Store::inspect(&PathBuf::from(args["path"].as_str().ok_or("Falta ruta")?)).await?
-            )),
+            "inspect_backup" => {
+                *prepared = None;
+                let candidate = PreparedRestore::new(
+                    &store.data_dir,
+                    &PathBuf::from(args["path"].as_str().ok_or("Falta ruta")?),
+                )
+                .await?;
+                let preview = candidate.preview();
+                *prepared = Some(candidate);
+                Ok(json!(preview))
+            }
             "restore_backup" => {
-                store
-                    .restore(PathBuf::from(args["path"].as_str().ok_or("Falta ruta")?))
-                    .await?;
+                let candidate = PreparedRestore::take(
+                    prepared,
+                    args["token"].as_str().ok_or("Falta comprobar la copia")?,
+                )?;
+                store.restore_prepared(&candidate).await?;
                 Ok(Value::Null)
             }
             "report_snapshot" => Ok(json!(
@@ -107,11 +121,17 @@ async fn main() {
         .route("/", axum::routing::get(|| async { "Nexora test bridge" }))
         .route("/{command}", post(handle))
         .layer(cors)
-        .with_state(Arc::new(Mutex::new(store)));
-    let port: u16 = std::env::var("NEXORA_TEST_PORT").unwrap_or_else(|_| "1431".into()).parse().expect("Puerto de pruebas válido");
+        .with_state(Arc::new(Mutex::new((store, None))));
+    let port: u16 = std::env::var("NEXORA_TEST_PORT")
+        .unwrap_or_else(|_| "1431".into())
+        .parse()
+        .expect("Puerto de pruebas válido");
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
         .await
         .unwrap();
-    println!("Puente de pruebas en http://{}", listener.local_addr().unwrap());
+    println!(
+        "Puente de pruebas en http://{}",
+        listener.local_addr().unwrap()
+    );
     axum::serve(listener, app).await.unwrap();
 }

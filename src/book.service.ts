@@ -29,6 +29,9 @@ export class SavedRefreshError extends Error {
 @Injectable({ providedIn: "root" })
 export class BookService {
   readonly book = signal<Book | null>(null);
+  readonly days = computed(() =>
+    [...(this.book()?.days ?? [])].sort((a, b) => a.date.localeCompare(b.date)),
+  );
   readonly query = signal<Query>(emptyQuery());
   readonly requestedQuery = signal<Query>(emptyQuery());
   readonly navigation = signal(0);
@@ -88,6 +91,7 @@ export class BookService {
     this.saving.set(true);
     this.error.set("");
     ++this.revision; // invalidate reads started before this write
+    this.loading.set(false);
     try {
       const requested = this.query();
       const book = await api.mutateAndRead(action, requested);
@@ -100,16 +104,19 @@ export class BookService {
     } catch (e) {
       if (errorText(e).startsWith("NEXORA_WRITE_COMMITTED:")) {
         ++this.revision; // reads already in flight cannot clear the recovery barrier
-        this.refreshRequired.set(true);
-        const saved = new SavedRefreshError();
-        this.error.set(saved.message);
-        throw saved;
+        this.loading.set(false);
+        throw this.requireRefresh();
       }
       throw e;
     } finally {
       this.saving.set(false);
-      this.loading.set(false);
     }
+  }
+  requireRefresh() {
+    this.refreshRequired.set(true);
+    const saved = new SavedRefreshError();
+    this.error.set(saved.message);
+    return saved;
   }
   clearFilters() {
     return this.navigate({
@@ -149,7 +156,7 @@ export class BookService {
   highlight(id: string, reveal = false) {
     clearTimeout(this.highlightTimer);
     this.highlighted.set(id);
-    this.highlightTimer = setTimeout(() => this.highlighted.set(""), 2400);
+    this.highlightTimer = setTimeout(() => this.highlighted.set(""), 1600);
     if (reveal)
       setTimeout(
         () =>

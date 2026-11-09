@@ -1,5 +1,12 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import type { Action, Audit, BackupInfo, Book, Query } from "./types";
+import type {
+  Action,
+  Audit,
+  BackupInfo,
+  Book,
+  Query,
+  RestorePreview,
+} from "./types";
 import { environment } from "./environment";
 export const desktop = isTauri();
 const bridge =
@@ -36,11 +43,12 @@ export const api = {
   mutate: (action: Action) => call<string>("mutate", { action }),
   mutateAndRead: (action: Action, query: Query) =>
     call<Book>("mutate_and_get_book", { action, query }),
-  history: (id: string | null) => call<Audit[]>("history", { id }),
+  history: (id: string | null, before: number | null = null) =>
+    call<Audit[]>("history", { id, before }),
   backup: (directory: string) =>
     call<BackupInfo>("create_backup", { directory }),
-  inspect: (path: string) => call<BackupInfo>("inspect_backup", { path }),
-  restore: (path: string) => call<void>("restore_backup", { path }),
+  inspect: (path: string) => call<RestorePreview>("inspect_backup", { path }),
+  restore: (token: string) => call<void>("restore_backup", { token }),
   snapshot: (query: Query, ids: string[] | null, reportKind: string) =>
     call<Book>("report_snapshot", {
       query,
@@ -70,7 +78,7 @@ export async function saveFile(
       filters: [{ name: ext.toUpperCase(), extensions: [ext] }],
     });
     if (!path) return false;
-    await call("write_export", { path, bytes: Array.from(bytes) });
+    await call("write_export", { path, format: ext, bytes: Array.from(bytes) });
     return true;
   }
   const blob = new Blob([bytes.slice().buffer as ArrayBuffer]);

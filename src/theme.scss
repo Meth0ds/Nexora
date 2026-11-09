@@ -36,7 +36,7 @@ html {
   );
   @include mat.theme-overrides(
     (
-      primary: #082f49,
+      primary: var(--navy),
       on-primary: #ffffff,
       primary-container: #d8f3ef,
       on-primary-container: #143e3b,
@@ -44,14 +44,14 @@ html {
       secondary-container: #def3ef,
       on-secondary-container: #133d3b,
       surface: #ffffff,
-      on-surface: #1b303c,
-      on-surface-variant: #536774,
+      on-surface: var(--text),
+      on-surface-variant: var(--muted),
       outline: #84959e,
-      outline-variant: #dbe4e8,
+      outline-variant: var(--line),
       surface-container: #f0f5f7,
       surface-container-low: #f7f9fa,
       surface-container-high: #eaf0f3,
-      error: #af3232,
+      error: var(--negative),
     )
   );
   @include mat.button-overrides(
@@ -104,5 +104,19 @@ html {
   );
 }
 
-.entry-overlay { @include mat.dialog-overrides((container-shape:16px 0 0 16px)); }
-@media(max-width:1099px) { .entry-overlay { @include mat.dialog-overrides((container-shape:16px)); } }
+.entry-overlay {
+  @include mat.dialog-overrides(
+    (
+      container-shape: 16px 0 0 16px,
+    )
+  );
+}
+@media (max-width: 1099px) {
+  .entry-overlay {
+    @include mat.dialog-overrides(
+      (
+        container-shape: 16px,
+      )
+    );
+  }
+}
