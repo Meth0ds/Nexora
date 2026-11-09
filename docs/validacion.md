@@ -93,3 +93,9 @@ La vista previa de la instalación nativa 1.3.0 se ha abierto con el libro Osori
 - Instalador firmado validado con la clave pública del actualizador; una alteración es rechazada.
 - Instalación sobre 1.3.0: salida 0, ProductVersion 1.3.1. Copias SQLite consistentes antes/después, integrity_check correcto y las nueve tablas idénticas (seis movimientos y 45 eventos de historial).
 - El usuario limita esta validación a Windows; macOS queda aplazado. La comprobación de arranque con control de Windows fue detenida mediante Escape. Impresión física y Narrador continúan pendientes; no se presentan como pruebas completadas.
+
+## Confirmación manual de 1.3.1 y revisión de impresión
+
+El propietario confirmó el 9 de noviembre: «perdon si abre correctamente». El arranque de 1.3.1 queda confirmado por su prueba de uso.
+
+Las correcciones siguientes se preparan como 1.3.2: fallo GDI de cero líneas, limpieza del diálogo al cancelar y mensaje de error obsoleto al reintentar. Pruebas de memoria GDI reales, PDFium y contabilidad: 31 correctas; 38 unitarias y 14 escenarios de interfaz correctos; Clippy de escritorio sin advertencias. La impresión en papel y Narrador no quedan certificados por estas pruebas.

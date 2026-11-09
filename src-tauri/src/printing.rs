@@ -1,6 +1,82 @@
 use std::path::Path;
 
 #[cfg(target_os = "windows")]
+struct PrintDialogResources(windows_sys::Win32::UI::Controls::Dialogs::PRINTDLGW);
+
+#[cfg(target_os = "windows")]
+impl Drop for PrintDialogResources {
+    fn drop(&mut self) {
+        unsafe {
+            if !self.0.hDC.is_null() {
+                windows_sys::Win32::Graphics::Gdi::DeleteDC(self.0.hDC);
+            }
+            for handle in [self.0.hDevMode, self.0.hDevNames] {
+                if !handle.is_null() {
+                    windows_sys::Win32::Foundation::GlobalFree(handle);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+unsafe fn draw_bitmap(
+    dc: windows_sys::Win32::Graphics::Gdi::HDC,
+    pixels: &[u8],
+    w: u32,
+    h: u32,
+    width: i32,
+    height: i32,
+) -> Result<(), String> {
+    use windows_sys::Win32::Graphics::Gdi::*;
+    if width <= 0 || height <= 0 || w == 0 || h == 0 {
+        return Err("La impresora no ofrece un área imprimible válida.".into());
+    }
+    let scale = (width as f64 / w as f64).min(height as f64 / h as f64);
+    let dw = (w as f64 * scale) as i32;
+    let dh = (h as f64 * scale) as i32;
+    if dw == 0 || dh == 0 {
+        return Err("La página no cabe en el área imprimible.".into());
+    }
+    let mut bi: BITMAPINFO = unsafe { std::mem::zeroed() };
+    bi.bmiHeader = BITMAPINFOHEADER {
+        biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+        biWidth: w as i32,
+        biHeight: -(h as i32),
+        biPlanes: 1,
+        biBitCount: 32,
+        biCompression: BI_RGB,
+        biSizeImage: pixels.len() as u32,
+        biXPelsPerMeter: 0,
+        biYPelsPerMeter: 0,
+        biClrUsed: 0,
+        biClrImportant: 0,
+    };
+    unsafe {
+        SetStretchBltMode(dc, HALFTONE);
+        let copied = StretchDIBits(
+            dc,
+            (width - dw) / 2,
+            (height - dh) / 2,
+            dw,
+            dh,
+            0,
+            0,
+            w as i32,
+            h as i32,
+            pixels.as_ptr().cast(),
+            &bi,
+            DIB_RGB_COLORS,
+            SRCCOPY,
+        );
+        if matches!(copied, 0 | -1) {
+            return Err("No se ha podido imprimir una página.".into());
+        }
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
 pub fn print_pdf(resources: &Path, bytes: &[u8], owner: usize) -> Result<bool, String> {
     use pdfium_render::prelude::*;
     use windows_sys::Win32::{Graphics::Gdi::*, Storage::Xps::*, UI::Controls::Dialogs::*};
@@ -21,7 +97,10 @@ pub fn print_pdf(resources: &Path, bytes: &[u8], owner: usize) -> Result<bool, S
         dialog.nFromPage = 1;
         dialog.nToPage = dialog.nMaxPage;
         dialog.nCopies = 1;
-        if PrintDlgW(&mut dialog) == 0 {
+        let accepted = PrintDlgW(&mut dialog);
+        let resources = PrintDialogResources(dialog);
+        let dialog = &resources.0;
+        if accepted == 0 {
             return if CommDlgExtendedError() == 0 {
                 Ok(false)
             } else {
@@ -29,6 +108,7 @@ pub fn print_pdf(resources: &Path, bytes: &[u8], owner: usize) -> Result<bool, S
             };
         }
         let dc = dialog.hDC;
+        let mut document_started = false;
         let result = (|| -> Result<bool, String> {
             let mut output_path = None;
             if !dialog.hDevNames.is_null() {
@@ -46,7 +126,7 @@ pub fn print_pdf(resources: &Path, bytes: &[u8], owner: usize) -> Result<bool, S
                     // reliably host the driver's own asynchronous save prompt.
                     if printer.eq_ignore_ascii_case("Microsoft Print to PDF") {
                         let mut filename = vec![0u16; 32768];
-                        for (i, c) in "Nexora.pdf".encode_utf16().enumerate() {
+                        for (i, c) in "Informe.pdf".encode_utf16().enumerate() {
                             filename[i] = c;
                         }
                         let filter: Vec<u16> = "Documento PDF\0*.pdf\0\0".encode_utf16().collect();
@@ -72,7 +152,7 @@ pub fn print_pdf(resources: &Path, bytes: &[u8], owner: usize) -> Result<bool, S
                     }
                 }
             }
-            let title: Vec<u16> = "Nexora · Libro de caja\0".encode_utf16().collect();
+            let title: Vec<u16> = "Libro de caja\0".encode_utf16().collect();
             let info = DOCINFOW {
                 cbSize: std::mem::size_of::<DOCINFOW>() as i32,
                 lpszDocName: title.as_ptr(),
@@ -85,6 +165,7 @@ pub fn print_pdf(resources: &Path, bytes: &[u8], owner: usize) -> Result<bool, S
             if StartDocW(dc, &info) <= 0 {
                 return Err("La impresora no ha aceptado el documento.".into());
             }
+            document_started = true;
             let width = GetDeviceCaps(dc, HORZRES as i32);
             let height = GetDeviceCaps(dc, VERTRES as i32);
             let from = if dialog.Flags & PD_PAGENUMS != 0 {
@@ -109,66 +190,22 @@ pub fn print_pdf(resources: &Path, bytes: &[u8], owner: usize) -> Result<bool, S
                 for p in pixels.as_chunks_mut::<4>().0 {
                     p.swap(0, 2);
                 }
-                let scale = (width as f64 / w as f64).min(height as f64 / h as f64);
-                let dw = (w as f64 * scale) as i32;
-                let dh = (h as f64 * scale) as i32;
-                let mut bi: BITMAPINFO = std::mem::zeroed();
-                bi.bmiHeader = BITMAPINFOHEADER {
-                    biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                    biWidth: w as i32,
-                    biHeight: -(h as i32),
-                    biPlanes: 1,
-                    biBitCount: 32,
-                    biCompression: BI_RGB,
-                    biSizeImage: pixels.len() as u32,
-                    biXPelsPerMeter: 0,
-                    biYPelsPerMeter: 0,
-                    biClrUsed: 0,
-                    biClrImportant: 0,
-                };
                 if StartPage(dc) <= 0 {
-                    AbortDoc(dc);
                     return Err("No se ha podido iniciar una página.".into());
                 }
-                SetStretchBltMode(dc, HALFTONE);
-                if StretchDIBits(
-                    dc,
-                    (width - dw) / 2,
-                    (height - dh) / 2,
-                    dw,
-                    dh,
-                    0,
-                    0,
-                    w as i32,
-                    h as i32,
-                    pixels.as_ptr().cast(),
-                    &bi,
-                    DIB_RGB_COLORS,
-                    SRCCOPY,
-                ) == -1
-                {
-                    AbortDoc(dc);
-                    return Err("No se ha podido imprimir una página.".into());
-                }
+                draw_bitmap(dc, &pixels, w, h, width, height)?;
                 if EndPage(dc) <= 0 {
-                    AbortDoc(dc);
                     return Err("La impresión se ha interrumpido.".into());
                 }
             }
             if EndDoc(dc) <= 0 {
                 return Err("No se ha podido terminar la impresión.".into());
             }
+            document_started = false;
             Ok(true)
         })();
-        if result.is_err() {
+        if result.is_err() && document_started {
             AbortDoc(dc);
-        }
-        DeleteDC(dc);
-        if !dialog.hDevMode.is_null() {
-            windows_sys::Win32::Foundation::GlobalFree(dialog.hDevMode);
-        }
-        if !dialog.hDevNames.is_null() {
-            windows_sys::Win32::Foundation::GlobalFree(dialog.hDevNames);
         }
         result
     }
@@ -208,6 +245,67 @@ pub fn print_pdf(_: &Path, _: &[u8], _: usize) -> Result<bool, String> {
 #[cfg(all(test, target_os = "windows"))]
 mod tests {
     use pdfium_render::prelude::*;
+    #[test]
+    fn failed_gdi_copy_is_not_reported_as_printed() {
+        let pixels = [255u8; 16];
+        assert!(
+            unsafe { super::draw_bitmap(std::ptr::null_mut(), &pixels, 2, 2, 10, 10) }.is_err()
+        );
+    }
+    #[test]
+    fn bitmap_is_copied_to_a_real_windows_memory_surface() {
+        use windows_sys::Win32::Graphics::Gdi::*;
+        unsafe {
+            let dc = CreateCompatibleDC(std::ptr::null_mut());
+            assert!(!dc.is_null());
+            let mut info: BITMAPINFO = std::mem::zeroed();
+            info.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
+            info.bmiHeader.biWidth = 2;
+            info.bmiHeader.biHeight = -2;
+            info.bmiHeader.biPlanes = 1;
+            info.bmiHeader.biBitCount = 32;
+            info.bmiHeader.biCompression = BI_RGB;
+            let mut bits = std::ptr::null_mut();
+            let bitmap = CreateDIBSection(
+                dc,
+                &info,
+                DIB_RGB_COLORS,
+                &mut bits,
+                std::ptr::null_mut(),
+                0,
+            );
+            assert!(!bitmap.is_null() && !bits.is_null());
+            let previous = SelectObject(dc, bitmap);
+            let pixels = [0x20, 0x40, 0x80, 0].repeat(4);
+            let result = super::draw_bitmap(dc, &pixels, 2, 2, 2, 2);
+            GdiFlush();
+            let copied = std::slice::from_raw_parts(bits.cast::<u8>(), pixels.len()).to_vec();
+            SelectObject(dc, previous);
+            DeleteObject(bitmap);
+            DeleteDC(dc);
+            result.unwrap();
+            assert_eq!(copied, pixels);
+        }
+    }
+    #[test]
+    fn print_dialog_resources_are_released_on_early_return() {
+        use windows_sys::Win32::{Graphics::Gdi::*, System::Memory::*};
+        unsafe {
+            let mut dialog: windows_sys::Win32::UI::Controls::Dialogs::PRINTDLGW =
+                std::mem::zeroed();
+            dialog.hDC = CreateCompatibleDC(std::ptr::null_mut());
+            dialog.hDevMode = GlobalAlloc(GMEM_MOVEABLE, 64);
+            dialog.hDevNames = GlobalAlloc(GMEM_MOVEABLE, 64);
+            let (dc, mode, names) = (dialog.hDC, dialog.hDevMode, dialog.hDevNames);
+            assert!(!dc.is_null() && !mode.is_null() && !names.is_null());
+            assert!(GlobalSize(mode) >= 64 && GlobalSize(names) >= 64);
+            assert_ne!(GetObjectType(dc), 0);
+            drop(super::PrintDialogResources(dialog));
+            assert_eq!(GlobalSize(mode), 0);
+            assert_eq!(GlobalSize(names), 0);
+            assert_eq!(DeleteDC(dc), 0, "El contexto ya debe estar liberado");
+        }
+    }
     #[test]
     fn bundled_pdfium_loads_and_renders() {
         let library = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("resources/pdfium.dll");

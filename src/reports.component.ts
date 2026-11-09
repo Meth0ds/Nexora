@@ -351,6 +351,7 @@ export class ReportsComponent implements OnDestroy {
     const r = this.report();
     if (!r || this.busy() || this.exporting() || this.changed()) return;
     this.exporting.set(true);
+    this.error.set("");
     try {
       if (await this.service.print(r, this.url))
         this.snack.open("Documento enviado a la impresora.", "", {

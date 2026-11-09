@@ -627,6 +627,12 @@ test("la vista previa se actualiza automáticamente y bloquea documentos obsolet
   await expect(
     page.getByRole("button", { name: "Imprimir", exact: true }),
   ).toBeEnabled();
+  await page.evaluate(() => { window.open = () => null; });
+  await page.getByRole("button", { name: "Imprimir", exact: true }).click();
+  await expect(page.locator(".report-preview nx-error [role=alert]")).toContainText("Permite abrir la vista PDF");
+  await page.evaluate(() => { window.open = () => window; });
+  await page.getByRole("button", { name: "Imprimir", exact: true }).click();
+  await expect(page.locator(".report-preview nx-error [role=alert]")).toHaveCount(0);
   await page.getByRole("button", { name: "Cerrar ventana" }).click();
 });
 
