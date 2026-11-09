@@ -97,8 +97,6 @@ import type { ReportKind, ReportOptions } from "./reportDocument";
               ></mat-form-field
             ><mat-checkbox formControlName="landscape"
               >Orientación horizontal</mat-checkbox
-            ><mat-checkbox formControlName="corporate"
-              >Estilo corporativo</mat-checkbox
             ><mat-checkbox formControlName="notes"
               >Mostrar observaciones</mat-checkbox
             ><mat-checkbox formControlName="breakdown"

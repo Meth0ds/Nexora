@@ -151,3 +151,26 @@ it("los resúmenes diarios y mensuales mantienen el signo de las salidas", () =>
     "−1,00 €",
   );
 });
+
+it("Excel conserva nombres de cajas con apariencia monetaria como texto", async () => {
+  const book = preview(emptyQuery());
+  book.box_totals = [{ id: "1", name: "125,00 €", attributed_cents: "100", pending_count: 0 }] as typeof book.box_totals;
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load((await generateXlsx(book, { ...options, kind: "boxes" })) as never);
+  const sheet = workbook.getWorksheet("Informe")!;
+  expect(sheet.getCell("A6").value).toBe("125,00 €");
+  expect(sheet.getCell("A6").type).toBe(ExcelJS.ValueType.String);
+  expect(sheet.getCell("B6").value).toBe(1);
+});
+
+it("Excel conserva céntimos extremos como texto antes del límite de 15 cifras", async () => {
+  const exact = "10.000.000.000.000,01 €";
+  expect(excelMoney(exact)).toBe(exact);
+  expect(excelMoney("−10.000.000.000.000,01 €")).toBe("−10.000.000.000.000,01 €");
+  expect(excelMoney("9.999.999.999.999,99 €")).toBe(9999999999999.99);
+  const book = preview(emptyQuery());
+  book.totals.closing_cents = "1000000000000001";
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load((await generateXlsx(book, options)) as never);
+  expect(wb.getWorksheet("Resumen")!.getCell("B10").value).toBe(exact);
+});

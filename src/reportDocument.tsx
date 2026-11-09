@@ -3,7 +3,6 @@ import {
   Page,
   Text,
   View,
-  Image,
   Font,
   StyleSheet,
   pdf,
@@ -48,8 +47,8 @@ const styles = StyleSheet.create({
   page: {
     fontFamily: "Inter",
     fontSize: 8,
-    color: "#182d3a",
-    paddingTop: 132,
+    color: "#222222",
+    paddingTop: 124,
     paddingBottom: 50,
     paddingHorizontal: 30,
   },
@@ -58,35 +57,31 @@ const styles = StyleSheet.create({
     top: 23,
     left: 30,
     right: 30,
-    height: 84,
-    borderBottomWidth: 1,
-    borderBottomColor: "#dce5eb",
-    flexDirection: "row",
-    justifyContent: "space-between",
+    height: 76,
   },
-  logo: { width: 94, height: 71, objectFit: "contain" },
-  heading: { textAlign: "right", paddingTop: 3, maxWidth: "72%" },
-  title: { fontSize: 15, fontWeight: 600, marginBottom: 7 },
-  business: { fontSize: 10, marginBottom: 6 },
-  scope: { fontSize: 7, color: "#526572", marginBottom: 4 },
+  heading: { textAlign: "left" },
+  title: { fontSize: 13, fontWeight: 600, marginBottom: 5 },
+  business: { fontSize: 10, marginBottom: 5 },
+  scope: { fontSize: 7, color: "#555555", lineHeight: 1.3 },
   row: {
     flexDirection: "row",
     borderBottomWidth: 0.5,
-    borderBottomColor: "#e4ebf0",
-    paddingVertical: 8,
+    borderBottomColor: "#dddddd",
+    paddingVertical: 6,
   },
   cell: { paddingHorizontal: 5, lineHeight: 1.35, fontSize: 8 },
-  negative: { color: "#af3232" },
-  positive: { color: "#20645b" },
+  negative: { color: "#222222" },
+  positive: { color: "#222222" },
   tableHead: {
     position: "absolute",
-    top: 110,
+    top: 102,
     left: 30,
     right: 30,
     flexDirection: "row",
     paddingVertical: 6,
-    backgroundColor: "#e3efed",
-    fontSize: 6.5,
+    borderBottomWidth: 0.75,
+    borderBottomColor: "#555555",
+    fontSize: 7,
     fontWeight: 600,
   },
   footer: {
@@ -97,17 +92,18 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
     fontSize: 6.5,
-    color: "#526572",
+    color: "#555555",
     borderTopWidth: 0.5,
-    borderTopColor: "#dce5eb",
+    borderTopColor: "#dddddd",
     paddingTop: 8,
   },
   sub: { fontSize: 6.5, color: "#526572", marginTop: 3 },
   totals: {
-    padding: 13,
+    paddingVertical: 10,
+    paddingHorizontal: 5,
     marginTop: 14,
-    backgroundColor: "#edf5f3",
-    borderRadius: 3,
+    borderTopWidth: 0.75,
+    borderTopColor: "#555555",
   },
   totalLine: {
     flexDirection: "row",
@@ -116,16 +112,14 @@ const styles = StyleSheet.create({
   },
   notice: {
     fontSize: 7,
-    color: "#927748",
-    lineHeight: 1.65,
-    padding: 10,
-    backgroundColor: "#fff8e9",
+    color: "#555555",
+    lineHeight: 1.4,
     marginTop: 12,
   },
   opening: {
-    padding: 10,
-    marginBottom: 10,
-    backgroundColor: "#f3f7f9",
+    paddingVertical: 8,
+    paddingHorizontal: 5,
+    marginBottom: 4,
     fontWeight: 600,
   },
   day: {
@@ -151,7 +145,7 @@ export function provenance(book: Book, e: EntryView, breakdown = false) {
 export function reportRows(
   book: Book,
   o: ReportOptions,
-): { headers: string[]; rows: string[][]; widths: number[] } {
+): { headers: string[]; rows: string[][]; widths: number[]; moneyColumns: number[] } {
   if (o.kind === "boxes")
     return {
       headers: [
@@ -160,6 +154,7 @@ export function reportRows(
         "Agrupaciones pendientes",
       ],
       widths: [40, 30, 30],
+      moneyColumns: [1],
       rows: book.box_totals.map((b) => [
         b.name,
         money(b.attributed_cents),
@@ -172,6 +167,7 @@ export function reportRows(
         ? ["Fecha", "Entradas", "Salidas", "Ajustes"]
         : ["Fecha", "Entradas", "Salidas", "Ajustes", "Saldo real al cierre"],
       widths: o.partial ? [28, 24, 24, 24] : [24, 19, 19, 19, 19],
+      moneyColumns: o.partial ? [1, 2, 3] : [1, 2, 3, 4],
       rows: [...book.days]
         .reverse()
         .map((d) => [
@@ -186,6 +182,7 @@ export function reportRows(
     return {
       headers: ["Mes", "Entradas", "Salidas", "Ajustes"],
       widths: [31, 23, 23, 23],
+      moneyColumns: [1, 2, 3],
       rows: book.months.map((m) => [
         dateLabel(`${m.month}-01`, { month: "long", year: "numeric" }),
         money(m.income_cents),
@@ -203,6 +200,7 @@ export function reportRows(
       ...(!o.partial ? ["Saldo"] : []),
     ],
     widths: o.partial ? [12, 32, 24, 16, 16] : [12, 27, 19, 14, 14, 14],
+    moneyColumns: o.partial ? [3, 4] : [3, 4, 5],
     rows: book.entries.map((e) => [
       dateLabel(e.date, { day: "2-digit", month: "2-digit", year: "numeric" }),
       `${e.concept}\n${kindLabels[e.kind]}${e.category ? ` · ${e.category}` : ""}${o.notes && e.notes ? `\n${e.notes}` : ""}`,
@@ -221,12 +219,11 @@ export function ReportDocument({
   options: ReportOptions;
 }) {
   const table = reportRows(book, { ...o, notes: false });
-  const color = o.corporate ? "#073b58" : "#222222";
   const detailed = !["daily", "monthly", "boxes"].includes(o.kind);
   return (
     <Document
-      title={`Nexora · ${reportLabels[o.kind]}`}
-      author={book.settings?.business ?? "Nexora"}
+      title={reportLabels[o.kind]}
+      author={book.settings?.business ?? ""}
       subject={o.scope}
     >
       <Page
@@ -236,25 +233,12 @@ export function ReportDocument({
         wrap
       >
         <View style={styles.header} fixed>
-          {o.corporate ? (
-            <Image
-              src={`${window.location.origin}/logo.png`}
-              style={styles.logo}
-            />
-          ) : (
-            <Text style={{ fontSize: 19, fontWeight: 600, marginTop: 8 }}>
-              NEXORA
-            </Text>
-          )}
           <View style={styles.heading}>
-            <Text style={[styles.title, { color }]}>
+            <Text style={styles.title}>
               {reportLabels[o.kind]}
             </Text>
             <Text style={styles.business}>{book.settings?.business}</Text>
             <Text style={styles.scope}>{o.scope}</Text>
-            <Text style={styles.scope}>
-              Generado: {new Date(book.generated_at).toLocaleString("es-ES")}
-            </Text>
           </View>
         </View>
         <View style={styles.tableHead} fixed>
@@ -264,7 +248,7 @@ export function ReportDocument({
               style={{
                 width: `${table.widths[i]}%`,
                 paddingHorizontal: 5,
-                textAlign: i > table.headers.length - 3 ? "right" : "left",
+                textAlign: table.moneyColumns.includes(i) ? "right" : "left",
               }}
             >
               {h}
@@ -299,7 +283,7 @@ export function ReportDocument({
                         {
                           width: `${table.widths[i]}%`,
                           textAlign:
-                            i > table.headers.length - 3 ? "right" : "left",
+                            table.moneyColumns.includes(i) ? "right" : "left",
                         },
                         debit || negativeBalance
                           ? styles.negative
@@ -319,7 +303,7 @@ export function ReportDocument({
                     fontSize: 7,
                     lineHeight: 1.4,
                     padding: 8,
-                    color: "#768b9a",
+                    color: "#555555",
                   }}
                 >
                   Observaciones: {book.entries[index].notes}
@@ -328,7 +312,7 @@ export function ReportDocument({
             </View>
           ))
         ) : (
-          <Text style={{ padding: 20, color: "#8c9da8" }}>
+          <Text style={{ padding: 20, color: "#555555" }}>
             No hay movimientos en este alcance.
           </Text>
         )}
@@ -370,7 +354,7 @@ export function ReportDocument({
           </Text>
         )}
         <View style={styles.footer} fixed>
-          <Text>Nexora · Control de cajas y tesorería · Solo efectivo</Text>
+          <Text>Generado: {new Date(book.generated_at).toLocaleString("es-ES")}</Text>
           <Text
             render={({ pageNumber, totalPages }) =>
               `Página ${pageNumber} de ${totalPages}`
@@ -400,7 +384,9 @@ export function generateCsv(book: Book, options: ReportOptions): Uint8Array {
         .join("\r\n"),
   );
 }
-// Preserve exact text when cents exceed the integer precision available to Excel/JS.
+// Excel retains 15 significant decimal digits, less than JS's safe-integer range.
+// Keep two-decimal monetary amounts exact even after Excel recalculates/saves them.
+const EXCEL_MAX_CENTS = 999_999_999_999_999n;
 export function excelMoney(value: string): number | string {
   if (!/^[−-]?[0-9.]+,[0-9]{2} €$/.test(value)) return value;
   const cents = BigInt(
@@ -410,8 +396,7 @@ export function excelMoney(value: string): number | string {
       .replace(" €", "")
       .replace("−", "-"),
   );
-  return cents > BigInt(Number.MAX_SAFE_INTEGER) ||
-    cents < -BigInt(Number.MAX_SAFE_INTEGER)
+  return cents > EXCEL_MAX_CENTS || cents < -EXCEL_MAX_CENTS
     ? value
     : Number(cents) / 100;
 }
@@ -435,9 +420,11 @@ export async function generateXlsx(
   sheet.addRow([]);
   sheet.addRow(t.headers);
   t.rows.forEach((row) => {
-    const line = sheet.addRow(row.map(excelMoney));
+    const line = sheet.addRow(
+      row.map((value, index) => t.moneyColumns.includes(index) ? excelMoney(value) : value),
+    );
     row.forEach((value, index) => {
-      if (!value.endsWith(" €")) return;
+      if (!t.moneyColumns.includes(index)) return;
       const cell = line.getCell(index + 1);
       cell.numFmt = '#,##0.00 "€";[Red]-#,##0.00 "€"';
       cell.alignment = { horizontal: "right", vertical: "top", wrapText: true };
