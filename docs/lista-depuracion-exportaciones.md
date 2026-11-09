@@ -99,7 +99,7 @@ Estados: **Prueba** = comprobación automatizada existente o ejecutada en esta r
 
 ## Resultado de esta ejecución
 
-- 35 pruebas unitarias TypeScript correctas, incluidas escritura y reapertura de XLSX, precisión, signos y escape CSV.
+- 37 pruebas unitarias TypeScript correctas, incluidas escritura y reapertura de XLSX, precisión, signos y escape CSV.
 - Suite completa: 14 escenarios Playwright correctos en la última ejecución, incluida exportación XLSX desde el navegador y reapertura en Node.
 - Compilación Angular de producción y compilación Rust de escritorio correctas.
 - Una ejecución anterior falló en el escenario de recuperación porque la petición de escritura devolvió HTTP 400 antes de la simulación del fallo de lectura. La repetición completa pasó. Se añadió el cuerpo de la respuesta al diagnóstico de esa prueba. La causa de esa incidencia intermitente no está confirmada y no se considera un fallo resuelto; debe revisarse si vuelve a aparecer.
@@ -114,10 +114,20 @@ El guardado documental se ha aislado en un módulo Rust utilizado por el comando
 
 ## Candidata Windows 1.3.1
 
-- Instalador: `Entrega/Nexora_1.3.1_x64-setup.exe`, 227614662 bytes.
-- SHA-256: `5e6e73b3d3a8115e2874603aa47834787565c6f6c599375e1a06736e3a897788`.
+- Instalador: `Entrega/Nexora_1.3.1_x64-setup.exe`, 227617043 bytes.
+- SHA-256: `54beefa5e39edda7126ec6b3265218f3d2a141c7f186802f738e80b53e5413ba`.
 - Firma del actualizador válida; contenido alterado rechazado.
 - 14 escenarios de interfaz correctos en la ejecución previa a esta compilación. El escenario de recuperación utiliza ahora su propia base y puerto efímero para evitar compartir estado con otros casos.
 - Clippy sin advertencias.
 - Archivo ficticio de validación copiado a `C:/Users/Roberto/Downloads/Nexora-validacion-exportacion.xlsx`; escritura y reapertura automatizada confirman las tres hojas. La apertura manual en Microsoft Excel continúa pendiente.
 - La tarea programada utilizada para intentar entregar el archivo falló por falta de sesión interactiva disponible; se eliminó y se realizó la copia directa.
+
+## Última pasada: texto, precisión y PDF sencillo
+
+- E11: reproducido que un nombre de caja como «125,00 €» se convertía al número 125 en Informe. La conversión y formato se aplican ahora solo a columnas monetarias declaradas; nombre y procedencia conservan su texto. Prueba XLSX escrita y reabierta.
+- E12: la protección anterior utilizaba el límite entero seguro de JavaScript, superior a las 15 cifras significativas de Excel. Los importes de más de 15 cifras en céntimos se conservan como texto exacto. Prueba de valores positivos/negativos y del resumen reabierto. Referencia: [precisión de Excel](https://support.microsoft.com/en-us/excel/change-formula-recalculation-iteration-or-precision-in-excel).
+- PDF simplificado a petición del usuario: sin nombre ni logotipo de la aplicación, sin fondos corporativos; tabla y totales monocromáticos. Negocio, alcance, signos, avisos parciales y paginación conservados. Se ha retirado la opción visual de estilo corporativo, manteniendo compatible la preferencia almacenada.
+- 37 pruebas unitarias y 14 escenarios de interfaz pasan con esta plantilla. Los documentos extensos generados tienen 7 páginas A4 y 6 A3 y conservan los 100 movimientos. Extracción de texto y metadatos sin marca; revisión PNG de primera y última página A4 y ejemplo de una página.
+- `Entrega/Ejemplo-informe-sencillo.pdf` contiene datos ficticios, apertura de 450 €, entrada de 300 €, salida de 24 € y saldo final de 726 €.
+
+La candidata 1.3.1 fue recompilada tras simplificar el PDF (commit de aplicación `d0bc274`). El tamaño y SHA-256 de la sección Candidata corresponden al archivo final; firma válida y manipulación rechazada.
