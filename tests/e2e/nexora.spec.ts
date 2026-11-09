@@ -96,6 +96,10 @@ test("configuración, recaudación agrupada, gasto, informe y recuperación", as
   await workbook.xlsx.readFile(excelPath);
   expect(workbook.getWorksheet("Informe")?.getCell("E6").value).toBe(300);
   expect(workbook.getWorksheet("Informe")?.getCell("D7").value).toBe(-24);
+  expect(workbook.getWorksheet("Informe")?.getCell("F5").value).toBe("Saldo real (referencia)");
+  expect(workbook.getWorksheet("Informe")?.getCell("F6").value).toBe(750);
+  expect(workbook.getWorksheet("Informe")?.getCell("F7").value).toBe(726);
+  expect(workbook.getWorksheet("Movimientos")?.getCell("O3").value).toBe(726);
   expect(workbook.getWorksheet("Movimientos")?.getCell("M3").value).toBe(-24);
   expect(workbook.getWorksheet("Resumen")?.getCell("B7").value).toBe(-24);
   expect(workbook.getWorksheet("Movimientos")?.getCell("E2").value).toBe(

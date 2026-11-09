@@ -409,15 +409,39 @@ export async function generateXlsx(
   workbook.creator = "Nexora";
   workbook.created = new Date(book.generated_at);
   const sheet = workbook.addWorksheet("Informe");
-  const t = reportRows(book, options);
+  const table = reportRows(book, options);
+  // A partial selection has no running balance of its own. Expose the actual
+  // ledger balance as an explicitly labelled reference, never recompute it.
+  const referenceBalances = options.partial &&
+    !["daily", "monthly", "boxes"].includes(options.kind);
+  const t = referenceBalances ? {
+    ...table,
+    headers: [...table.headers, "Saldo real (referencia)"],
+    rows: table.rows.map((row, index) => [
+      ...row, money(book.entries[index].balance_cents),
+    ]),
+    moneyColumns: [...table.moneyColumns, table.headers.length],
+  } : table;
   sheet.addRow([reportLabels[options.kind], book.settings?.business]);
   sheet.addRow([options.scope]);
   sheet.addRow([
     options.partial
-      ? "INFORME PARCIAL · No representa el saldo disponible"
+      ? "INFORME PARCIAL · No representa el saldo disponible" +
+        (referenceBalances ? ". El saldo de cada fila es el real del libro, no un acumulado de la selección." : "")
       : "Libro del fondo general",
   ]);
-  sheet.addRow([]);
+  if (options.partial) {
+    sheet.addRow([]);
+  } else {
+    const balances = sheet.addRow([
+      "Saldo inicial del periodo", excelMoney(money(book.totals.opening_cents)),
+      "Saldo final del periodo", excelMoney(money(book.totals.closing_cents)),
+    ]);
+    balances.font = { bold: true };
+    for (const index of [2, 4]) {
+      balances.getCell(index).numFmt = '#,##0.00 "€";[Red]-#,##0.00 "€"';
+    }
+  }
   sheet.addRow(t.headers);
   t.rows.forEach((row) => {
     const line = sheet.addRow(
@@ -474,6 +498,7 @@ export async function generateXlsx(
     "Efecto fondo céntimos",
     "Efecto fondo euros",
     "Estado",
+    "Saldo real euros",
   ]);
   book.entries.forEach((e) =>
     raw.addRow([
@@ -491,14 +516,16 @@ export async function generateXlsx(
       (e.voided ? 0n : BigInt(e.cents) * BigInt(sign(e.kind))).toString(),
       excelMoney(money(e.voided ? 0n : BigInt(e.cents) * BigInt(sign(e.kind)))),
       e.voided ? "Anulado" : "Activo",
+      excelMoney(money(e.balance_cents)),
     ]),
   );
   raw.getColumn(6).numFmt = "#,##0.00";
   raw.getColumn(13).numFmt = '#,##0.00 "€";[Red]-#,##0.00 "€"';
+  raw.getColumn(15).numFmt = '#,##0.00 "€";[Red]-#,##0.00 "€"';
   raw.views = [{ state: "frozen", ySplit: 1 }];
   raw.autoFilter = {
     from: { row: 1, column: 1 },
-    to: { row: Math.max(1, raw.rowCount), column: 14 },
+    to: { row: Math.max(1, raw.rowCount), column: 15 },
   };
   raw.columns.forEach((c) => {
     c.width = 25;

@@ -98,6 +98,8 @@ it("Excel contiene importes numéricos, texto seguro, efecto firmado y resumen d
   expect(raw.getCell("E2").value).toBe("12550");
   expect(raw.getCell("L2").value).toBe("-12550");
   expect(raw.getCell("M2").value).toBe(-125.5);
+  expect(raw.getCell("O2").value).toBe(-125.5);
+  expect(raw.getCell("O2").numFmt).toContain("€");
   expect(raw.getCell("I2").value).toBe(book.entries[0].notes);
   expect(workbook.getWorksheet("Resumen")!.getCell("B7").value).toBe(-125.5);
 });
@@ -113,6 +115,9 @@ it("Excel no redondea saldos que superan la precisión segura ni crea continuida
   );
   expect(workbook.getWorksheet("Informe")!.getRow(5).values).not.toContain(
     "Saldo",
+  );
+  expect(workbook.getWorksheet("Informe")!.getRow(5).values).toContain(
+    "Saldo real (referencia)",
   );
   expect(workbook.getWorksheet("Resumen")!.getColumn(1).values).not.toContain(
     "Saldo final del periodo",
@@ -173,4 +178,35 @@ it("Excel conserva céntimos extremos como texto antes del límite de 15 cifras"
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load((await generateXlsx(book, options)) as never);
   expect(wb.getWorksheet("Resumen")!.getCell("B10").value).toBe(exact);
+});
+
+it("Excel muestra saldos del libro completo y referencias reales de una selección", async () => {
+  const book = preview(emptyQuery());
+  const base = {
+    date: "2026-11-09", boxes: [], allocations: [], category: "", notes: "",
+    allocated: false, voided: false, pending: false, version: 1,
+    created_at: "", updated_at: "",
+  };
+  book.entries = [
+    { ...base, id: "a", position: 1, kind: "other_income", concept: "Entrada",
+      cents: "30000", query_cents: "30000", balance_cents: "75000" },
+    { ...base, id: "b", position: 2, kind: "expense", concept: "Salida",
+      cents: "2400", query_cents: "2400", balance_cents: "72600" },
+  ];
+  book.totals.opening_cents = "45000";
+  book.totals.closing_cents = "72600";
+  const complete = new ExcelJS.Workbook();
+  await complete.xlsx.load((await generateXlsx(book, options)) as never);
+  expect(complete.getWorksheet("Informe")!.getCell("B4").value).toBe(450);
+  expect(complete.getWorksheet("Informe")!.getCell("D4").value).toBe(726);
+  expect(complete.getWorksheet("Informe")!.getCell("F6").value).toBe(750);
+  expect(complete.getWorksheet("Informe")!.getCell("F7").value).toBe(726);
+  book.entries = [book.entries[1]];
+  const partial = new ExcelJS.Workbook();
+  await partial.xlsx.load((await generateXlsx(book, { ...options, partial: true })) as never);
+  // The actual balance is 726, not a fabricated 450 - 24 selection balance.
+  expect(partial.getWorksheet("Informe")!.getCell("F5").value).toBe("Saldo real (referencia)");
+  expect(partial.getWorksheet("Informe")!.getCell("F6").value).toBe(726);
+  expect(partial.getWorksheet("Movimientos")!.getCell("O2").value).toBe(726);
+  expect(partial.getWorksheet("Resumen")!.getColumn(1).values).not.toContain("Saldo final del periodo");
 });
