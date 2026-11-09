@@ -99,7 +99,7 @@ Estados: **Prueba** = comprobación automatizada existente o ejecutada en esta r
 
 ## Resultado de esta ejecución
 
-- 37 pruebas unitarias TypeScript correctas, incluidas escritura y reapertura de XLSX, precisión, signos y escape CSV.
+- 38 pruebas unitarias TypeScript correctas, incluidas escritura y reapertura de XLSX, precisión, signos y escape CSV.
 - Suite completa: 14 escenarios Playwright correctos en la última ejecución, incluida exportación XLSX desde el navegador y reapertura en Node.
 - Compilación Angular de producción y compilación Rust de escritorio correctas.
 - Una ejecución anterior falló en el escenario de recuperación porque la petición de escritura devolvió HTTP 400 antes de la simulación del fallo de lectura. La repetición completa pasó. Se añadió el cuerpo de la respuesta al diagnóstico de esa prueba. La causa de esa incidencia intermitente no está confirmada y no se considera un fallo resuelto; debe revisarse si vuelve a aparecer.
@@ -114,8 +114,8 @@ El guardado documental se ha aislado en un módulo Rust utilizado por el comando
 
 ## Candidata Windows 1.3.1
 
-- Instalador: `Entrega/Nexora_1.3.1_x64-setup.exe`, 227617043 bytes.
-- SHA-256: `54beefa5e39edda7126ec6b3265218f3d2a141c7f186802f738e80b53e5413ba`.
+- Instalador: `Entrega/Nexora_1.3.1_x64-setup.exe`, 227615508 bytes.
+- SHA-256: `edae83acc6cec8d6f68be8d76fba108dc87efc91f98d34f498d9ee33943cf467`.
 - Firma del actualizador válida; contenido alterado rechazado.
 - 14 escenarios de interfaz correctos en la ejecución previa a esta compilación. El escenario de recuperación utiliza ahora su propia base y puerto efímero para evitar compartir estado con otros casos.
 - Clippy sin advertencias.
@@ -130,4 +130,19 @@ El guardado documental se ha aislado en un módulo Rust utilizado por el comando
 - 37 pruebas unitarias y 14 escenarios de interfaz pasan con esta plantilla. Los documentos extensos generados tienen 7 páginas A4 y 6 A3 y conservan los 100 movimientos. Extracción de texto y metadatos sin marca; revisión PNG de primera y última página A4 y ejemplo de una página.
 - `Entrega/Ejemplo-informe-sencillo.pdf` contiene datos ficticios, apertura de 450 €, entrada de 300 €, salida de 24 € y saldo final de 726 €.
 
-La candidata 1.3.1 fue recompilada tras simplificar el PDF (commit de aplicación `d0bc274`). El tamaño y SHA-256 de la sección Candidata corresponden al archivo final; firma válida y manipulación rechazada.
+La candidata 1.3.1 fue recompilada tras simplificar el PDF (commit de aplicación `e1ba803`). El tamaño y SHA-256 de la sección Candidata corresponden al archivo final; firma válida y manipulación rechazada.
+
+## E13 — Saldo visible en Excel (comentario del propietario)
+
+El propietario confirmó que el archivo se abría en Excel, pero lo consideró inútil por no mostrar saldo. El archivo de validación anterior correspondía a una selección parcial, que omitía esa columna.
+
+- Libro completo: saldos inicial/final visibles encima de la tabla y saldo por movimiento.
+- Selección parcial detallada: columna «Saldo real (referencia)» con el saldo histórico del libro tras cada movimiento, sin recalcular una cadena ficticia con los registros seleccionados. El aviso explica esta distinción y Resumen sigue sin atribuir saldo disponible a la selección.
+- Movimientos: nueva columna «Saldo real euros», además de la columna de céntimos exactos conservada.
+- Caso comprobado mediante XLSX escrito y reabierto: apertura 450 €, entrada 300 € → saldo 750 €, salida 24 € → saldo 726 €. Seleccionar únicamente la salida conserva como referencia 726 €, no inventa 426 €.
+- 38 pruebas unitarias y 14 escenarios de interfaz correctos. La exportación desde la interfaz comprueba ahora los saldos reales en las hojas Informe y Movimientos.
+- Nuevo archivo ficticio: `C:/Users/Roberto/Downloads/Nexora-ejemplo-con-saldos.xlsx` (9411 bytes, SHA-256 `cba2d360f37f65fc89f6c0f0ea2addc82023db09da175ecce28c12ddf8501237`). Contiene un libro completo; no se ha sobrescrito el archivo anterior que el usuario podía tener abierto.
+
+La revisión visual del XLSX se realizó importando el archivo exportado y renderizando Informe: saldo, Debe y Haber caben en una tabla de aproximadamente 1176 px de ancho; los saldos inicial y final están visibles arriba. Se redujeron anchuras excesivas, se combinaron las filas de alcance/aviso y se reservaron dos líneas para las cabeceras. La apertura del archivo nuevo en Excel no se atribuye al usuario hasta recibir su comprobación.
+
+El instalador final se recompiló después de E13 y del ajuste de anchuras (aplicación `e1ba803`). Firma válida y contenido alterado rechazado; sustituye la candidata previa 1.3.1, que aún era borrador.
