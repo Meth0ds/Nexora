@@ -95,7 +95,7 @@ Estados: **Prueba** = comprobación automatizada existente o ejecutada en esta r
 | Código | Tipos y compilación Angular de producción | Correctos |
 | Código | Compilación Rust con escritorio | Correcta |
 | Código | Vulnerabilidades conocidas npm | Ninguna en la auditoría anterior del mismo lockfile |
-| Plataformas | macOS y su instalador | Pendiente; esta ejecución es Windows |
+| Plataformas | macOS y su instalador | Aplazado explícitamente por el propietario; alcance actual Windows |
 
 ## Resultado de esta ejecución
 
@@ -161,7 +161,7 @@ La regresión de restauración comprueba ahora que cambiar la ruta después de i
 - Aplicación compilada desde `2adf9e0`, incluido A09. Instalador de 227612957 bytes; SHA-256 `dd9952c402321fec30a79fa871923037fef2dec52b0d6bc10202ee196ebfa962`. Firma válida y contenido alterado rechazado.
 - Instalación silenciosa sobre 1.3.0: salida 0 y ejecutable instalado con ProductVersion 1.3.1.
 - Copia SQLite consistente previa y posterior mediante API de backup; integrity_check correcto. Comparación del contenido completo de las nueve tablas: idéntico, incluidos seis movimientos y 45 eventos de historial. Evidencia local en `.tools/qa/install-1.3.1-before.json` y `install-1.3.1-after.json`. La copia de recuperación está separada de los ejecutables.
-- La comprobación de arranque mediante control de Windows fue interrumpida por el usuario con Escape. No se atribuye al intento un arranque correcto ni se retoma el control automáticamente. Narrador e impresión física siguen sin validación final.
+- La comprobación mediante control de Windows se interrumpió con Escape. Posteriormente el propietario confirmó manualmente que 1.3.1 abre correctamente. Narrador e impresión física siguen sin validación final.
 - El último escenario de interfaz ejecutado incluye A09, conservación del borrador y bloqueo de restauración por ruta modificada: 14 escenarios correctos. Las 38 pruebas unitarias y los casos nativos/documentales anteriores mantienen la cobertura descrita.
 
 ## Confirmación de arranque y correcciones de impresión 1.3.2
@@ -177,3 +177,11 @@ El propietario confirmó el 9 de noviembre que la 1.3.1 instalada sí abre corre
 El nombre predeterminado de impresión PDF es ahora Informe.pdf y el título del trabajo Libro de caja, sin marca de la aplicación. La plantilla PDF sencilla se conserva.
 
 Validación del código modificado: 38 pruebas unitarias, 14 escenarios de interfaz y 31 pruebas Rust nativas/contables correctos; Clippy de escritorio con todos los objetivos y advertencias como errores también pasa. El escenario interactivo de impresión sigue excluido a propósito y el ayudante de interrupción se ejecuta desde su prueba principal. Tras estas comprobaciones solo se incrementó la versión a 1.3.2; las 38 unitarias volvieron a pasar con ese manifiesto. macOS permanece aplazado por petición del propietario.
+
+## Paquete Windows 1.3.2
+
+- Fuente de aplicación: `a5c1f60`.
+- Instalador: `Entrega/Nexora_1.3.2_x64-setup.exe`, 227617594 bytes.
+- SHA-256: `959ac2add0338c62d0d412ac45f6ba089170b9aa30e4db1967f059664ccf5591`.
+- Firma del actualizador válida y contenido alterado rechazado. Instalador, firma y manifiesto subidos al borrador v1.3.2 de distribución. No es todavía una actualización pública.
+- La instalación detectó que Nexora 1.3.1 seguía abierta y se detuvo antes de crear copia o ejecutar el instalador. No se cerró ni se interrumpió el programa. Pendiente de que el propietario cierre su sesión de trabajo.
