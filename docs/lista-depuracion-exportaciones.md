@@ -106,7 +106,7 @@ Estados: **Prueba** = comprobación automatizada existente o ejecutada en esta r
 
 ## Alcance de la entrega
 
-Estas correcciones están incluidas en el instalador Windows 1.3.1 preparado el 9 de noviembre. Se ha verificado su firma con la clave pública del actualizador y el rechazo de un contenido alterado. No se ha instalado esta candidata sobre el libro real ni se ha publicado como actualización durante esta revisión. La lista recoge los problemas y controles examinados; no asegura que no puedan existir otros errores.
+Estas correcciones están incluidas en el instalador Windows 1.3.1 preparado el 9 de noviembre. Se ha verificado su firma con la clave pública del actualizador y el rechazo de un contenido alterado. La candidata se ha instalado sobre 1.3.0 y se han comparado todas las tablas antes/después; la distribución continúa como borrador, sin publicar una actualización. La lista recoge los problemas y controles examinados; no asegura que no puedan existir otros errores.
 
 ## Continuación — 9 de noviembre de 2026
 
@@ -114,8 +114,8 @@ El guardado documental se ha aislado en un módulo Rust utilizado por el comando
 
 ## Candidata Windows 1.3.1
 
-- Instalador: `Entrega/Nexora_1.3.1_x64-setup.exe`, 227615508 bytes.
-- SHA-256: `edae83acc6cec8d6f68be8d76fba108dc87efc91f98d34f498d9ee33943cf467`.
+- Instalador: `Entrega/Nexora_1.3.1_x64-setup.exe`, 227612957 bytes.
+- SHA-256: `dd9952c402321fec30a79fa871923037fef2dec52b0d6bc10202ee196ebfa962`.
 - Firma del actualizador válida; contenido alterado rechazado.
 - 14 escenarios de interfaz correctos en la ejecución previa a esta compilación. El escenario de recuperación utiliza ahora su propia base y puerto efímero para evitar compartir estado con otros casos.
 - Clippy sin advertencias.
@@ -146,3 +146,20 @@ El propietario confirmó que el archivo se abría en Excel, pero lo consideró i
 La revisión visual del XLSX se realizó importando el archivo exportado y renderizando Informe: saldo, Debe y Haber caben en una tabla de aproximadamente 1176 px de ancho; los saldos inicial y final están visibles arriba. Se redujeron anchuras excesivas, se combinaron las filas de alcance/aviso y se reservaron dos líneas para las cabeceras. La apertura del archivo nuevo en Excel no se atribuye al usuario hasta recibir su comprobación.
 
 El instalador final se recompiló después de E13 y del ajuste de anchuras (aplicación `e1ba803`). Firma válida y contenido alterado rechazado; sustituye la candidata previa 1.3.1, que aún era borrador.
+
+## A09 — Nombre de caja normalizado y cambios pendientes
+
+Se reprodujo con el núcleo real: guardar «  Caja 1  » persistía «Caja 1», pero la pantalla y su referencia local conservaban espacios. La comparación de cambios podía seguir dando un falso pendiente. La prueba de interfaz falló esperando «Caja 1» y recibió «  Caja 1  »; el diagnóstico previo se conserva en `.tools/qa/box-normalization-before/error-context.md`.
+
+La pantalla normaliza el nombre antes de enviar y utiliza la misma versión para el campo y la referencia guardada. El caso corregido verifica el nombre sin espacios, conserva el borrador «Caja pendiente de crear» al guardar la existente y vuelve a «Todo guardado» al vaciar ese borrador. Los 14 escenarios pasan.
+
+La regresión de restauración comprueba ahora que cambiar la ruta después de inspeccionar una copia desactiva Restaurar; volver exactamente a la ruta inspeccionada la habilita. La copia se restaura después por el núcleo real. No se usa el libro del propietario.
+
+## Validación Windows final — alcance confirmado por el propietario
+
+- El propietario pidió validar solo Windows por ahora; macOS queda aplazado explícitamente.
+- Aplicación compilada desde `2adf9e0`, incluido A09. Instalador de 227612957 bytes; SHA-256 `dd9952c402321fec30a79fa871923037fef2dec52b0d6bc10202ee196ebfa962`. Firma válida y contenido alterado rechazado.
+- Instalación silenciosa sobre 1.3.0: salida 0 y ejecutable instalado con ProductVersion 1.3.1.
+- Copia SQLite consistente previa y posterior mediante API de backup; integrity_check correcto. Comparación del contenido completo de las nueve tablas: idéntico, incluidos seis movimientos y 45 eventos de historial. Evidencia local en `.tools/qa/install-1.3.1-before.json` y `install-1.3.1-after.json`. La copia de recuperación está separada de los ejecutables.
+- La comprobación de arranque mediante control de Windows fue interrumpida por el usuario con Escape. No se atribuye al intento un arranque correcto ni se retoma el control automáticamente. Narrador e impresión física siguen sin validación final.
+- El último escenario de interfaz ejecutado incluye A09, conservación del borrador y bloqueo de restauración por ruta modificada: 14 escenarios correctos. Las 38 pruebas unitarias y los casos nativos/documentales anteriores mantienen la cobertura descrita.

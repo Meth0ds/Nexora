@@ -86,3 +86,10 @@ No se dispone de un entorno macOS en esta ejecución: no se ha compilado ni inst
 El núcleo distingue un fallo de lectura posterior al guardado mediante el marcador NEXORA_WRITE_COMMITTED. La interfaz conserva el contexto, impide repetir la escritura y ofrece actualizar el libro. La prueba reproduce una escritura real seguida de una respuesta de lectura fallida: se recupera exactamente un movimiento con una sola petición de escritura. Suite final: 13 escenarios Playwright y 23 pruebas contables correctos.
 
 La vista previa de la instalación nativa 1.3.0 se ha abierto con el libro Osorio y se ha comprobado el diálogo de impresión de Windows con Microsoft Print to PDF. El guardado final del archivo está pendiente por un fallo del controlador de automatización al localizar el campo de nombre; no se considera impresión completada.
+
+## Correcciones 1.3.1 — 9 de noviembre de 2026
+
+- 38 pruebas unitarias TypeScript y 14 escenarios Playwright, con exportación de saldos Excel, PDF sencillo sin marca, normalización de cajas, borrador conservado y ruta de restauración cambiada.
+- Instalador firmado validado con la clave pública del actualizador; una alteración es rechazada.
+- Instalación sobre 1.3.0: salida 0, ProductVersion 1.3.1. Copias SQLite consistentes antes/después, integrity_check correcto y las nueve tablas idénticas (seis movimientos y 45 eventos de historial).
+- El usuario limita esta validación a Windows; macOS queda aplazado. La comprobación de arranque con control de Windows fue detenida mediante Escape. Impresión física y Narrador continúan pendientes; no se presentan como pruebas completadas.
