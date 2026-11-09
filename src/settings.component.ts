@@ -189,7 +189,8 @@ export class SettingsComponent {
       this.error.set(errorText(e));
     }
   }
-  async saveBox(box: CashBox) {
+  async saveBox(input: CashBox) {
+    const box = { ...input, name: input.name.trim() };
     await this.work(async () => {
       const id = await api.mutate({ type: "save_box", cash_box: box });
       this.boxes.update((bs) =>

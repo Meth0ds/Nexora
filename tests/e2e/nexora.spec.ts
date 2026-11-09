@@ -308,6 +308,12 @@ test("edición, desglose pendiente, errores, teclado y selección entre periodos
     .getByRole("button", { name: "Comprobar copia", exact: true })
     .click();
   await expect(settings.locator(".restore-card")).toBeVisible();
+  const inspectedPath = settings.getByLabel("Ruta de copia", { exact: true });
+  const originalPath = await inspectedPath.inputValue();
+  await inspectedPath.fill(originalPath + ".otra");
+  await expect(settings.getByRole("button", { name: "Restaurar copia", exact: true })).toBeDisabled();
+  await inspectedPath.fill(originalPath);
+  await expect(settings.getByRole("button", { name: "Restaurar copia", exact: true })).toBeEnabled();
   await settings
     .getByRole("button", { name: "Restaurar copia", exact: true })
     .click();
@@ -577,6 +583,17 @@ test("formulario adaptable, selección revisable y ajustes sin cambios reales", 
     .click();
   await expect(settings.locator(".success")).toContainText("Ajustes guardados");
   await expect(business).toHaveValue(original);
+  await expect(settings.locator(".save-state")).toHaveText("Todo guardado");
+  await settings.getByRole("button", { name: "Cajas", exact: true }).click();
+  const newBox = settings.getByLabel("Nueva caja", { exact: true });
+  await newBox.fill("Caja pendiente de crear");
+  const existingBox = settings.locator(".box-edit").first();
+  await existingBox.getByRole("textbox").fill("  Caja 1  ");
+  await existingBox.getByRole("button", { name: "Guardar", exact: true }).click();
+  await expect(settings.locator(".success")).toContainText("Caja guardada");
+  await expect(existingBox.getByRole("textbox")).toHaveValue("Caja 1");
+  await expect(newBox).toHaveValue("Caja pendiente de crear");
+  await newBox.fill("");
   await expect(settings.locator(".save-state")).toHaveText("Todo guardado");
   await settings.getByRole("button", { name: "Cerrar ventana" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
