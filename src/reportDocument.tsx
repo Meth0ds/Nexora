@@ -434,8 +434,8 @@ export async function generateXlsx(
     sheet.addRow([]);
   } else {
     const balances = sheet.addRow([
-      "Saldo inicial del periodo", excelMoney(money(book.totals.opening_cents)),
-      "Saldo final del periodo", excelMoney(money(book.totals.closing_cents)),
+      "Saldo inicial", excelMoney(money(book.totals.opening_cents)),
+      "Saldo final", excelMoney(money(book.totals.closing_cents)),
     ]);
     balances.font = { bold: true };
     for (const index of [2, 4]) {
@@ -462,8 +462,16 @@ export async function generateXlsx(
     });
   });
   sheet.columns = t.headers.map((h, i) => ({
-    width: i === 1 ? 48 : h.includes("Procedencia") ? 42 : 25,
+    width: t.moneyColumns.includes(i) ? 22
+      : h === "Concepto" ? 36
+      : h === "Procedencia" ? 26
+      : i === 0 ? (options.kind === "boxes" ? 28 : options.kind === "monthly" ? 24 : 14)
+      : 24,
   }));
+  sheet.mergeCells(2, 1, 2, t.headers.length);
+  sheet.mergeCells(3, 1, 3, t.headers.length);
+  sheet.getRow(3).height = options.partial ? 30 : 18;
+  sheet.getRow(5).height = 30;
   sheet.getRow(5).font = { bold: true, color: { argb: "FFFFFFFF" } };
   sheet.getRow(5).fill = {
     type: "pattern",
