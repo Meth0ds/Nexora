@@ -99,3 +99,7 @@ La vista previa de la instalación nativa 1.3.0 se ha abierto con el libro Osori
 El propietario confirmó el 9 de noviembre: «perdon si abre correctamente». El arranque de 1.3.1 queda confirmado por su prueba de uso.
 
 Las correcciones siguientes se preparan como 1.3.2: fallo GDI de cero líneas, limpieza del diálogo al cancelar y mensaje de error obsoleto al reintentar. Pruebas de memoria GDI reales, PDFium y contabilidad: 31 correctas; 38 unitarias y 14 escenarios de interfaz correctos; Clippy de escritorio sin advertencias. La impresión en papel y Narrador no quedan certificados por estas pruebas.
+
+## Instalación local de 1.3.2
+
+El propietario confirmó que había cerrado Nexora. Se verificó ausencia de procesos, hash y firma del paquete, y se conservó una copia SQLite consistente antes de instalar sobre 1.3.1. Instalador con salida 0 y ejecutable ProductVersion 1.3.2. Integridad correcta antes/después y contenido de las nueve tablas idéntico: seis movimientos y 45 eventos de historial.

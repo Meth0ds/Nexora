@@ -185,3 +185,11 @@ Validación del código modificado: 38 pruebas unitarias, 14 escenarios de inter
 - SHA-256: `959ac2add0338c62d0d412ac45f6ba089170b9aa30e4db1967f059664ccf5591`.
 - Firma del actualizador válida y contenido alterado rechazado. Instalador, firma y manifiesto subidos al borrador v1.3.2 de distribución. No es todavía una actualización pública.
 - La instalación detectó que Nexora 1.3.1 seguía abierta y se detuvo antes de crear copia o ejecutar el instalador. No se cerró ni se interrumpió el programa. Pendiente de que el propietario cierre su sesión de trabajo.
+
+## Instalación final de 1.3.2
+
+Tras confirmar el propietario que Nexora estaba cerrada, se verificó ausencia de procesos y el hash del instalador. Se creó una copia SQLite consistente y se instaló 1.3.2 sobre 1.3.1: salida 0 y ProductVersion 1.3.2.
+
+La copia posterior también supera integrity_check. Comparación del contenido de las nueve tablas: idéntico, incluidos 6 movimientos y 45 eventos de historial. Evidencia en `.tools/qa/install-1.3.2-before.json` y `install-1.3.2-after.json`. Se conserva la copia previa para recuperación.
+
+Esta comprobación demuestra instalación y conservación de datos. No se abrió ni controló el escritorio para atribuirle una nueva prueba manual de impresión o Narrador.
