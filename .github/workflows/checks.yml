@@ -1,12 +1,24 @@
-name: Comprobaciones
+name: Comprobaciones Windows y macOS
 on:
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  windows:
-    runs-on: windows-latest
-    timeout-minutes: 30
+  platforms:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            label: windows-x64
+          - os: macos-15
+            target: aarch64-apple-darwin
+            label: macos-apple-silicon
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "12.0"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -14,17 +26,36 @@ jobs:
           node-version: "24"
           cache: npm
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+          targets: ${{ matrix.target }}
       - run: npm ci
+      - run: npm run check:versions
+      - run: npm run test:scripts
       - run: npm test
-      - run: cargo test --manifest-path src-tauri/Cargo.toml --no-default-features --lib --tests
+      - run: cargo test --manifest-path src-tauri/Cargo.toml --locked --no-default-features --lib --tests
       - run: npm run prepare:pdfium
-      - run: cargo test --manifest-path src-tauri/Cargo.toml --lib
+      - run: cargo test --manifest-path src-tauri/Cargo.toml --locked --lib
+      - run: cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings
       - run: npm run build
-      - run: cargo check --manifest-path src-tauri/Cargo.toml --locked
       - run: npx playwright install chromium
       - run: npm run test:e2e
+      - if: runner.os == 'macOS'
+        run: npx playwright install webkit && npm run test:webkit
+      - run: npm run desktop:build
+      - if: runner.os == 'macOS'
+        run: python3 scripts/smoke-macos.py
+      - if: runner.os == 'Windows'
+        run: |
+          New-Item -ItemType Directory -Force test-results | Out-Null
+          node scripts/smoke-windows.mjs 2>&1 | Tee-Object test-results/windows-nsis.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo run --release --manifest-path src-tauri/Cargo.toml --locked --no-default-features --example benchmark_book 2>&1 | Tee-Object test-results/windows-benchmark.log
       - uses: actions/upload-artifact@v4
-        if: failure()
+        if: always()
         with:
-          name: resultados-de-pruebas
-          path: test-results/
+          name: resultados-${{ matrix.label }}
+          path: |
+            test-results/
+            .tools/qa/final/macos-smoke-process.log
+          if-no-files-found: ignore

@@ -30,7 +30,7 @@ import {
   today,
   dateLabel,
 } from "./money";
-import type { Entry, Kind } from "./types";
+import type { Entry, EntryDraft, Kind } from "./types";
 
 export interface EntryData {
   kind: Kind;
@@ -286,8 +286,18 @@ export interface EntryData {
               formControlName="notes"
               rows="3"
               maxlength="5000"
-            ></textarea></mat-form-field
-          ><mat-form-field appearance="outline"
+            ></textarea>
+          </mat-form-field>
+          @if (sameDay().length > 200) {
+            <mat-form-field appearance="outline"
+              ><mat-label>Buscar posición por concepto u orden</mat-label
+              ><input matInput [formControl]="positionSearch"
+            /></mat-form-field>
+            <p class="help">
+              Busca un movimiento para colocarlo antes o después.
+            </p>
+          }
+          <mat-form-field appearance="outline"
             ><mat-label>Posición</mat-label
             ><mat-select formControlName="position"
               ><mat-option value="">{{
@@ -295,7 +305,7 @@ export interface EntryData {
                   ? "Mantener posición"
                   : "Al final del día"
               }}</mat-option>
-              @for (e of sameDay(); track e.id) {
+              @for (e of positionOptions(); track e.id) {
                 <mat-option [value]="'before:' + e.id"
                   >Antes de {{ e.concept }}</mat-option
                 ><mat-option [value]="'after:' + e.id"
@@ -384,6 +394,7 @@ export class EntryComponent implements OnDestroy {
     ),
   });
   today = today;
+  positionSearch = new FormControl("", { nonNullable: true });
   dateLabel = dateLabel;
   allocationErrors = signal<Record<string, string>>({});
   private baseline = this.snapshot();
@@ -403,17 +414,22 @@ export class EntryComponent implements OnDestroy {
   }
   constructor() {
     this.sub.add(
-      this.ref
-        .afterOpened()
-        .subscribe(() =>
-          document
-            .querySelector<HTMLInputElement>(
-              this.collection()
-                ? ".entry-form .box-choices input"
-                : ".entry-form input[data-concept]",
-            )
-            ?.focus(),
-        ),
+      this.ref.afterOpened().subscribe(() => {
+        // Opening animations must not steal focus after the user has started
+        // typing into another field (including a fast keyboard-driven entry).
+        if (
+          this.dialogs.openDialogs.at(-1) !== this.ref ||
+          document.activeElement?.closest(".entry-form")
+        )
+          return;
+        document
+          .querySelector<HTMLInputElement>(
+            this.collection()
+              ? ".entry-form .box-choices input"
+              : ".entry-form input[data-concept]",
+          )
+          ?.focus();
+      }),
     );
     this.sub.add(this.ref.backdropClick().subscribe(() => void this.close()));
     this.sub.add(
@@ -488,6 +504,23 @@ export class EntryComponent implements OnDestroy {
           !e.voided &&
           e.id !== this.data.initial?.id,
       );
+  positionOptions() {
+    const entries = this.sameDay();
+    if (entries.length <= 200) return entries;
+    const query = this.positionSearch.value.trim().toLocaleLowerCase("es");
+    const selected = this.form.controls.position.value.split(":")[1];
+    const matches = entries
+      .filter(
+        (e) =>
+          !query ||
+          `${e.position} ${e.concept}`.toLocaleLowerCase("es").includes(query),
+      )
+      .slice(0, 100);
+    const anchor = entries.find((e) => e.id === selected);
+    if (anchor && !matches.some((e) => e.id === anchor.id))
+      matches.push(anchor);
+    return matches;
+  }
   toggleBox(id: string) {
     this.boxes.update((ids) =>
       ids.includes(id) ? ids.filter((i) => i !== id) : [...ids, id],
@@ -628,10 +661,9 @@ export class EntryComponent implements OnDestroy {
           : this.boxes().map((id) => ({ box_id: id, cents }))
         : [];
       const old = this.data.initial;
-      const entry: Entry = {
+      const entry: EntryDraft = {
         id: old?.id ?? "",
         date: v.date,
-        position: old?.position ?? 0,
         kind: v.kind,
         concept,
         cents,
@@ -640,10 +672,7 @@ export class EntryComponent implements OnDestroy {
         boxes: this.collection() ? this.boxes() : [],
         allocations,
         allocated: this.collection() && (!this.grouped() || this.split()),
-        voided: old?.voided ?? false,
         version: old?.version ?? 0,
-        created_at: old?.created_at ?? "",
-        updated_at: "",
       };
       this.busy.set(true);
       const [where, id] = v.position.split(":");

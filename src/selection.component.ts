@@ -45,17 +45,22 @@ import type { EntryView } from "./types";
                 (change)="remove(e.id)"
               /><span
                 >{{ e.concept
-                }}<small class="selection-kind">{{
-                  labels[e.kind]
-                }}</small></span
-              ><strong [class.negative]="sign(e.kind) < 0">{{
-                money(BigInt(e.cents) * BigInt(sign(e.kind)))
-              }}</strong>
+                }}<small class="selection-kind"
+                  >{{ labels[e.kind]
+                  }}{{
+                    e.voided ? " · Anulado · Sin efecto en el fondo" : ""
+                  }}</small
+                ></span
+              ><strong
+                [class.negative]="!e.voided && sign(e.kind) < 0"
+                [class.voided]="e.voided"
+                >{{ money(BigInt(e.cents) * BigInt(sign(e.kind))) }}</strong
+              >
             </div>
           }
         </section>
       }
-      @if (!loading() && unavailable()) {
+      @if (!loading() && !error() && unavailable()) {
         <p class="notice">
           {{ unavailable() }} registros ya no están disponibles para el informe.
         </p>
@@ -100,11 +105,11 @@ export class SelectionComponent {
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([date, entries]) => ({ date, entries }));
   });
+  availableIds = computed(() => new Set(this.entries().map((e) => e.id)));
   unavailable = computed(
     () =>
-      [...this.store.selected()].filter(
-        (id) => !this.entries().some((e) => e.id === id),
-      ).length,
+      [...this.store.selected()].filter((id) => !this.availableIds().has(id))
+        .length,
   );
   constructor() {
     void this.load();
@@ -146,10 +151,7 @@ export class SelectionComponent {
   }
   removeUnavailable() {
     this.store.selected.update(
-      (ids) =>
-        new Set(
-          [...ids].filter((id) => this.entries().some((e) => e.id === id)),
-        ),
+      (ids) => new Set([...ids].filter((id) => this.availableIds().has(id))),
     );
   }
 }

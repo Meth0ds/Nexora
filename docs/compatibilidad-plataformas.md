@@ -1,0 +1,53 @@
+# Compatibilidad y validación Windows/macOS
+
+Alcance acordado el 17 de noviembre de 2026: Windows 11 x64 y macOS en Apple Silicon con mínimo objetivo 12, pendiente de certificación en Monterey. Mac Intel y Windows ARM64 nativo quedan fuera de esta entrega. Identificador estable: `com.nexora.cashbook`. Misma contabilidad en céntimos y formato de copia SQLite en los dos sistemas.
+
+## Compilar
+
+- Común: Node compatible con Angular 22, `npm ci`, Rust estable y `npm run check:versions`.
+- Windows: MSVC x64, Build Tools C++, Windows SDK y `npm run prepare:pdfium`. El archivo fijado de PDFium se verifica y la DLL se compara con una extracción comprobada incluso si ya existe.
+- macOS: Apple Silicon y Xcode Command Line Tools. Se usa PDFKit del sistema y no se descarga PDFium.
+- `npm run desktop:build` genera NSIS en Windows y `.app`/`.dmg` en macOS. La arquitectura y el mínimo de macOS se fijan en el lanzador. Para crear actualizaciones, generar primero la configuración con `node scripts/configure-updater.mjs` y pasar `--config src-tauri/tauri.release.conf.json` al mismo comando.
+
+No se incluyen certificados Authenticode o Developer ID ni notarización. macOS usa firma ad hoc. La firma del actualizador sigue siendo obligatoria e independiente. Validar la primera apertura con el archivo realmente descargado y sus avisos del sistema; no eliminar la cuarentena ni desactivar las protecciones para dar la prueba por válida.
+
+## Matriz de aceptación nativa
+
+| Prueba                                                              | Windows 11 x64 | macOS mínimo 12 Apple Silicon | macOS actual Apple Silicon |
+| ------------------------------------------------------------------- | -------------- | ----------------------------- | -------------------------- |
+| Instalación limpia con cuenta sin privilegios                       | Pendiente      | Pendiente                     | Pendiente                  |
+| Primera apertura de instalador descargado sin certificado comercial | Pendiente      | Pendiente                     | Pendiente                  |
+| Actualización desde versión anterior conserva todas las tablas      | Pendiente      | Pendiente                     | Sustitución manual 1.5.2 verificada |
+| Abrir, minimizar, segunda instancia, cerrar, reabrir y salir        | Pendiente      | Pendiente                     | Pendiente                  |
+| Libro, formularios, filtros y selección con teclado                 | Pendiente      | Pendiente                     | Pendiente                  |
+| Exportar PDF, CSV y XLSX a rutas Unicode y con espacios             | Pendiente      | Pendiente                     | Pendiente                  |
+| Impresión A4/A3, orientación, intervalo, cancelación y reintento    | Pendiente      | Pendiente                     | Pendiente                  |
+| Impresión física con impresora del negocio                          | Pendiente      | Pendiente                     | Pendiente                  |
+| Copia y restauración, unidad desconectada y destino sin permisos    | Pendiente      | Pendiente                     | Pendiente                  |
+| Restauración cruzada Windows ↔ macOS conserva saldos e historial    | Pendiente      | Pendiente                     | Pendiente                  |
+| Actualización inválida, red interrumpida y fallo de copia           | Pendiente      | Pendiente                     | Pendiente                  |
+
+Cada resultado debe incluir versión/hash del paquete, versión del sistema, arquitectura, pasos, resultado y ubicación de la evidencia. Un build o E2E de navegador no sustituye una prueba de aplicación instalada. Un runner macOS reciente tampoco valida macOS 12.
+
+## Datos y restauración cruzada
+
+Los datos permanecen en la carpeta de la aplicación del usuario, separados del ejecutable. Copiar una copia verificada mediante las acciones de la aplicación; no trasladar un fichero SQLite activo ignorando WAL/SHM. Al restaurar en otro equipo, conservar el destino de copias del receptor para evitar que una ruta Windows se reutilice en macOS o al revés. Comparar movimientos, miembros, asignaciones y saldos exactos; el historial añade la restauración y cualquier adaptación local documentada.
+
+## Automatización
+
+Los workflows manuales incluyen Windows x64 y macOS Apple Silicon: versiones, pruebas de scripts, frontend, Rust, Clippy, paquetes y Playwright con accesibilidad. macOS ejecuta además las pruebas de producción en WebKit y el arranque del paquete con una base aislada. El workflow de Windows está configurado para instalar silenciosamente el NSIS en un runner nuevo, comprobar la DLL y el SQLite inicializado por WebView2, y guardar el registro y las mediciones de 1.000, 10.000 y 50.000 movimientos. La ejecución en el runner está pendiente. La entrega privada permanece en borrador. La promoción pública verifica criptografía y bytes remotos antes del manifiesto final; no reemplaza versiones ya publicadas.
+
+## Evidencia de esta implementación
+
+La matriz distingue las pruebas completadas de las ejecuciones parciales y pendientes.
+
+El mínimo del ejecutable no acredita el mínimo de la interfaz. La [matriz oficial de Angular 22](https://angular.dev/reference/versions#browser-support) parte de Safari 17. [Apple distribuyó Safari 17.6 para Monterey](https://support.apple.com/en-us/120913), pero las primeras instalaciones de macOS 12 tenían un WebKit más antiguo. Hace falta probar el arranque, informes y exportación en WKWebView sobre Monterey para fijar el requisito de actualización exacto.
+
+- **macOS 27.2 (26B123), Apple Silicon:** el archivo `Nexora_1.5.1_aarch64.dmg` se verificó con `hdiutil` (SHA-256 `03da93b6e9e34aa327ac6ccc2e450cde2fb806b6c10ac9edcaa3491c0a6be072`). `codesign --verify --deep --strict` verificó la firma ad hoc de la aplicación; el ejecutable Mach-O indica `minos 12.0`.
+- **Paquete 1.5.2:** `Nexora_1.5.2_aarch64.dmg` pasó `hdiutil verify` (SHA-256 `77e93ef8d1aeb1691d051951c71f90747c7ba026143e062ba6a9db74fcf7ba5d`). Se revalidaron la firma ad hoc, la arquitectura arm64, `minos 12.0` y el arranque aislado.
+- **Arranque nativo aislado (1.5.1):** la aplicación empaquetada creó un SQLite temporal con `integrity_check = ok`. En un segundo arranque con un libro ficticio de 450 €, se comprobó la vista previa PDF en WKWebView, su exportación por IPC a una ruta con espacios y `Ñ`, y la apertura y cancelación del diálogo de impresión PDFKit. No había impresora seleccionada y no se generó un trabajo físico.
+- **Actualización manual en macOS 27.2:** con cuenta de usuario (UID 501), se abrió una copia de Nexora 1.3.2 para generar el esquema original. Se sembró un libro ficticio en sus siete tablas y se reemplazó la aplicación de prueba por la 1.5.2 extraída del DMG. En el arranque nativo se comprobó la igualdad exacta de todas las filas; `integrity_check` devolvió `ok` y `foreign_key_check` quedó vacío. Se usó un directorio personal temporal y se bloqueó el acceso a los datos reales. Registro local: `.tools/qa/final/macos-upgrade-1.3.2-to-1.5.2.log`. El flujo del actualizador firmado sigue pendiente.
+- **WebKit en navegador:** 2 pruebas de producción con política CSP correctas, incluida generación de PDF en worker. Este resultado complementa el arranque nativo; no acredita Monterey.
+- **Pendientes externos:** Windows 11 x64, macOS 12 Apple Silicon, primera apertura de un paquete descargado, actualización con paquete firmado desde el canal de distribución, prueba ida/vuelta entre equipos y prueba física. La restauración entre destinos distintos sí está cubierta en Rust.
+
+La comprobación cruzada local hacia `x86_64-pc-windows-msvc` se detuvo al compilar una dependencia C por falta de cabeceras del SDK. No se generó un instalador de Windows en este Mac.

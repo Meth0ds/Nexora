@@ -43,6 +43,14 @@
   border-bottom: 1px solid #e9eef1;
   transition: background-color var(--motion-fast);
 }
+.ledger-table .virtual-spacer td {
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.virtual-spacer {
+  overflow-anchor: none;
+}
 .ledger-table .check-col,
 .ledger-table td:first-child,
 .cdk-drag-preview td:first-child {

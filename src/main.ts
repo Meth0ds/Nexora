@@ -4,9 +4,14 @@ import { environment } from "./environment";
 import { CSP_NONCE } from "@angular/core";
 
 if (environment.development && location.pathname === "/__tests/reports") {
-  void Promise.all([import("./reportDocument"), import("./preview")]).then(
-    ([reports, fixtures]) =>
-      Object.assign(window, { __reportTest: { ...reports, ...fixtures } }),
+  void Promise.all([
+    import("./reportDocument"),
+    import("./preview"),
+    import("./report-data"),
+  ]).then(([reports, fixtures, data]) =>
+    Object.assign(window, {
+      __reportTest: { ...reports, ...fixtures, ...data },
+    }),
   );
 } else {
   // Tauri assigns a fresh nonce to bundled style elements. Angular must reuse it

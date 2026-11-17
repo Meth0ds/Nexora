@@ -17,6 +17,24 @@ beforeEach(() => {
   localStorage.clear();
 });
 describe("estado del libro durante consultas y guardados", () => {
+  it("finaliza la carga si una lectura de la misma consulta se solapa con un guardado", async () => {
+    let finishRead!: (b: Book) => void;
+    let finishWrite!: (b: Book) => void;
+    mocks.book.mockReturnValue(new Promise<Book>((r) => (finishRead = r)));
+    mocks.mutateAndRead.mockReturnValue(
+      new Promise<Book>((r) => (finishWrite = r)),
+    );
+    const store = new BookService();
+    store.requestedQuery.set(store.query());
+    const write = store.mutate(action);
+    const read = store.load();
+    finishWrite(book("Guardado"));
+    await write;
+    finishRead(book("Anterior"));
+    await read;
+    expect(store.loading()).toBe(false);
+    expect(store.book()?.settings?.business).toBe("Guardado");
+  });
   it("una consulta fallida conserva datos y filtros aplicados y permite reintentar", async () => {
     mocks.book
       .mockResolvedValueOnce(book("Válido"))
@@ -83,10 +101,28 @@ describe("estado del libro durante consultas y guardados", () => {
       .mockResolvedValueOnce(book("Última"));
     const store = new BookService();
     const old = store.load({ text: "anterior" });
-    await store.load({ text: "nueva" });
+    const latest = store.load({ text: "nueva" });
     finish(book("Antigua"));
-    await old;
+    await Promise.all([old, latest]);
     expect(store.book()?.settings?.business).toBe("Última");
+  });
+  it("agrupa consultas pendientes y solo calcula la última después de la lectura activa", async () => {
+    let finish!: (b: Book) => void;
+    mocks.book
+      .mockReturnValueOnce(new Promise<Book>((r) => (finish = r)))
+      .mockResolvedValue(book("Última"));
+    const store = new BookService();
+    const first = store.load({ text: "primera" });
+    const middle = store.load({ text: "descartada" });
+    const last = store.load({ text: "última" });
+    expect(await middle).toBe(false);
+    expect(mocks.book).toHaveBeenCalledOnce();
+    finish(book("Anterior"));
+    await Promise.all([first, last]);
+    expect(mocks.book).toHaveBeenCalledTimes(2);
+    expect(mocks.book.mock.calls[1][0].text).toBe("última");
+    expect(store.query().text).toBe("última");
+    expect(store.loading()).toBe(false);
   });
   it("rechaza una segunda escritura mientras la primera está pendiente", async () => {
     let finish!: (b: Book) => void;
@@ -113,19 +149,23 @@ describe("estado del libro durante consultas y guardados", () => {
 it("una lectura anterior no levanta el bloqueo de una escritura confirmada", async () => {
   let fail!: (e: Error) => void;
   let finish!: (b: Book) => void;
-  mocks.mutateAndRead.mockReturnValue(new Promise<Book>((_, reject) => fail = reject));
-  mocks.book.mockReturnValueOnce(new Promise<Book>(resolve => finish = resolve));
+  mocks.mutateAndRead.mockReturnValue(
+    new Promise<Book>((_, reject) => (fail = reject)),
+  );
+  mocks.book.mockReturnValueOnce(
+    new Promise<Book>((resolve) => (finish = resolve)),
+  );
   const store = new BookService();
   const write = store.mutate(action);
   const read = store.load();
-  fail(new Error('NEXORA_WRITE_COMMITTED:Lectura fallida'));
+  fail(new Error("NEXORA_WRITE_COMMITTED:Lectura fallida"));
   await expect(write).rejects.toBeInstanceOf(SavedRefreshError);
-  finish(book('Respuesta anterior'));
+  finish(book("Respuesta anterior"));
   await read;
   expect(store.refreshRequired()).toBe(true);
-  await expect(store.mutate(action)).rejects.toThrow('Actualiza');
+  await expect(store.mutate(action)).rejects.toThrow("Actualiza");
   expect(mocks.mutateAndRead).toHaveBeenCalledOnce();
-  mocks.book.mockResolvedValue(book('Recuperado'));
+  mocks.book.mockResolvedValue(book("Recuperado"));
   expect(await store.load()).toBe(true);
   expect(store.refreshRequired()).toBe(false);
 });

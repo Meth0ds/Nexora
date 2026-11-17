@@ -28,6 +28,7 @@ import { UI, Icon } from "./ui";
 import { dateLabel, debitMoney, isNegative, money } from "./money";
 import { kindLabels, sign } from "./domain";
 import type { EntryView, Kind } from "./types";
+import { LedgerWindow } from "./ledger-window";
 
 export interface LedgerAnchor {
   rows: string[];
@@ -95,11 +96,45 @@ export class LedgerComponent {
       list.push(entry);
       map.set(entry.date, list);
     }
-    for (const list of map.values())
-      list.sort((a, b) => a.position - b.position);
     return map;
   });
   entries = (date: string) => this.grouped().get(date) ?? [];
+  private ranges = signal(new Map<string, { start: number; end: number }>());
+  private measured = signal(0);
+  private dragging = false;
+  private windows = computed(() => {
+    const estimate = this.store.density() === "compact" ? 44 : 60;
+    return new Map(
+      [...this.grouped()].map(([date, entries]) => [
+        date,
+        new LedgerWindow(entries.length, estimate),
+      ]),
+    );
+  });
+  private range(date: string) {
+    if ((this.store.book()?.entries.length ?? 0) <= 200)
+      return { start: 0, end: this.entries(date).length };
+    return (
+      this.ranges().get(date) ?? {
+        start: 0,
+        end: Math.min(40, this.entries(date).length),
+      }
+    );
+  }
+  renderedEntries = (date: string) => {
+    const { start, end } = this.range(date);
+    return this.entries(date).slice(start, end);
+  };
+  rowStart = (date: string) => this.range(date).start;
+  spacerBefore = (date: string) => {
+    this.measured();
+    return this.windows().get(date)?.offset(this.range(date).start) ?? 0;
+  };
+  spacerAfter = (date: string) => {
+    this.measured();
+    const w = this.windows().get(date);
+    return w ? w.offset(w.count) - w.offset(this.range(date).end) : 0;
+  };
   lastEntry = computed(() => {
     for (const day of this.days().slice().reverse()) {
       const entry = this.entries(day.date).at(-1);
@@ -116,6 +151,7 @@ export class LedgerComponent {
       this.collapsed();
       this.summary();
       this.narrow();
+      this.windows();
       const observer = new ResizeObserver(() => this.scheduleViewport());
       observer.observe(viewport);
       observer.observe(viewport.querySelector("table")!);
@@ -134,6 +170,42 @@ export class LedgerComponent {
       this.frame = 0;
       const viewport = this.viewport().nativeElement;
       const top = this.contentTop(viewport);
+      if (
+        !this.summary() &&
+        !this.dragging &&
+        (this.store.book()?.entries.length ?? 0) > 200
+      ) {
+        const next = new Map<string, { start: number; end: number }>();
+        for (const header of viewport.querySelectorAll<HTMLElement>(
+          "[data-day]",
+        )) {
+          const date = header.dataset.day!;
+          const model = this.windows().get(date);
+          if (!model || !this.expanded(date)) continue;
+          const body = header.closest("tbody")!;
+          if (
+            model.measure(
+              [...body.querySelectorAll<HTMLElement>(".movement-row")].map(
+                (row) => ({
+                  index: Number(row.dataset.index),
+                  height: row.getBoundingClientRect().height,
+                }),
+              ),
+            )
+          )
+            this.measured.update((n) => n + 1);
+          const origin = header.getBoundingClientRect().bottom;
+          next.set(
+            date,
+            model.range(
+              top - origin,
+              viewport.getBoundingClientRect().bottom - origin,
+            ),
+          );
+        }
+        if (JSON.stringify([...next]) !== JSON.stringify([...this.ranges()]))
+          this.ranges.set(next);
+      }
       let date = "";
       for (const day of viewport.querySelectorAll<HTMLElement>("[data-day]")) {
         if (date && day.getBoundingClientRect().top > top + 1) break;
@@ -232,17 +304,48 @@ export class LedgerComponent {
 
   focusMovement(
     id: string,
-    options: { jump?: boolean; handle?: boolean } = {},
+    options: {
+      jump?: boolean;
+      handle?: boolean;
+      lastControl?: boolean;
+      firstControl?: boolean;
+    } = {},
   ) {
     const viewport = this.viewport().nativeElement;
     const row = this.row(id);
-    if (!row) return;
+    if (!row) {
+      for (const [date, list] of this.grouped()) {
+        const index = list.findIndex((e) => e.id === id);
+        if (index < 0) continue;
+        const header = viewport.querySelector<HTMLElement>(
+          `[data-day="${date}"]`,
+        );
+        const model = this.windows().get(date);
+        if (!header || !model || !this.expanded(date) || this.summary()) return;
+        this.ranges.update((ranges) =>
+          new Map(ranges).set(date, {
+            start: Math.max(0, index - 8),
+            end: Math.min(list.length, index + 32),
+          }),
+        );
+        viewport.scrollTop +=
+          header.getBoundingClientRect().bottom -
+          this.contentTop(viewport) +
+          model.offset(index);
+        requestAnimationFrame(() => this.focusMovement(id, options));
+        return;
+      }
+      return;
+    }
     const handle =
       options.handle && !this.narrow()
         ? row.querySelector<HTMLButtonElement>(".drag-handle:not(:disabled)")
         : null;
-    const target =
-      handle || row.querySelector<HTMLButtonElement>(".concept-button");
+    const target = options.firstControl
+      ? row.querySelector<HTMLInputElement>('input[type="checkbox"]')
+      : options.lastControl
+        ? row.querySelector<HTMLButtonElement>(".row-menu")
+        : handle || row.querySelector<HTMLButtonElement>(".concept-button");
     target?.focus({ preventScroll: true });
     const bounds = row.getBoundingClientRect();
     const top = this.contentTop(viewport);
@@ -257,6 +360,32 @@ export class LedgerComponent {
           !matchMedia("(prefers-reduced-motion: reduce)").matches
             ? "smooth"
             : "instant",
+      });
+    }
+  }
+  rowKeydown(event: KeyboardEvent, entry: EntryView) {
+    if (event.key !== "Tab") return;
+    const row = this.row(entry.id);
+    const controls =
+      row &&
+      [
+        ...row.querySelectorAll<HTMLElement>(
+          "button:not(:disabled), input:not(:disabled)",
+        ),
+      ].filter((el) => el.getClientRects().length && el.tabIndex >= 0);
+    if (
+      !controls?.length ||
+      event.target !== (event.shiftKey ? controls[0] : controls.at(-1))
+    )
+      return;
+    const all = this.store.book()?.entries ?? [];
+    const index = all.findIndex((e) => e.id === entry.id);
+    const next = all[index + (event.shiftKey ? -1 : 1)];
+    if (next && !this.row(next.id) && this.expanded(next.date)) {
+      event.preventDefault();
+      this.focusMovement(next.id, {
+        lastControl: event.shiftKey,
+        firstControl: !event.shiftKey,
       });
     }
   }
@@ -281,6 +410,7 @@ export class LedgerComponent {
       : [];
   }
   lockPreviewColumns() {
+    this.dragging = true;
     const widths = [...this.columnWidths];
     queueMicrotask(() => {
       const preview = document.querySelector<HTMLElement>(".cdk-drag-preview");
@@ -289,6 +419,10 @@ export class LedgerComponent {
           cell.style.width = cell.style.minWidth = `${widths[index]}px`;
       });
     });
+  }
+  endDrag() {
+    this.dragging = false;
+    this.scheduleViewport();
   }
   provenance(e: EntryView) {
     return e.kind === "collection"
@@ -327,7 +461,9 @@ export class LedgerComponent {
     )
       return;
     const entry = event.item.data as EntryView;
-    const list = event.container.data.filter((e) => e.id !== entry.id);
+    const list = this.renderedEntries(entry.date).filter(
+      (e) => e.id !== entry.id,
+    );
     const before = list[event.currentIndex]?.id ?? null;
     this.reorder.emit({
       entry,

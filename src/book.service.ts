@@ -2,6 +2,8 @@ import { Injectable, computed, signal } from "@angular/core";
 import { api } from "./api";
 import { monthRange } from "./money";
 import type { Action, Book, EntryView, Query } from "./types";
+import { errorText, writeCommitted } from "./ipc-error";
+export { errorText } from "./ipc-error";
 
 export function emptyQuery(): Query {
   return {
@@ -15,9 +17,6 @@ export function emptyQuery(): Query {
     include_voided: false,
     show_empty: false,
   };
-}
-export function errorText(error: unknown): string {
-  return String(error).replace(/^Error: /, "");
 }
 export class SavedRefreshError extends Error {
   constructor() {
@@ -59,8 +58,14 @@ export class BookService {
     );
   });
   private revision = 0;
+  private reading = false;
+  private pendingRead?: {
+    id: number;
+    query: Query;
+    finish: (ok: boolean) => void;
+  };
   private highlightTimer?: ReturnType<typeof setTimeout>;
-  async load(patch?: Partial<Query>) {
+  load(patch?: Partial<Query>): Promise<boolean> {
     const requested = patch
       ? { ...this.requestedQuery(), ...patch }
       : this.requestedQuery();
@@ -68,20 +73,38 @@ export class BookService {
     const id = ++this.revision;
     this.loading.set(true);
     this.error.set("");
+    return new Promise<boolean>((finish) => {
+      this.pendingRead?.finish(false);
+      this.pendingRead = { id, query: requested, finish };
+      void this.readNext();
+    });
+  }
+  private async readNext() {
+    if (this.reading || !this.pendingRead) return;
+    const { id, query: requested, finish } = this.pendingRead;
+    this.pendingRead = undefined;
+    if (id !== this.revision) {
+      finish(false);
+      return;
+    }
+    this.reading = true;
+    let applied = false;
     try {
       const book = await api.book(requested);
       if (id === this.revision) {
         this.book.set(book);
         this.refreshRequired.set(false);
         this.query.set(requested);
-        return true;
+        applied = true;
       }
     } catch (e) {
       if (id === this.revision) this.error.set(errorText(e));
     } finally {
       if (id === this.revision) this.loading.set(false);
+      this.reading = false;
+      finish(applied);
+      void this.readNext();
     }
-    return false;
   }
   async mutate(action: Action): Promise<Book> {
     if (this.refreshRequired())
@@ -96,13 +119,14 @@ export class BookService {
       const requested = this.query();
       const book = await api.mutateAndRead(action, requested);
       ++this.revision;
+      this.loading.set(false);
       this.book.set(book);
       this.query.set(requested);
       if (JSON.stringify(requested) !== JSON.stringify(this.requestedQuery()))
         await this.load();
       return book;
     } catch (e) {
-      if (errorText(e).startsWith("NEXORA_WRITE_COMMITTED:")) {
+      if (writeCommitted(e)) {
         ++this.revision; // reads already in flight cannot clear the recovery barrier
         this.loading.set(false);
         throw this.requireRefresh();

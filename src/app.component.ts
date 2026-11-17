@@ -26,6 +26,8 @@ import { dateLabel, money, today } from "./money";
 import type { EntryView, Kind } from "./types";
 import { api, call, desktop, previewOnly } from "./api";
 import { listen } from "@tauri-apps/api/event";
+import { errorCode } from "./ipc-error";
+import { movementShortcut } from "./platform";
 
 @Component({
   selector: "nx-app",
@@ -122,16 +124,10 @@ export class AppComponent {
       event.preventDefault();
       document.querySelector<HTMLInputElement>(".search-form input")?.focus();
     }
-    if (
-      event.altKey &&
-      !event.ctrlKey &&
-      !event.metaKey &&
-      ["e", "s"].includes(event.key.toLowerCase())
-    ) {
+    const movement = movementShortcut(event);
+    if (movement) {
       event.preventDefault();
-      this.openEntry(
-        event.key.toLowerCase() === "e" ? "collection" : "expense",
-      );
+      this.openEntry(movement);
     }
   }
   toggleDay(date: string) {
@@ -223,6 +219,7 @@ export class AppComponent {
       panelClass: "entry-overlay",
       position: innerWidth >= 1100 ? { right: "0", top: "0" } : undefined,
       autoFocus: false,
+      delayFocusTrap: false,
       enterAnimationDuration: reduced ? 0 : 180,
       exitAnimationDuration: reduced ? 0 : 160,
     });
@@ -261,7 +258,7 @@ export class AppComponent {
     } catch (err) {
       if (err instanceof SavedRefreshError) return;
       const text = errorText(err);
-      if (!autoRetried && text.includes("ha cambiado")) {
+      if (!autoRetried && errorCode(err) === "CONFLICT") {
         await this.store.load();
         const fresh = this.store.book()?.entries.find((x) => x.id === e.id);
         if (fresh && fresh.version !== e.version) {
@@ -353,12 +350,14 @@ export class AppComponent {
         maxHeight: "100dvh",
         disableClose: true,
         panelClass: "report-overlay",
+        delayFocusTrap: false,
       });
     } catch (e) {
       this.snack.open(errorText(e), "Cerrar");
     }
   }
   async settings() {
+    if (!this.store.book()?.settings || this.dialogs.openDialogs.length) return;
     try {
       const { SettingsComponent } = await import("./settings.component");
       this.dialogs.open(SettingsComponent, {
@@ -366,6 +365,7 @@ export class AppComponent {
         maxWidth: "calc(100vw - 32px)",
         maxHeight: "calc(100dvh - 32px)",
         disableClose: true,
+        delayFocusTrap: false,
       });
     } catch (e) {
       this.snack.open(errorText(e), "Cerrar");

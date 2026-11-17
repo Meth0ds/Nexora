@@ -13,8 +13,9 @@ use serde_json::{json, Value};
 use std::{path::PathBuf, sync::Arc};
 use tokio::sync::Mutex;
 use tower_http::cors::{AllowOrigin, CorsLayer};
+type BridgeState = Arc<Mutex<(Store, Option<PreparedRestore>)>>;
 async fn handle(
-    State(state): State<Arc<Mutex<(Store, Option<PreparedRestore>)>>>,
+    State(state): State<BridgeState>,
     Path(command): Path<String>,
     Json(args): Json<Value>,
 ) -> (StatusCode, Json<Value>) {
@@ -102,7 +103,10 @@ async fn handle(
     .await;
     match result {
         Ok(v) => (StatusCode::OK, Json(v)),
-        Err(e) => (StatusCode::BAD_REQUEST, Json(json!({"error":e}))),
+        Err(e) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error":nexora_lib::CommandError::from(e)})),
+        ),
     }
 }
 #[tokio::main]

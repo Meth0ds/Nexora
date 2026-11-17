@@ -45,7 +45,7 @@ test("estilos Material y paneles diferidos funcionan en producción con CSP y no
   expect(violations).toEqual([]);
 });
 
-test("el PDF real compila WebAssembly con la política de producción", async ({
+test("el worker genera y une un PDF extenso con la política de producción", async ({
   page,
 }) => {
   const violations: string[] = [];
@@ -63,6 +63,30 @@ test("el PDF real compila WebAssembly con la política de producción", async ({
     include_voided: false,
     show_empty: false,
   });
+  book.entries = Array.from({ length: 510 }, (_, i) => ({
+    id: `pdf-${i}`,
+    date: book.query.from,
+    position: i + 1,
+    kind: "other_income",
+    concept: `Movimiento de prueba ${i + 1}`,
+    cents: "100",
+    category: "",
+    notes: "",
+    boxes: [],
+    allocations: [],
+    allocated: false,
+    voided: false,
+    version: 1,
+    created_at: "",
+    updated_at: "",
+    balance_cents: String((i + 1) * 100),
+    query_cents: "100",
+    pending: false,
+  }));
+  book.totals.income_cents =
+    book.totals.query_income_cents =
+    book.totals.closing_cents =
+      "51000";
   await page.addInitScript((book) => {
     // Test-only IPC adapter: no commands reach the user's installed application.
     Object.assign(window, {

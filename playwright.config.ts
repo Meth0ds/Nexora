@@ -13,20 +13,20 @@ export default defineConfig({
     {
       command: "node scripts/serve-production.mjs",
       url: "http://127.0.0.1:1422",
-      reuseExistingServer: !process.env.CI,
+      reuseExistingServer: false,
       timeout: 30000,
     },
     {
       command: "node scripts/start-bridge.mjs",
       url: "http://127.0.0.1:1431",
-      reuseExistingServer: !process.env.CI,
+      reuseExistingServer: false,
       timeout: 180000,
     },
     {
       command: "node scripts/npm.mjs run dev",
       url: "http://127.0.0.1:1420",
       env: { VITE_DEV_BRIDGE: "http://127.0.0.1:1431" },
-      reuseExistingServer: !process.env.CI,
+      reuseExistingServer: false,
       timeout: 60000,
     },
   ],

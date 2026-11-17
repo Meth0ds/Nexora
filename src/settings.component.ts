@@ -14,6 +14,8 @@ import { ConfirmComponent } from "./confirm.component";
 import { api, chooseDirectory, desktop } from "./api";
 import { inputMoney, parseMoney } from "./money";
 import type { RestorePreview, CashBox, Settings } from "./types";
+import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
+import { isMacPlatform } from "./platform";
 @Component({
   standalone: true,
   imports: [...UI, Icon, ErrorMessage],
@@ -33,6 +35,22 @@ export class SettingsComponent {
   candidate = signal<RestorePreview | null>(null);
   restorePath = new FormControl("", { nonNullable: true });
   desktop = desktop;
+  mac = isMacPlatform();
+  constructor() {
+    this.ref
+      .keydownEvents()
+      .pipe(takeUntilDestroyed())
+      .subscribe((event) => {
+        if (
+          event.key === "Escape" &&
+          !event.defaultPrevented &&
+          !this.dialogs.openDialogs.some((d) => d !== this.ref)
+        ) {
+          event.preventDefault();
+          void this.close();
+        }
+      });
+  }
   original = { ...this.store.book()!.settings! };
   boxes = signal(this.store.book()!.boxes.map((b) => ({ ...b })));
   newBox = new FormControl("", { nonNullable: true });
@@ -133,6 +151,8 @@ export class SettingsComponent {
     );
     this.dirtyBoxes.add(id);
   }
+  lastActive = (box: CashBox) =>
+    box.active && this.boxes().filter((b) => b.active).length === 1;
   async work(
     fn: () => Promise<void>,
     success: string,

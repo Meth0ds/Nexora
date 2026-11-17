@@ -37,9 +37,35 @@ where
         let _ = tokio::fs::remove_file(&temp).await;
         return Err(format!("No se ha guardado el archivo: {error}"));
     }
+    // A successful write is not necessarily durable until the file is synced.
+    let sync = async {
+        let file = tokio::fs::OpenOptions::new()
+            .write(true)
+            .open(&temp)
+            .await?;
+        file.sync_all().await
+    }
+    .await;
+    if let Err(error) = sync {
+        let _ = tokio::fs::remove_file(&temp).await;
+        return Err(format!("No se ha guardado el archivo: {error}"));
+    }
     if let Err(error) = tokio::fs::rename(&temp, &target).await {
         let _ = tokio::fs::remove_file(&temp).await;
         return Err(format!("No se ha guardado el archivo: {error}"));
+    }
+    #[cfg(unix)]
+    {
+        let parent = target
+            .parent()
+            .unwrap_or_else(|| std::path::Path::new("."))
+            .to_owned();
+        tokio::task::spawn_blocking(move || std::fs::File::open(parent)?.sync_all())
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| {
+                format!("El archivo se escribió, pero no se ha podido sincronizar su carpeta: {e}")
+            })?;
     }
     Ok(())
 }

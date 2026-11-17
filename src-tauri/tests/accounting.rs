@@ -1,4 +1,5 @@
 use nexora_lib::{domain::*, store::*};
+use sqlx::Connection;
 use tempfile::TempDir;
 
 #[tokio::test]
@@ -629,12 +630,31 @@ async fn opening_changes_are_backed_up_and_adjustments_are_separate() {
             .closing_cents,
         "44500"
     );
-    assert!(
-        std::fs::read_dir(dir.path().join("copias"))
-            .unwrap()
-            .count()
-            >= 2
-    );
+    let internal = std::fs::read_dir(store.data_dir.join("recovery"))
+        .unwrap()
+        .filter_map(|p| p.ok())
+        .find(|p| {
+            p.file_name()
+                .to_string_lossy()
+                .starts_with("nexora-internal-")
+        })
+        .unwrap();
+    let backup = Store::inspect(&internal.path()).await.unwrap();
+    assert_eq!(backup.entries, 1);
+    // The preserved image contains the opening that preceded this edit.
+    let mut conn = sqlx::SqliteConnection::connect_with(
+        &sqlx::sqlite::SqliteConnectOptions::new()
+            .filename(internal.path())
+            .read_only(true),
+    )
+    .await
+    .unwrap();
+    let value: String = sqlx::query_scalar("SELECT value FROM settings WHERE id=1")
+        .fetch_one(&mut conn)
+        .await
+        .unwrap();
+    let old: Settings = serde_json::from_str(&value).unwrap();
+    assert_eq!(old.opening_cents, "45000");
 }
 #[test]
 fn invalid_amounts_and_dates_are_rejected() {
@@ -994,6 +1014,83 @@ async fn setup_preserves_inactive_boxes_and_requires_one_active() {
         .is_err());
 }
 
+#[tokio::test]
+async fn settings_cannot_deactivate_the_last_active_box() {
+    let (_dir, mut store) = setup().await;
+    let boxes = store.boxes().await.unwrap();
+    for (index, mut cash_box) in boxes.into_iter().enumerate() {
+        cash_box.active = false;
+        let result = store
+            .mutate(Action::SaveBox {
+                cash_box: cash_box.clone(),
+            })
+            .await;
+        if index == 4 {
+            assert!(
+                result.is_err(),
+                "la última caja activa no puede desactivarse"
+            );
+        } else {
+            result.unwrap();
+        }
+    }
+    let stored = store.boxes().await.unwrap();
+    assert_eq!(stored.iter().filter(|b| b.active).count(), 1);
+}
+
+#[tokio::test]
+async fn reordering_a_sibling_keeps_the_voided_version_usable() {
+    let (_dir, mut store) = setup().await;
+    let collection_id = save(&mut store, collection("2026-11-05", "30000", true)).await;
+    let expense_id = save(&mut store, entry("2026-11-05", Kind::Expense, "2400")).await;
+    let expense = store
+        .entries()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|e| e.id == expense_id)
+        .unwrap();
+    store
+        .mutate(Action::VoidEntry {
+            id: expense_id.clone(),
+            version: expense.version,
+            voided: true,
+        })
+        .await
+        .unwrap();
+    let voided = store
+        .entries()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|e| e.id == expense_id)
+        .unwrap();
+    let collection = store
+        .entries()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|e| e.id == collection_id)
+        .unwrap();
+    store
+        .mutate(Action::MoveEntry {
+            id: collection_id,
+            version: collection.version,
+            before_id: None,
+            after_id: Some(expense_id.clone()),
+        })
+        .await
+        .unwrap();
+    store
+        .mutate(Action::VoidEntry {
+            id: expense_id,
+            version: voided.version,
+            voided: false,
+        })
+        .await
+        .unwrap();
+}
+
 #[test]
 fn text_limits_count_characters_not_bytes() {
     let directory = tempfile::tempdir().unwrap();
@@ -1056,7 +1153,7 @@ async fn retention_failure_does_not_discard_a_fresh_backup() {
 async fn settings_backup_only_when_accounting_changes() {
     let (directory, mut store) = setup().await;
     let config = settings(&directory);
-    let destination = std::path::PathBuf::from(&config.backup_dir);
+    let destination = store.data_dir.join("recovery");
     let count = || {
         std::fs::read_dir(&destination)
             .map(|d| d.filter_map(|p| p.ok()).count())
@@ -1198,4 +1295,246 @@ async fn reordering_retries_with_the_current_version() {
         .map(|e| e.id)
         .collect();
     assert_eq!(order, vec![second, first]);
+}
+
+#[tokio::test]
+async fn initialization_and_backup_inspection_share_box_validation() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open(dir.path().join("data")).await.unwrap();
+    for case in 0..4 {
+        let mut boxes = default_boxes();
+        match case {
+            0 => boxes[1].name = "  CAJA 1 ".into(),
+            1 => boxes[1].name = "x".repeat(101),
+            2 => boxes[1].id.clear(),
+            _ => boxes[1].id = boxes[0].id.clone(),
+        }
+        assert!(store
+            .mutate(Action::Initialize {
+                settings: settings(&dir),
+                boxes,
+                confirm_zero: false
+            })
+            .await
+            .is_err());
+        assert!(store.settings().await.unwrap().is_none());
+    }
+    store
+        .mutate(Action::Initialize {
+            settings: settings(&dir),
+            boxes: default_boxes(),
+            confirm_zero: false,
+        })
+        .await
+        .unwrap();
+    let backup = store
+        .backup(dir.path().join("manual"), false)
+        .await
+        .unwrap();
+    let mut conn = sqlx::SqliteConnection::connect_with(
+        &sqlx::sqlite::SqliteConnectOptions::new().filename(&backup.path),
+    )
+    .await
+    .unwrap();
+    sqlx::query("UPDATE cash_boxes SET name='Caja 1' WHERE id='2'")
+        .execute(&mut conn)
+        .await
+        .unwrap();
+    conn.close().await.unwrap();
+    assert!(Store::inspect(std::path::Path::new(&backup.path))
+        .await
+        .is_err());
+}
+
+#[tokio::test]
+async fn monthly_report_includes_empty_months_and_exact_totals() {
+    let (_dir, mut store) = setup().await;
+    save(&mut store, entry("2026-11-03", Kind::OtherIncome, "100")).await;
+    save(&mut store, entry("2027-01-03", Kind::Expense, "50")).await;
+    let report = store
+        .report(
+            Query {
+                from: "2026-11-01".into(),
+                to: "2027-01-31".into(),
+                show_empty: true,
+                ..Default::default()
+            },
+            None,
+            "monthly",
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        report
+            .months
+            .iter()
+            .map(|m| m.month.as_str())
+            .collect::<Vec<_>>(),
+        ["2026-11", "2026-12", "2027-01"]
+    );
+    assert_eq!(report.months[1].income_cents, "0");
+    assert_eq!(report.months[1].outgoing_cents, "0");
+    assert_eq!(report.totals.closing_cents, "45050");
+}
+
+#[tokio::test]
+async fn invalid_live_settings_can_be_repaired_or_replaced_without_losing_rescue_image() {
+    let (dir, mut store) = setup().await;
+    let original = store
+        .backup(dir.path().join("manual"), false)
+        .await
+        .unwrap();
+    let mut broken = settings(&dir);
+    broken.business.clear();
+    sqlx::query("UPDATE settings SET value=?")
+        .bind(serde_json::to_string(&broken).unwrap())
+        .execute(&mut store.conn)
+        .await
+        .unwrap();
+    store
+        .mutate(Action::SaveSettings {
+            settings: settings(&dir),
+        })
+        .await
+        .unwrap();
+    sqlx::query("UPDATE settings SET value='invalid-json'")
+        .execute(&mut store.conn)
+        .await
+        .unwrap();
+    store
+        .restore(std::path::PathBuf::from(&original.path))
+        .await
+        .unwrap();
+    let config = store.settings().await.unwrap().unwrap();
+    assert_eq!(config.business, settings(&dir).business);
+    assert_eq!(
+        config.backup_dir,
+        store.data_dir.join("backups").to_string_lossy()
+    );
+    let rescue_count = std::fs::read_dir(store.data_dir.join("recovery"))
+        .unwrap()
+        .filter_map(|p| p.ok())
+        .filter(|p| {
+            p.file_name()
+                .to_string_lossy()
+                .starts_with("nexora-internal-")
+        })
+        .count();
+    assert_eq!(rescue_count, 2);
+}
+
+#[tokio::test]
+async fn logically_broken_sqlite_is_rejected_before_startup_and_can_be_recovered() {
+    let (dir, mut store) = setup().await;
+    let backup = store
+        .backup(dir.path().join("manual"), false)
+        .await
+        .unwrap();
+    let data = store.data_dir.clone();
+    sqlx::query("UPDATE settings SET value='invalid-json'")
+        .execute(&mut store.conn)
+        .await
+        .unwrap();
+    store.conn.close().await.unwrap();
+    assert!(Store::open(data.clone()).await.is_err());
+    Store::recover_unopened(&data, std::path::Path::new(&backup.path))
+        .await
+        .unwrap();
+    let mut reopened = Store::open(data.clone()).await.unwrap();
+    assert_eq!(
+        reopened.settings().await.unwrap().unwrap().backup_dir,
+        data.join("backups").to_string_lossy()
+    );
+    assert!(reopened
+        .history(None)
+        .await
+        .unwrap()
+        .iter()
+        .any(|event| event.action == "carpeta de copias restaurada"));
+}
+
+#[tokio::test]
+async fn restoring_between_computers_preserves_the_receivers_backup_folder() {
+    let (source_dir, mut source) = setup().await;
+    let id = save(&mut source, collection("2026-11-03", "30000", true)).await;
+    let copy = source
+        .backup(source_dir.path().join("manual"), false)
+        .await
+        .unwrap();
+    let (_target_dir, mut target) = setup().await;
+    let local = target.settings().await.unwrap().unwrap().backup_dir;
+    target.restore(copy.path.into()).await.unwrap();
+    let restored = target.settings().await.unwrap().unwrap();
+    assert_eq!(restored.backup_dir, local);
+    assert_eq!(target.entries().await.unwrap()[0].id, id);
+    assert_eq!(
+        target.entries().await.unwrap()[0].allocations[0].cents,
+        "17500"
+    );
+    assert_eq!(
+        target
+            .view(Query::default())
+            .await
+            .unwrap()
+            .totals
+            .closing_cents,
+        "75000"
+    );
+    assert!(target
+        .history(None)
+        .await
+        .unwrap()
+        .iter()
+        .any(|e| e.action == "carpeta de copias restaurada"));
+}
+
+#[tokio::test]
+async fn scoped_database_reads_equal_full_domain_calculation() {
+    let (dir, mut store) = setup().await;
+    save(&mut store, entry("2026-11-01", Kind::Expense, "50000")).await;
+    save(&mut store, collection("2026-11-03", "30000", true)).await;
+    save(&mut store, entry("2026-12-01", Kind::OtherIncome, "2500")).await;
+    for q in [
+        Query {
+            from: "2026-11-02".into(),
+            to: "2026-11-05".into(),
+            show_empty: true,
+            ..Default::default()
+        },
+        Query {
+            from: "2026-11-02".into(),
+            to: "2026-12-05".into(),
+            boxes: vec!["1".into()],
+            ..Default::default()
+        },
+        Query {
+            from: "2027-01-01".into(),
+            to: "2027-01-03".into(),
+            show_empty: true,
+            ..Default::default()
+        },
+    ] {
+        let expected = build_view(
+            Some(settings(&dir)),
+            default_boxes(),
+            store.entries().await.unwrap(),
+            q.clone(),
+            None,
+            None,
+        )
+        .unwrap();
+        let actual = store.view(q).await.unwrap();
+        assert_eq!(
+            serde_json::to_value(&actual.totals).unwrap(),
+            serde_json::to_value(&expected.totals).unwrap()
+        );
+        assert_eq!(
+            serde_json::to_value(&actual.entries).unwrap(),
+            serde_json::to_value(&expected.entries).unwrap()
+        );
+        assert_eq!(
+            serde_json::to_value(&actual.days).unwrap(),
+            serde_json::to_value(&expected.days).unwrap()
+        );
+    }
 }

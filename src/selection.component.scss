@@ -36,6 +36,10 @@
 .selection-row strong.negative {
   color: var(--negative);
 }
+.selection-row strong.voided {
+  color: var(--muted);
+  text-decoration: line-through;
+}
 @media (max-width: 460px) {
   .selection-row {
     flex-wrap: wrap;

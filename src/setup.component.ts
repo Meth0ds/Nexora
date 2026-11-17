@@ -28,7 +28,7 @@ import { parseMoney, today, dateLabel } from "./money";
       <p><nx-icon name="shield" /> Tu información permanece en este equipo.</p>
     </aside>
     <section class="setup-content">
-      <img src="/logo.png" alt="Nexora" class="setup-logo" />
+      <img src="/logo-setup.png" alt="Nexora" class="setup-logo" />
       <div class="step-track" role="list" aria-label="Progreso de apertura">
         @for (n of [1, 2, 3, 4]; track n) {
           <span
@@ -124,7 +124,7 @@ import { parseMoney, today, dateLabel } from "./money";
           <button
             mat-button
             type="button"
-            [disabled]="step() === 1 || busy()"
+            [disabled]="step() === 1 || busy() || initialized()"
             (click)="step.set(step() - 1)"
           >
             Atrás</button
@@ -132,9 +132,11 @@ import { parseMoney, today, dateLabel } from "./money";
             {{
               busy()
                 ? "Preparando tu libro…"
-                : step() === 4
-                  ? "Abrir mi libro"
-                  : "Continuar"
+                : initialized()
+                  ? "Actualizar libro"
+                  : step() === 4
+                    ? "Abrir mi libro"
+                    : "Continuar"
             }}<nx-icon name="chevron" />
           </button>
         </div>
@@ -153,6 +155,7 @@ export class SetupComponent {
   step = signal(1);
   error = signal("");
   busy = signal(false);
+  initialized = signal(false);
   titles = [
     "Empecemos por tu negocio",
     "Tus cajas de venta",
@@ -182,7 +185,10 @@ export class SetupComponent {
   });
   constructor() {
     call<string>("default_backup_dir")
-      .then((d) => this.form.controls.directory.setValue(d))
+      .then((d) => {
+        if (!this.form.controls.directory.dirty)
+          this.form.controls.directory.setValue(d);
+      })
       .catch((e) => this.error.set(errorText(e)));
   }
   async choose() {
@@ -197,6 +203,14 @@ export class SetupComponent {
     if (this.busy()) return;
     this.error.set("");
     try {
+      if (this.initialized()) {
+        this.busy.set(true);
+        if (!(await this.store.load()))
+          throw Error(
+            "El libro ya está configurado. Reintenta actualizar la vista.",
+          );
+        return;
+      }
       const v = this.form.getRawValue();
       if (this.step() === 1 && !v.business.trim())
         throw Error("Escribe el nombre de tu negocio.");
@@ -222,7 +236,11 @@ export class SetupComponent {
         boxes: this.boxes,
         confirm_zero: v.zero,
       });
-      await this.store.load();
+      this.initialized.set(true);
+      if (!(await this.store.load()))
+        throw Error(
+          "El libro ya está configurado. Reintenta actualizar la vista.",
+        );
     } catch (e) {
       this.error.set(errorText(e));
     } finally {

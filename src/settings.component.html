@@ -110,7 +110,7 @@
         <h3>Cajas de venta</h3>
         <p class="muted">
           Identifican la procedencia del efectivo. Desactivarlas conserva su
-          historial.
+          historial y debe quedar al menos una activa.
         </p>
         @for (b of boxes(); track b.id) {
           <div class="box-edit">
@@ -123,6 +123,7 @@
                 maxlength="100" /></mat-form-field
             ><mat-checkbox
               [checked]="b.active"
+              [disabled]="lastActive(b)"
               (change)="updateBox(b.id, { active: $event.checked })"
               >Activa</mat-checkbox
             ><button
@@ -255,9 +256,13 @@
           <dl>
             <dt><kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>F</kbd></dt>
             <dd>Buscar movimientos</dd>
-            <dt><kbd>Alt</kbd> + <kbd>E</kbd></dt>
+            <dt>
+              <kbd>{{ mac ? "⌘ + Mayús" : "Alt" }}</kbd> + <kbd>E</kbd>
+            </dt>
             <dd>Nueva entrada</dd>
-            <dt><kbd>Alt</kbd> + <kbd>S</kbd></dt>
+            <dt>
+              <kbd>{{ mac ? "⌘ + Mayús" : "Alt" }}</kbd> + <kbd>S</kbd>
+            </dt>
             <dd>Nueva salida</dd>
             <dt><kbd>↑</kbd> / <kbd>↓</kbd> en el asa</dt>
             <dd>Reordenar dentro del día</dd>

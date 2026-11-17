@@ -18,7 +18,7 @@ import {
 } from "./reports.service";
 import { api, call } from "./api";
 import { dateLabel } from "./money";
-import type { ReportKind, ReportOptions } from "./reportDocument";
+import type { ReportKind, ReportOptions } from "./report-model";
 @Component({
   standalone: true,
   host: { class: "report-panel" },
@@ -154,13 +154,13 @@ import type { ReportKind, ReportOptions } from "./reportDocument";
         <div class="report-actions">
           <button
             mat-flat-button
-            [disabled]="!report() || busy() || exporting() || changed()"
+            [disabled]="!report()?.blob || busy() || exporting() || changed()"
             (click)="print()"
           >
             <nx-icon name="print" /> Imprimir</button
           ><button
             mat-stroked-button
-            [disabled]="!report() || busy() || exporting() || changed()"
+            [disabled]="!report()?.blob || busy() || exporting() || changed()"
             (click)="exportFile('pdf')"
           >
             Guardar PDF</button
@@ -180,7 +180,7 @@ import type { ReportKind, ReportOptions } from "./reportDocument";
         </div>
       </aside>
       <section class="report-preview">
-        @if (busy() || exporting()) {
+        @if (busy() || previewBusy() || exporting()) {
           <mat-progress-bar mode="indeterminate" />
         }
         @if (report(); as r) {
@@ -190,10 +190,20 @@ import type { ReportKind, ReportOptions } from "./reportDocument";
               y se omite la cadena de saldos.
             </p>
           }
-          <iframe
-            [src]="safeUrl()"
-            title="Vista previa del informe PDF"
-          ></iframe>
+          @if (safeUrl()) {
+            <iframe
+              [src]="safeUrl()"
+              title="Vista previa del informe PDF"
+            ></iframe>
+          } @else {
+            <p role="status">
+              {{
+                previewBusy()
+                  ? "Preparando vista previa PDF… Puedes exportar los datos."
+                  : "La instantánea está disponible para exportar datos."
+              }}
+            </p>
+          }
         } @else {
           <div class="empty-state">
             <nx-icon name="file" />
@@ -225,6 +235,7 @@ export class ReportsComponent implements OnDestroy {
   kinds = Object.keys(reportLabels) as ReportKind[];
   mobileSection = signal<"options" | "preview">("options");
   busy = signal(false);
+  previewBusy = signal(false);
   exporting = signal(false);
   error = signal("");
   errorTitle = signal("No se ha preparado el informe");
@@ -249,12 +260,14 @@ export class ReportsComponent implements OnDestroy {
   });
   private timer?: ReturnType<typeof setTimeout>;
   private rendering = false;
+  private pdfAbort?: AbortController;
   private queued = false;
   private destroyed = false;
   private closing = false;
   private sub = this.form.valueChanges.subscribe(() => {
     this.changed.set(true);
     ++this.generation;
+    this.pdfAbort?.abort();
     clearTimeout(this.timer);
     this.timer = setTimeout(() => void this.generate(), 500);
   });
@@ -348,18 +361,29 @@ export class ReportsComponent implements OnDestroy {
       );
       if (id !== this.generation || this.destroyed) return;
       this.releaseUrl();
-      this.url = URL.createObjectURL(r.blob);
-      this.safeUrl.set(this.sanitizer.bypassSecurityTrustResourceUrl(this.url));
+      this.safeUrl.set(null);
       this.report.set(r);
+      this.busy.set(false);
       this.changed.set(
         JSON.stringify(v) !== JSON.stringify(this.form.getRawValue()),
       );
+      this.previewBusy.set(true);
+      this.pdfAbort = new AbortController();
+      const blob = await this.service.pdf(r, this.pdfAbort.signal);
+      if (id !== this.generation || this.destroyed) return;
+      this.url = URL.createObjectURL(blob);
+      this.safeUrl.set(this.sanitizer.bypassSecurityTrustResourceUrl(this.url));
+      this.report.set({ ...r, blob });
     } catch (e) {
-      if (id === this.generation && !this.destroyed)
+      if (id === this.generation && !this.destroyed) {
+        if (this.report())
+          this.errorTitle.set("No se ha preparado la vista previa PDF");
         this.error.set(errorText(e));
+      }
     } finally {
       this.rendering = false;
       this.busy.set(false);
+      this.previewBusy.set(false);
       if (this.queued && !this.destroyed) {
         this.queued = false;
         void this.generate();
@@ -368,7 +392,14 @@ export class ReportsComponent implements OnDestroy {
   }
   async exportFile(type: "pdf" | "csv" | "xlsx") {
     const r = this.report();
-    if (!r || this.busy() || this.exporting() || this.changed()) return;
+    if (
+      !r ||
+      this.busy() ||
+      this.exporting() ||
+      this.changed() ||
+      (type === "pdf" && !r.blob)
+    )
+      return;
     this.exporting.set(true);
     this.errorTitle.set("No se ha guardado el archivo");
     this.error.set("");
@@ -389,7 +420,7 @@ export class ReportsComponent implements OnDestroy {
   }
   async print() {
     const r = this.report();
-    if (!r || this.busy() || this.exporting() || this.changed()) return;
+    if (!r?.blob || this.busy() || this.exporting() || this.changed()) return;
     this.exporting.set(true);
     this.errorTitle.set("No se ha enviado el documento a la impresora");
     this.error.set("");
@@ -428,6 +459,7 @@ export class ReportsComponent implements OnDestroy {
     this.destroyed = true;
     clearTimeout(this.timer);
     ++this.generation;
+    this.pdfAbort?.abort();
     this.releaseUrl();
     this.sub.unsubscribe();
   }

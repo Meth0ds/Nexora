@@ -1,165 +1,315 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync, mkdirSync, readdirSync } from "node:fs";
-import { resolve, join } from "node:path";
-const source = "Meth0ds/Nexora";
-const distribution = "Meth0ds/Nexora-releases";
-const version =
-  process.argv.find((a) => /^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/.test(a)) ??
-  JSON.parse(readFileSync("package.json", "utf8")).version;
-const tag = `v${version}`;
-const gh = process.env.NEXORA_GH_PATH ?? "gh";
-function run(args) {
-  return execFileSync(gh, args, {
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
-  });
+import {
+  readFileSync,
+  writeFileSync,
+  mkdirSync,
+  readdirSync,
+  mkdtempSync,
+  rmSync,
+  copyFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { resolve, join, basename } from "node:path";
+import { pathToFileURL } from "node:url";
+import {
+  artifactNames,
+  readVersion,
+  sha256,
+  supportedPlatforms,
+  validateManifest,
+  verifyUpdaterSignature,
+} from "./release-safety.mjs";
+
+export function publishRelease({
+  argv = process.argv.slice(2),
+  env = process.env,
+  root = process.cwd(),
+  run,
+} = {}) {
+  const source = "Meth0ds/Nexora";
+  const distribution = "Meth0ds/Nexora-releases";
+  const packageVersion = readVersion(root);
+  const version =
+    argv.find((a) => /^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/.test(a)) ??
+    packageVersion;
+  if (version !== packageVersion)
+    throw new Error(
+      "La versión solicitada no coincide con los manifiestos del código.",
+    );
+  const tag = `v${version}`;
+  run ??= (args) =>
+    execFileSync(env.NEXORA_GH_PATH ?? "gh", args, {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+  let existing;
+  try {
+    existing = JSON.parse(
+      run(["api", `repos/${distribution}/releases/tags/${tag}`]),
+    );
+  } catch (error) {
+    if (!String(error.stderr ?? "").includes("(HTTP 404)"))
+      throw new Error(
+        "No se ha podido consultar la release anterior. Publicación detenida.",
+        { cause: error },
+      );
+  }
+  if (existing && !existing.draft)
+    throw new Error(
+      "Una versión publicada es inmutable. Incrementa la versión antes de distribuir cambios.",
+    );
+  const temporary = mkdtempSync(join(tmpdir(), "nexora-publish-"));
+  try {
+    const stage = join(temporary, "stage");
+    mkdirSync(stage);
+    const index = argv.indexOf("--from-dir");
+    if (index >= 0 && (!argv[index + 1] || argv[index + 1].startsWith("--")))
+      throw new Error("Falta la carpeta después de --from-dir.");
+    const input =
+      index >= 0 ? resolve(root, argv[index + 1]) : join(temporary, "source");
+    if (index < 0) {
+      mkdirSync(input);
+      run([
+        "release",
+        "download",
+        tag,
+        "--repo",
+        source,
+        "--dir",
+        input,
+        "--pattern",
+        "*.exe",
+        "--pattern",
+        "*.sig",
+        "--pattern",
+        "*.tar.gz",
+        "--pattern",
+        "*.dmg",
+      ]);
+    }
+    const names = artifactNames(version);
+    const key = JSON.parse(
+      readFileSync(join(root, "src-tauri/tauri.conf.json"), "utf8"),
+    ).plugins.updater.pubkey;
+    const platforms = {};
+    const uploadNames = new Set();
+    const addPackage = (platform, directory, filename, expectedSignature) => {
+      const bytes = readFileSync(join(directory, filename));
+      const signature = readFileSync(
+        join(directory, `${filename}.sig`),
+        "utf8",
+      ).trim();
+      if (expectedSignature && signature !== expectedSignature)
+        throw new Error(
+          `La firma descargada difiere del manifiesto: ${platform}`,
+        );
+      verifyUpdaterSignature(bytes, signature, key);
+      const name = names[platform];
+      copyFileSync(join(directory, filename), join(stage, name));
+      writeFileSync(join(stage, `${name}.sig`), signature);
+      uploadNames.add(name);
+      uploadNames.add(`${name}.sig`);
+      platforms[platform] = {
+        signature,
+        url: `https://github.com/${distribution}/releases/download/${tag}/${name}`,
+      };
+    };
+    if (existing) {
+      const previous = join(temporary, "previous");
+      mkdirSync(previous);
+      const assets = new Set(
+        (existing.assets ?? []).map((asset) => asset.name),
+      );
+      if (assets.has("latest.json")) {
+        run([
+          "release",
+          "download",
+          tag,
+          "--repo",
+          distribution,
+          "--dir",
+          previous,
+          "--pattern",
+          "latest.json",
+        ]);
+        const manifest = validateManifest(
+          JSON.parse(readFileSync(join(previous, "latest.json"), "utf8")),
+          version,
+          distribution,
+        );
+        for (const [platform, value] of Object.entries(manifest.platforms)) {
+          const filename = basename(new URL(value.url).pathname);
+          if (!assets.has(filename) || !assets.has(`${filename}.sig`))
+            throw new Error(`Faltan artefactos anteriores: ${platform}`);
+          run([
+            "release",
+            "download",
+            tag,
+            "--repo",
+            distribution,
+            "--dir",
+            previous,
+            "--pattern",
+            filename,
+            "--pattern",
+            `${filename}.sig`,
+          ]);
+          addPackage(platform, previous, filename, value.signature);
+        }
+      } else if (assets.size) {
+        throw new Error(
+          "El borrador contiene archivos sin manifiesto comprobado. Revisa el borrador antes de continuar.",
+        );
+      }
+    }
+    const files = new Set(readdirSync(input));
+    let added = 0;
+    for (const platform of supportedPlatforms) {
+      const name = names[platform];
+      const filename = files.has(name)
+        ? name
+        : platform === "darwin-aarch64" && files.has("Nexora.app.tar.gz")
+          ? "Nexora.app.tar.gz"
+          : null;
+      if (!filename) continue;
+      addPackage(platform, input, filename);
+      ++added;
+      if (platform === "darwin-aarch64") {
+        const dmg = `Nexora_${version}_aarch64.dmg`;
+        if (!files.has(dmg))
+          throw new Error(`Falta el instalador manual ${dmg}.`);
+        copyFileSync(join(input, dmg), join(stage, dmg));
+        uploadNames.add(dmg);
+      }
+    }
+    if (!added)
+      throw new Error(
+        "No hay paquetes soportados y firmados para esta versión.",
+      );
+    if (
+      argv.includes("--publish") &&
+      supportedPlatforms.some((platform) => !platforms[platform])
+    )
+      throw new Error(
+        "La publicación requiere Windows x64 y macOS Apple Silicon en el mismo manifiesto.",
+      );
+    let notes;
+    try {
+      notes = readFileSync(join(root, `docs/releases/${version}.md`), "utf8");
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+      notes = `Nexora ${version} · Control de cajas y tesorería en efectivo.`;
+    }
+    const manifest = {
+      version,
+      notes,
+      pub_date: new Date().toISOString(),
+      platforms,
+    };
+    validateManifest(manifest, version, distribution);
+    const notesPath = join(temporary, "notes.txt");
+    writeFileSync(notesPath, notes);
+    const manifestPath = join(stage, "latest.json");
+    writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
+    // All local and previous packages are verified before any remote mutation.
+    if (!existing)
+      run([
+        "release",
+        "create",
+        tag,
+        "--repo",
+        distribution,
+        "--title",
+        `Nexora ${version}`,
+        "--notes-file",
+        notesPath,
+        "--draft",
+      ]);
+    run([
+      "release",
+      "upload",
+      tag,
+      ...[...uploadNames].map((name) => join(stage, name)),
+      "--repo",
+      distribution,
+      "--clobber",
+    ]);
+    const remote = join(temporary, "remote");
+    mkdirSync(remote);
+    for (const name of uploadNames) {
+      run([
+        "release",
+        "download",
+        tag,
+        "--repo",
+        distribution,
+        "--dir",
+        remote,
+        "--pattern",
+        name,
+      ]);
+      if (
+        sha256(readFileSync(join(remote, name))) !==
+        sha256(readFileSync(join(stage, name)))
+      )
+        throw new Error(`La verificación remota ha fallado: ${name}`);
+    }
+    for (const platform of Object.keys(platforms))
+      verifyUpdaterSignature(
+        readFileSync(join(remote, names[platform])),
+        readFileSync(join(remote, `${names[platform]}.sig`), "utf8"),
+        key,
+      );
+    // latest.json is the final promotion pointer; never upload it with binaries.
+    run([
+      "release",
+      "upload",
+      tag,
+      manifestPath,
+      "--repo",
+      distribution,
+      "--clobber",
+    ]);
+    run([
+      "release",
+      "download",
+      tag,
+      "--repo",
+      distribution,
+      "--dir",
+      remote,
+      "--pattern",
+      "latest.json",
+    ]);
+    if (
+      JSON.stringify(
+        JSON.parse(readFileSync(join(remote, "latest.json"), "utf8")),
+      ) !== JSON.stringify(manifest)
+    )
+      throw new Error(
+        "El manifiesto remoto no coincide. El borrador no se publicará.",
+      );
+    if (argv.includes("--publish"))
+      run([
+        "release",
+        "edit",
+        tag,
+        "--repo",
+        distribution,
+        "--draft=false",
+        "--latest",
+      ]);
+    console.log(`https://github.com/${distribution}/releases/tag/${tag}`);
+    console.log(
+      `Plataformas verificadas: ${Object.keys(platforms).join(", ")}`,
+    );
+    return manifest;
+  } finally {
+    rmSync(temporary, { recursive: true, force: true });
+  }
 }
-const index = process.argv.indexOf("--from-dir");
-const directory =
-  index >= 0
-    ? resolve(process.argv[index + 1])
-    : resolve(".tools", "publish", tag);
-mkdirSync(directory, { recursive: true });
-if (index < 0)
-  run([
-    "release",
-    "download",
-    tag,
-    "--repo",
-    source,
-    "--dir",
-    directory,
-    "--pattern",
-    "*.exe",
-    "--pattern",
-    "*.sig",
-    "--pattern",
-    "*.tar.gz",
-    "--pattern",
-    "*.dmg",
-    "--clobber",
-  ]);
-const files = new Set(readdirSync(directory));
-const baseUrl = `https://github.com/${distribution}/releases/download/${tag}`;
-const platforms = {};
-const uploads = [];
-const windowsInstaller = `Nexora_${version}_x64-setup.exe`;
-if (files.has(windowsInstaller)) {
-  if (!files.has(`${windowsInstaller}.sig`))
-    throw new Error(`Falta la firma ${windowsInstaller}.sig de Windows.`);
-  platforms["windows-x86_64"] = {
-    signature: readFileSync(
-      join(directory, `${windowsInstaller}.sig`),
-      "utf8",
-    ).trim(),
-    url: `${baseUrl}/${windowsInstaller}`,
-  };
-  uploads.push(
-    join(directory, windowsInstaller),
-    join(directory, `${windowsInstaller}.sig`),
-  );
-}
-const macArchive = "Nexora.app.tar.gz";
-if (files.has(macArchive)) {
-  if (!files.has(`${macArchive}.sig`))
-    throw new Error(`Falta la firma ${macArchive}.sig de macOS.`);
-  platforms["darwin-aarch64"] = {
-    signature: readFileSync(join(directory, `${macArchive}.sig`), "utf8").trim(),
-    url: `${baseUrl}/${macArchive}`,
-  };
-  uploads.push(
-    join(directory, macArchive),
-    join(directory, `${macArchive}.sig`),
-  );
-  const diskImage = `Nexora_${version}_aarch64.dmg`;
-  if (files.has(diskImage)) uploads.push(join(directory, diskImage));
-}
-if (Object.keys(platforms).length === 0)
-  throw new Error(
-    "No hay artefactos que publicar: se esperaba un instalador de Windows o un paquete .app.tar.gz de macOS.",
-  );
-const previousDirectory = join(directory, "previous");
-let previous = {};
-try {
-  mkdirSync(previousDirectory, { recursive: true });
-  run([
-    "release",
-    "download",
-    tag,
-    "--repo",
-    distribution,
-    "--dir",
-    previousDirectory,
-    "--pattern",
-    "latest.json",
-    "--clobber",
-  ]);
-  previous = JSON.parse(
-    readFileSync(join(previousDirectory, "latest.json"), "utf8"),
-  );
-} catch {
-  /* Primera publicación de esta versión. */
-}
-let releaseNotes;
-try {
-  releaseNotes = readFileSync(`docs/releases/${version}.md`, "utf8");
-} catch {
-  releaseNotes = `Nexora ${version} · Control de cajas y tesorería en efectivo.`;
-}
-const manifest = {
-  version,
-  notes: releaseNotes,
-  pub_date: new Date().toISOString(),
-  platforms: { ...(previous.platforms ?? {}), ...platforms },
-};
-const manifestPath = join(directory, "latest.json");
-writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
-const notesPath = join(directory, "release-notes.txt");
-writeFileSync(notesPath, releaseNotes);
-let existing;
-try {
-  existing = JSON.parse(
-    run(["release", "view", tag, "--repo", distribution, "--json", "isDraft"]),
-  );
-} catch {
-  /* First publication. */
-}
-if (existing && !existing.isDraft)
-  console.log(
-    `La versión ${version} ya está publicada: se actualizan los artefactos sin sustituir versiones anteriores.`,
-  );
-if (!existing)
-  run([
-    "release",
-    "create",
-    tag,
-    "--repo",
-    distribution,
-    "--title",
-    `Nexora ${version}`,
-    "--notes-file",
-    notesPath,
-    "--draft",
-  ]);
-run([
-  "release",
-  "upload",
-  tag,
-  ...uploads,
-  manifestPath,
-  "--repo",
-  distribution,
-  "--clobber",
-]);
-if (process.argv.includes("--publish"))
-  run([
-    "release",
-    "edit",
-    tag,
-    "--repo",
-    distribution,
-    "--draft=false",
-    "--latest",
-  ]);
-console.log(`https://github.com/${distribution}/releases/tag/${tag}`);
-console.log(`Plataformas en latest.json: ${Object.keys(manifest.platforms).join(", ")}`);
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(resolve(process.argv[1])).href
+)
+  publishRelease();

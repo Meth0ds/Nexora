@@ -1,18 +1,18 @@
 # Nexora
 
-Aplicación de escritorio para Windows 11 x64. Controla efectivo de un fondo común; las cajas 1, 2, 3, 10 y 11 identifican la procedencia de la recaudación. No calcula saldos individuales de cajas ni gestiona tarjetas, bancos o contabilidad fiscal.
+Aplicación de escritorio con compilaciones para Windows 11 x64 y macOS en Apple Silicon. El objetivo mínimo de macOS 12 está pendiente de validación en Monterey. Controla efectivo de un fondo común; las cajas 1, 2, 3, 10 y 11 identifican la procedencia de la recaudación. No calcula saldos individuales de cajas ni gestiona tarjetas, bancos o contabilidad fiscal.
 
 ## Usar la aplicación
 
-Descarga la última versión desde [Nexora Releases](https://github.com/Meth0ds/Nexora-releases/releases/latest) o utiliza el instalador de la carpeta `Entrega`. El asistente solicita negocio, cajas, apertura y carpeta de copias. El instalador incluye WebView2 para permitir instalar sin conexión.
+Descarga la última versión desde [Nexora Releases](https://github.com/Meth0ds/Nexora-releases/releases/latest) o utiliza el instalador de la carpeta `Entrega`. El asistente solicita negocio, cajas, apertura y carpeta de copias. El instalador de Windows incluye WebView2 para permitir instalar sin conexión.
 
-En **Ajustes → Aplicación**, Nexora comprueba nuevas versiones, muestra las novedades y permite descargarlas con progreso. El paquete se verifica y se crea una copia antes de instalar. Los fallos de red o firma no impiden seguir trabajando. La instalación deja un registro de eventos en `updates.log`, junto a la base de datos. GitHub Actions permanece desactivado; el canal de descargas funciona de forma independiente.
+En **Ajustes → Aplicación**, Nexora comprueba nuevas versiones, muestra las novedades y permite descargarlas con progreso. El paquete se verifica y se crea una copia antes de instalar. Los fallos de red o firma no impiden seguir trabajando. La instalación deja un registro de eventos en `updates.log`, junto a la base de datos. Los workflows de GitHub Actions se ejecutan manualmente; el canal de descargas funciona de forma independiente.
 
-Consulta [la guía de uso](docs/guia-de-uso.md), [la arquitectura](docs/architecture.md) y [la publicación de versiones](docs/publicacion.md).
+Consulta [la guía de uso](docs/guia-de-uso.md), [la arquitectura](docs/architecture.md), [la publicación de versiones](docs/publicacion.md) y [la matriz de compatibilidad y validación](docs/compatibilidad-plataformas.md).
 
 ## Desarrollo
 
-Requisitos: Node.js 22.22.3 o 24.15 o posterior compatible con Angular 22, Rust estable MSVC x64, Visual Studio Build Tools con C++ y Windows SDK. En este equipo ya están instalados. El repositorio incluye un lanzador que puede usar el npm portátil de `.tools` si no hay npm global.
+Requisitos comunes: Node.js 22.22.3 o 24.15 o posterior compatible con Angular 22 y Rust estable. Windows requiere MSVC x64, Visual Studio Build Tools con C++ y Windows SDK. macOS requiere Apple Silicon y Xcode Command Line Tools. El repositorio incluye un lanzador que puede usar el npm portátil de `.tools` si no hay npm global.
 
 ```powershell
 node scripts/npm.mjs ci
@@ -26,7 +26,7 @@ Para compilar el instalador:
 node scripts/npm.mjs run desktop:build
 ```
 
-La salida queda en `src-tauri/target/release/bundle/nsis/`. Rust debe estar en PATH; si hace falta, añade `$env:USERPROFILE\.cargo\bin` para esa terminal.
+El lanzador fija el destino según el sistema: `x86_64-pc-windows-msvc` o `aarch64-apple-darwin`. La salida queda en `src-tauri/target/<destino>/release/bundle/`: `nsis/` en Windows y `macos/` / `dmg/` en macOS. Rust debe estar en PATH; si hace falta, añade `$env:USERPROFILE\.cargo\bin` para esa terminal.
 
 ## Comprobaciones
 
@@ -49,7 +49,7 @@ Las pruebas de interfaz usan el mismo motor Rust mediante un puente HTTP que sol
 
 ## Datos y recuperación
 
-El identificador estable es `com.nexora.cashbook`. La base está en la carpeta de datos de esa aplicación dentro del perfil de Windows, separada del ejecutable. Los importes se guardan como enteros en céntimos y se transmiten como cadenas. Las copias son bases SQLite completas y verificadas; una exportación PDF, Excel o CSV no es una copia restaurable.
+El identificador estable es `com.nexora.cashbook`. La base está en la carpeta de datos de esa aplicación dentro del perfil del usuario en cada sistema, separada del ejecutable. Los importes se guardan como enteros en céntimos y se transmiten como cadenas. Las copias son bases SQLite completas y verificadas; una exportación PDF, Excel o CSV no es una copia restaurable.
 
 La instalación local funciona sin un servidor de actualizaciones. Para distribuir futuras versiones hay que configurar el repositorio y las claves descritas en la guía de publicación. No se han incluido credenciales ni una URL ficticia.
 

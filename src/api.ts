@@ -8,6 +8,7 @@ import type {
   RestorePreview,
 } from "./types";
 import { environment } from "./environment";
+import { IpcError } from "./ipc-error";
 export const desktop = isTauri();
 const bridge =
   environment.development && !new URLSearchParams(location.search).has("demo")
@@ -18,7 +19,13 @@ export async function call<T>(
   command: string,
   args: Record<string, unknown> = {},
 ): Promise<T> {
-  if (desktop) return invoke<T>(command, args);
+  if (desktop) {
+    try {
+      return await invoke<T>(command, args);
+    } catch (error) {
+      throw new IpcError(error);
+    }
+  }
   if (bridge) {
     const response = await fetch(`${bridge}/${command}`, {
       method: "POST",
@@ -27,7 +34,7 @@ export async function call<T>(
     });
     const result = await response.json();
     if (!response.ok)
-      throw new Error(result.error ?? "No se ha completado la operación.");
+      throw new IpcError(result.error ?? "No se ha completado la operación.");
     return result as T;
   }
   if (command === "get_book")
@@ -37,6 +44,20 @@ export async function call<T>(
   throw new Error(
     "Esta es una vista de demostración. Abre la aplicación de escritorio para guardar datos.",
   );
+}
+/** Tauri raw-body IPC avoids materializing every file byte as a JSON number. */
+export async function callBinary<T>(
+  command: string,
+  bytes: Uint8Array,
+  headers: Record<string, string> = {},
+): Promise<T> {
+  if (!desktop)
+    throw new Error("Esta operación requiere la aplicación de escritorio.");
+  try {
+    return await invoke<T>(command, bytes, { headers });
+  } catch (error) {
+    throw new IpcError(error);
+  }
 }
 export const api = {
   book: (query: Query) => call<Book>("get_book", { query }),
@@ -78,7 +99,10 @@ export async function saveFile(
       filters: [{ name: ext.toUpperCase(), extensions: [ext] }],
     });
     if (!path) return false;
-    await call("write_export", { path, format: ext, bytes: Array.from(bytes) });
+    await callBinary("write_export_binary", bytes, {
+      "x-nexora-path": encodeURIComponent(path),
+      "x-nexora-format": ext,
+    });
     return true;
   }
   const blob = new Blob([bytes.slice().buffer as ArrayBuffer]);

@@ -1,0 +1,68 @@
+import "@angular/compiler";
+import { beforeEach, expect, it, vi } from "vitest";
+const mocks = vi.hoisted(() => ({
+  snapshot: vi.fn(),
+  render: vi.fn(),
+  saveFile: vi.fn(),
+}));
+vi.mock("./api", () => ({
+  api: { snapshot: mocks.snapshot },
+  desktop: false,
+  saveFile: mocks.saveFile,
+  callBinary: vi.fn(),
+}));
+vi.mock("./report-engine", () => ({ renderReport: mocks.render }));
+import { ReportsService } from "./reports.service";
+import { preview } from "./preview";
+import { emptyQuery } from "./book.service";
+import type { ReportOptions } from "./report-model";
+const options: ReportOptions = {
+  kind: "detailed",
+  paper: "A4",
+  landscape: false,
+  corporate: false,
+  notes: false,
+  breakdown: false,
+  partial: false,
+  scope: "Consulta completa",
+};
+beforeEach(() => vi.resetAllMocks());
+it("congela la instantánea sin cargar ni esperar al motor PDF", async () => {
+  const query = emptyQuery();
+  const book = preview(query);
+  mocks.snapshot.mockResolvedValue(book);
+  const service = new ReportsService();
+  const report = await service.prepare(query, null, options);
+  expect(report.snapshot).toBe(book);
+  expect(report.options).toEqual(options);
+  expect(report.options).not.toBe(options);
+  expect(report.blob).toBeUndefined();
+  expect(mocks.render).not.toHaveBeenCalled();
+});
+it("exporta datos sin una vista PDF y conserva la instantánea elegida", async () => {
+  const book = preview(emptyQuery());
+  const report = { snapshot: book, options };
+  const bytes = new Uint8Array([1, 2, 3]);
+  mocks.render.mockResolvedValue(bytes);
+  mocks.saveFile.mockResolvedValue(true);
+  expect(await new ReportsService().export(report, "csv")).toBe(true);
+  expect(mocks.render).toHaveBeenCalledWith({
+    snapshot: book,
+    options,
+    format: "csv",
+  });
+  expect(mocks.saveFile).toHaveBeenCalledWith(
+    expect.stringMatching(/\.csv$/),
+    bytes,
+  );
+});
+it("impide guardar o imprimir PDF antes de preparar ese documento", async () => {
+  const report = { snapshot: preview(emptyQuery()), options };
+  await expect(new ReportsService().export(report, "pdf")).rejects.toThrow(
+    "vista previa PDF",
+  );
+  await expect(new ReportsService().print(report, "")).rejects.toThrow(
+    "vista previa PDF",
+  );
+  expect(mocks.saveFile).not.toHaveBeenCalled();
+});

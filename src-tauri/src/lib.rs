@@ -1,12 +1,43 @@
 pub mod domain;
 pub mod exports;
+/// Stable IPC error shape, independent of translated messages.
+#[derive(Debug, serde::Serialize)]
+pub struct CommandError {
+    pub code: &'static str,
+    pub message: String,
+    pub committed: bool,
+}
+pub type CommandResult<T> = std::result::Result<T, CommandError>;
+impl From<String> for CommandError {
+    fn from(value: String) -> Self {
+        for (prefix, code, committed) in [
+            ("NEXORA_WRITE_COMMITTED:", "WRITE_COMMITTED", true),
+            ("NEXORA_CONFLICT:", "CONFLICT", false),
+            ("NEXORA_INVALID_DATA:", "INVALID_DATA", false),
+            ("NEXORA_UPDATE_IN_PROGRESS:", "UPDATE_IN_PROGRESS", false),
+        ] {
+            if let Some(message) = value.strip_prefix(prefix) {
+                return Self {
+                    code,
+                    message: message.into(),
+                    committed,
+                };
+            }
+        }
+        Self {
+            code: "OPERATION_FAILED",
+            message: value,
+            committed: false,
+        }
+    }
+}
 #[cfg(feature = "desktop")]
 mod printing;
 pub mod store;
 
 #[cfg(feature = "desktop")]
 mod desktop {
-    use super::{domain::*, store::*};
+    use super::{domain::*, store::*, CommandError, CommandResult};
     use std::path::PathBuf;
     use tauri::{Emitter, Manager, State};
     use tokio::sync::{Mutex, OnceCell};
@@ -20,7 +51,7 @@ mod desktop {
     impl AppState {
         fn writable(&self) -> Result<()> {
             if self.updating.load(std::sync::atomic::Ordering::SeqCst) {
-                Err("La actualización está instalándose. Espera a que termine antes de modificar el libro.".into())
+                Err("NEXORA_UPDATE_IN_PROGRESS:La actualización está instalándose. Espera a que termine antes de modificar el libro.".into())
             } else {
                 Ok(())
             }
@@ -36,6 +67,7 @@ mod desktop {
                     let started = std::time::Instant::now();
                     let opened = tauri::async_runtime::spawn_blocking(move || {
                         tauri::async_runtime::block_on(Store::open(path))
+                            .map_err(|e| format!("NEXORA_INVALID_DATA:{e}"))
                     })
                     .await
                     .map_err(|e| e.to_string())??;
@@ -54,51 +86,64 @@ mod desktop {
         }
     }
     #[tauri::command]
-    pub async fn get_book(state: State<'_, AppState>, query: Query) -> Result<BookView> {
-        state.store().await?.lock().await.view(query).await
+    pub async fn get_book(state: State<'_, AppState>, query: Query) -> CommandResult<BookView> {
+        let result: Result<_> = async { state.store().await?.lock().await.view(query).await }.await;
+        result.map_err(CommandError::from)
     }
     #[tauri::command]
-    pub async fn mutate(state: State<'_, AppState>, action: Action) -> Result<String> {
-        let shared = state.store().await?;
-        let mut store = shared.lock().await;
-        state.writable()?;
-        store.mutate(action).await
+    pub async fn mutate(state: State<'_, AppState>, action: Action) -> CommandResult<String> {
+        let result: Result<_> = async {
+            let shared = state.store().await?;
+            let mut store = shared.lock().await;
+            state.writable()?;
+            store.mutate(action).await
+        }
+        .await;
+        result.map_err(CommandError::from)
     }
     #[tauri::command]
     pub async fn mutate_and_get_book(
         state: State<'_, AppState>,
         action: Action,
         query: Query,
-    ) -> Result<BookView> {
-        let shared = state.store().await?;
-        let mut store = shared.lock().await;
-        state.writable()?;
-        store.mutate_and_view(action, query).await
-    }
-    #[tauri::command]
-    pub async fn prepare_update(state: State<'_, AppState>) -> Result<String> {
-        if state
-            .updating
-            .swap(true, std::sync::atomic::Ordering::SeqCst)
-        {
-            return Err("Ya hay una instalación en curso.".into());
-        }
-        let result: Result<String> = async {
+    ) -> CommandResult<BookView> {
+        let result: Result<_> = async {
             let shared = state.store().await?;
             let mut store = shared.lock().await;
-            let directory = store.data_dir.join("recovery");
-            if store.settings().await?.is_none() {
-                return Ok(String::new());
-            }
-            Ok(store.backup(directory, false).await?.path)
+            state.writable()?;
+            store.mutate_and_view(action, query).await
         }
         .await;
-        if result.is_err() {
-            state
+        result.map_err(CommandError::from)
+    }
+    #[tauri::command]
+    pub async fn prepare_update(state: State<'_, AppState>) -> CommandResult<String> {
+        let result: Result<_> = async {
+            if state
                 .updating
-                .store(false, std::sync::atomic::Ordering::SeqCst);
+                .swap(true, std::sync::atomic::Ordering::SeqCst)
+            {
+                return Err("Ya hay una instalación en curso.".into());
+            }
+            let result: Result<String> = async {
+                let shared = state.store().await?;
+                let mut store = shared.lock().await;
+                if store.settings().await?.is_none() {
+                    return Ok(String::new());
+                }
+                store.validate_book().await?;
+                Ok(store.recovery_backup().await?.to_string_lossy().into())
+            }
+            .await;
+            if result.is_err() {
+                state
+                    .updating
+                    .store(false, std::sync::atomic::Ordering::SeqCst);
+            }
+            result
         }
-        result
+        .await;
+        result.map_err(CommandError::from)
     }
     #[tauri::command]
     pub fn finish_update(state: State<'_, AppState>) {
@@ -181,78 +226,116 @@ mod desktop {
         .map_err(|e| e.to_string())
     }
     #[tauri::command]
-    pub async fn recover_book(state: State<'_, AppState>, token: String) -> Result<()> {
-        let startup = state.startup.lock().await;
-        if state.store.get().is_some() {
-            return Err("El libro ya está abierto. Utiliza Restaurar copia desde Ajustes.".into());
+    pub async fn recover_book(state: State<'_, AppState>, token: String) -> CommandResult<()> {
+        let result: Result<_> = async {
+            let startup = state.startup.lock().await;
+            if let Some(shared) = state.store.get() {
+                let mut store = shared.lock().await;
+                if store.validate_book().await.is_ok() {
+                    return Err(
+                        "El libro ya está abierto. Utiliza Restaurar copia desde Ajustes.".into(),
+                    );
+                }
+                state.writable()?;
+                let mut prepared = state.restore_candidate.lock().await;
+                let candidate = PreparedRestore::take(&mut prepared, &token)?;
+                drop(prepared);
+                store.restore_prepared(&candidate).await?;
+                return store.record_startup_recovery().await;
+            }
+            let mut prepared = state.restore_candidate.lock().await;
+            let candidate = PreparedRestore::take(&mut prepared, &token)?;
+            drop(prepared);
+            let destination = state.data_dir.clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                Store::recover_prepared(&destination, &candidate)
+            })
+            .await
+            .map_err(|e| e.to_string())??;
+            drop(startup);
+            state
+                .store()
+                .await?
+                .lock()
+                .await
+                .record_startup_recovery()
+                .await
         }
-        let mut prepared = state.restore_candidate.lock().await;
-        let candidate = PreparedRestore::take(&mut prepared, &token)?;
-        drop(prepared);
-        Store::recover_prepared(&state.data_dir, &candidate)?;
-        drop(startup);
-        state
-            .store()
-            .await?
-            .lock()
-            .await
-            .record_startup_recovery()
-            .await
+        .await;
+        result.map_err(CommandError::from)
     }
     #[tauri::command]
     pub async fn history(
         state: State<'_, AppState>,
         id: Option<String>,
         before: Option<i64>,
-    ) -> Result<Vec<Audit>> {
-        state
-            .store()
-            .await?
-            .lock()
-            .await
-            .history_page(id, before)
-            .await
+    ) -> CommandResult<Vec<Audit>> {
+        let result: Result<_> = async {
+            state
+                .store()
+                .await?
+                .lock()
+                .await
+                .history_page(id, before)
+                .await
+        }
+        .await;
+        result.map_err(CommandError::from)
     }
     #[tauri::command]
     pub async fn report_preferences(
         state: State<'_, AppState>,
-    ) -> Result<Option<ReportPreferences>> {
-        state.store().await?.lock().await.report_preferences().await
+    ) -> CommandResult<Option<ReportPreferences>> {
+        let result: Result<_> =
+            async { state.store().await?.lock().await.report_preferences().await }.await;
+        result.map_err(CommandError::from)
     }
     #[tauri::command]
     pub async fn create_backup(
         state: State<'_, AppState>,
         directory: String,
-    ) -> Result<BackupInfo> {
-        state
-            .store()
-            .await?
-            .lock()
-            .await
-            .backup(PathBuf::from(directory), false)
-            .await
+    ) -> CommandResult<BackupInfo> {
+        let result: Result<_> = async {
+            state
+                .store()
+                .await?
+                .lock()
+                .await
+                .backup(PathBuf::from(directory), false)
+                .await
+        }
+        .await;
+        result.map_err(CommandError::from)
     }
     #[tauri::command]
     pub async fn inspect_backup(
         state: State<'_, AppState>,
         path: String,
-    ) -> Result<RestorePreview> {
-        let mut prepared = state.restore_candidate.lock().await;
-        *prepared = None;
-        let candidate = PreparedRestore::new(&state.data_dir, &PathBuf::from(path)).await?;
-        let preview = candidate.preview();
-        *prepared = Some(candidate);
-        Ok(preview)
+    ) -> CommandResult<RestorePreview> {
+        let result: Result<_> = async {
+            let mut prepared = state.restore_candidate.lock().await;
+            *prepared = None;
+            let candidate = PreparedRestore::new(&state.data_dir, &PathBuf::from(path)).await?;
+            let preview = candidate.preview();
+            *prepared = Some(candidate);
+            Ok(preview)
+        }
+        .await;
+        result.map_err(CommandError::from)
     }
     #[tauri::command]
-    pub async fn restore_backup(state: State<'_, AppState>, token: String) -> Result<()> {
-        let shared = state.store().await?;
-        let mut store = shared.lock().await;
-        state.writable()?;
-        let mut prepared = state.restore_candidate.lock().await;
-        let candidate = PreparedRestore::take(&mut prepared, &token)?;
-        drop(prepared);
-        store.restore_prepared(&candidate).await
+    pub async fn restore_backup(state: State<'_, AppState>, token: String) -> CommandResult<()> {
+        let result: Result<_> = async {
+            let shared = state.store().await?;
+            let mut store = shared.lock().await;
+            state.writable()?;
+            let mut prepared = state.restore_candidate.lock().await;
+            let candidate = PreparedRestore::take(&mut prepared, &token)?;
+            drop(prepared);
+            store.restore_prepared(&candidate).await
+        }
+        .await;
+        result.map_err(CommandError::from)
     }
     #[tauri::command]
     pub async fn default_backup_dir(state: State<'_, AppState>) -> Result<String> {
@@ -264,18 +347,77 @@ mod desktop {
         query: Query,
         ids: Option<Vec<String>>,
         report_kind: String,
-    ) -> Result<BookView> {
-        state
-            .store()
-            .await?
-            .lock()
-            .await
-            .report(query, ids, &report_kind)
-            .await
+    ) -> CommandResult<BookView> {
+        let result: Result<_> = async {
+            state
+                .store()
+                .await?
+                .lock()
+                .await
+                .report(query, ids, &report_kind)
+                .await
+        }
+        .await;
+        result.map_err(CommandError::from)
     }
     #[tauri::command]
     pub async fn write_export(path: String, format: String, bytes: Vec<u8>) -> Result<()> {
         super::exports::write_export_as(PathBuf::from(path), &format, bytes).await
+    }
+    fn raw_bytes(request: &tauri::ipc::Request<'_>) -> Result<Vec<u8>> {
+        match request.body() {
+            tauri::ipc::InvokeBody::Raw(bytes) => Ok(bytes.clone()),
+            _ => Err("Envía el archivo como contenido binario.".into()),
+        }
+    }
+    fn decode_path(value: &str) -> Result<String> {
+        let mut decoded = Vec::with_capacity(value.len());
+        let mut bytes = value.as_bytes().iter().copied();
+        while let Some(c) = bytes.next() {
+            if c == b'%' {
+                let high = bytes
+                    .next()
+                    .and_then(|v| (v as char).to_digit(16))
+                    .ok_or("Ruta codificada inválida.")?;
+                let low = bytes
+                    .next()
+                    .and_then(|v| (v as char).to_digit(16))
+                    .ok_or("Ruta codificada inválida.")?;
+                decoded.push((high * 16 + low) as u8);
+            } else {
+                decoded.push(c);
+            }
+        }
+        String::from_utf8(decoded).map_err(|_| "Ruta UTF-8 inválida.".into())
+    }
+    #[tauri::command]
+    pub async fn write_export_binary(request: tauri::ipc::Request<'_>) -> CommandResult<()> {
+        let result: Result<()> = async {
+            let path = request
+                .headers()
+                .get("x-nexora-path")
+                .and_then(|v| v.to_str().ok())
+                .ok_or("Falta la ruta de exportación.")?;
+            let path = PathBuf::from(decode_path(path)?);
+            let format = request
+                .headers()
+                .get("x-nexora-format")
+                .and_then(|v| v.to_str().ok())
+                .ok_or("Falta el formato de exportación.")?
+                .to_owned();
+            let bytes = raw_bytes(&request)?;
+            super::exports::write_export_as(path, &format, bytes).await
+        }
+        .await;
+        result.map_err(CommandError::from)
+    }
+    #[tauri::command]
+    pub async fn print_pdf_binary(
+        app: tauri::AppHandle,
+        request: tauri::ipc::Request<'_>,
+    ) -> CommandResult<bool> {
+        let bytes = raw_bytes(&request).map_err(CommandError::from)?;
+        print_pdf(app, bytes).await.map_err(CommandError::from)
     }
     #[tauri::command]
     pub async fn print_pdf(app: tauri::AppHandle, bytes: Vec<u8>) -> Result<bool> {
@@ -365,10 +507,7 @@ mod desktop {
         let has_updater = context.config().plugins.0.contains_key("updater");
         let mut builder = tauri::Builder::default()
             .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-                if let Some(w) = app.get_webview_window("main") {
-                    let _ = w.show();
-                    let _ = w.set_focus();
-                }
+                show_main_window(app);
             }))
             .plugin(tauri_plugin_dialog::init());
         if has_updater {
@@ -427,7 +566,9 @@ mod desktop {
                 default_backup_dir,
                 report_snapshot,
                 write_export,
+                write_export_binary,
                 print_pdf,
+                print_pdf_binary,
                 update_configured
             ])
             .build(context)
@@ -441,6 +582,42 @@ mod desktop {
             let _ = (app_handle, event);
         });
     }
+    #[cfg(test)]
+    mod binary_tests {
+        use super::decode_path;
+        #[test]
+        fn binary_headers_preserve_unicode_windows_and_macos_paths() {
+            assert_eq!(
+                decode_path("C%3A%5CInformes%20de%20Nexora%5CCaja%20%C3%91%201%25.pdf").unwrap(),
+                r"C:\Informes de Nexora\Caja Ñ 1%.pdf"
+            );
+            assert_eq!(
+                decode_path("%2FUsers%2FPrueba%2FCaja%20%C3%91.pdf").unwrap(),
+                "/Users/Prueba/Caja Ñ.pdf"
+            );
+            for invalid in ["%", "%XZ", "%FF"] {
+                assert!(decode_path(invalid).is_err());
+            }
+        }
+    }
 }
 #[cfg(feature = "desktop")]
 pub use desktop::run;
+
+#[cfg(test)]
+mod command_error_tests {
+    use super::*;
+    #[test]
+    fn command_error_codes_do_not_depend_on_translated_message_text() {
+        let committed = CommandError::from("NEXORA_WRITE_COMMITTED:Lectura fallida".to_owned());
+        assert_eq!(
+            serde_json::to_value(committed).unwrap(),
+            serde_json::json!({"code":"WRITE_COMMITTED","message":"Lectura fallida","committed":true})
+        );
+        let conflict = CommandError::from("NEXORA_CONFLICT:Actualiza".to_owned());
+        assert_eq!(conflict.code, "CONFLICT");
+        assert!(!conflict.committed);
+        let ordinary = CommandError::from("Disco desconectado".to_owned());
+        assert_eq!(ordinary.code, "OPERATION_FAILED");
+    }
+}

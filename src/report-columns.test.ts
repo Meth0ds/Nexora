@@ -1,9 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { reportRows, generateCsv } from "./reportDocument";
+import { reportRows, generateCsv } from "./report-data";
 import { preview } from "./preview";
 import { emptyQuery } from "./book.service";
 import type { EntryView } from "./types";
-import type { ReportOptions } from "./reportDocument";
+import type { ReportOptions } from "./report-model";
 const options: ReportOptions = {
   kind: "detailed",
   paper: "A4",
@@ -57,7 +57,7 @@ describe("Debe y Haber en los documentos", () => {
   });
 });
 
-import { generateXlsx, excelMoney, csvCell } from "./reportDocument";
+import { generateXlsx, excelMoney, csvCell } from "./report-data";
 import ExcelJS from "exceljs";
 
 it("Excel contiene importes numéricos, texto seguro, efecto firmado y resumen del alcance", async () => {
@@ -128,6 +128,60 @@ it("CSV protege fórmulas y conserva comillas, separadores y saltos de línea", 
   expect(csvCell("  @SUM(A1)")).toBe('"\'  @SUM(A1)"');
   expect(csvCell('a;"b"\nc')).toBe('"a;""b""\nc"');
 });
+it("CSV conserva negocio, alcance, fecha y aviso parcial aunque no haya movimientos", () => {
+  const book = preview(emptyQuery());
+  book.settings!.business = '=Negocio; "Norte"';
+  const csv = new TextDecoder().decode(
+    generateCsv(book, {
+      ...options,
+      partial: true,
+      scope: "Selección de noviembre",
+    }),
+  );
+  expect(csv).toContain('"Negocio";"\'=Negocio; ""Norte"""');
+  expect(csv).toContain('"Alcance";"Selección de noviembre"');
+  expect(csv).toContain('"Generado";"' + book.generated_at + '"');
+  expect(csv).toContain("INFORME PARCIAL");
+  expect(csv).toContain('"Debe";"Haber"');
+});
+it("desactivar observaciones las excluye de todas las hojas y formatos de datos", async () => {
+  const book = preview(emptyQuery());
+  book.entries = [
+    {
+      id: "hidden-notes",
+      date: "2026-11-07",
+      position: 1,
+      kind: "expense",
+      concept: "Compra",
+      cents: "100",
+      query_cents: "100",
+      balance_cents: "0",
+      boxes: [],
+      allocations: [],
+      allocated: false,
+      pending: false,
+      voided: false,
+      version: 1,
+      category: "",
+      notes: "Observación privada que se excluye",
+      created_at: "",
+      updated_at: "",
+    },
+  ];
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load((await generateXlsx(book, options)) as never);
+  for (const sheet of workbook.worksheets) {
+    sheet.eachRow((row) => {
+      expect(JSON.stringify(row.values)).not.toContain(book.entries[0].notes);
+    });
+  }
+  expect(new TextDecoder().decode(generateCsv(book, options))).not.toContain(
+    book.entries[0].notes,
+  );
+  expect(
+    new TextDecoder().decode(generateCsv(book, { ...options, notes: true })),
+  ).toContain(book.entries[0].notes);
+});
 it("los resúmenes diarios y mensuales mantienen el signo de las salidas", () => {
   const book = preview(emptyQuery());
   book.days = [
@@ -159,9 +213,13 @@ it("los resúmenes diarios y mensuales mantienen el signo de las salidas", () =>
 
 it("Excel conserva nombres de cajas con apariencia monetaria como texto", async () => {
   const book = preview(emptyQuery());
-  book.box_totals = [{ id: "1", name: "125,00 €", attributed_cents: "100", pending_count: 0 }] as typeof book.box_totals;
+  book.box_totals = [
+    { id: "1", name: "125,00 €", attributed_cents: "100", pending_count: 0 },
+  ] as typeof book.box_totals;
   const workbook = new ExcelJS.Workbook();
-  await workbook.xlsx.load((await generateXlsx(book, { ...options, kind: "boxes" })) as never);
+  await workbook.xlsx.load(
+    (await generateXlsx(book, { ...options, kind: "boxes" })) as never,
+  );
   const sheet = workbook.getWorksheet("Informe")!;
   expect(sheet.getCell("A6").value).toBe("125,00 €");
   expect(sheet.getCell("A6").type).toBe(ExcelJS.ValueType.String);
@@ -171,7 +229,9 @@ it("Excel conserva nombres de cajas con apariencia monetaria como texto", async 
 it("Excel conserva céntimos extremos como texto antes del límite de 15 cifras", async () => {
   const exact = "10.000.000.000.000,01 €";
   expect(excelMoney(exact)).toBe(exact);
-  expect(excelMoney("−10.000.000.000.000,01 €")).toBe("−10.000.000.000.000,01 €");
+  expect(excelMoney("−10.000.000.000.000,01 €")).toBe(
+    "−10.000.000.000.000,01 €",
+  );
   expect(excelMoney("9.999.999.999.999,99 €")).toBe(9999999999999.99);
   const book = preview(emptyQuery());
   book.totals.closing_cents = "1000000000000001";
@@ -183,15 +243,39 @@ it("Excel conserva céntimos extremos como texto antes del límite de 15 cifras"
 it("Excel muestra saldos del libro completo y referencias reales de una selección", async () => {
   const book = preview(emptyQuery());
   const base = {
-    date: "2026-11-09", boxes: [], allocations: [], category: "", notes: "",
-    allocated: false, voided: false, pending: false, version: 1,
-    created_at: "", updated_at: "",
+    date: "2026-11-09",
+    boxes: [],
+    allocations: [],
+    category: "",
+    notes: "",
+    allocated: false,
+    voided: false,
+    pending: false,
+    version: 1,
+    created_at: "",
+    updated_at: "",
   };
   book.entries = [
-    { ...base, id: "a", position: 1, kind: "other_income", concept: "Entrada",
-      cents: "30000", query_cents: "30000", balance_cents: "75000" },
-    { ...base, id: "b", position: 2, kind: "expense", concept: "Salida",
-      cents: "2400", query_cents: "2400", balance_cents: "72600" },
+    {
+      ...base,
+      id: "a",
+      position: 1,
+      kind: "other_income",
+      concept: "Entrada",
+      cents: "30000",
+      query_cents: "30000",
+      balance_cents: "75000",
+    },
+    {
+      ...base,
+      id: "b",
+      position: 2,
+      kind: "expense",
+      concept: "Salida",
+      cents: "2400",
+      query_cents: "2400",
+      balance_cents: "72600",
+    },
   ];
   book.totals.opening_cents = "45000";
   book.totals.closing_cents = "72600";
@@ -203,10 +287,16 @@ it("Excel muestra saldos del libro completo y referencias reales de una selecci�
   expect(complete.getWorksheet("Informe")!.getCell("F7").value).toBe(726);
   book.entries = [book.entries[1]];
   const partial = new ExcelJS.Workbook();
-  await partial.xlsx.load((await generateXlsx(book, { ...options, partial: true })) as never);
+  await partial.xlsx.load(
+    (await generateXlsx(book, { ...options, partial: true })) as never,
+  );
   // The actual balance is 726, not a fabricated 450 - 24 selection balance.
-  expect(partial.getWorksheet("Informe")!.getCell("F5").value).toBe("Saldo real (referencia)");
+  expect(partial.getWorksheet("Informe")!.getCell("F5").value).toBe(
+    "Saldo real (referencia)",
+  );
   expect(partial.getWorksheet("Informe")!.getCell("F6").value).toBe(726);
   expect(partial.getWorksheet("Movimientos")!.getCell("O2").value).toBe(726);
-  expect(partial.getWorksheet("Resumen")!.getColumn(1).values).not.toContain("Saldo final del periodo");
+  expect(partial.getWorksheet("Resumen")!.getColumn(1).values).not.toContain(
+    "Saldo final del periodo",
+  );
 });

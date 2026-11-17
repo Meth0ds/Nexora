@@ -11,6 +11,7 @@ import { BookService, errorText } from "./book.service";
 import { kindLabels } from "./domain";
 import { dateLabel, money } from "./money";
 import type { Audit, Kind } from "./types";
+import { reportLabels, type ReportKind } from "./report-model";
 @Component({
   standalone: true,
   imports: [...UI, ErrorMessage],
@@ -98,6 +99,10 @@ export class HistoryComponent {
     name: "Nombre de caja",
     active: "Activa",
     source: "Archivo de copia",
+    paper: "Papel",
+    landscape: "Orientación horizontal",
+    corporate: "Estilo corporativo (preferencia antigua)",
+    breakdown: "Mostrar desglose por caja",
   };
   constructor() {
     void this.load();
@@ -159,15 +164,37 @@ export class HistoryComponent {
     return String(value);
   }
   changes(item: Audit) {
-    const before = JSON.parse(item.before_json ?? "{}") ?? {};
-    const after = JSON.parse(item.after_json ?? "{}") ?? {};
+    let before: Record<string, unknown>, after: Record<string, unknown>;
+    try {
+      before = JSON.parse(item.before_json ?? "{}") ?? {};
+      after = JSON.parse(item.after_json ?? "{}") ?? {};
+    } catch {
+      return [
+        {
+          key: "invalid",
+          label: "Detalle del evento",
+          before: "—",
+          after: "El detalle de este evento no se puede interpretar.",
+        },
+      ];
+    }
+    const preferences = item.action === "preferencias de informe";
+    const display = (key: string, value: unknown) =>
+      preferences && key === "kind"
+        ? (reportLabels[value as ReportKind] ?? String(value ?? "—"))
+        : this.display(key, value);
     return Object.keys(this.labels)
       .filter((k) => JSON.stringify(before[k]) !== JSON.stringify(after[k]))
       .map((key) => ({
         key,
-        label: this.labels[key],
-        before: this.display(key, before[key]),
-        after: this.display(key, after[key]),
+        label:
+          preferences && key === "kind"
+            ? "Tipo de informe"
+            : preferences && key === "notes"
+              ? "Mostrar observaciones"
+              : this.labels[key],
+        before: display(key, before[key]),
+        after: display(key, after[key]),
       }));
   }
 }

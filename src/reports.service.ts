@@ -1,49 +1,54 @@
 import { Injectable } from "@angular/core";
-import { api, call, desktop, saveFile } from "./api";
+import { api, callBinary, desktop, saveFile } from "./api";
 import { today } from "./money";
 import type { Book, Query } from "./types";
-import type { ReportOptions, ReportKind } from "./reportDocument";
-export const reportLabels: Record<ReportKind, string> = {
-  detailed: "Libro detallado",
-  daily: "Resumen diario",
-  monthly: "Resumen mensual",
-  boxes: "Recaudación por caja",
-  outgoing: "Gastos y otras salidas",
-  income: "Entradas",
-  custom: "Selección personalizada",
-};
+import type { ReportOptions } from "./report-model";
+import { renderReport } from "./report-engine";
+export { reportLabels } from "./report-model";
+
 export interface PreparedReport {
   snapshot: Book;
   options: ReportOptions;
-  blob: Blob;
+  blob?: Blob;
 }
 @Injectable({ providedIn: "root" })
 export class ReportsService {
+  /** Capture the immutable financial snapshot independently of document rendering. */
   async prepare(
     query: Query,
     ids: string[] | null,
     options: ReportOptions,
   ): Promise<PreparedReport> {
     const snapshot = await api.snapshot(query, ids, options.kind);
-    const renderer = await import("./reportDocument");
-    const blob = await renderer.generatePdf(snapshot, options);
-    return { snapshot, options: { ...options }, blob };
+    return { snapshot, options: { ...options } };
+  }
+  async pdf(report: PreparedReport, signal?: AbortSignal): Promise<Blob> {
+    const bytes = await renderReport({ ...report, format: "pdf" }, signal);
+    return new Blob([bytes.slice().buffer as ArrayBuffer], {
+      type: "application/pdf",
+    });
   }
   async export(report: PreparedReport, type: "pdf" | "csv" | "xlsx") {
-    const renderer = await import("./reportDocument");
+    if (type === "pdf" && !report.blob)
+      throw new Error("Espera a que termine la vista previa PDF.");
     const bytes =
       type === "pdf"
-        ? new Uint8Array(await report.blob.arrayBuffer())
-        : type === "csv"
-          ? renderer.generateCsv(report.snapshot, report.options)
-          : await renderer.generateXlsx(report.snapshot, report.options);
+        ? new Uint8Array(await report.blob!.arrayBuffer())
+        : await renderReport({
+            snapshot: report.snapshot,
+            options: report.options,
+            format: type,
+          });
     return saveFile(`Nexora-${report.options.kind}-${today()}.${type}`, bytes);
   }
   async print(report: PreparedReport, url: string) {
+    if (!report.blob)
+      throw new Error("Espera a que termine la vista previa PDF.");
     if (desktop)
-      return call<boolean>("print_pdf", {
-        bytes: Array.from(new Uint8Array(await report.blob.arrayBuffer())),
-      });
+      return callBinary<boolean>(
+        "print_pdf_binary",
+        new Uint8Array(await report.blob.arrayBuffer()),
+      );
     if (!window.open(url, "_blank"))
       throw Error("Permite abrir la vista PDF para imprimir.");
     return false;

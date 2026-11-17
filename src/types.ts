@@ -40,6 +40,21 @@ export interface EntryView extends Entry {
   query_cents: string | null;
   pending: boolean;
 }
+/** Editable fields; position, state and timestamps are assigned by Rust. */
+export type EntryDraft = Pick<
+  Entry,
+  | "id"
+  | "date"
+  | "kind"
+  | "concept"
+  | "cents"
+  | "category"
+  | "notes"
+  | "boxes"
+  | "allocations"
+  | "allocated"
+  | "version"
+>;
 export interface Day {
   date: string;
   opening_cents: string;
@@ -127,7 +142,7 @@ export type Action =
   | { type: "save_box"; cash_box: CashBox }
   | {
       type: "save_entry";
-      entry: Entry;
+      entry: EntryDraft;
       before_id: string | null;
       after_id: string | null;
     }

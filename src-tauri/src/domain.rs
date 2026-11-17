@@ -60,6 +60,7 @@ pub struct Allocation {
 pub struct Entry {
     pub id: String,
     pub date: String,
+    #[serde(default)]
     pub position: i64,
     pub kind: Kind,
     pub concept: String,
@@ -69,9 +70,12 @@ pub struct Entry {
     pub boxes: Vec<String>,
     pub allocations: Vec<Allocation>,
     pub allocated: bool,
+    #[serde(default)]
     pub voided: bool,
     pub version: i64,
+    #[serde(default)]
     pub created_at: String,
+    #[serde(default)]
     pub updated_at: String,
 }
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -198,6 +202,63 @@ pub fn validate_settings(s: &Settings) -> Result<()> {
     }
     Ok(())
 }
+/// The same collection rules apply to initialization, edits and restored books.
+pub fn validate_boxes(boxes: &[CashBox]) -> Result<()> {
+    let mut ids = HashSet::new();
+    let mut names = HashSet::new();
+    for b in boxes {
+        if b.id.trim().is_empty() || !ids.insert(&b.id) {
+            return Err("cajas: Hay identificadores de caja vacíos o repetidos.".into());
+        }
+        let name = b.name.trim();
+        if name.is_empty() || name.chars().count() > 100 {
+            return Err("caja: Escribe un nombre de hasta 100 caracteres.".into());
+        }
+        if !names.insert(name.to_lowercase()) {
+            return Err("caja: Ya existe una caja con ese nombre.".into());
+        }
+    }
+    if !boxes.iter().any(|b| b.active) {
+        return Err("cajas: Deja al menos una caja activa para registrar entradas.".into());
+    }
+    Ok(())
+}
+
+pub fn validate_query(q: &Query) -> Result<()> {
+    if !q.from.is_empty() {
+        date(&q.from)?;
+    }
+    if !q.to.is_empty() {
+        date(&q.to)?;
+    }
+    if !q.from.is_empty() && !q.to.is_empty() && q.from > q.to {
+        return Err("periodo: La fecha inicial debe ser anterior a la final.".into());
+    }
+    let min = if q.min_cents.is_empty() {
+        0
+    } else {
+        amount(&q.min_cents, true)?
+    };
+    let max = if q.max_cents.is_empty() {
+        MAX_CENTS
+    } else {
+        amount(&q.max_cents, true)?
+    };
+    if min > max {
+        return Err("importe: El mínimo supera al máximo.".into());
+    }
+    if q.show_empty
+        && !q.from.is_empty()
+        && !q.to.is_empty()
+        && (date(&q.to)? - date(&q.from)?).num_days() > 3660
+    {
+        return Err(
+            "periodo: Para mostrar días vacíos, elige un periodo de hasta diez años.".into(),
+        );
+    }
+    Ok(())
+}
+
 pub fn validate_entry(
     e: &Entry,
     settings: &Settings,
@@ -265,10 +326,22 @@ fn add(a: i64, b: i64) -> Result<i64> {
 pub fn build_view(
     settings: Option<Settings>,
     boxes: Vec<CashBox>,
+    entries: Vec<Entry>,
+    q: Query,
+    last_backup: Option<String>,
+    backup_error: Option<String>,
+) -> Result<BookView> {
+    build_view_seeded(settings, boxes, entries, q, last_backup, backup_error, None)
+}
+
+pub fn build_view_seeded(
+    settings: Option<Settings>,
+    boxes: Vec<CashBox>,
     mut entries: Vec<Entry>,
     q: Query,
     last_backup: Option<String>,
     backup_error: Option<String>,
+    initial_balance: Option<i64>,
 ) -> Result<BookView> {
     if !q.from.is_empty() {
         date(&q.from)?;
@@ -292,7 +365,13 @@ pub fn build_view(
     if min > max {
         return Err("importe: El mínimo supera al máximo.".into());
     }
-    entries.sort_by(|a, b| (&a.date, a.position, &a.id).cmp(&(&b.date, b.position, &b.id)));
+    // Database reads are ordered already; standalone callers may supply unsorted rows.
+    if !entries
+        .windows(2)
+        .all(|w| (&w[0].date, w[0].position, &w[0].id) <= (&w[1].date, w[1].position, &w[1].id))
+    {
+        entries.sort_by(|a, b| (&a.date, a.position, &a.id).cmp(&(&b.date, b.position, &b.id)));
+    }
     let empty_from = if q.from.is_empty() {
         settings
             .as_ref()
@@ -314,6 +393,7 @@ pub fn build_view(
         .map(|s| amount(&s.opening_cents, true))
         .transpose()?
         .unwrap_or(0);
+    let opening = initial_balance.unwrap_or(opening);
     let mut balance = opening;
     let (mut period_open, mut period_close) = (opening, opening);
     let (mut income, mut outgoing, mut adjustment) = (0i64, 0i64, 0i64);
@@ -325,6 +405,11 @@ pub fn build_view(
     let mut concepts = Vec::new();
     let mut seen_concepts = HashSet::new();
     let search = q.text.trim().to_lowercase();
+    let box_names: HashMap<_, _> = boxes
+        .iter()
+        .map(|b| (b.id.as_str(), b.name.as_str()))
+        .collect();
+    let selected_boxes: HashSet<_> = q.boxes.iter().map(String::as_str).collect();
     for e in entries {
         let cents = amount(&e.cents, false)?;
         let before = balance;
@@ -365,19 +450,22 @@ pub fn build_view(
             count: 0,
         });
         d.closing_cents = balance.to_string();
-        let box_names = boxes
-            .iter()
-            .filter(|b| e.boxes.contains(&b.id))
-            .map(|b| b.name.as_str())
-            .collect::<Vec<_>>()
-            .join(" ");
+        let names = if search.is_empty() {
+            String::new()
+        } else {
+            e.boxes
+                .iter()
+                .filter_map(|id| box_names.get(id.as_str()).copied())
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
         if (e.voided && !q.include_voided)
             || (!q.kind.is_empty() && e.kind.as_str() != q.kind)
             || (!q.category.is_empty() && e.category != q.category)
             || cents < min
             || cents > max
             || (!search.is_empty()
-                && !format!("{} {} {} {}", e.concept, e.notes, e.category, box_names)
+                && !format!("{} {} {} {}", e.concept, e.notes, e.category, names)
                     .to_lowercase()
                     .contains(&search))
         {
@@ -385,18 +473,20 @@ pub fn build_view(
         }
         let mut attributed = Some(cents);
         if !q.boxes.is_empty() {
-            if e.kind != Kind::Collection || !e.boxes.iter().any(|b| q.boxes.contains(b)) {
+            if e.kind != Kind::Collection
+                || !e.boxes.iter().any(|b| selected_boxes.contains(b.as_str()))
+            {
                 continue;
             }
             if e.allocated {
                 let mut sum = 0;
                 for a in &e.allocations {
-                    if q.boxes.contains(&a.box_id) {
+                    if selected_boxes.contains(a.box_id.as_str()) {
                         sum = add(sum, amount(&a.cents, false)?)?;
                     }
                 }
                 attributed = Some(sum);
-            } else if !e.boxes.iter().all(|b| q.boxes.contains(b)) {
+            } else if !e.boxes.iter().all(|b| selected_boxes.contains(b.as_str())) {
                 attributed = None;
             }
         }
@@ -472,33 +562,35 @@ pub fn build_view(
     categories.sort();
     concepts.reverse();
     concepts.truncate(200);
-    let mut box_totals = Vec::new();
-    for b in &boxes {
-        if !q.boxes.is_empty() && !q.boxes.contains(&b.id) {
-            continue;
-        }
-        let mut attributed = 0;
-        let mut pending = 0;
-        for e in visible.iter().filter(|e| {
-            !e.entry.voided && e.entry.kind == Kind::Collection && e.entry.boxes.contains(&b.id)
-        }) {
-            if e.entry.allocated {
-                for a in &e.entry.allocations {
-                    if a.box_id == b.id {
-                        attributed = add(attributed, amount(&a.cents, false)?)?;
-                    }
-                }
-            } else {
-                pending += 1;
+    let mut by_box = HashMap::<&str, (i64, usize)>::new();
+    for e in visible
+        .iter()
+        .filter(|e| !e.entry.voided && e.entry.kind == Kind::Collection)
+    {
+        if e.entry.allocated {
+            for a in &e.entry.allocations {
+                let values = by_box.entry(a.box_id.as_str()).or_default();
+                values.0 = add(values.0, amount(&a.cents, false)?)?;
+            }
+        } else {
+            for id in &e.entry.boxes {
+                by_box.entry(id.as_str()).or_default().1 += 1;
             }
         }
-        box_totals.push(BoxTotal {
-            id: b.id.clone(),
-            name: b.name.clone(),
-            attributed_cents: attributed.to_string(),
-            pending_count: pending,
-        });
     }
+    let box_totals = boxes
+        .iter()
+        .filter(|b| selected_boxes.is_empty() || selected_boxes.contains(b.id.as_str()))
+        .map(|b| {
+            let (attributed, pending) = by_box.get(b.id.as_str()).copied().unwrap_or_default();
+            BoxTotal {
+                id: b.id.clone(),
+                name: b.name.clone(),
+                attributed_cents: attributed.to_string(),
+                pending_count: pending,
+            }
+        })
+        .collect();
     let mut monthly = BTreeMap::<String, (i64, i64, i64)>::new();
     for d in days.values() {
         let values = monthly.entry(d.date[..7].into()).or_default();

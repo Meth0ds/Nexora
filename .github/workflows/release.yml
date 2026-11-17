@@ -1,15 +1,25 @@
-name: Instalador firmado
+name: Instaladores Windows y macOS con firma del actualizador
 on:
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   release:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+          - os: macos-15
+            target: aarch64-apple-darwin
+    runs-on: ${{ matrix.os }}
     environment: production
     permissions:
       contents: write
-    timeout-minutes: 45
+    timeout-minutes: 60
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "12.0"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -17,13 +27,21 @@ jobs:
           node-version: "24"
           cache: npm
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+          targets: ${{ matrix.target }}
       - run: npm ci
+      - run: npm run check:versions
+      - run: npm run test:scripts
       - run: npm test
-      - run: cargo test --manifest-path src-tauri/Cargo.toml --no-default-features --lib --tests
+      - run: cargo test --manifest-path src-tauri/Cargo.toml --locked --no-default-features --lib --tests
       - run: npm run prepare:pdfium
-      - run: cargo test --manifest-path src-tauri/Cargo.toml --lib
+      - run: cargo test --manifest-path src-tauri/Cargo.toml --locked --lib
+      - run: cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings
       - run: npx playwright install chromium
       - run: npm run test:e2e
+      - if: runner.os == 'macOS'
+        run: npx playwright install webkit && npm run test:webkit
       - run: node scripts/configure-updater.mjs
         env:
           NEXORA_UPDATER_PUBLIC_KEY: ${{ vars.NEXORA_UPDATER_PUBLIC_KEY }}
@@ -33,12 +51,13 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: "-"
         with:
           tagName: v__VERSION__
           releaseName: Nexora v__VERSION__
-          releaseBody: Libro de caja local. Revisar las pruebas y las notas antes de publicar.
+          releaseBody: Borrador Windows x64 y macOS Apple Silicon. Firmado por el actualizador, sin certificados comerciales. Verificar ambos paquetes antes de promocionar.
           releaseDraft: true
           prerelease: false
           includeUpdaterJson: true
           updaterJsonPreferNsis: true
-          args: --config src-tauri/tauri.release.conf.json
+          args: --target ${{ matrix.target }} --config src-tauri/tauri.release.conf.json

@@ -3,7 +3,7 @@ use chrono::{Local, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::{
     sqlite::{SqliteConnectOptions, SqliteJournalMode},
-    Connection, Row, SqliteConnection,
+    Connection, Row, SqliteConnection, TransactionManager,
 };
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
@@ -153,10 +153,90 @@ pub struct Store {
     pub backup_error: Option<String>,
     auto_day: Option<String>,
 }
+async fn prune_backups(destination: PathBuf, prefix: &'static str, retention: usize) {
+    // Deletion is best effort and never targets user-created manual snapshots.
+    let _ = tokio::task::spawn_blocking(move || {
+        if let Ok(directory) = std::fs::read_dir(destination) {
+            let mut paths: Vec<_> = directory
+                .filter_map(|p| p.ok())
+                .filter(|p| {
+                    p.file_name().to_string_lossy().starts_with(prefix)
+                        && p.path().extension().is_some_and(|x| x == "sqlite")
+                })
+                .collect();
+            paths.sort_by_key(|p| p.file_name());
+            let remove = paths.len().saturating_sub(retention);
+            for path in paths.into_iter().take(remove) {
+                let _ = std::fs::remove_file(path.path());
+            }
+        }
+    })
+    .await;
+}
+
+/// SQLx queues a rollback on drop, including when an async operation is cancelled.
+struct StoreTransaction<'a> {
+    store: &'a mut Store,
+    active: bool,
+    backup_state: (Option<String>, Option<String>, Option<String>),
+}
+impl<'a> StoreTransaction<'a> {
+    async fn begin(store: &'a mut Store) -> Result<Self> {
+        sqlx::sqlite::SqliteTransactionManager::begin(
+            &mut store.conn,
+            Some("BEGIN IMMEDIATE".into()),
+        )
+        .await
+        .map_err(err)?;
+        let backup_state = (
+            store.last_backup.clone(),
+            store.auto_day.clone(),
+            store.backup_error.clone(),
+        );
+        Ok(Self {
+            store,
+            active: true,
+            backup_state,
+        })
+    }
+    async fn commit(mut self) -> Result<()> {
+        sqlx::sqlite::SqliteTransactionManager::commit(&mut self.store.conn)
+            .await
+            .map_err(err)?;
+        self.active = false;
+        Ok(())
+    }
+}
+impl std::ops::Deref for StoreTransaction<'_> {
+    type Target = Store;
+    fn deref(&self) -> &Store {
+        self.store
+    }
+}
+impl std::ops::DerefMut for StoreTransaction<'_> {
+    fn deref_mut(&mut self) -> &mut Store {
+        self.store
+    }
+}
+impl Drop for StoreTransaction<'_> {
+    fn drop(&mut self) {
+        if self.active {
+            sqlx::sqlite::SqliteTransactionManager::start_rollback(&mut self.store.conn);
+            self.store.last_backup = self.backup_state.0.take();
+            self.store.auto_day = self.backup_state.1.take();
+            self.store.backup_error = self.backup_state.2.take();
+            self.store.persist_backup_status();
+        }
+    }
+}
+
 impl Store {
     pub async fn recover_unopened(data_dir: &Path, source: &Path) -> Result<()> {
         let candidate = PreparedRestore::new(data_dir, source).await?;
-        Self::recover_prepared(data_dir, &candidate)
+        let data_dir = data_dir.to_owned();
+        tokio::task::spawn_blocking(move || Self::recover_prepared(&data_dir, &candidate))
+            .await
+            .map_err(err)?
     }
 
     pub fn recover_prepared(data_dir: &Path, candidate: &PreparedRestore) -> Result<()> {
@@ -214,6 +294,11 @@ impl Store {
         if !data_dir.join(BOOK_FILES[0]).is_file() {
             return Err("La recuperación quedó incompleta. Selecciona una copia comprobada antes de abrir el libro.".into());
         }
+        // Completing a startup rescue must never import another computer's backup path.
+        write_status(
+            &data_dir.join("restore-local-backup.json"),
+            &data_dir.join("backups"),
+        )?;
         let _ = std::fs::remove_file(data_dir.join("backup-status.json"));
         std::fs::remove_file(intent).map_err(err)
     }
@@ -292,13 +377,89 @@ impl Store {
                     })
             })
             .unwrap_or_default();
-        Ok(Self {
+        let mut store = Self {
             conn,
             data_dir,
             last_backup: previous.last_backup,
             auto_day: previous.auto_day,
             backup_error: previous.backup_error,
-        })
+        };
+        let local_backup_marker = store.data_dir.join("restore-local-backup.json");
+        if local_backup_marker.is_file() {
+            let destination: PathBuf =
+                serde_json::from_slice(&std::fs::read(&local_backup_marker).map_err(err)?)
+                    .map_err(err)?;
+            let mut transaction = StoreTransaction::begin(&mut store).await?;
+            transaction
+                .set_restored_backup_dir(destination.to_string_lossy().into())
+                .await?;
+            transaction.commit().await?;
+            std::fs::remove_file(local_backup_marker).map_err(err)?;
+        }
+        // Fail before the desktop caches this Store. A readable but logically broken
+        // SQLite file must still be recoverable through the startup recovery flow.
+        store.validate_book().await?;
+        Ok(store)
+    }
+    pub async fn validate_book(&mut self) -> Result<()> {
+        if let Some(settings) = self.settings().await? {
+            validate_settings(&settings)?;
+            let boxes = self.boxes().await?;
+            validate_boxes(&boxes)?;
+            let entries = self.entries().await?;
+            for entry in &entries {
+                validate_entry(entry, &settings, &boxes, Some(entry))?;
+            }
+            validate_total(&settings, &entries)?;
+        }
+        Ok(())
+    }
+    async fn set_restored_backup_dir(&mut self, destination: String) -> Result<()> {
+        let mut settings = self
+            .settings()
+            .await?
+            .ok_or("La copia no contiene ajustes.")?;
+        if settings.backup_dir != destination {
+            let old = settings.backup_dir.clone();
+            settings.backup_dir = destination;
+            sqlx::query("UPDATE settings SET value=? WHERE id=1")
+                .bind(serde_json::to_string(&settings).map_err(err)?)
+                .execute(&mut self.conn)
+                .await
+                .map_err(err)?;
+            self.audit(
+                None,
+                "carpeta de copias restaurada",
+                Some(serde_json::json!({"backup_dir":old}).to_string()),
+                Some(serde_json::json!({"backup_dir":settings.backup_dir}).to_string()),
+            )
+            .await?;
+        }
+        Ok(())
+    }
+    /// Preserve the current SQLite image even if its domain data is invalid.
+    /// Unlike a user backup this is a rescue artifact, never advertised as valid.
+    pub async fn recovery_backup(&mut self) -> Result<PathBuf> {
+        let destination = self.data_dir.join("recovery");
+        tokio::fs::create_dir_all(&destination).await.map_err(err)?;
+        let path = destination.join(format!(
+            "nexora-internal-{}-{}.sqlite",
+            Local::now().format("%Y%m%d-%H%M%S"),
+            Uuid::new_v4()
+        ));
+        sqlx::query("VACUUM main INTO ?")
+            .bind(path.to_string_lossy().as_ref())
+            .execute(&mut self.conn)
+            .await
+            .map_err(err)?;
+        let file = tokio::fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .await
+            .map_err(err)?;
+        file.sync_all().await.map_err(err)?;
+        prune_backups(destination, "nexora-internal-", 30).await;
+        Ok(path)
     }
     pub async fn settings(&mut self) -> Result<Option<Settings>> {
         let value: Option<String> = sqlx::query_scalar("SELECT value FROM settings WHERE id=1")
@@ -329,23 +490,50 @@ impl Store {
         )
     }
     pub async fn entries(&mut self) -> Result<Vec<Entry>> {
-        let rows = sqlx::query("SELECT * FROM journal_entries ORDER BY date,position,id")
-            .fetch_all(&mut self.conn)
-            .await
-            .map_err(err)?;
-        let members = sqlx::query(
-            "SELECT m.entry_id,m.box_id FROM entry_box_members m \
-             JOIN cash_boxes b ON b.id=m.box_id \
-             ORDER BY (b.id GLOB '*[^0-9]*'), CAST(b.id AS INTEGER), b.rowid",
-        )
+        self.read_entries(None, None, None).await
+    }
+    async fn read_entries(
+        &mut self,
+        from: Option<&str>,
+        to: Option<&str>,
+        id: Option<&str>,
+    ) -> Result<Vec<Entry>> {
+        // Explicit range predicates let SQLite use journal_date_position; an OR
+        // around each optional bound would force a scan even for a single month.
+        let predicate = if id.is_some() {
+            "e.id=?3 AND e.date>=?1 AND e.date<=?2"
+        } else {
+            "e.date>=?1 AND e.date<=?2 AND ?3 IS NULL"
+        };
+        let (from, to) = (from.unwrap_or(""), to.unwrap_or("9999-12-31"));
+        let rows = sqlx::query(&format!(
+            "SELECT e.* FROM journal_entries e WHERE {predicate} ORDER BY e.date,e.position,e.id"
+        ))
+        .bind(from)
+        .bind(to)
+        .bind(id)
         .fetch_all(&mut self.conn)
         .await
         .map_err(err)?;
-        let allocations = sqlx::query(
+        let members = sqlx::query(&format!(
+            "SELECT m.entry_id,m.box_id FROM entry_box_members m \
+             JOIN cash_boxes b ON b.id=m.box_id JOIN journal_entries e ON e.id=m.entry_id \
+             WHERE {predicate} ORDER BY (b.id GLOB '*[^0-9]*'), CAST(b.id AS INTEGER), b.rowid"
+        ))
+        .bind(from)
+        .bind(to)
+        .bind(id)
+        .fetch_all(&mut self.conn)
+        .await
+        .map_err(err)?;
+        let allocations = sqlx::query(&format!(
             "SELECT a.entry_id,a.box_id,a.cents FROM entry_allocations a \
-             JOIN cash_boxes b ON b.id=a.box_id \
-             ORDER BY (b.id GLOB '*[^0-9]*'), CAST(b.id AS INTEGER), b.rowid",
-        )
+             JOIN cash_boxes b ON b.id=a.box_id JOIN journal_entries e ON e.id=a.entry_id \
+             WHERE {predicate} ORDER BY (b.id GLOB '*[^0-9]*'), CAST(b.id AS INTEGER), b.rowid"
+        ))
+        .bind(from)
+        .bind(to)
+        .bind(id)
         .fetch_all(&mut self.conn)
         .await
         .map_err(err)?;
@@ -391,20 +579,69 @@ impl Store {
             .collect()
     }
     pub async fn view(&mut self, q: Query) -> Result<BookView> {
+        validate_query(&q)?;
         let settings = self.settings().await?;
         let boxes = self.boxes().await?;
-        let entries = self.entries().await?;
-        build_view(
+        let mut prior = settings
+            .as_ref()
+            .map(|s| amount(&s.opening_cents, true))
+            .transpose()?
+            .unwrap_or(0);
+        if !q.from.is_empty() {
+            // Aggregate the prefix in SQLite so large histories do not cross the
+            // SQLx boundary row by row. Preserve the checked chronological path
+            // for an extreme signed subtotal that overflows without its opening.
+            let subtotal = sqlx::query_scalar::<_,Option<i64>>("SELECT SUM(CASE WHEN kind IN ('expense','other_outgoing','adjustment_negative') THEN -cents ELSE cents END) FROM journal_entries WHERE date<? AND voided=0")
+                .bind(&q.from).fetch_one(&mut self.conn).await;
+            match subtotal {
+                Ok(value) => {
+                    prior = prior
+                        .checked_add(value.unwrap_or(0))
+                        .ok_or("saldo: Se ha superado el límite de cálculo del libro.")?
+                }
+                Err(e) if e.to_string().contains("integer overflow") => {
+                    let rows = sqlx::query("SELECT cents,kind FROM journal_entries WHERE date<? AND voided=0 ORDER BY date,position,id")
+                        .bind(&q.from).fetch_all(&mut self.conn).await.map_err(err)?;
+                    for row in rows {
+                        let kind: Kind =
+                            serde_json::from_value(serde_json::Value::String(row.get("kind")))
+                                .map_err(err)?;
+                        prior = prior
+                            .checked_add(row.get::<i64, _>("cents") * kind.sign())
+                            .ok_or("saldo: Se ha superado el límite de cálculo del libro.")?;
+                    }
+                }
+                Err(e) => return Err(err(e)),
+            }
+        }
+        let entries = self
+            .read_entries(
+                (!q.from.is_empty()).then_some(q.from.as_str()),
+                (!q.to.is_empty()).then_some(q.to.as_str()),
+                None,
+            )
+            .await?;
+        let mut view = build_view_seeded(
             settings,
             boxes,
             entries,
             q,
             self.last_backup.clone(),
             self.backup_error.clone(),
+            Some(prior),
+        )?;
+        view.categories = sqlx::query_scalar(
+            "SELECT DISTINCT category FROM journal_entries WHERE category<>'' ORDER BY category",
         )
+        .fetch_all(&mut self.conn)
+        .await
+        .map_err(err)?;
+        view.concepts = sqlx::query_scalar("SELECT concept FROM (SELECT concept,date,position,id,ROW_NUMBER() OVER(PARTITION BY concept ORDER BY date DESC,position DESC,id DESC) AS rank FROM journal_entries) WHERE rank=1 ORDER BY date DESC,position DESC,id DESC LIMIT 200")
+            .fetch_all(&mut self.conn).await.map_err(err)?;
+        Ok(view)
     }
     pub async fn mutate_and_view(&mut self, action: Action, query: Query) -> Result<BookView> {
-        self.view(query.clone()).await?;
+        validate_query(&query)?;
         let saved_date = match &action {
             Action::SaveEntry { entry, .. } => Some(entry.date.clone()),
             _ => None,
@@ -509,38 +746,40 @@ impl Store {
                     || old.backup_dir != settings.backup_dir
                     || old.retention != settings.retention
                 {
-                    self.backup(PathBuf::from(&settings.backup_dir), false)
-                        .await?;
+                    tokio::fs::create_dir_all(&settings.backup_dir)
+                        .await
+                        .map_err(err)?;
+                    // Check the proposed destination before committing its configuration.
+                    let probe =
+                        tempfile::NamedTempFile::new_in(&settings.backup_dir).map_err(err)?;
+                    drop(probe);
+                    self.recovery_backup().await?;
                 }
             }
         } else if !matches!(&action, Action::SaveReportPreferences { .. }) {
             self.auto_backup().await?;
         }
-        sqlx::query("BEGIN IMMEDIATE")
-            .execute(&mut self.conn)
+        let mut transaction = StoreTransaction::begin(self).await?;
+        let id = transaction.apply(action).await?;
+        if let Some(settings) = transaction.settings().await? {
+            // Only the amounts are needed here, not notes and allocation payloads.
+            let rows = sqlx::query(
+                "SELECT cents,kind FROM journal_entries WHERE voided=0 ORDER BY date,position,id",
+            )
+            .fetch_all(&mut transaction.conn)
             .await
             .map_err(err)?;
-        let result: Result<String> = async {
-            let id = self.apply(action).await?;
-            if let Some(s) = self.settings().await? {
-                validate_total(&s, &self.entries().await?)?;
-            }
-            Ok(id)
-        }
-        .await;
-        match result {
-            Ok(id) => {
-                if let Err(e) = sqlx::query("COMMIT").execute(&mut self.conn).await {
-                    let _ = sqlx::query("ROLLBACK").execute(&mut self.conn).await;
-                    return Err(err(e));
-                }
-                Ok(id)
-            }
-            Err(e) => {
-                let _ = sqlx::query("ROLLBACK").execute(&mut self.conn).await;
-                Err(e)
+            let mut balance = amount(&settings.opening_cents, true)?;
+            for row in rows {
+                let kind: Kind = serde_json::from_value(serde_json::Value::String(row.get("kind")))
+                    .map_err(err)?;
+                balance = balance
+                    .checked_add(row.get::<i64, _>("cents") * kind.sign())
+                    .ok_or("saldo: Se ha superado el límite de cálculo del libro.")?;
             }
         }
+        transaction.commit().await?;
+        Ok(id)
     }
     async fn apply(&mut self, action: Action) -> Result<String> {
         match action {
@@ -583,13 +822,13 @@ impl Store {
                 if amount(&settings.opening_cents, true)? == 0 && !confirm_zero {
                     return Err("apertura: Confirma que empiezas con cero euros.".into());
                 }
-                if boxes.len() != 5 || boxes.iter().any(|b| b.name.trim().is_empty()) {
+                if boxes.len() != 5 {
                     return Err("Confirma las cinco cajas iniciales.".into());
                 }
-                if !boxes.iter().any(|b| b.active) {
-                    return Err("cajas: Selecciona al menos una caja activa.".into());
-                }
-                std::fs::create_dir_all(&settings.backup_dir).map_err(err)?;
+                validate_boxes(&boxes)?;
+                tokio::fs::create_dir_all(&settings.backup_dir)
+                    .await
+                    .map_err(err)?;
                 for b in boxes {
                     sqlx::query("INSERT INTO cash_boxes(id,name,active) VALUES(?,?,?)")
                         .bind(b.id)
@@ -615,12 +854,13 @@ impl Store {
                     .ok_or("Primero configura el libro.")?;
                 settings.business = settings.business.trim().into();
                 validate_settings(&settings)?;
-                if self
-                    .entries()
-                    .await?
-                    .iter()
-                    .any(|e| e.date < settings.opening_date)
-                {
+                let too_early: bool =
+                    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM journal_entries WHERE date<?)")
+                        .bind(&settings.opening_date)
+                        .fetch_one(&mut self.conn)
+                        .await
+                        .map_err(err)?;
+                if too_early {
                     return Err(
                         "fecha: La apertura no puede ser posterior a movimientos existentes."
                             .into(),
@@ -652,19 +892,18 @@ impl Store {
                     .await?
                     .ok_or("Primero configura el libro.")?;
                 cash_box.name = cash_box.name.trim().into();
-                if cash_box.name.is_empty() || cash_box.name.chars().count() > 100 {
-                    return Err("caja: Escribe un nombre de hasta 100 caracteres.".into());
-                }
                 let boxes = self.boxes().await?;
                 let old = boxes.iter().find(|b| b.id == cash_box.id);
-                if boxes.iter().any(|b| {
-                    b.name.to_lowercase() == cash_box.name.to_lowercase() && b.id != cash_box.id
-                }) {
-                    return Err("caja: Ya existe una caja con ese nombre.".into());
-                }
                 if old.is_none() {
                     cash_box.id = Uuid::new_v4().to_string();
                 }
+                let mut next: Vec<_> = boxes
+                    .iter()
+                    .filter(|b| b.id != cash_box.id)
+                    .cloned()
+                    .collect();
+                next.push(cash_box.clone());
+                validate_boxes(&next)?;
                 sqlx::query("INSERT INTO cash_boxes(id,name,active) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,active=excluded.active").bind(&cash_box.id).bind(&cash_box.name).bind(cash_box.active).execute(&mut self.conn).await.map_err(err)?;
                 self.audit(
                     None,
@@ -684,14 +923,14 @@ impl Store {
                     .settings()
                     .await?
                     .ok_or("Primero configura el libro.")?;
-                let entries = self.entries().await?;
+                let entries = self.read_entries(None, None, Some(&entry.id)).await?;
                 let old = entries.iter().find(|e| e.id == entry.id);
                 if !entry.id.is_empty() && old.is_none() {
                     return Err("No se encuentra el movimiento original.".into());
                 }
                 if old.is_some_and(|e| e.version != entry.version) {
                     return Err(
-                        "El movimiento ha cambiado. Vuelve a abrirlo antes de guardar.".into(),
+                        "NEXORA_CONFLICT:El movimiento ha cambiado. Vuelve a abrirlo antes de guardar.".into(),
                     );
                 }
                 if old.is_some_and(|e| e.voided) {
@@ -710,13 +949,13 @@ impl Store {
                 entry.position = if let Some(e) = old.filter(|e| e.date == entry.date) {
                     e.position
                 } else {
-                    entries
-                        .iter()
-                        .filter(|e| e.date == entry.date)
-                        .map(|e| e.position)
-                        .max()
-                        .unwrap_or(0)
-                        + 1
+                    sqlx::query_scalar::<_, i64>(
+                        "SELECT COALESCE(MAX(position),0)+1 FROM journal_entries WHERE date=?",
+                    )
+                    .bind(&entry.date)
+                    .fetch_one(&mut self.conn)
+                    .await
+                    .map_err(err)?
                 };
                 sqlx::query("INSERT INTO journal_entries(id,date,position,kind,concept,cents,category,notes,allocated,voided,version,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET date=excluded.date,position=excluded.position,kind=excluded.kind,concept=excluded.concept,cents=excluded.cents,category=excluded.category,notes=excluded.notes,allocated=excluded.allocated,version=excluded.version,updated_at=excluded.updated_at")
                     .bind(&entry.id).bind(&entry.date).bind(entry.position).bind(entry.kind.as_str()).bind(&entry.concept).bind(amount(&entry.cents,false)?).bind(&entry.category).bind(&entry.notes).bind(entry.allocated).bind(false).bind(entry.version).bind(&entry.created_at).bind(&entry.updated_at).execute(&mut self.conn).await.map_err(err)?;
@@ -749,7 +988,7 @@ impl Store {
                         .await?;
                 }
                 let saved = self
-                    .entries()
+                    .read_entries(None, None, Some(&entry.id))
                     .await?
                     .into_iter()
                     .find(|e| e.id == entry.id)
@@ -772,13 +1011,15 @@ impl Store {
                 version,
                 voided,
             } => {
-                let entries = self.entries().await?;
+                let entries = self.read_entries(None, None, Some(&id)).await?;
                 let old = entries
                     .iter()
                     .find(|e| e.id == id)
                     .ok_or("No se encuentra el movimiento.")?;
                 if old.version != version {
-                    return Err("El movimiento ha cambiado. Actualiza el libro.".into());
+                    return Err(
+                        "NEXORA_CONFLICT:El movimiento ha cambiado. Actualiza el libro.".into(),
+                    );
                 }
                 if old.voided == voided {
                     return Err("El movimiento ya tiene ese estado.".into());
@@ -815,14 +1056,14 @@ impl Store {
                 before_id,
                 after_id,
             } => {
-                let entries = self.entries().await?;
+                let entries = self.read_entries(None, None, Some(&id)).await?;
                 let old = entries
                     .iter()
                     .find(|e| e.id == id)
                     .ok_or("No se encuentra el movimiento.")?;
                 if old.version != version || old.voided {
                     return Err(
-                        "El movimiento ha cambiado o está anulado. Actualiza el libro.".into(),
+                        "NEXORA_CONFLICT:El movimiento ha cambiado o está anulado. Actualiza el libro.".into(),
                     );
                 }
                 self.reorder(&id, &old.date, before_id, after_id).await?;
@@ -840,7 +1081,7 @@ impl Store {
         if before_id.is_some() && after_id.is_some() {
             return Err("Elige una sola posición de destino.".into());
         }
-        let all = self.entries().await?;
+        let all = self.read_entries(Some(date), Some(date), None).await?;
         let entry = all
             .iter()
             .find(|e| e.id == id)
@@ -866,10 +1107,13 @@ impl Store {
         for (index, e) in day.iter().enumerate() {
             let pos = index as i64 + 1;
             if pos != e.position {
-                sqlx::query("UPDATE journal_entries SET position=?,version=version+1,updated_at=? WHERE id=?").bind(pos).bind(now()).bind(&e.id).execute(&mut self.conn).await.map_err(err)?;
+                // Una fila anulada solo puede recuperarse; reordenar no debe invalidar
+                // la versión que conserva la acción de deshacer.
+                let delta = if e.voided { 0 } else { 1 };
+                sqlx::query("UPDATE journal_entries SET position=?,version=version+?,updated_at=? WHERE id=?").bind(pos).bind(delta).bind(now()).bind(&e.id).execute(&mut self.conn).await.map_err(err)?;
                 let mut updated = e.clone();
                 updated.position = pos;
-                updated.version += 1;
+                updated.version += delta;
                 updated.updated_at = now();
                 self.audit(
                     Some(&e.id),
@@ -887,7 +1131,7 @@ impl Store {
             .settings()
             .await?
             .ok_or("Configura el libro antes de crear una copia.")?;
-        std::fs::create_dir_all(&destination).map_err(err)?;
+        tokio::fs::create_dir_all(&destination).await.map_err(err)?;
         let prefix = if automatic {
             "nexora-auto"
         } else {
@@ -911,22 +1155,7 @@ impl Store {
         if automatic {
             let day = Local::now().format("%Y-%m-%d").to_string();
             self.auto_day = Some(day.clone());
-            // Retention is best-effort: a locked or unreadable old copy must not
-            // discard a fresh backup or block the financial write that follows.
-            if let Ok(directory) = std::fs::read_dir(&destination) {
-                let mut paths: Vec<_> = directory
-                    .filter_map(|p| p.ok())
-                    .filter(|p| {
-                        p.file_name().to_string_lossy().starts_with("nexora-auto-")
-                            && p.path().extension().is_some_and(|x| x == "sqlite")
-                    })
-                    .collect();
-                paths.sort_by_key(|p| p.file_name());
-                let remove = paths.len().saturating_sub(s.retention);
-                for p in paths.into_iter().take(remove) {
-                    let _ = std::fs::remove_file(p.path());
-                }
-            }
+            prune_backups(destination, "nexora-auto-", s.retention).await;
         }
         self.persist_backup_status();
         Ok(info)
@@ -937,27 +1166,21 @@ impl Store {
         ids: Option<Vec<String>>,
         report_kind: &str,
     ) -> Result<BookView> {
-        let all = self.entries().await?;
-        let settings = self.settings().await?;
-        let boxes = self.boxes().await?;
         let selection: Option<std::collections::HashSet<_>> =
             ids.map(|ids| ids.into_iter().collect());
         let include_voided = q.include_voided || selection.is_some();
-        let base = build_view(
-            settings.clone(),
-            boxes.clone(),
-            all,
-            if selection.is_some() {
+        let base = self
+            .view(if selection.is_some() {
                 Query {
                     include_voided,
-                    ..Query::default()
+                    ..Default::default()
                 }
             } else {
                 q.clone()
-            },
-            self.last_backup.clone(),
-            self.backup_error.clone(),
-        )?;
+            })
+            .await?;
+        let settings = base.settings.clone();
+        let boxes = base.boxes.clone();
         let mut selected: Vec<_> = base
             .entries
             .iter()
@@ -1025,6 +1248,22 @@ impl Store {
             result.totals.opening_cents = base.totals.opening_cents;
             result.totals.closing_cents = base.totals.closing_cents;
         }
+        let mut monthly = std::collections::BTreeMap::<String, (i64, i64, i64)>::new();
+        for day in &result.days {
+            let values = monthly.entry(day.date[..7].into()).or_default();
+            values.0 += day.income_cents.parse::<i64>().map_err(err)?;
+            values.1 += day.outgoing_cents.parse::<i64>().map_err(err)?;
+            values.2 += day.adjustment_cents.parse::<i64>().map_err(err)?;
+        }
+        result.months = monthly
+            .into_iter()
+            .map(|(month, (i, o, a))| MonthTotal {
+                month,
+                income_cents: i.to_string(),
+                outgoing_cents: o.to_string(),
+                adjustment_cents: a.to_string(),
+            })
+            .collect();
         result.query = q;
         Ok(result)
     }
@@ -1110,6 +1349,7 @@ impl Store {
         };
         let entries = probe.entries().await?;
         let boxes = probe.boxes().await?;
+        validate_boxes(&boxes)?;
         probe.report_preferences().await?;
         for e in &entries {
             validate_entry(e, &settings, &boxes, Some(e))?;
@@ -1130,25 +1370,32 @@ impl Store {
     }
     pub async fn restore_prepared(&mut self, candidate: &PreparedRestore) -> Result<()> {
         let path = candidate.snapshot();
-        if self.settings().await?.is_some() {
-            self.backup(self.data_dir.join("recovery"), false).await?;
-        }
+        let local_backup_dir = self
+            .settings()
+            .await
+            .ok()
+            .flatten()
+            .map(|s| s.backup_dir)
+            .filter(|path| !path.trim().is_empty())
+            .unwrap_or_else(|| self.data_dir.join("backups").to_string_lossy().into());
+        self.recovery_backup().await?;
         sqlx::query("ATTACH DATABASE ? AS recovery")
             .bind(path.to_string_lossy().as_ref())
             .execute(&mut self.conn)
             .await
             .map_err(err)?;
-        let result:Result<()>=async {
-            sqlx::query("BEGIN IMMEDIATE").execute(&mut self.conn).await.map_err(err)?;
-            for table in ["entry_allocations","entry_box_members","journal_entries","cash_boxes","settings","audit_events","report_profiles"] { sqlx::query(&format!("DELETE FROM main.{table}")).execute(&mut self.conn).await.map_err(err)?; }
-            for table in ["settings","cash_boxes","journal_entries","entry_box_members","entry_allocations","audit_events","report_profiles"] { sqlx::query(&format!("INSERT INTO main.{table} SELECT * FROM recovery.{table}")).execute(&mut self.conn).await.map_err(err)?; }
-            self.audit(None,"restauración",None,Some(serde_json::json!({"source":Path::new(&candidate.info.path).file_name().unwrap_or_default().to_string_lossy()}).to_string())).await?;
-            sqlx::query("COMMIT").execute(&mut self.conn).await.map_err(err)?;
-            Ok(())
+        let result: Result<()> = async {
+            let mut transaction = StoreTransaction::begin(self).await?;
+            for table in ["entry_allocations","entry_box_members","journal_entries","cash_boxes","settings","audit_events","report_profiles"] {
+                sqlx::query(&format!("DELETE FROM main.{table}")).execute(&mut transaction.conn).await.map_err(err)?;
+            }
+            for table in ["settings","cash_boxes","journal_entries","entry_box_members","entry_allocations","audit_events","report_profiles"] {
+                sqlx::query(&format!("INSERT INTO main.{table} SELECT * FROM recovery.{table}")).execute(&mut transaction.conn).await.map_err(err)?;
+            }
+            transaction.set_restored_backup_dir(local_backup_dir).await?;
+            transaction.audit(None,"restauración",None,Some(serde_json::json!({"source":Path::new(&candidate.info.path).file_name().unwrap_or_default().to_string_lossy()}).to_string())).await?;
+            transaction.commit().await
         }.await;
-        if result.is_err() {
-            let _ = sqlx::query("ROLLBACK").execute(&mut self.conn).await;
-        }
         let detach = sqlx::query("DETACH DATABASE recovery")
             .execute(&mut self.conn)
             .await
@@ -1164,5 +1411,49 @@ impl Store {
                 .await;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod transaction_tests {
+    use super::*;
+    #[tokio::test]
+    async fn internal_retention_never_deletes_manual_copies() {
+        let directory = tempfile::tempdir().unwrap();
+        for n in 0..35 {
+            std::fs::write(
+                directory
+                    .path()
+                    .join(format!("nexora-internal-{n:03}.sqlite")),
+                b"preserved",
+            )
+            .unwrap();
+        }
+        let manual = directory.path().join("nexora-manual-000.sqlite");
+        std::fs::write(&manual, b"manual").unwrap();
+        prune_backups(directory.path().to_owned(), "nexora-internal-", 30).await;
+        assert!(manual.is_file());
+        assert!(!directory.path().join("nexora-internal-004.sqlite").exists());
+        assert!(directory.path().join("nexora-internal-005.sqlite").exists());
+        assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 31);
+    }
+    #[tokio::test]
+    async fn dropped_transaction_rolls_back_before_the_connection_is_reused() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut store = Store::open(directory.path().to_owned()).await.unwrap();
+        {
+            let mut transaction = StoreTransaction::begin(&mut store).await.unwrap();
+            sqlx::query("INSERT INTO cash_boxes(id,name,active) VALUES('temporary','Temporary',1)")
+                .execute(&mut transaction.conn)
+                .await
+                .unwrap();
+        }
+        let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM cash_boxes")
+            .fetch_one(&mut store.conn)
+            .await
+            .unwrap();
+        assert_eq!(count, 0);
+        let transaction = StoreTransaction::begin(&mut store).await.unwrap();
+        transaction.commit().await.unwrap();
     }
 }

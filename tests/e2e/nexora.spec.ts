@@ -2,6 +2,9 @@ import { test, expect } from "@playwright/test";
 import { monthRange, today } from "../../src/money";
 import { preview } from "../../src/preview";
 import type { EntryView, Query } from "../../src/types";
+const entryShortcut = process.platform === "darwin" ? "Meta+Shift+e" : "Alt+e";
+const outgoingShortcut =
+  process.platform === "darwin" ? "Meta+Shift+s" : "Alt+s";
 test("configuración, recaudación agrupada, gasto, informe y recuperación", async ({
   page,
 }, testInfo) => {
@@ -328,7 +331,7 @@ test("edición, desglose pendiente, errores, teclado y selección entre periodos
     page.getByRole("heading", { name: "Libro de caja", exact: true }),
   ).toBeVisible();
   const originalBalance = await page.getByTestId("closing-balance").innerText();
-  await page.keyboard.press("Alt+e");
+  await page.keyboard.press(entryShortcut);
   let editor = page.getByRole("dialog", { name: "Nueva entrada" });
   await editor.getByRole("checkbox", { name: "Caja 1", exact: true }).check();
   await editor.getByRole("checkbox", { name: "Caja 2", exact: true }).check();
@@ -362,7 +365,7 @@ test("edición, desglose pendiente, errores, teclado y selección entre periodos
   await expect(pending).not.toContainText("Sin desglose");
   await expect(page.getByTestId("closing-balance")).toHaveText(groupedBalance);
   // A rejected write must leave the form and all input intact.
-  await page.keyboard.press("Alt+s");
+  await page.keyboard.press(outgoingShortcut);
   editor = page.getByRole("dialog", { name: "Nueva salida" });
   const conceptInput = editor.getByRole("combobox", { name: "Concepto" });
   await expect(conceptInput).toBeFocused();
@@ -377,7 +380,16 @@ test("edición, desglose pendiente, errores, teclado y selección entre periodos
   await expect(
     page.getByRole("option", { name: "Recaudación pendiente de prueba" }),
   ).toBeVisible();
+  // Material resets its key manager after the panel's first render.
+  // Wait for rendering before moving the active option and accepting it.
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      ),
+  );
   await conceptInput.press("ArrowDown");
+  await expect(conceptInput).toHaveAttribute("aria-activedescendant", /.+/);
   await conceptInput.press("Enter");
   await expect(conceptInput).toHaveValue("Recaudación pendiente de prueba");
   await expect(editor).toBeVisible();
@@ -548,7 +560,7 @@ test("interfaz legible con escalado, diálogo adaptable y preferencias persisten
   await expect(
     page.getByRole("textbox", { name: "Buscar movimientos" }),
   ).toBeFocused();
-  await page.keyboard.press("Alt+e");
+  await page.keyboard.press(entryShortcut);
   await expect(
     page.getByRole("dialog", { name: "Nueva entrada" }),
   ).toBeVisible();
@@ -578,8 +590,7 @@ test("consulta automática, errores recuperables y cinco movimientos visibles", 
   request,
 }, testInfo) => {
   const query = {
-    from: today().slice(0, 7) + "-01",
-    to: today().slice(0, 7) + "-30",
+    ...monthRange(),
     text: "",
     boxes: [],
     kind: "",

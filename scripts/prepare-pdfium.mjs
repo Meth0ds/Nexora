@@ -1,47 +1,105 @@
-import { existsSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
-import { createHash } from "node:crypto";
+import {
+  existsSync,
+  mkdirSync,
+  writeFileSync,
+  readFileSync,
+  renameSync,
+  mkdtempSync,
+  rmSync,
+} from "node:fs";
 import { spawnSync } from "node:child_process";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { join, resolve } from "node:path";
+import { randomUUID } from "node:crypto";
+import { sha256 } from "./release-safety.mjs";
 
-const target = new URL("../src-tauri/resources/", import.meta.url);
-const pinned = JSON.parse(
-  readFileSync(new URL("pdfium-version.json", target), "utf8"),
-);
-const platform = pinned.platforms?.[process.platform];
-if (!platform || platform.download === false) {
-  console.log(
-    `PDFium no se descarga en ${process.platform}: ${
-      platform?.engine ?? "este motor no lo necesita"
-    }.`,
-  );
-  process.exit(0);
+export function verifiedArchive(bytes, digest) {
+  if (sha256(bytes) !== digest)
+    throw new Error("La suma de comprobación de PDFium no coincide.");
+  return bytes;
 }
-
-mkdirSync(target, { recursive: true });
-if (existsSync(new URL("pdfium.dll", target))) process.exit(0);
-const data = await fetch(platform.url);
-if (!data.ok) throw new Error("No se ha descargado PDFium");
-mkdirSync(new URL("../.tools/pdfium/", import.meta.url), { recursive: true });
-const { fileURLToPath } = await import("node:url");
-const archive = fileURLToPath(new URL("../.tools/pdfium.tgz", import.meta.url));
-const archiveBytes = Buffer.from(await data.arrayBuffer());
+export async function preparePdfium({
+  platformName = process.platform,
+  arch = process.arch,
+  target = fileURLToPath(new URL("../src-tauri/resources/", import.meta.url)),
+  cache = fileURLToPath(new URL("../.tools/pdfium/", import.meta.url)),
+  fetchArchive = fetch,
+} = {}) {
+  const pinned = JSON.parse(
+    readFileSync(join(target, "pdfium-version.json"), "utf8"),
+  );
+  const platform = pinned.platforms?.[platformName];
+  if (!platform || platform.download === false) {
+    console.log(
+      `PDFium no se descarga en ${platformName}: ${platform?.engine ?? "este motor no lo necesita"}.`,
+    );
+    return;
+  }
+  if (arch !== "x64") throw new Error("PDFium está fijado para Windows x64.");
+  mkdirSync(target, { recursive: true });
+  mkdirSync(cache, { recursive: true });
+  const archive = join(cache, `${platform.digest.replace("sha256:", "")}.tgz`);
+  let bytes;
+  if (existsSync(archive)) {
+    try {
+      bytes = verifiedArchive(readFileSync(archive), platform.digest);
+    } catch {
+      rmSync(archive);
+    }
+  }
+  if (!bytes) {
+    const response = await fetchArchive(platform.url, {
+      signal: AbortSignal.timeout(120000),
+    });
+    if (!response.ok)
+      throw new Error(`No se ha descargado PDFium: HTTP ${response.status}`);
+    bytes = verifiedArchive(
+      Buffer.from(await response.arrayBuffer()),
+      platform.digest,
+    );
+    const staged = `${archive}.${randomUUID()}.tmp`;
+    try {
+      writeFileSync(staged, bytes);
+      renameSync(staged, archive);
+    } finally {
+      rmSync(staged, { force: true });
+    }
+  }
+  // An existing DLL is never trusted by existence or by a mutable stamp. Compare
+  // it with a fresh extraction of the pinned, verified archive on every build.
+  const extracted = mkdtempSync(join(cache, "extract-"));
+  try {
+    const result = spawnSync("tar", ["-xzf", archive, "-C", extracted], {
+      stdio: "inherit",
+    });
+    if (result.error) throw result.error;
+    if (result.status !== 0) throw new Error("Error extrayendo PDFium");
+    for (const [source, name] of [
+      ["bin/pdfium.dll", "pdfium.dll"],
+      ["LICENSE", "pdfium-license.txt"],
+    ]) {
+      const expected = readFileSync(join(extracted, source));
+      const output = join(target, name);
+      if (
+        existsSync(output) &&
+        sha256(readFileSync(output)) === sha256(expected)
+      )
+        continue;
+      const staged = `${output}.${randomUUID()}.tmp`;
+      try {
+        writeFileSync(staged, expected);
+        renameSync(staged, output);
+      } finally {
+        rmSync(staged, { force: true });
+      }
+    }
+  } finally {
+    rmSync(extracted, { recursive: true, force: true });
+  }
+  console.log(`PDFium ${platform.release}: archivo fijado y DLL comprobados.`);
+}
 if (
-  `sha256:${createHash("sha256").update(archiveBytes).digest("hex")}` !==
-  platform.digest
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(resolve(process.argv[1])).href
 )
-  throw new Error("La suma de comprobación de PDFium no coincide.");
-writeFileSync(archive, archiveBytes);
-const extracted = fileURLToPath(new URL("../.tools/pdfium/", import.meta.url));
-if (
-  spawnSync("tar", ["-xzf", archive, "-C", extracted], { stdio: "inherit" })
-    .status !== 0
-)
-  throw new Error("Error extrayendo PDFium");
-writeFileSync(
-  new URL("pdfium.dll", target),
-  readFileSync(new URL("../.tools/pdfium/bin/pdfium.dll", import.meta.url)),
-);
-const license = readFileSync(
-  new URL("../.tools/pdfium/LICENSE", import.meta.url),
-);
-writeFileSync(new URL("pdfium-license.txt", target), license);
-console.log(`PDFium ${platform.release} preparado y verificado.`);
+  await preparePdfium();

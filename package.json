@@ -1,7 +1,7 @@
 {
   "name": "nexora",
   "private": true,
-  "version": "1.5.1",
+  "version": "1.5.2",
   "type": "module",
   "scripts": {
     "dev": "node scripts/dev-server.mjs",
@@ -11,9 +11,15 @@
     "test:e2e": "ng build && playwright test",
     "tauri": "tauri",
     "desktop": "tauri dev",
-    "desktop:build": "tauri build",
+    "desktop:build": "node scripts/desktop-build.mjs",
     "prepare:pdfium": "node scripts/prepare-pdfium.mjs",
-    "typecheck": "ng build --configuration development"
+    "typecheck": "ng build --configuration development",
+    "check:versions": "node scripts/check-versions.mjs",
+    "test:scripts": "node --test scripts/release-safety.test.mjs",
+    "benchmark:ui": "playwright test --config playwright.benchmark.config.ts ledger.spec.ts --output .tools/qa/benchmark-ui",
+    "benchmark:book": "cargo run --manifest-path src-tauri/Cargo.toml --no-default-features --release --example benchmark_book",
+    "benchmark:reports": "playwright test --config playwright.benchmark.config.ts exports.spec.ts --output .tools/qa/benchmark-reports",
+    "test:webkit": "playwright test --config playwright.webkit.config.ts --output .tools/qa/webkit"
   },
   "dependencies": {
     "@angular/cdk": "22.2.6",
@@ -30,6 +36,7 @@
     "@tauri-apps/plugin-updater": "^2.9.0",
     "buffer": "^6.0.3",
     "exceljs": "^4.4.0",
+    "pdf-lib": "1.17.1",
     "react": "^19.2.0",
     "rxjs": "7.8.2"
   },
@@ -48,6 +55,7 @@
     "@types/node": "^24.10.0",
     "@types/react": "^19.2.0",
     "jsdom": "^31.0.0",
+    "pdfjs-dist": "^6.5.438",
     "prettier": "^3.9.10",
     "typescript": "6.0.2",
     "vite": "^7.2.2",
