@@ -55,3 +55,5 @@ La verificación usa la clave pública configurada en la aplicación, comprueba 
 Los workflows siguen siendo manuales. Compilar en el runner macOS 15 no prueba que el binario funcione en macOS 12: esa aceptación necesita el sistema mínimo real. Consulta la matriz de compatibilidad antes de declarar una entrega completa.
 
 El runner macOS usa la etiqueta `macos-15` de Apple Silicon de la [referencia oficial de runners de GitHub](https://docs.github.com/en/actions/reference/runners/github-hosted-runners). La matriz fija además el target Rust `aarch64-apple-darwin`.
+
+Genera el archivo del actualizador de macOS con `createUpdaterArtifacts: true` en Tauri. El `tar` de macOS puede producir entradas AppleDouble `._*` que no aparecen en su listado normal y que impiden al actualizador aplicar el paquete. Antes de promocionar, inspecciona el archivo resultante con un lector independiente del `tar` de macOS y comprueba que todas las entradas pertenecen a `Nexora.app/` y que no hay archivos `._*`.
