@@ -1,4 +1,12 @@
 @use "@angular/material" as mat;
+.boot-panel {
+  @include mat.progress-bar-overrides(
+    (
+      active-indicator-color: var(--teal),
+      track-color: var(--selected),
+    )
+  );
+}
 @font-face {
   font-family: Inter;
   src: url("/fonts/inter-latin-400-normal.woff") format("woff");

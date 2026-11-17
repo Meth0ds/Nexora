@@ -150,3 +150,127 @@ test("el worker genera PDF y Excel extensos con la política de producción", as
   expect(workbook.getWorksheet("Movimientos")?.rowCount).toBe(511);
   expect(violations).toEqual([]);
 });
+
+test.describe("arranque de Nexora en la ventana principal", () => {
+  test("conserva la marca y el estado antes de cargar Angular", async ({
+    browser,
+  }) => {
+    const page = await browser.newPage({
+      javaScriptEnabled: false,
+      viewport: { width: 720, height: 480 },
+    });
+    try {
+      await page.goto("http://127.0.0.1:1422");
+      await expect(page.getByRole("heading", { name: "Nexora" })).toBeVisible();
+      await expect(page.getByRole("status")).toHaveText("Abriendo tu libro…");
+      await expect(page.locator(".boot-track")).toBeVisible();
+    } finally {
+      await page.close();
+    }
+  });
+
+  for (const firstRun of [false, true]) {
+    test(
+      firstRun
+        ? "da paso al asistente"
+        : "permite recuperar y reintentar tras un error",
+      async ({ page }) => {
+        await page.setViewportSize({ width: 720, height: 480 });
+        let finishRead!: () => void;
+        const readPending = new Promise<void>((resolve) => {
+          finishRead = resolve;
+        });
+        await page.exposeFunction("waitForInitialRead", () => readPending);
+        let recoveryAttempts = 0;
+        await page.exposeFunction("recordRecovery", () => {
+          recoveryAttempts++;
+        });
+        const book = preview({
+          ...monthRange(),
+          text: "",
+          boxes: [],
+          kind: "",
+          category: "",
+          min_cents: "",
+          max_cents: "",
+          include_voided: false,
+          show_empty: false,
+        });
+        if (firstRun) book.settings = null;
+        await page.addInitScript(
+          ({ book, firstRun }) => {
+            const hooks = window as unknown as {
+              waitForInitialRead: () => Promise<void>;
+              recordRecovery: () => Promise<void>;
+            };
+            let reads = 0;
+            Object.assign(window, {
+              isTauri: true,
+              __TAURI_INTERNALS__: {
+                invoke: async (
+                  command: string,
+                  args: Record<string, unknown>,
+                ) => {
+                  if (command === "get_book") {
+                    if (++reads === 1) {
+                      await hooks.waitForInitialRead();
+                      if (!firstRun)
+                        throw new Error("Libro de prueba inaccesible");
+                    }
+                    return { ...book, query: args.query };
+                  }
+                  if (command === "plugin:dialog|open") {
+                    await hooks.recordRecovery();
+                    return null;
+                  }
+                  if (command === "default_backup_dir") return "/tmp/Copias";
+                  if (command === "plugin:app|version") return "1.0.0";
+                  return null;
+                },
+              },
+            });
+          },
+          {
+            firstRun,
+            book,
+          },
+        );
+
+        await page.goto("http://127.0.0.1:1422");
+        const progress = page.getByRole("progressbar", {
+          name: "Apertura del libro",
+        });
+        await expect(progress).toBeVisible();
+        await expect(page.getByRole("status")).toHaveText("Abriendo tu libro…");
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        await expect(progress).toBeHidden();
+        await expect(page.locator(".boot-track-reduced")).toBeVisible();
+        finishRead();
+        if (!firstRun) {
+          await expect(page.getByRole("alert")).toContainText(
+            "Libro de prueba inaccesible",
+          );
+          const retry = page.getByRole("button", { name: "Volver a intentar" });
+          await page.getByRole("button", { name: "Recuperar libro" }).click();
+          await expect.poll(() => recoveryAttempts).toBe(1);
+          await retry.focus();
+          await expect(retry).toBeFocused();
+          await page.keyboard.press("Enter");
+        }
+        await expect(
+          page.getByRole("heading", {
+            name: firstRun ? "Empecemos por tu negocio" : "Libro de caja",
+            exact: true,
+          }),
+        ).toBeVisible();
+        await expect(page.locator(".boot-screen")).toHaveCount(0);
+        if (!firstRun) {
+          await page
+            .getByRole("textbox", { name: "Buscar movimientos" })
+            .fill("prueba");
+          await expect(page.locator(".boot-screen")).toHaveCount(0);
+        }
+      },
+    );
+  }
+});

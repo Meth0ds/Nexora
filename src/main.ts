@@ -19,19 +19,20 @@ if (environment.development && location.pathname === "/__tests/reports") {
   const nonce =
     document.querySelector<HTMLStyleElement>("#nexora-csp-anchor")?.nonce ||
     null;
+  const root = document.querySelector("nx-app");
+  const startupScreen = root?.firstElementChild?.cloneNode(true) as
+    HTMLElement | undefined;
   void bootstrapApplication(AppComponent, {
     providers: [{ provide: CSP_NONCE, useValue: nonce }],
   }).catch((error) => {
     console.error(error);
-    const root = document.querySelector("nx-app");
-    if (root) {
-      root.replaceChildren();
-      const title = document.createElement("h1");
-      title.textContent = "No se ha podido abrir Nexora";
-      const p = document.createElement("p");
-      p.textContent =
-        "Cierra la aplicación y vuelve a abrirla. Tu libro permanece guardado en este equipo.";
-      root.append(title, p);
+    const status = startupScreen?.querySelector(".boot-status");
+    if (root && startupScreen && status) {
+      status.setAttribute("role", "alert");
+      status.textContent =
+        "No se ha podido abrir Nexora. Cierra la aplicación y vuelve a abrirla.";
+      startupScreen.querySelector(".boot-track")?.remove();
+      root.replaceChildren(startupScreen);
     }
   });
 }
