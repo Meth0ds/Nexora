@@ -28,17 +28,28 @@ export class ReportsService {
       type: "application/pdf",
     });
   }
-  async export(report: PreparedReport, type: "pdf" | "csv" | "xlsx") {
+  async export(
+    report: PreparedReport,
+    type: "pdf" | "csv" | "xlsx",
+    signal?: AbortSignal,
+    onSaving?: () => void,
+  ) {
+    signal?.throwIfAborted();
     if (type === "pdf" && !report.blob)
       throw new Error("Espera a que termine la vista previa PDF.");
     const bytes =
       type === "pdf"
         ? new Uint8Array(await report.blob!.arrayBuffer())
-        : await renderReport({
-            snapshot: report.snapshot,
-            options: report.options,
-            format: type,
-          });
+        : await renderReport(
+            {
+              snapshot: report.snapshot,
+              options: report.options,
+              format: type,
+            },
+            signal,
+          );
+    signal?.throwIfAborted();
+    onSaving?.();
     return saveFile(`Nexora-${report.options.kind}-${today()}.${type}`, bytes);
   }
   async print(report: PreparedReport, url: string) {

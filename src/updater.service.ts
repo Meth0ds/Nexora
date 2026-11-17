@@ -2,59 +2,100 @@ import { version } from "../package.json";
 import { Injectable, signal, computed } from "@angular/core";
 import type { Update } from "@tauri-apps/plugin-updater";
 import { call, desktop } from "./api";
-export type UpdatePhase =
-  | "idle"
-  | "checking"
-  | "current"
-  | "available"
-  | "downloading"
-  | "downloaded"
-  | "backing_up"
-  | "installing"
-  | "error";
-export interface UpdateStatus {
-  phase: UpdatePhase;
-  version: string;
-  notes: string;
-  received: number;
-  total: number;
-  error: string;
-  checkedAt: string;
-  backupPath: string;
-}
-const initial: UpdateStatus = {
-  phase: "idle",
-  version: "",
-  notes: "",
-  received: 0,
-  total: 0,
-  error: "",
-  checkedAt: "",
-  backupPath: "",
-};
-export function updateError(error: unknown): string {
+
+type Stage = "check" | "download" | "backup" | "install";
+type Recovery = "check" | "download" | "install";
+type Progress = { received: number; total: number };
+type State =
+  | { phase: "idle" | "checking" | "current" }
+  | { phase: "available"; update: Update }
+  | { phase: "downloading"; update: Update; progress: Progress }
+  | { phase: "downloaded"; update: Update; progress: Progress }
+  | { phase: "backing_up"; update: Update }
+  | {
+      phase: "installing" | "restart_pending";
+      update: Update;
+      backupPath: string;
+    }
+  | { phase: "error"; stage: Stage; error: string; recovery: "check" }
+  | {
+      phase: "error";
+      stage: Stage;
+      error: string;
+      recovery: Exclude<Recovery, "check">;
+      update: Update;
+    };
+
+export type UpdatePhase = State["phase"];
+
+function describeFailure(
+  stage: Stage,
+  error: unknown,
+): { error: string; recovery: Recovery } {
   const text = String(error).replace(/^Error: /, "");
+  if (stage === "backup")
+    return {
+      error: `No se ha podido proteger el libro antes de actualizar. ${text}`,
+      recovery: "install",
+    };
   if (/signature|pubkey|public key|minisign/i.test(text))
-    return "No se ha podido verificar la firma de esta actualización. Se ha rechazado el paquete y no se ha instalado. Vuelve a comprobar la versión disponible.";
+    return {
+      error:
+        "No se ha podido verificar la firma de esta actualización. Se ha rechazado el paquete y no se ha instalado. Vuelve a comprobar la versión disponible.",
+      recovery: "check",
+    };
+  if (stage === "install") {
+    if (/unpack|extract|invalid archive|archivo comprimido/i.test(text))
+      return {
+        error: `No se ha podido extraer la actualización. Vuelve a buscar una versión disponible. ${text}`,
+        recovery: "check",
+      };
+    return { error: text, recovery: "install" };
+  }
+  const recovery = stage === "check" ? "check" : "download";
   if (/timeout|timed out/i.test(text))
-    return "La conexión ha tardado demasiado. Comprueba Internet y vuelve a intentarlo. Puedes seguir usando Nexora.";
+    return {
+      error:
+        "La conexión ha tardado demasiado. Comprueba Internet y vuelve a intentarlo. Puedes seguir usando Nexora.",
+      recovery,
+    };
   if (/network|fetch|connect|dns|error sending request|offline/i.test(text))
-    return "No se ha podido conectar con el servidor de actualizaciones. Comprueba Internet y vuelve a intentarlo. Tu libro sigue disponible.";
-  return text;
+    return {
+      error:
+        "No se ha podido conectar con el servidor de actualizaciones. Comprueba Internet y vuelve a intentarlo. Tu libro sigue disponible.",
+      recovery,
+    };
+  return { error: text, recovery };
 }
 
 @Injectable({ providedIn: "root" })
 export class UpdaterService {
-  readonly status = signal<UpdateStatus>(initial);
+  private readonly state = signal<State>({ phase: "idle" });
+  private readonly checkedAt = signal("");
+  readonly status = computed(() => {
+    const state = this.state();
+    const release = "update" in state ? state.update : null;
+    return {
+      phase: state.phase,
+      version: release?.version ?? "",
+      notes: release?.body ?? "",
+      received: "progress" in state ? state.progress.received : 0,
+      total: "progress" in state ? state.progress.total : 0,
+      backupPath: "backupPath" in state ? state.backupPath : "",
+      error: state.phase === "error" ? state.error : "",
+      checkedAt: this.checkedAt(),
+    };
+  });
   readonly currentVersion = signal(version);
-  readonly retryInstall = signal(false);
-  readonly retryDownload = signal(false);
+  readonly retryInstall = computed(() => this.canRetry("install"));
+  readonly retryDownload = computed(() => this.canRetry("download"));
   readonly locked = computed(() =>
-    ["backing_up", "installing"].includes(this.status().phase),
+    ["backing_up", "installing"].includes(this.state().phase),
   );
   private update: Update | null = null;
   private running = false;
   private timer?: ReturnType<typeof setTimeout>;
+
   constructor() {
     if (desktop)
       import("@tauri-apps/api/app")
@@ -62,23 +103,39 @@ export class UpdaterService {
         .then((v) => this.currentVersion.set(v))
         .catch(() => {});
   }
+
   configure(auto: boolean) {
     clearTimeout(this.timer);
-    if (auto && desktop && this.status().phase === "idle")
+    if (auto && desktop && this.state().phase === "idle")
       this.timer = setTimeout(() => void this.check(), 2500);
   }
-  private set(value: Partial<UpdateStatus>) {
-    this.status.update((s) => ({ ...s, ...value }));
+
+  private canRetry(action: Recovery) {
+    const state = this.state();
+    return state.phase === "error" && state.recovery === action;
   }
+
+  private fail(stage: Stage, cause: unknown, update?: Update) {
+    const { error, recovery } = describeFailure(stage, cause);
+    if (recovery === "check" || !update)
+      this.state.set({ phase: "error", stage, error, recovery: "check" });
+    else this.state.set({ phase: "error", stage, error, recovery, update });
+    this.log(stage === "backup" ? "backup_failed" : `${stage}_failed`, error);
+  }
+
   private log(event: string, detail = "") {
     if (desktop) void call("update_event", { event, detail }).catch(() => {});
   }
+
   async check() {
-    if (this.running || this.locked()) return;
+    if (
+      this.running ||
+      this.locked() ||
+      this.state().phase === "restart_pending"
+    )
+      return;
     this.running = true;
-    this.retryInstall.set(false);
-    this.retryDownload.set(false);
-    this.set({ phase: "checking", error: "" });
+    this.state.set({ phase: "checking" });
     this.log("checking");
     try {
       if (!desktop || !(await call<boolean>("update_configured")))
@@ -91,96 +148,107 @@ export class UpdaterService {
       }
       const { check } = await import("@tauri-apps/plugin-updater");
       this.update = await check({ timeout: 10000 });
-      this.set({
-        phase: this.update ? "available" : "current",
-        version: this.update?.version ?? "",
-        notes: this.update?.body ?? "",
-        received: 0,
-        total: 0,
-        checkedAt: new Date().toISOString(),
-      });
-      this.log(
-        this.update ? "available" : "current",
-        this.update?.version ?? "",
+      this.checkedAt.set(new Date().toISOString());
+      this.state.set(
+        this.update
+          ? { phase: "available", update: this.update }
+          : { phase: "current" },
       );
-    } catch (e) {
-      this.set({ phase: "error", error: updateError(e) });
-      this.log("check_failed", updateError(e));
+      this.log(this.update ? "available" : "current", this.update?.version);
+    } catch (error) {
+      this.fail("check", error);
     } finally {
       this.running = false;
     }
   }
+
   async download() {
+    const state = this.state();
     if (
       this.running ||
-      !this.update ||
-      (this.status().phase !== "available" && !this.retryDownload())
+      !("update" in state) ||
+      (state.phase !== "available" && !this.retryDownload())
     )
       return;
+    const { update } = state;
     this.running = true;
-    this.retryDownload.set(false);
-    this.set({ phase: "downloading", error: "", received: 0, total: 0 });
-    this.log("download_started", this.update.version);
+    const progress = { received: 0, total: 0 };
+    let active = true;
+    this.state.set({ phase: "downloading", update, progress: { ...progress } });
+    this.log("download_started", update.version);
     try {
-      let received = 0;
-      await this.update.download(
+      await update.download(
         (event) => {
+          if (!active) return;
           if (event.event === "Started")
-            this.set({ total: event.data.contentLength ?? 0 });
-          if (event.event === "Progress") {
-            received += event.data.chunkLength;
-            this.set({ received });
-          }
+            progress.total = event.data.contentLength ?? 0;
+          if (event.event === "Progress")
+            progress.received += event.data.chunkLength;
+          this.state.set({
+            phase: "downloading",
+            update,
+            progress: { ...progress },
+          });
         },
         { timeout: 120000 },
       );
-      this.set({ phase: "downloaded" });
-      this.log("download_verified", this.update.version);
-    } catch (e) {
-      this.retryDownload.set(
-        !/signature|pubkey|public key|minisign/i.test(String(e)),
-      );
-      this.set({ phase: "error", error: updateError(e) });
-      this.log("download_failed", updateError(e));
+      this.state.set({ phase: "downloaded", update, progress });
+      this.log("download_verified", update.version);
+    } catch (error) {
+      this.fail("download", error, update);
+    } finally {
+      active = false;
+      this.running = false;
+    }
+  }
+
+  async install() {
+    const state = this.state();
+    if (
+      this.running ||
+      !("update" in state) ||
+      (state.phase !== "downloaded" && !this.retryInstall())
+    )
+      return;
+    const { update } = state;
+    this.running = true;
+    this.state.set({ phase: "backing_up", update });
+    this.log("backup_started");
+    let stage: "backup" | "install" = "backup";
+    try {
+      const backupPath = await call<string>("prepare_update");
+      stage = "install";
+      this.state.set({ phase: "installing", update, backupPath });
+      this.log("install_started", update.version);
+      await update.install();
+      await this.requestRestart(update, backupPath);
+    } catch (error) {
+      if (stage === "install") await call("finish_update").catch(() => {});
+      this.fail(stage, error, update);
     } finally {
       this.running = false;
     }
   }
-  async install() {
-    if (
-      this.running ||
-      !this.update ||
-      (this.status().phase !== "downloaded" && !this.retryInstall())
-    )
-      return;
+
+  async restart() {
+    const state = this.state();
+    if (this.running || state.phase !== "restart_pending") return;
     this.running = true;
-    this.retryInstall.set(false);
-    this.set({ phase: "backing_up", error: "", backupPath: "" });
-    this.log("backup_started");
-    let prepared = false;
     try {
-      const path = await call<string>("prepare_update");
-      prepared = true;
-      this.set({ phase: "installing", backupPath: path });
-      this.log("install_started", this.update.version);
-      await this.update.install();
-      try {
-        await call("restart_app");
-      } catch {
-        await call("finish_update").catch(() => {});
-        this.set({
-          phase: "error",
-          error:
-            "La actualización ya está instalada. Cierra y vuelve a abrir Nexora para usarla.",
-        });
-      }
-    } catch (e) {
-      if (prepared) await call("finish_update").catch(() => {});
-      this.retryInstall.set(true);
-      this.set({ phase: "error", error: updateError(e) });
-      this.log("install_failed", updateError(e));
+      await this.requestRestart(state.update, state.backupPath);
     } finally {
       this.running = false;
+    }
+  }
+
+  private async requestRestart(update: Update, backupPath: string) {
+    this.state.set({ phase: "installing", update, backupPath });
+    try {
+      await call("restart_app");
+    } catch {
+      await call("finish_update").catch(() => {});
+      this.state.set({ phase: "restart_pending", update, backupPath });
+      this.log("restart_failed");
     }
   }
 }

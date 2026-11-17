@@ -3,6 +3,7 @@ import {
   ChangeDetectionStrategy,
   inject,
   signal,
+  DestroyRef,
 } from "@angular/core";
 import { FormControl, FormGroup } from "@angular/forms";
 import { MatDialog, MatDialogRef } from "@angular/material/dialog";
@@ -24,6 +25,9 @@ import { isMacPlatform } from "./platform";
   styleUrl: "./settings.component.scss",
 })
 export class SettingsComponent {
+  private readonly destroyRef = inject(DestroyRef);
+  private inspectionRevision = 0;
+  private restoreCommitted = false;
   store = inject(BookService);
   updater = inject(UpdaterService);
   ref = inject(MatDialogRef<SettingsComponent>);
@@ -37,6 +41,15 @@ export class SettingsComponent {
   desktop = desktop;
   mac = isMacPlatform();
   constructor() {
+    this.restorePath.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => {
+      ++this.inspectionRevision;
+      this.candidate.set(null);
+      if (
+        this.message() ===
+        "Copia comprobada. Revisa sus datos antes de restaurar."
+      )
+        this.message.set("");
+    });
     this.ref
       .keydownEvents()
       .pipe(takeUntilDestroyed())
@@ -85,6 +98,7 @@ export class SettingsComponent {
     downloaded: "Actualización verificada y lista",
     backing_up: "Protegiendo tu libro…",
     installing: "Iniciando la instalación…",
+    restart_pending: "Actualización instalada",
     error: "No se ha completado la actualización",
   };
   downloadedSize() {
@@ -169,12 +183,17 @@ export class SettingsComponent {
     this.message.set("");
     try {
       await fn();
-      if (refresh !== "none" && !(await this.store.load())) {
-        if (refresh === "write") throw this.store.requireRefresh();
-        this.error.set(
-          "La copia se ha creado. Actualiza el libro para consultar su estado.",
-        );
-        return false;
+      if (refresh !== "none") {
+        const result = await this.store.refresh();
+        if (result !== "applied") {
+          this.message.set(success);
+          this.error.set(
+            refresh === "write"
+              ? this.store.requireRefresh().message
+              : "La copia se ha creado. Actualiza el libro para consultar su estado.",
+          );
+          return false;
+        }
       }
       this.message.set(success);
       return true;
@@ -186,13 +205,18 @@ export class SettingsComponent {
     }
   }
   async refreshBook() {
-    await this.work(
+    const refreshed = await this.work(
       async () => {
-        if (!(await this.store.load())) throw this.store.requireRefresh();
+        const result = await this.store.refresh();
+        if (result !== "applied")
+          throw Error(
+            this.store.error() || "El libro todavía se está actualizando.",
+          );
       },
       "Libro actualizado.",
       "none",
     );
+    if (refreshed && this.restoreCommitted) this.ref.close();
   }
   async save() {
     try {
@@ -286,7 +310,7 @@ export class SettingsComponent {
         filters: [{ name: "Copia de Nexora", extensions: ["sqlite"] }],
         title: "Seleccionar copia de Nexora",
       });
-      if (typeof path === "string") {
+      if (typeof path === "string" && !this.destroyRef.destroyed) {
         this.restorePath.setValue(path);
         await this.inspect();
       }
@@ -295,14 +319,28 @@ export class SettingsComponent {
     }
   }
   async inspect() {
+    if (this.busy() || this.updater.locked() || this.destroyRef.destroyed)
+      return;
+    const revision = ++this.inspectionRevision;
+    const path = this.restorePath.value;
     this.candidate.set(null);
-    await this.work(
-      async () => {
-        this.candidate.set(await api.inspect(this.restorePath.value));
-      },
-      "Copia comprobada. Revisa sus datos antes de restaurar.",
-      "none",
-    );
+    this.busy.set(true);
+    this.error.set("");
+    this.message.set("");
+    try {
+      const inspected = await api.inspect(path);
+      if (this.destroyRef.destroyed || revision !== this.inspectionRevision)
+        return;
+      this.candidate.set(inspected);
+      this.message.set(
+        "Copia comprobada. Revisa sus datos antes de restaurar.",
+      );
+    } catch (error) {
+      if (!this.destroyRef.destroyed && revision === this.inspectionRevision)
+        this.error.set(errorText(error));
+    } finally {
+      this.busy.set(false);
+    }
   }
   async restore() {
     const c = this.candidate();
@@ -324,6 +362,7 @@ export class SettingsComponent {
     const restored = await this.work(async () => {
       this.candidate.set(null);
       await api.restore(c.token);
+      this.restoreCommitted = true;
       this.store.selected.set(new Set());
     }, "Copia restaurada.");
     if (restored) this.ref.close();

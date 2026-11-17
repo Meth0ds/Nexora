@@ -2526,6 +2526,7 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "chrono",
+ "futures-util",
  "minisign-verify",
  "objc2",
  "objc2-app-kit",

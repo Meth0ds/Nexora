@@ -103,3 +103,62 @@ Las correcciones siguientes se preparan como 1.3.2: fallo GDI de cero líneas, l
 ## Instalación local de 1.3.2
 
 El propietario confirmó que había cerrado Nexora. Se verificó ausencia de procesos, hash y firma del paquete, y se conservó una copia SQLite consistente antes de instalar sobre 1.3.1. Instalador con salida 0 y ejecutable ProductVersion 1.3.2. Integridad correcta antes/después y contenido de las nueve tablas idéntico: seis movimientos y 45 eventos de historial.
+## Medición de rendimiento
+
+Ejecuta las mediciones en un equipo sin otras cargas intensivas y anota el sistema, la arquitectura, la versión de Node, el navegador y el commit. Compara siempre el mismo caso con la misma configuración.
+
+```sh
+npm run benchmark:book
+npm run benchmark:ui
+npm run benchmark:reports -- --repeat-each=3
+```
+
+El benchmark de SQLite utiliza libros ficticios de 1.000, 10.000 y 50.000 movimientos. Publica cinco muestras para las fases de arranque y copia, y medianas para lectura, escritura e informe seleccionado. En macOS, compila primero el ejemplo y ejecuta cada tamaño en un proceso independiente para medir su máximo RSS.
+
+```sh
+cargo build --manifest-path src-tauri/Cargo.toml --no-default-features --release --example benchmark_book
+for size in 1000 10000 50000; do
+  NEXORA_BENCH_BOOK_SIZE="$size" /usr/bin/time -l src-tauri/target/release/examples/benchmark_book
+done
+```
+
+Para añadir A3, notas largas y la comparación de fragmentos PDF de 500 y 1.000 filas, activa `NEXORA_PROFILE_REPORTS=1`. En PowerShell, configura antes `$env:NEXORA_PROFILE_REPORTS = "1"`.
+
+```sh
+NEXORA_PROFILE_REPORTS=1 npm run benchmark:reports -- --repeat-each=3
+```
+
+Cada caso escribe un `metrics.json` en la carpeta de resultados de Playwright. Compara la mediana y el intervalo de las tres ejecuciones por formato, tamaño y opciones. Los tiempos del worker corresponden al envío de la instantánea a un worker dedicado de prueba. La generación se mide aparte. El pico muestreado de heap JavaScript puede omitir picos breves y debe interpretarse por separado del RSS. En el perfil XLSX, el recuento de celdas se obtiene reabriendo el archivo después de medir la generación.
+
+Guarda los resultados de referencia antes de repetir el benchmark con el cambio. El comparador usa un margen inicial del 25 % sobre cada mediana de tiempo y memoria. Devuelve un error si falta algún caso de referencia, si tiene menos de tres mediciones válidas o si supera el margen. Repite la medición en el mismo equipo cuando un resultado quede fuera del margen.
+
+```sh
+node scripts/compare-report-benchmarks.mjs .tools/qa/referencia .tools/qa/benchmark-reports
+```
+
+### Referencia de la revisión de 1.5.5
+
+Apple M2, macOS 27.2 arm64, Node 22.23.2 y Chromium de Playwright 1.65.0. Tiempo y heap de exportación expresados como medianas de tres ejecuciones. El presupuesto se obtiene multiplicando cada mediana por 1,25 en el mismo equipo.
+
+| Caso | Movimientos | Tiempo de generación | Heap JS muestreado |
+| --- | ---: | ---: | ---: |
+| XLSX con notas | 1.000 | 0,266 s | 60 MiB |
+| XLSX con notas | 10.000 | 1,199 s | 183 MiB |
+| XLSX con notas | 50.000 | 5,476 s | 577 MiB |
+| PDF A3 con notas, fragmentos de 500 | 10.000 | 18,324 s | 288 MiB |
+| PDF A3 con notas, fragmentos de 1.000 | 10.000 | 18,503 s | 383 MiB |
+| CSV sin notas | 50.000 | 3,334 s | 94 MiB |
+| XLSX sin notas | 50.000 | 8,861 s | 627 MiB |
+| PDF A4 sin notas, fragmentos de 500 | 50.000 | 126,680 s | 418 MiB |
+
+En la serie de 50.000 sin notas, los intervalos fueron 2,026–3,393 s para CSV, 5,195–9,666 s para XLSX y 87,515–128,446 s para PDF. Si el tiempo fluctúa así entre ejecuciones, repite el caso antes de atribuir una diferencia al código.
+
+La mediana de entrega al worker del mismo payload XLSX fue 1,2 ms, 14,7 ms y 59,9 ms para 1.000, 10.000 y 50.000 movimientos respectivamente. El XLSX de 50.000 movimientos contiene 1.050.059 celdas. La mediana de serialización fue 3,096 s.
+
+| Movimientos | Apertura del libro en Chromium, mediana | Salto al final, mediana | Heap JS máximo observado | RSS máximo del proceso Rust |
+| ---: | ---: | ---: | ---: | ---: |
+| 1.000 | 198 ms | 96 ms | 63 MiB | 16 MiB |
+| 10.000 | 297 ms | 102 ms | 67 MiB | 63 MiB |
+| 50.000 | 519 ms | 97,8 ms | 91 MiB | 201 MiB |
+
+La interfaz conservó un máximo observado de 19 filas montadas. El benchmark impone un límite de 120 filas. En el libro, investiga un aumento superior al 25 % de cualquiera de las medianas o de los máximos de memoria al repetir el mismo caso en el mismo equipo. El RSS del proceso Rust incluye la preparación del libro ficticio.

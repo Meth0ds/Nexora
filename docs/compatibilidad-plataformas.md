@@ -33,6 +33,39 @@ Cada resultado debe incluir versión/hash del paquete, versión del sistema, arq
 
 Los datos permanecen en la carpeta de la aplicación del usuario, separados del ejecutable. Copiar una copia verificada mediante las acciones de la aplicación; no trasladar un fichero SQLite activo ignorando WAL/SHM. Al restaurar en otro equipo, conservar el destino de copias del receptor para evitar que una ruta Windows se reutilice en macOS o al revés. Comparar movimientos, miembros, asignaciones y saldos exactos; el historial añade la restauración y cualquier adaptación local documentada.
 
+### Prueba pendiente en Windows 11 x64
+
+1. Con un perfil de prueba, configura una carpeta de copias local en Windows. Crea en macOS otro libro ficticio con un cobro repartido entre dos cajas y genera una copia desde Ajustes.
+2. Lleva esa copia a Windows y colócala en una ruta larga con espacios y caracteres Unicode. Inspecciónala y restáurala desde Ajustes. Tras reiniciar, compara el importe exacto, los dos repartos, el historial y el saldo de cada caja. Comprueba que la carpeta de copias configurada en Windows sigue seleccionada.
+3. Genera una nueva copia en Windows y restáurala en el perfil de prueba de macOS. Repite la comparación y verifica que se conserva la carpeta local de macOS.
+4. En Windows, prueba con una carpeta de solo lectura y con una unidad extraíble desconectada. Comprueba que la copia falla sin publicar un archivo parcial ni modificar el libro. Recupera el acceso y reintenta.
+
+La prueba automatizada de permisos usa una carpeta temporal NTFS. Comprueba que el sistema deniega la escritura, que la copia fallida deja intacto el libro y que se puede generar una copia después de retirar la restricción.
+
+```powershell
+cargo test --manifest-path src-tauri/Cargo.toml --locked --no-default-features --test accounting windows_backup_acl_denies_new_files_without_changing_the_book -- --exact
+```
+
+La prueba de intercambio permite repetir los controles de persistencia con archivos generados en ambos sistemas. En macOS, genera el archivo ficticio con esta orden.
+
+```sh
+NEXORA_QA_BACKUP_OUTPUT="$PWD/.tools/qa/intercambio-macos" cargo test --manifest-path src-tauri/Cargo.toml --locked --no-default-features --test accounting exchange_backup_between_platforms -- --ignored --exact --nocapture
+```
+
+Transfiere el archivo que muestra la prueba y pásalo como entrada en Windows. El test verifica el saldo y el reparto tras reabrir el libro, el historial del movimiento, el destino de copias del receptor y que el archivo original sigue intacto.
+
+```powershell
+$env:NEXORA_QA_BACKUP_INPUT = "C:\Ruta larga con espacios y Ñ\copia-de-macOS.sqlite"
+$env:NEXORA_QA_BACKUP_OUTPUT = "$PWD\.tools\qa\intercambio-windows"
+cargo test --manifest-path src-tauri/Cargo.toml --locked --no-default-features --test accounting exchange_backup_between_platforms -- --ignored --exact --nocapture
+```
+
+Transfiere la copia que genera Windows a macOS. Ejecuta allí el mismo test con `NEXORA_QA_BACKUP_INPUT` apuntando a la copia recibida para comprobar la vuelta.
+
+### Impresión física pendiente
+
+Usa un informe ficticio de al menos tres páginas con totales, textos largos y números de página. En la aplicación instalada, imprime la página 2 en A4 vertical y vuelve a imprimir un intervalo en horizontal. Repite con A3 si la impresora admite ese papel. Compara el papel con el PDF guardado y registra modelo de impresora, sistema, tamaño, orientación, páginas y márgenes. Prueba cancelar y reintentar desde el diálogo nativo. Registra el resultado de una impresora virtual por separado.
+
 ## Automatización
 
 Los workflows manuales incluyen Windows x64 y macOS Apple Silicon: versiones, pruebas de scripts, frontend, Rust, Clippy, paquetes y Playwright con accesibilidad. macOS ejecuta además las pruebas de producción en WebKit y el arranque del paquete con una base aislada. El workflow de Windows está configurado para instalar silenciosamente el NSIS en un runner nuevo, comprobar la DLL y el SQLite inicializado por WebView2, y guardar el registro y las mediciones de 1.000, 10.000 y 50.000 movimientos. La ejecución en el runner está pendiente. La entrega privada permanece en borrador. La promoción pública verifica criptografía y bytes remotos antes del manifiesto final; no reemplaza versiones ya publicadas.

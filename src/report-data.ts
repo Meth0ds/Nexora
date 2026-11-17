@@ -16,38 +16,70 @@ export function provenance(book: Book, e: EntryView, breakdown = false) {
         .join(" + ") + (e.pending ? " · Sin desglose" : "")
     : "Fondo general";
 }
+const reportColumns = {
+  date: { label: "Fecha", xlsxWidth: 14 },
+  month: { label: "Mes", xlsxWidth: 24 },
+  concept: { label: "Concepto", xlsxWidth: 36 },
+  provenance: { label: "Procedencia", xlsxWidth: 26 },
+  debit: { label: "Debe", money: true },
+  credit: { label: "Haber", money: true, inflow: true },
+  balance: { label: "Saldo", money: true },
+  reference: { label: "Saldo real (referencia)", money: true },
+  dayClosing: { label: "Saldo real al cierre", money: true },
+  income: { label: "Entradas", money: true, inflow: true },
+  outgoing: { label: "Salidas", money: true },
+  adjustment: { label: "Ajustes", money: true },
+  box: { label: "Caja de venta", xlsxWidth: 28 },
+  attributed: { label: "Recaudación atribuida", money: true, inflow: true },
+  pending: { label: "Agrupaciones pendientes" },
+} satisfies Record<string, ReportColumn>;
+
+interface ReportColumn {
+  label: string;
+  money?: true;
+  inflow?: true;
+  xlsxWidth?: number;
+}
+
+function table(columns: ReportColumn[], widths: number[], rows: string[][]) {
+  return {
+    columns,
+    headers: columns.map((column) => column.label),
+    rows,
+    widths,
+    moneyColumns: columns.flatMap((column, index) =>
+      column.money ? [index] : [],
+    ),
+  };
+}
+
 export function reportRows(
   book: Book,
   o: ReportOptions,
-): {
-  headers: string[];
-  rows: string[][];
-  widths: number[];
-  moneyColumns: number[];
-} {
+  referenceBalance = false,
+) {
+  const c = reportColumns;
   if (o.kind === "boxes")
-    return {
-      headers: [
-        "Caja de venta",
-        "Recaudación atribuida",
-        "Agrupaciones pendientes",
-      ],
-      widths: [40, 30, 30],
-      moneyColumns: [1],
-      rows: book.box_totals.map((b) => [
+    return table(
+      [c.box, c.attributed, c.pending],
+      [40, 30, 30],
+      book.box_totals.map((b) => [
         b.name,
         money(b.attributed_cents),
         String(b.pending_count),
       ]),
-    };
+    );
   if (o.kind === "daily")
-    return {
-      headers: o.partial
-        ? ["Fecha", "Entradas", "Salidas", "Ajustes"]
-        : ["Fecha", "Entradas", "Salidas", "Ajustes", "Saldo real al cierre"],
-      widths: o.partial ? [28, 24, 24, 24] : [24, 19, 19, 19, 19],
-      moneyColumns: o.partial ? [1, 2, 3] : [1, 2, 3, 4],
-      rows: [...book.days]
+    return table(
+      [
+        c.date,
+        c.income,
+        c.outgoing,
+        c.adjustment,
+        ...(!o.partial ? [c.dayClosing] : []),
+      ],
+      o.partial ? [28, 24, 24, 24] : [24, 19, 19, 19, 19],
+      [...book.days]
         .reverse()
         .map((d) => [
           dateLabel(d.date),
@@ -56,39 +88,42 @@ export function reportRows(
           money(d.adjustment_cents),
           ...(!o.partial ? [money(d.closing_cents)] : []),
         ]),
-    };
+    );
   if (o.kind === "monthly")
-    return {
-      headers: ["Mes", "Entradas", "Salidas", "Ajustes"],
-      widths: [31, 23, 23, 23],
-      moneyColumns: [1, 2, 3],
-      rows: book.months.map((m) => [
+    return table(
+      [c.month, c.income, c.outgoing, c.adjustment],
+      [31, 23, 23, 23],
+      book.months.map((m) => [
         dateLabel(`${m.month}-01`, { month: "long", year: "numeric" }),
         money(m.income_cents),
         debitMoney(m.outgoing_cents),
         money(m.adjustment_cents),
       ]),
-    };
-  return {
-    headers: [
-      "Fecha",
-      "Concepto",
-      "Procedencia",
-      "Debe",
-      "Haber",
-      ...(!o.partial ? ["Saldo"] : []),
+    );
+  const balance = !o.partial
+    ? c.balance
+    : referenceBalance
+      ? c.reference
+      : null;
+  return table(
+    [
+      c.date,
+      c.concept,
+      c.provenance,
+      c.debit,
+      c.credit,
+      ...(balance ? [balance] : []),
     ],
-    widths: o.partial ? [12, 32, 24, 16, 16] : [12, 27, 19, 14, 14, 14],
-    moneyColumns: o.partial ? [3, 4] : [3, 4, 5],
-    rows: book.entries.map((e) => [
+    balance ? [12, 27, 19, 14, 14, 14] : [12, 32, 24, 16, 16],
+    book.entries.map((e) => [
       dateLabel(e.date, { day: "2-digit", month: "2-digit", year: "numeric" }),
       `${e.concept}\n${e.voided ? `Anulado (${money(e.cents)}) · ` : ""}${kindLabels[e.kind]}${e.category ? ` · ${e.category}` : ""}${o.notes && e.notes ? `\n${e.notes}` : ""}`,
       provenance(book, e, o.breakdown),
       !e.voided && sign(e.kind) < 0 ? debitMoney(e.query_cents) : "—",
       !e.voided && sign(e.kind) > 0 ? money(e.query_cents) : "—",
-      ...(!o.partial ? [money(e.balance_cents)] : []),
+      ...(balance ? [money(e.balance_cents)] : []),
     ]),
-  };
+  );
 }
 export function csvCell(value: string): string {
   const safe = /^[\s]*[=+\-@\t\r]/.test(value) ? `'${value}` : value;
@@ -136,28 +171,19 @@ export function excelMoney(value: string): number | string {
 export async function generateXlsx(
   book: Book,
   options: ReportOptions,
+  sample?: (phase: string) => void,
 ): Promise<Uint8Array> {
   const { default: ExcelJS } = await import("exceljs");
+  sample?.("load");
   const workbook = new ExcelJS.Workbook();
   workbook.creator = "Nexora";
   workbook.created = new Date(book.generated_at);
   const sheet = workbook.addWorksheet("Informe");
-  const table = reportRows(book, options);
-  // A partial selection has no running balance of its own. Expose the actual
-  // ledger balance as an explicitly labelled reference, never recompute it.
+  // Excel adds an explicitly labelled real balance for partial movement reports.
   const referenceBalances =
     options.partial && !["daily", "monthly", "boxes"].includes(options.kind);
-  const t = referenceBalances
-    ? {
-        ...table,
-        headers: [...table.headers, "Saldo real (referencia)"],
-        rows: table.rows.map((row, index) => [
-          ...row,
-          money(book.entries[index].balance_cents),
-        ]),
-        moneyColumns: [...table.moneyColumns, table.headers.length],
-      }
-    : table;
+  const t = reportRows(book, options, referenceBalances);
+  sample?.("rows");
   sheet.addRow([reportLabels[options.kind], book.settings?.business]);
   sheet.addRow([options.scope]);
   sheet.addRow([
@@ -195,28 +221,12 @@ export async function generateXlsx(
       cell.numFmt = '#,##0.00 "€";[Red]-#,##0.00 "€"';
       cell.alignment = { horizontal: "right", vertical: "top", wrapText: true };
       if (/^[−-]/.test(value)) cell.font = { color: { argb: "FFAF3232" } };
-      else if (
-        ["Haber", "Entradas", "Recaudación atribuida"].includes(
-          t.headers[index],
-        )
-      )
+      else if (t.columns[index].inflow)
         cell.font = { color: { argb: "FF20645B" } };
     });
   });
-  sheet.columns = t.headers.map((h, i) => ({
-    width: t.moneyColumns.includes(i)
-      ? 22
-      : h === "Concepto"
-        ? 36
-        : h === "Procedencia"
-          ? 26
-          : i === 0
-            ? options.kind === "boxes"
-              ? 28
-              : options.kind === "monthly"
-                ? 24
-                : 14
-            : 24,
+  sheet.columns = t.columns.map((column) => ({
+    width: column.money ? 22 : (column.xlsxWidth ?? 24),
   }));
   sheet.mergeCells(2, 1, 2, t.headers.length);
   sheet.mergeCells(3, 1, 3, t.headers.length);
@@ -319,5 +329,8 @@ export async function generateXlsx(
   summary.eachRow(
     (row) => (row.alignment = { vertical: "top", wrapText: true }),
   );
-  return new Uint8Array(await workbook.xlsx.writeBuffer());
+  sample?.("sheets");
+  const bytes = await workbook.xlsx.writeBuffer();
+  sample?.("serialization");
+  return new Uint8Array(bytes);
 }

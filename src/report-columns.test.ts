@@ -300,3 +300,60 @@ it("Excel muestra saldos del libro completo y referencias reales de una selecci�
     "Saldo final del periodo",
   );
 });
+
+it("CSV y XLSX conservan orden, notas Unicode, ceros, ajustes y anulados", async () => {
+  const book = preview(emptyQuery());
+  const note = 'Café; "caja Ñ"\tpendiente\nsegunda línea';
+  const common: EntryView = {
+    id: "ajuste",
+    date: "2026-11-07",
+    position: 1,
+    kind: "adjustment_negative",
+    concept: "Corrección «Ñ»",
+    cents: "100",
+    query_cents: "100",
+    balance_cents: "0",
+    boxes: [],
+    allocations: [],
+    pending: false,
+    allocated: false,
+    voided: false,
+    version: 1,
+    category: "",
+    notes: note,
+    created_at: "",
+    updated_at: "",
+  };
+  book.entries = [
+    common,
+    {
+      ...common,
+      id: "anulado",
+      position: 2,
+      kind: "other_income",
+      concept: "Apunte anulado",
+      voided: true,
+      notes: "",
+    },
+  ];
+  book.totals.query_adjustment_cents = "-100";
+  const opts = { ...options, notes: true };
+  const csv = new TextDecoder().decode(generateCsv(book, opts));
+  expect(csv).toContain('Café; ""caja Ñ""\tpendiente\nsegunda línea');
+  expect(csv.indexOf("Corrección «Ñ»")).toBeLessThan(
+    csv.indexOf("Apunte anulado"),
+  );
+  expect(csv).toContain('"−1,00 €";"—";"0,00 €"');
+  expect(csv).toContain('"—";"—";"0,00 €"');
+
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load((await generateXlsx(book, opts)) as never);
+  const raw = workbook.getWorksheet("Movimientos")!;
+  expect(raw.getCell("A2").value).toBe("ajuste");
+  expect(raw.getCell("I2").value).toBe(note);
+  expect(raw.getCell("M2").value).toBe(-1);
+  expect(raw.getCell("O2").value).toBe(0);
+  expect(raw.getCell("A3").value).toBe("anulado");
+  expect(raw.getCell("M3").value).toBe(0);
+  expect(raw.getCell("N3").value).toBe("Anulado");
+});

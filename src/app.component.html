@@ -11,7 +11,12 @@
           [message]="store.error()"
         />
         <div class="boot-actions">
-          <button mat-flat-button type="button" (click)="store.load()">
+          <button
+            id="retry-boot"
+            mat-flat-button
+            type="button"
+            (click)="retryStartup()"
+          >
             Volver a intentar
           </button>
           <button mat-button type="button" (click)="recover()">
@@ -19,7 +24,9 @@
           </button>
         </div>
       } @else {
-        <p class="boot-status" role="status">Abriendo tu libro…</p>
+        <p class="boot-status" role="status" tabindex="-1">
+          Abriendo tu libro…
+        </p>
         <mat-progress-bar
           mode="indeterminate"
           aria-label="Apertura del libro"
@@ -126,6 +133,9 @@
           ><span>{{ store.book()!.backup_error }}</span
           ><button mat-button (click)="settings()">Revisar copias</button>
         </div>
+      }
+      @if (store.book()!.backup_status_warning; as warning) {
+        <p class="notice" role="status">{{ warning }}</p>
       }
       <nx-error
         [message]="store.error()"

@@ -94,6 +94,7 @@ export interface Book {
   };
   last_backup: string | null;
   backup_error: string | null;
+  backup_status_warning?: string;
   categories: string[];
   concepts: string[];
   query: Query;

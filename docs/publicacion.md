@@ -36,7 +36,7 @@ La clave del actualizador verifica paquetes; no sustituye un certificado Authent
 
 ## Compatibilidad de datos
 
-Las migraciones SQL se incorporan de forma incremental. Debe conservarse una copia consistente antes de aplicar una migración sobre un libro existente y detener la apertura si la migración falla. No modifiques una migración ya distribuida: añade otra. Las versiones con un esquema posterior se rechazan en versiones antiguas de la aplicación.
+Las migraciones SQL se incorporan de forma incremental. Debe conservarse una copia consistente antes de aplicar una migración sobre un libro existente y detener la apertura si la migración falla. No modifiques una migración ya distribuida: añade otra. Las versiones con un esquema posterior se rechazan en versiones antiguas de la aplicación. Cada migración ascendente asigna su número a `PRAGMA user_version`. Las copias con un historial de migraciones que coincide con un tramo inicial del actual se actualizan en un SQLite temporal. Se conserva intacto el archivo de origen y se rechazan historiales incompletos, desconocidos o con huellas diferentes.
 
 Comprueba una actualización sobre una copia de datos de la versión anterior antes de publicar, incluida la restauración. Las copias y datos deben permanecer separados del directorio instalado.
 
@@ -56,4 +56,4 @@ Los workflows siguen siendo manuales. Compilar en el runner macOS 15 no prueba q
 
 El runner macOS usa la etiqueta `macos-15` de Apple Silicon de la [referencia oficial de runners de GitHub](https://docs.github.com/en/actions/reference/runners/github-hosted-runners). La matriz fija además el target Rust `aarch64-apple-darwin`.
 
-Genera el archivo del actualizador de macOS con `createUpdaterArtifacts: true` en Tauri. El `tar` de macOS puede producir entradas AppleDouble `._*` que no aparecen en su listado normal y que impiden al actualizador aplicar el paquete. Antes de promocionar, inspecciona el archivo resultante con un lector independiente del `tar` de macOS y comprueba que todas las entradas pertenecen a `Nexora.app/` y que no hay archivos `._*`.
+Genera el archivo del actualizador de macOS con `createUpdaterArtifacts: true` en Tauri. El `tar` de macOS puede producir entradas AppleDouble `._*` que no aparecen en su listado normal y que impiden al actualizador aplicar el paquete. El publicador comprueba la estructura con Python 3 antes de subir los paquetes. El verificador extrae el archivo quitando el directorio raíz como hace Tauri, comprueba la versión y el ejecutable, y rechaza las entradas `._*`. En macOS verifica también la firma del bundle extraído con `codesign`.

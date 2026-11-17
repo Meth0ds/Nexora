@@ -10,21 +10,40 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve, join, basename } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   artifactNames,
   readVersion,
-  sha256,
+  sha256File,
   supportedPlatforms,
   validateManifest,
-  verifyUpdaterSignature,
+  verifyUpdaterFile,
 } from "./release-safety.mjs";
+
+export function validateMacUpdater(path, version) {
+  const script = fileURLToPath(
+    new URL("./verify-macos-updater.py", import.meta.url),
+  );
+  try {
+    execFileSync(
+      process.platform === "win32" ? "python" : "python3",
+      [script, path, version],
+      { stdio: ["ignore", "pipe", "pipe"], encoding: "utf8" },
+    );
+  } catch (error) {
+    throw new Error(
+      `Paquete de actualización macOS inválido: ${error.stderr?.trim() || error.message}`,
+      { cause: error },
+    );
+  }
+}
 
 export function publishRelease({
   argv = process.argv.slice(2),
   env = process.env,
   root = process.cwd(),
   run,
+  checkMacArchive = validateMacUpdater,
 } = {}) {
   const source = "Meth0ds/Nexora";
   const distribution = "Meth0ds/Nexora-releases";
@@ -94,7 +113,6 @@ export function publishRelease({
     const platforms = {};
     const uploadNames = new Set();
     const addPackage = (platform, directory, filename, expectedSignature) => {
-      const bytes = readFileSync(join(directory, filename));
       const signature = readFileSync(
         join(directory, `${filename}.sig`),
         "utf8",
@@ -103,7 +121,9 @@ export function publishRelease({
         throw new Error(
           `La firma descargada difiere del manifiesto: ${platform}`,
         );
-      verifyUpdaterSignature(bytes, signature, key);
+      verifyUpdaterFile(join(directory, filename), signature, key);
+      if (platform === "darwin-aarch64")
+        checkMacArchive(join(directory, filename), version);
       const name = names[platform];
       copyFileSync(join(directory, filename), join(stage, name));
       writeFileSync(join(stage, `${name}.sig`), signature);
@@ -248,15 +268,12 @@ export function publishRelease({
         "--pattern",
         name,
       ]);
-      if (
-        sha256(readFileSync(join(remote, name))) !==
-        sha256(readFileSync(join(stage, name)))
-      )
+      if (sha256File(join(remote, name)) !== sha256File(join(stage, name)))
         throw new Error(`La verificación remota ha fallado: ${name}`);
     }
     for (const platform of Object.keys(platforms))
-      verifyUpdaterSignature(
-        readFileSync(join(remote, names[platform])),
+      verifyUpdaterFile(
+        join(remote, names[platform]),
         readFileSync(join(remote, `${names[platform]}.sig`), "utf8"),
         key,
       );

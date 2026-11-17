@@ -116,16 +116,17 @@ export function ReportDocument({
   book,
   options: o,
   part,
+  preparedTable,
 }: {
   book: Book;
   options: ReportOptions;
+  preparedTable?: ReturnType<typeof reportRows>;
   part?: {
-    table: ReturnType<typeof reportRows>;
     begin: number;
     end: number;
   };
 }) {
-  const table = part?.table ?? reportRows(book, { ...o, notes: false });
+  const table = preparedTable ?? reportRows(book, { ...o, notes: false });
   const detailed = !["daily", "monthly", "boxes"].includes(o.kind);
   // React PDF repeatedly lays out the remainder of a wrapping Page. Bound
   // that work while allowing content, including notes, to wrap inside each batch.
@@ -310,11 +311,18 @@ export function ReportDocument({
 export async function generatePdf(
   book: Book,
   options: ReportOptions,
+  profile?: { sample: (phase: string) => void; partSize?: number },
 ): Promise<Blob> {
   const table = reportRows(book, { ...options, notes: false });
-  const partSize = 500;
-  if (table.rows.length <= partSize)
-    return pdf(<ReportDocument book={book} options={options} />).toBlob();
+  profile?.sample("rows");
+  const partSize = profile?.partSize ?? 500;
+  if (table.rows.length <= partSize) {
+    const blob = await pdf(
+      <ReportDocument book={book} options={options} preparedTable={table} />,
+    ).toBlob();
+    profile?.sample("render");
+    return blob;
+  }
 
   // Only one part is laid out at a time. Retain compressed page objects
   // rather than a React/PDF layout tree for every row in the book.
@@ -329,12 +337,15 @@ export async function generatePdf(
       <ReportDocument
         book={book}
         options={options}
-        part={{ table, begin, end }}
+        preparedTable={table}
+        part={{ begin, end }}
       />,
     ).toBlob();
+    profile?.sample("render");
     const source = await PDFDocument.load(await blob.arrayBuffer());
     for (const page of await output.copyPages(source, source.getPageIndices()))
       output.addPage(page);
+    profile?.sample("merge");
   }
   const pages = output.getPages();
   const font = await output.embedFont(StandardFonts.Helvetica);
@@ -349,7 +360,10 @@ export async function generatePdf(
       color: rgb(1 / 3, 1 / 3, 1 / 3),
     });
   }
-  return new Blob([new Uint8Array(await output.save()).buffer], {
+  profile?.sample("numbering");
+  const bytes = await output.save();
+  profile?.sample("serialization");
+  return new Blob([new Uint8Array(bytes).buffer], {
     type: "application/pdf",
   });
 }

@@ -1,0 +1,111 @@
+use super::AppState;
+use crate::{
+    domain::{Audit, BookView, Query, Result},
+    store::{Action, ReportKind, ReportPreferences},
+    CommandError, CommandResult,
+};
+use std::sync::atomic::Ordering;
+use tauri::State;
+use tokio::io::AsyncWriteExt;
+
+#[tauri::command]
+pub async fn get_book(state: State<'_, AppState>, query: Query) -> CommandResult<BookView> {
+    let result: Result<_> = async {
+        let shared = state.store().await?;
+        let mut store = shared.lock().await;
+        let started = std::time::Instant::now();
+        let result = store.view(query).await;
+        let elapsed = started.elapsed().as_micros();
+        drop(store);
+        if result.is_ok() && !state.first_query_logged.swap(true, Ordering::SeqCst) {
+            if let Ok(mut log) = tokio::fs::OpenOptions::new()
+                .append(true)
+                .open(state.data_dir.join("startup.log"))
+                .await
+            {
+                let _ = log
+                    .write_all(format!("Primera consulta: {elapsed} µs\n").as_bytes())
+                    .await;
+            }
+        }
+        result
+    }
+    .await;
+    result.map_err(CommandError::from)
+}
+
+#[tauri::command]
+pub async fn mutate(state: State<'_, AppState>, action: Action) -> CommandResult<String> {
+    let result: Result<_> = async {
+        let shared = state.store().await?;
+        let mut store = shared.lock().await;
+        state.writable()?;
+        store.mutate(action).await
+    }
+    .await;
+    result.map_err(CommandError::from)
+}
+
+#[tauri::command]
+pub async fn mutate_and_get_book(
+    state: State<'_, AppState>,
+    action: Action,
+    query: Query,
+) -> CommandResult<BookView> {
+    let result: Result<_> = async {
+        let shared = state.store().await?;
+        let mut store = shared.lock().await;
+        state.writable()?;
+        store.mutate_and_view(action, query).await
+    }
+    .await;
+    result.map_err(CommandError::from)
+}
+
+#[tauri::command]
+pub async fn history(
+    state: State<'_, AppState>,
+    id: Option<String>,
+    before: Option<i64>,
+) -> CommandResult<Vec<Audit>> {
+    let result: Result<_> = async {
+        state
+            .store()
+            .await?
+            .lock()
+            .await
+            .history_page(id, before)
+            .await
+    }
+    .await;
+    result.map_err(CommandError::from)
+}
+
+#[tauri::command]
+pub async fn report_preferences(
+    state: State<'_, AppState>,
+) -> CommandResult<Option<ReportPreferences>> {
+    let result: Result<_> =
+        async { state.store().await?.lock().await.report_preferences().await }.await;
+    result.map_err(CommandError::from)
+}
+
+#[tauri::command]
+pub async fn report_snapshot(
+    state: State<'_, AppState>,
+    query: Query,
+    ids: Option<Vec<String>>,
+    report_kind: ReportKind,
+) -> CommandResult<BookView> {
+    let result: Result<_> = async {
+        state
+            .store()
+            .await?
+            .lock()
+            .await
+            .report_with_kind(query, ids, report_kind)
+            .await
+    }
+    .await;
+    result.map_err(CommandError::from)
+}

@@ -46,11 +46,14 @@ it("exporta datos sin una vista PDF y conserva la instantánea elegida", async (
   mocks.render.mockResolvedValue(bytes);
   mocks.saveFile.mockResolvedValue(true);
   expect(await new ReportsService().export(report, "csv")).toBe(true);
-  expect(mocks.render).toHaveBeenCalledWith({
-    snapshot: book,
-    options,
-    format: "csv",
-  });
+  expect(mocks.render).toHaveBeenCalledWith(
+    {
+      snapshot: book,
+      options,
+      format: "csv",
+    },
+    undefined,
+  );
   expect(mocks.saveFile).toHaveBeenCalledWith(
     expect.stringMatching(/\.csv$/),
     bytes,
@@ -64,5 +67,26 @@ it("impide guardar o imprimir PDF antes de preparar ese documento", async () => 
   await expect(new ReportsService().print(report, "")).rejects.toThrow(
     "vista previa PDF",
   );
+  expect(mocks.saveFile).not.toHaveBeenCalled();
+});
+
+it("cancelar durante la generación evita abrir el diálogo de guardado", async () => {
+  const controller = new AbortController();
+  const report = { snapshot: preview(emptyQuery()), options };
+  let finish!: (bytes: Uint8Array) => void;
+  mocks.render.mockReturnValue(
+    new Promise<Uint8Array>((resolve) => (finish = resolve)),
+  );
+  const enteringSave = vi.fn();
+  const pending = new ReportsService().export(
+    report,
+    "xlsx",
+    controller.signal,
+    enteringSave,
+  );
+  controller.abort();
+  finish(new Uint8Array([1]));
+  await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+  expect(enteringSave).not.toHaveBeenCalled();
   expect(mocks.saveFile).not.toHaveBeenCalled();
 });

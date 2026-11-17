@@ -1538,3 +1538,459 @@ async fn scoped_database_reads_equal_full_domain_calculation() {
         );
     }
 }
+
+#[tokio::test]
+async fn invalid_backup_is_never_published_in_the_destination() {
+    let (directory, mut store) = setup().await;
+    let destination = directory.path().join("manual");
+    sqlx::query("INSERT INTO report_profiles(id,value) VALUES(1,'malformed')")
+        .execute(&mut store.conn)
+        .await
+        .unwrap();
+    assert!(store.backup(destination.clone(), false).await.is_err());
+    assert_eq!(std::fs::read_dir(destination).unwrap().count(), 0);
+}
+
+#[tokio::test]
+async fn backup_status_failure_does_not_hide_a_verified_copy() {
+    let (directory, mut store) = setup().await;
+    let status = store.data_dir.join("backup-status.json");
+    std::fs::create_dir(&status).unwrap();
+    let destination = directory.path().join("manual");
+    let copy = store.backup(destination.clone(), false).await.unwrap();
+    assert!(std::path::Path::new(&copy.path).is_file());
+    let view = store.view(Query::default()).await.unwrap();
+    assert!(view.backup_error.is_none());
+    assert!(view
+        .backup_status_warning
+        .unwrap()
+        .contains("archivos ya creados"));
+
+    std::fs::remove_dir(status).unwrap();
+    store.backup(destination, false).await.unwrap();
+    assert!(store
+        .view(Query::default())
+        .await
+        .unwrap()
+        .backup_status_warning
+        .is_none());
+}
+
+#[tokio::test]
+async fn failed_restore_keeps_the_live_connection_free_of_restore_attachments() {
+    let (directory, mut store) = setup().await;
+    let copy = store
+        .backup(directory.path().join("manual"), false)
+        .await
+        .unwrap();
+    let existing = save(&mut store, entry("2026-11-03", Kind::OtherIncome, "30000")).await;
+    sqlx::query("CREATE TRIGGER reject_restore BEFORE DELETE ON journal_entries BEGIN SELECT RAISE(ABORT, 'restore blocked'); END")
+        .execute(&mut store.conn).await.unwrap();
+    assert!(store
+        .restore(copy.path.clone().into())
+        .await
+        .unwrap_err()
+        .contains("restore blocked"));
+    assert_eq!(store.entries().await.unwrap()[0].id, existing);
+
+    sqlx::query("DROP TRIGGER reject_restore")
+        .execute(&mut store.conn)
+        .await
+        .unwrap();
+    store.restore(copy.path.into()).await.unwrap();
+    assert!(store.entries().await.unwrap().is_empty());
+    let attached = sqlx::query_as::<_, (i64, String, String)>("PRAGMA database_list")
+        .fetch_all(&mut store.conn)
+        .await
+        .unwrap();
+    assert!(attached.iter().all(|(_, name, _)| name != "recovery"));
+}
+
+#[tokio::test]
+async fn selected_report_replays_real_balances_across_filtered_months() {
+    let (_directory, mut store) = setup().await;
+    save(&mut store, entry("2026-11-02", Kind::OtherIncome, "700")).await;
+    let outgoing = save(&mut store, entry("2026-11-03", Kind::Expense, "400")).await;
+    save(&mut store, entry("2026-11-03", Kind::OtherIncome, "200")).await;
+    let voided = save(&mut store, entry("2026-12-04", Kind::Expense, "150")).await;
+    let version = store
+        .entries()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|entry| entry.id == voided)
+        .unwrap()
+        .version;
+    store
+        .mutate(Action::VoidEntry {
+            id: voided.clone(),
+            version,
+            voided: true,
+        })
+        .await
+        .unwrap();
+    save(&mut store, entry("2026-12-04", Kind::OtherIncome, "300")).await;
+    let reference = store
+        .view(Query {
+            include_voided: true,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let query = Query {
+        from: "2026-12-01".into(),
+        to: "2026-12-31".into(),
+        ..Default::default()
+    };
+    let report = store
+        .report(
+            query.clone(),
+            Some(vec![outgoing.clone(), voided, outgoing, "unknown".into()]),
+            "outgoing",
+        )
+        .await
+        .unwrap();
+    assert_eq!(report.query.from, query.from);
+    assert_eq!(report.entries.len(), 2);
+    assert_eq!(report.totals.query_outgoing_cents, "400");
+    for row in report.entries {
+        let expected = reference
+            .entries
+            .iter()
+            .find(|other| other.entry.id == row.entry.id)
+            .unwrap();
+        assert_eq!(row.balance_cents, expected.balance_cents);
+    }
+    assert_eq!(report.days.len(), 2);
+    for day in report.days {
+        let expected = reference
+            .days
+            .iter()
+            .find(|other| other.date == day.date)
+            .unwrap();
+        assert_eq!(
+            (day.opening_cents, day.closing_cents),
+            (
+                expected.opening_cents.clone(),
+                expected.closing_cents.clone()
+            )
+        );
+    }
+}
+
+#[tokio::test]
+async fn generated_operations_keep_scoped_views_equal_to_full_accounting() {
+    let (_directory, mut store) = setup().await;
+    let dates = ["2026-11-02", "2026-11-17", "2026-12-03", "2026-12-21"];
+    let mut random = 741_u32;
+    for step in 0..60 {
+        random = random.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        let date = dates[(random >> 16) as usize % dates.len()];
+        let rows = store.entries().await.unwrap();
+        let active: Vec<_> = rows.iter().filter(|row| !row.voided).collect();
+        match step % 5 {
+            1 if !active.is_empty() => {
+                let mut existing = active[random as usize % active.len()].clone();
+                existing.date = date.into();
+                existing.notes = format!("Corrección {step}");
+                save(&mut store, existing).await;
+            }
+            2 if !active.is_empty() => {
+                let existing = active[random as usize % active.len()];
+                store
+                    .mutate(Action::VoidEntry {
+                        id: existing.id.clone(),
+                        version: existing.version,
+                        voided: true,
+                    })
+                    .await
+                    .unwrap();
+            }
+            3 => {
+                save(&mut store, collection(date, "30000", true)).await;
+            }
+            4 => {
+                save(&mut store, entry(date, Kind::AdjustmentNegative, "37")).await;
+            }
+            _ => {
+                save(&mut store, entry(date, Kind::OtherIncome, "556")).await;
+            }
+        }
+        let settings = store.settings().await.unwrap();
+        let boxes = store.boxes().await.unwrap();
+        let entries = store.entries().await.unwrap();
+        let query = Query {
+            from: "2026-12-01".into(),
+            to: "2026-12-31".into(),
+            boxes: if step % 2 == 0 {
+                vec!["1".into()]
+            } else {
+                vec![]
+            },
+            include_voided: step % 3 == 0,
+            show_empty: step % 4 == 0,
+            ..Default::default()
+        };
+        let reference = build_view(settings, boxes, entries, query.clone(), None, None).unwrap();
+        let scoped = store.view(query).await.unwrap();
+        for (actual, expected) in [
+            (
+                serde_json::to_value(scoped.totals).unwrap(),
+                serde_json::to_value(reference.totals).unwrap(),
+            ),
+            (
+                serde_json::to_value(scoped.entries).unwrap(),
+                serde_json::to_value(reference.entries).unwrap(),
+            ),
+            (
+                serde_json::to_value(scoped.days).unwrap(),
+                serde_json::to_value(reference.days).unwrap(),
+            ),
+            (
+                serde_json::to_value(scoped.box_totals).unwrap(),
+                serde_json::to_value(reference.box_totals).unwrap(),
+            ),
+        ] {
+            assert_eq!(actual, expected, "paso {step}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn unknown_report_kinds_are_rejected() {
+    let (_directory, mut store) = setup().await;
+    let reason = store
+        .report(Query::default(), None, "invalid")
+        .await
+        .unwrap_err();
+    assert!(reason.contains("Tipo de informe desconocido"));
+}
+
+#[tokio::test]
+async fn long_unicode_backup_restores_into_a_distinct_local_directory() {
+    let (source, mut source_store) = setup().await;
+    let expected = save(&mut source_store, collection("2026-11-04", "30000", true)).await;
+    let destination = source
+        .path()
+        .join("Copias Ñ y espacios")
+        .join("historial largo ".repeat(7).trim_end());
+    let copy = source_store
+        .backup(destination.clone(), false)
+        .await
+        .unwrap();
+    assert!(std::path::Path::new(&copy.path).starts_with(&destination));
+    let (receiver, mut receiver_store) = setup().await;
+    receiver_store.restore(copy.path.into()).await.unwrap();
+    assert_eq!(
+        receiver_store.settings().await.unwrap().unwrap().backup_dir,
+        settings(&receiver).backup_dir
+    );
+    let restored = receiver_store.entries().await.unwrap();
+    assert_eq!(restored[0].id, expected);
+    assert_eq!(restored[0].allocations.len(), 2);
+    assert_eq!(
+        receiver_store
+            .view(Query::default())
+            .await
+            .unwrap()
+            .totals
+            .closing_cents,
+        "75000"
+    );
+}
+
+#[tokio::test]
+#[ignore = "Genera o comprueba una copia ficticia transferida entre sistemas"]
+async fn exchange_backup_between_platforms() {
+    use std::path::PathBuf;
+
+    let (receiver, mut store) = setup().await;
+    if let Some(path) = std::env::var_os("NEXORA_QA_BACKUP_INPUT").map(PathBuf::from) {
+        let source = std::fs::read(&path).unwrap();
+        assert_eq!(Store::inspect(&path).await.unwrap().entries, 1);
+        store.restore(path.clone()).await.unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), source);
+        let data_dir = store.data_dir.clone();
+        drop(store);
+        store = Store::open(data_dir).await.unwrap();
+    } else {
+        save(&mut store, collection("2026-11-04", "30000", true)).await;
+    }
+
+    let book = store.view(Query::default()).await.unwrap();
+    assert_eq!(
+        book.settings.unwrap().backup_dir,
+        settings(&receiver).backup_dir
+    );
+    assert_eq!(book.entries.len(), 1);
+    assert_eq!(book.totals.closing_cents, "75000");
+    let entry = &book.entries[0].entry;
+    assert_eq!(entry.cents, "30000");
+    assert_eq!(entry.boxes, ["1", "2"]);
+    assert_eq!(entry.allocations.len(), 2);
+    assert_eq!(entry.allocations[0].cents, "17500");
+    assert_eq!(entry.allocations[1].cents, "12500");
+    assert!(!store
+        .history(Some(entry.id.clone()))
+        .await
+        .unwrap()
+        .is_empty());
+
+    if let Some(folder) = std::env::var_os("NEXORA_QA_BACKUP_OUTPUT").map(PathBuf::from) {
+        let copy = store.backup(folder, false).await.unwrap();
+        println!("Copia de prueba ({}) · {}", std::env::consts::OS, copy.path);
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_directory_without_write_permission_is_rejected_without_changing_the_book() {
+    use std::os::unix::fs::PermissionsExt;
+    let (directory, mut store) = setup().await;
+    let refused = directory.path().join("Copias sin permiso");
+    std::fs::create_dir(&refused).unwrap();
+    std::fs::set_permissions(&refused, std::fs::Permissions::from_mode(0o500)).unwrap();
+    // A privileged account can bypass these permissions, so detect that case
+    // with an independent probe before checking the backup code path.
+    if std::fs::File::create(refused.join("probe")).is_ok() {
+        std::fs::set_permissions(&refused, std::fs::Permissions::from_mode(0o700)).unwrap();
+        eprintln!("La cuenta puede escribir en un directorio sin permiso de escritura.");
+        return;
+    }
+    let result = store.backup(refused.clone(), false).await;
+    std::fs::set_permissions(&refused, std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(result.is_err());
+    assert!(store.entries().await.unwrap().is_empty());
+    assert_eq!(std::fs::read_dir(refused).unwrap().count(), 0);
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn windows_backup_acl_denies_new_files_without_changing_the_book() {
+    use std::path::{Path, PathBuf};
+    use std::process::Command;
+
+    fn set_acl(path: &Path, args: &[&str]) -> std::process::Output {
+        Command::new("icacls")
+            .arg(path)
+            .args(args)
+            .output()
+            .expect("icacls is available on Windows")
+    }
+
+    struct RestoreAcl(PathBuf);
+    impl Drop for RestoreAcl {
+        fn drop(&mut self) {
+            let _ = set_acl(&self.0, &["/remove:d", "*S-1-1-0"]);
+        }
+    }
+
+    let (directory, mut store) = setup().await;
+    let saved = save(&mut store, entry("2026-11-04", Kind::OtherIncome, "100")).await;
+    let destination = directory.path().join("Copias sin permiso Ñ");
+    std::fs::create_dir(&destination).unwrap();
+    let cleanup = RestoreAcl(destination.clone());
+    // The deny applies only to file and directory creation in this test folder.
+    let changed = set_acl(&destination, &["/deny", "*S-1-1-0:(WD,AD)"]);
+    assert!(changed.status.success(), "{:?}", changed);
+    assert_eq!(
+        std::fs::File::create(destination.join("permission-probe"))
+            .unwrap_err()
+            .kind(),
+        std::io::ErrorKind::PermissionDenied,
+    );
+
+    assert!(store.backup(destination.clone(), false).await.is_err());
+    assert_eq!(std::fs::read_dir(&destination).unwrap().count(), 0);
+    let entries = store.entries().await.unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].id, saved);
+
+    drop(cleanup);
+    let copy = store.backup(destination, false).await.unwrap();
+    assert!(Path::new(&copy.path).is_file());
+    assert_eq!(copy.entries, 1);
+}
+
+#[cfg(target_os = "macos")]
+#[tokio::test]
+#[ignore = "monta y desmonta una imagen local temporal de macOS"]
+async fn detached_macos_backup_volume_does_not_redirect_the_copy() {
+    use std::path::PathBuf;
+    use std::process::Command;
+
+    struct MountedVolume(PathBuf);
+    impl Drop for MountedVolume {
+        fn drop(&mut self) {
+            if self.0.is_dir() {
+                let _ = Command::new("hdiutil").arg("detach").arg(&self.0).output();
+            }
+        }
+    }
+
+    let (directory, mut store) = setup().await;
+    let name = format!("Nexora-QA-{}", uuid::Uuid::new_v4());
+    let image = directory.path().join("volume.dmg");
+    let created = Command::new("hdiutil")
+        .args(["create", "-size", "32m", "-fs", "HFS+", "-volname", &name])
+        .arg(&image)
+        .output()
+        .unwrap();
+    assert!(
+        created.status.success(),
+        "{}",
+        String::from_utf8_lossy(&created.stderr)
+    );
+    let volume = MountedVolume(PathBuf::from("/Volumes").join(name));
+    assert!(!volume.0.exists());
+    let attached = Command::new("hdiutil")
+        .args(["attach", "-nobrowse", "-mountpoint"])
+        .arg(&volume.0)
+        .arg(&image)
+        .output()
+        .unwrap();
+    assert!(
+        attached.status.success(),
+        "{}",
+        String::from_utf8_lossy(&attached.stderr)
+    );
+
+    let destination = volume.0.join("Copias de prueba Ñ");
+    let mut config = settings(&directory);
+    config.backup_dir = destination.to_str().unwrap().into();
+    store
+        .mutate(Action::SaveSettings { settings: config })
+        .await
+        .unwrap();
+    assert!(PathBuf::from(store.backup(destination.clone(), false).await.unwrap().path).is_file());
+    let detached = Command::new("hdiutil")
+        .arg("detach")
+        .arg(&volume.0)
+        .output()
+        .unwrap();
+    assert!(
+        detached.status.success(),
+        "{}",
+        String::from_utf8_lossy(&detached.stderr)
+    );
+    assert!(!volume.0.exists());
+
+    let failed = store
+        .mutate(Action::SaveEntry {
+            entry: entry("2026-11-04", Kind::OtherIncome, "100"),
+            before_id: None,
+            after_id: None,
+        })
+        .await;
+    assert!(failed.is_err());
+    assert!(store.entries().await.unwrap().is_empty());
+    assert!(!destination.exists());
+    store
+        .mutate(Action::SaveSettings {
+            settings: settings(&directory),
+        })
+        .await
+        .unwrap();
+    save(&mut store, entry("2026-11-04", Kind::OtherIncome, "100")).await;
+    assert_eq!(store.entries().await.unwrap().len(), 1);
+}

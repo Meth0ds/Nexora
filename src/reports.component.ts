@@ -1,6 +1,7 @@
 import {
   Component,
   ChangeDetectionStrategy,
+  computed,
   inject,
   signal,
   OnDestroy,
@@ -10,7 +11,7 @@ import { MAT_DIALOG_DATA, MatDialogRef } from "@angular/material/dialog";
 import { MatSnackBar } from "@angular/material/snack-bar";
 import { DomSanitizer, SafeResourceUrl } from "@angular/platform-browser";
 import { UI, Icon, ErrorMessage } from "./ui";
-import { BookService, errorText } from "./book.service";
+import { BookService, errorText, hasMovementFilters } from "./book.service";
 import {
   ReportsService,
   reportLabels,
@@ -177,6 +178,11 @@ import type { ReportKind, ReportOptions } from "./report-model";
               Exportar CSV
             </button></mat-menu
           >
+          @if (canCancelExport()) {
+            <button mat-button type="button" (click)="cancelExport()">
+              Cancelar exportación
+            </button>
+          }
         </div>
       </aside>
       <section class="report-preview">
@@ -261,6 +267,8 @@ export class ReportsComponent implements OnDestroy {
   private timer?: ReturnType<typeof setTimeout>;
   private rendering = false;
   private pdfAbort?: AbortController;
+  private exportAbort?: AbortController;
+  readonly canCancelExport = signal(false);
   private queued = false;
   private destroyed = false;
   private closing = false;
@@ -301,14 +309,19 @@ export class ReportsComponent implements OnDestroy {
     }
     if (!this.destroyed) await this.generate();
   }
-  reportDates() {
+  readonly reportDates = computed(() => {
     const entries = this.report()?.snapshot.entries ?? [];
-    const dates = entries.map((e) => e.date).sort();
-    if (!dates.length) return "Sin movimientos en este alcance";
-    return dates[0] === dates.at(-1)
-      ? dateLabel(dates[0])
-      : dateLabel(dates[0]) + " — " + dateLabel(dates.at(-1)!);
-  }
+    if (!entries.length) return "Sin movimientos en este alcance";
+    let from = entries[0].date;
+    let to = from;
+    for (const { date } of entries) {
+      if (date < from) from = date;
+      if (date > to) to = date;
+    }
+    return from === to
+      ? dateLabel(from)
+      : dateLabel(from) + " — " + dateLabel(to);
+  });
   scopeText() {
     const q = this.query;
     return this.form.controls.scope.value === "selection"
@@ -329,8 +342,12 @@ export class ReportsComponent implements OnDestroy {
     this.rendering = true;
     const id = ++this.generation;
     this.busy.set(true);
+    this.releaseUrl();
+    this.safeUrl.set(null);
+    this.report.set(null);
     this.errorTitle.set("No se ha preparado el informe");
     this.error.set("");
+    let generatingPdf = false;
     try {
       const v = this.form.getRawValue();
       const q = this.query;
@@ -344,14 +361,7 @@ export class ReportsComponent implements OnDestroy {
         scope: this.scopeText(),
         partial:
           v.scope === "selection" ||
-          !!(
-            q.text ||
-            q.boxes.length ||
-            q.kind ||
-            q.category ||
-            q.min_cents ||
-            q.max_cents
-          ) ||
+          hasMovementFilters(q) ||
           ["boxes", "outgoing", "income", "custom"].includes(v.kind),
       };
       const r = await this.service.prepare(
@@ -360,14 +370,13 @@ export class ReportsComponent implements OnDestroy {
         options,
       );
       if (id !== this.generation || this.destroyed) return;
-      this.releaseUrl();
-      this.safeUrl.set(null);
       this.report.set(r);
       this.busy.set(false);
       this.changed.set(
         JSON.stringify(v) !== JSON.stringify(this.form.getRawValue()),
       );
       this.previewBusy.set(true);
+      generatingPdf = true;
       this.pdfAbort = new AbortController();
       const blob = await this.service.pdf(r, this.pdfAbort.signal);
       if (id !== this.generation || this.destroyed) return;
@@ -376,7 +385,7 @@ export class ReportsComponent implements OnDestroy {
       this.report.set({ ...r, blob });
     } catch (e) {
       if (id === this.generation && !this.destroyed) {
-        if (this.report())
+        if (generatingPdf)
           this.errorTitle.set("No se ha preparado la vista previa PDF");
         this.error.set(errorText(e));
       }
@@ -401,21 +410,38 @@ export class ReportsComponent implements OnDestroy {
     )
       return;
     this.exporting.set(true);
+    const controller = type === "pdf" ? undefined : new AbortController();
+    this.exportAbort = controller;
+    this.canCancelExport.set(Boolean(controller));
     this.errorTitle.set("No se ha guardado el archivo");
     this.error.set("");
     try {
-      if (await this.service.export(r, type))
+      if (
+        (await this.service.export(r, type, controller?.signal, () =>
+          this.canCancelExport.set(false),
+        )) &&
+        !this.destroyed
+      )
         this.snack.open(`Archivo ${type.toUpperCase()} guardado.`, "", {
           duration: 3500,
         });
     } catch (e) {
-      this.error.set(errorText(e));
+      if (!controller?.signal.aborted && !this.destroyed)
+        this.error.set(errorText(e));
     } finally {
+      this.exportAbort = undefined;
+      this.canCancelExport.set(false);
       this.exporting.set(false);
       if (this.queued && !this.destroyed) {
         this.queued = false;
         void this.generate();
       }
+    }
+  }
+  cancelExport() {
+    if (this.canCancelExport()) {
+      this.canCancelExport.set(false);
+      this.exportAbort?.abort();
     }
   }
   async print() {
@@ -460,6 +486,7 @@ export class ReportsComponent implements OnDestroy {
     clearTimeout(this.timer);
     ++this.generation;
     this.pdfAbort?.abort();
+    this.cancelExport();
     this.releaseUrl();
     this.sub.unsubscribe();
   }

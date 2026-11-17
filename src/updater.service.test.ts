@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import "@angular/compiler";
-import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
+import { beforeEach, describe, it, expect, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   call: vi.fn(),
   check: vi.fn(),
@@ -104,6 +104,70 @@ describe("proceso de actualización", () => {
     expect(mocks.download).toHaveBeenCalledOnce();
     expect(mocks.install).toHaveBeenCalledTimes(2);
   });
+  it("reintenta solo el reinicio si el instalador ya terminó", async () => {
+    let restarts = 0;
+    mocks.call.mockImplementation(async (command: string) => {
+      if (command === "restart_app" && ++restarts === 1)
+        throw new Error("No se pudo reabrir");
+      return command === "update_configured" ? true : null;
+    });
+    const service = new UpdaterService();
+    await service.check();
+    await service.download();
+    await service.install();
+    expect(service.status().phase).toBe("restart_pending");
+    expect(service.locked()).toBe(false);
+    await service.check();
+    await service.install();
+    await service.restart();
+    expect(mocks.check).toHaveBeenCalledOnce();
+    expect(mocks.install).toHaveBeenCalledOnce();
+    expect(restarts).toBe(2);
+  });
+  it("reinicia el progreso tras una descarga interrumpida", async () => {
+    const service = new UpdaterService();
+    mocks.download.mockImplementationOnce(async (listener) => {
+      listener({ event: "Progress", data: { chunkLength: 25 } });
+      expect(service.status().received).toBe(25);
+      throw new Error("network interrupted");
+    });
+    mocks.download.mockImplementationOnce(async (listener) => {
+      expect(service.status().received).toBe(0);
+      listener({ event: "Progress", data: { chunkLength: 40 } });
+    });
+    await service.check();
+    await service.download();
+    expect(service.retryDownload()).toBe(true);
+    expect(service.locked()).toBe(false);
+    expect(service.status().error).toContain("Internet");
+    await service.install();
+    expect(mocks.install).not.toHaveBeenCalled();
+    await service.download();
+    expect(service.status()).toMatchObject({
+      phase: "downloaded",
+      received: 40,
+    });
+  });
+
+  it("una extracción fallida libera el libro y exige buscar otro paquete", async () => {
+    mocks.install.mockRejectedValueOnce(
+      new Error("failed to unpack ._Nexora.app"),
+    );
+    const service = new UpdaterService();
+    await service.check();
+    await service.download();
+    await service.install();
+    expect(service.status().error).toContain("No se ha podido extraer");
+    expect(service.locked()).toBe(false);
+    expect(service.retryInstall()).toBe(false);
+    expect(mocks.call).toHaveBeenCalledWith("finish_update");
+    await service.install();
+    expect(mocks.install).toHaveBeenCalledOnce();
+    await service.check();
+    expect(mocks.close).toHaveBeenCalledOnce();
+    expect(service.status().phase).toBe("available");
+  });
+
   it("permite reintentar después de perder la conexión", async () => {
     mocks.check
       .mockRejectedValueOnce(new Error("network error"))

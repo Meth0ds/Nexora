@@ -89,7 +89,7 @@ test("una escritura confirmada con lectura fallida nunca se repite al recuperar 
   await page.getByRole("button", { name: "Salida", exact: true }).click();
   const form = page.getByRole("dialog", { name: "Nueva salida" });
   await form
-    .getByLabel("Concepto", { exact: true })
+    .getByRole("combobox", { name: "Concepto", exact: true })
     .fill(concept);
   await form.getByLabel("Importe", { exact: true }).fill("1,00");
   let writes = 0;

@@ -145,6 +145,8 @@ pub struct BookView {
     pub totals: Totals,
     pub last_backup: Option<String>,
     pub backup_error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backup_status_warning: Option<String>,
     pub categories: Vec<String>,
     pub concepts: Vec<String>,
     pub query: Query,
@@ -265,6 +267,15 @@ pub fn validate_entry(
     boxes: &[CashBox],
     previous: Option<&Entry>,
 ) -> Result<()> {
+    validate_entry_cents(e, settings, boxes, previous).map(|_| ())
+}
+
+fn validate_entry_cents(
+    e: &Entry,
+    settings: &Settings,
+    boxes: &[CashBox],
+    previous: Option<&Entry>,
+) -> Result<i64> {
     date(&e.date)?;
     if e.date < settings.opening_date {
         return Err(
@@ -316,7 +327,7 @@ pub fn validate_entry(
     } else if !e.boxes.is_empty() || !e.allocations.is_empty() || e.allocated {
         return Err("cajas: Solo las recaudaciones tienen cajas de procedencia.".into());
     }
-    Ok(())
+    Ok(total)
 }
 fn add(a: i64, b: i64) -> Result<i64> {
     a.checked_add(b)
@@ -625,6 +636,7 @@ pub fn build_view_seeded(
         },
         last_backup,
         backup_error,
+        backup_status_warning: None,
         categories,
         concepts,
         query: q,
@@ -634,6 +646,21 @@ pub fn build_view_seeded(
         box_totals,
         months,
     })
+}
+
+pub(crate) fn validate_book_entries(
+    settings: &Settings,
+    boxes: &[CashBox],
+    entries: &[Entry],
+) -> Result<()> {
+    let mut balance = amount(&settings.opening_cents, true)?;
+    for entry in entries {
+        let cents = validate_entry_cents(entry, settings, boxes, Some(entry))?;
+        if !entry.voided {
+            balance = add(balance, cents * entry.kind.sign())?;
+        }
+    }
+    Ok(())
 }
 
 pub fn validate_total(settings: &Settings, entries: &[Entry]) -> Result<()> {

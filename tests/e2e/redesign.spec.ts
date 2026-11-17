@@ -21,6 +21,7 @@ test("libro extenso: jornadas, legibilidad, foco y selección en ventanas adapta
   book.settings!.business = "Osorio · Muestra de diseño";
   const older = query.from;
   const recent = today() === older ? query.to : today();
+  book.settings!.opening_date = older;
   book.entries = Array.from({ length: 1000 }, (_, i): EntryView => ({
     id: "visual-" + i,
     date: i < 500 ? older : recent,
@@ -77,6 +78,32 @@ test("libro extenso: jornadas, legibilidad, foco y selección en ventanas adapta
   await page.route("**/bridge/get_book", (route) =>
     route.fulfill({ json: { ...book, days: [...book.days].reverse() } }),
   );
+  let editedId: string | null = null;
+  await page.route("**/bridge/mutate_and_get_book", (route) => {
+    const { action, query: appliedQuery } = route.request().postDataJSON();
+    expect(action.type).toBe("save_entry");
+    expect(action.entry.date).toBe(older);
+    editedId = action.entry.id;
+    book.entries = book.entries
+      .map((entry) =>
+        entry.id === editedId
+          ? { ...entry, ...action.entry, position: 500 }
+          : entry,
+      )
+      .sort((a, b) => a.date.localeCompare(b.date) || a.position - b.position);
+    for (const day of book.days)
+      day.count = book.entries.filter(
+        (entry) => entry.date === day.date,
+      ).length;
+    return route.fulfill({
+      json: {
+        ...book,
+        query: appliedQuery,
+        saved_id: editedId,
+        days: [...book.days].reverse(),
+      },
+    });
+  });
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.goto("/");
   await expect
@@ -194,4 +221,13 @@ test("libro extenso: jornadas, legibilidad, foco y selección en ventanas adapta
   await expect(jump).toHaveCount(0);
   await expect(page.locator(".reading-date")).toContainText("Leyendo");
   await expect(page.locator(".entry-date-context")).toBeVisible();
+  await page.locator("#entry-visual-999 .concept-button").press("Enter");
+  const edit = page.getByRole("dialog", { name: "Editar movimiento" });
+  await edit.getByLabel("Fecha", { exact: true }).fill(older);
+  await edit.getByRole("button", { name: "Guardar", exact: true }).click();
+  await expect(edit).toHaveCount(0);
+  expect(editedId).toBe("visual-999");
+  const focusedMovement = page.locator(".movement-row .concept-button:focus");
+  await expect(focusedMovement).toBeInViewport({ ratio: 0.95 });
+  await expect(page.locator("#entry-visual-999")).toHaveCount(0);
 });

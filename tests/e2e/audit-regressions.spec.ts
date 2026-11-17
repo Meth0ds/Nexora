@@ -183,3 +183,170 @@ test("la animación de apertura no roba el foco del importe ya elegido", async (
   await expect(amount).toHaveValue("24,00");
   await expect(dialog.getByLabel("Concepto", { exact: true })).toHaveValue("");
 });
+
+test("una inspección anterior no reaparece al cambiar la ruta de copia", async ({
+  page,
+}) => {
+  await page.route("**/bridge/get_book", (route) =>
+    route.fulfill({ json: preview(query) }),
+  );
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/bridge/inspect_backup", async (route) => {
+    const { path } = route.request().postDataJSON();
+    if (path.endsWith("anterior.sqlite")) await pending;
+    await route.fulfill({
+      json: {
+        path,
+        token: path,
+        business: path.endsWith("anterior.sqlite")
+          ? "Negocio anterior"
+          : "Negocio correcto",
+        entries: 0,
+        created_at: "2026-11-01T00:00:00Z",
+        opening_date: "2026-11-01",
+      },
+    });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Ajustes", exact: true }).click();
+  const settings = page.getByRole("dialog");
+  const backups = settings.getByRole("button", { name: "Copias de seguridad" });
+  await backups.click();
+  const path = settings.getByLabel("Ruta de copia");
+  const inspect = settings.getByRole("button", { name: "Comprobar copia" });
+  await path.fill("/tmp/anterior.sqlite");
+  const started = page.waitForRequest("**/bridge/inspect_backup");
+  await inspect.click();
+  await started;
+  await path.fill("/tmp/correcta.sqlite");
+  release();
+  await expect(backups).toBeEnabled();
+  await expect(settings.getByText("Negocio anterior")).toHaveCount(0);
+  await expect(
+    settings.getByRole("button", { name: "Restaurar copia" }),
+  ).toHaveCount(0);
+  await inspect.click();
+  await expect(settings.getByText("Negocio correcto")).toBeVisible();
+});
+
+test("cancelar o terminar CSV conserva las opciones capturadas y procesa la última vista", async ({
+  page,
+}) => {
+  const snapshots: string[] = [];
+  await page.route("**/bridge/get_book", (route) =>
+    route.fulfill({ json: preview(query) }),
+  );
+  await page.route("**/bridge/report_preferences", (route) =>
+    route.fulfill({ json: null }),
+  );
+  await page.route("**/bridge/report_snapshot", (route) => {
+    const { reportKind } = route.request().postDataJSON();
+    snapshots.push(reportKind);
+    return route.fulfill({ json: preview(query) });
+  });
+  await page.addInitScript(() => {
+    const original = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (job: { format?: string }) {
+      if (job.format === "csv") {
+        Object.assign(window, {
+          releaseTestCsv: () => original.call(this, job),
+        });
+      } else original.call(this, job);
+    };
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Preparar informe" }).click();
+  const dialog = page.getByRole("dialog");
+  const data = dialog.getByRole("button", { name: "Exportar datos" });
+  async function startCsv() {
+    await data.click();
+    await page.getByRole("menuitem", { name: "Exportar CSV" }).click();
+    await expect(
+      dialog.getByRole("button", { name: "Cancelar exportación" }),
+    ).toBeVisible();
+  }
+  await startCsv();
+  await dialog.getByRole("button", { name: "Cancelar exportación" }).click();
+  await expect(data).toBeEnabled();
+  const downloadPromise = page.waitForEvent("download", (download) =>
+    download.suggestedFilename().endsWith(".csv"),
+  );
+  await startCsv();
+
+  const kind = dialog.getByRole("combobox", { name: "Tipo de informe" });
+  for (const label of ["Resumen diario", "Resumen mensual"]) {
+    await kind.click();
+    await page.getByRole("option", { name: label, exact: true }).click();
+    await dialog.locator("form").dispatchEvent("submit");
+  }
+  expect(snapshots).toEqual(["detailed"]);
+  await page.evaluate(() => {
+    (window as unknown as { releaseTestCsv: () => void }).releaseTestCsv();
+  });
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toMatch(/^Nexora-detailed-.*\.csv$/);
+  await expect.poll(() => snapshots).toEqual(["detailed", "monthly"]);
+  await expect(
+    dialog.getByRole("button", { name: "Cancelar exportación" }),
+  ).toHaveCount(0);
+});
+
+test("una restauración confirmada conserva el resultado si falla la recarga", async ({
+  page,
+}) => {
+  let restores = 0;
+  let failRead = false;
+  await page.route("**/bridge/get_book", (route) => {
+    if (failRead) {
+      failRead = false;
+      return route.fulfill({
+        status: 500,
+        json: { error: "Lectura temporalmente fallida" },
+      });
+    }
+    const fixture = preview(query);
+    if (restores) fixture.settings!.business = "Libro restaurado";
+    return route.fulfill({ json: fixture });
+  });
+  await page.route("**/bridge/inspect_backup", (route) =>
+    route.fulfill({
+      json: {
+        path: "/tmp/recuperable.sqlite",
+        token: "copia",
+        business: "Libro restaurado",
+        entries: 0,
+        created_at: "2026-11-01T00:00:00Z",
+        opening_date: "2026-11-01",
+      },
+    }),
+  );
+  await page.route("**/bridge/restore_backup", (route) => {
+    expect(route.request().postDataJSON()).toEqual({ token: "copia" });
+    restores++;
+    failRead = true;
+    return route.fulfill({ json: null });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Ajustes", exact: true }).click();
+  const settings = page
+    .getByRole("dialog")
+    .filter({ has: page.getByRole("heading", { name: "Ajustes" }) });
+  await settings.getByRole("button", { name: "Copias de seguridad" }).click();
+  await settings.getByLabel("Ruta de copia").fill("/tmp/recuperable.sqlite");
+  await settings.getByRole("button", { name: "Comprobar copia" }).click();
+  await settings.getByRole("button", { name: "Restaurar copia" }).click();
+  await expect(
+    page.getByRole("heading", { name: "¿Restaurar esta copia?" }),
+  ).toBeVisible();
+  await page
+    .getByRole("dialog")
+    .last()
+    .getByRole("button", { name: "Restaurar copia" })
+    .click();
+  await expect(settings.locator(".success")).toContainText("Copia restaurada.");
+  await settings.getByRole("button", { name: "Actualizar libro" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.locator(".business")).toHaveText("Libro restaurado");
+  expect(restores).toBe(1);
+});

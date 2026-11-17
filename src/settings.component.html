@@ -174,6 +174,9 @@
         @if (store.book()!.backup_error) {
           <nx-error [message]="store.book()!.backup_error!" />
         }
+        @if (store.book()!.backup_status_warning; as warning) {
+          <p class="notice" role="status">{{ warning }}</p>
+        }
         <form [formGroup]="form" (ngSubmit)="save()">
           <mat-form-field appearance="outline"
             ><mat-label>Carpeta de copias automáticas</mat-label
@@ -306,7 +309,16 @@
             <mat-progress-bar mode="indeterminate" />
           }
           <nx-error [message]="updater.status().error" />
-          @if (
+          @if (updater.status().phase === "restart_pending") {
+            <p>Reinicia Nexora para usar la nueva versión.</p>
+            <button
+              mat-flat-button
+              [disabled]="store.saving() || busy() || hasChanges()"
+              (click)="updater.restart()"
+            >
+              Reiniciar Nexora
+            </button>
+          } @else if (
             updater.status().phase === "downloaded" || updater.retryInstall()
           ) {
             <p>

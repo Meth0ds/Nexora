@@ -15,7 +15,9 @@ import {
   artifactNames,
   readVersion,
   sha256,
+  sha256File,
   validateManifest,
+  verifyUpdaterFile,
   verifyUpdaterSignature,
 } from "./release-safety.mjs";
 import { preparePdfium, verifiedArchive } from "./prepare-pdfium.mjs";
@@ -86,6 +88,26 @@ function fixture() {
     cleanup: () => rmSync(root, { recursive: true, force: true }),
   };
 }
+
+test("file hashing and updater signatures work across multiple read buffers", () => {
+  const f = fixture();
+  try {
+    const file = join(f.root, "large");
+    const bytes = Buffer.alloc(2 * 1024 * 1024 + 1, 0x41);
+    bytes[bytes.length - 1] = 0x42;
+    writeFileSync(file, bytes);
+    assert.equal(sha256File(file), sha256(bytes));
+    for (const algorithm of ["Ed", "ED"]) {
+      const { key, signature } = signed(bytes, algorithm);
+      assert.doesNotThrow(() => verifyUpdaterFile(file, signature, key));
+      bytes[bytes.length - 1] ^= 1;
+      writeFileSync(file, bytes);
+      assert.throws(() => verifyUpdaterFile(file, signature, key));
+    }
+  } finally {
+    f.cleanup();
+  }
+});
 
 test("updater verifies legacy and prehashed signatures and rejects tampering", () => {
   for (const algorithm of ["Ed", "ED"]) {
@@ -357,6 +379,10 @@ test("staging Windows preserves and re-verifies an existing macOS platform", () 
     const manifest = publishRelease({
       root: f.root,
       argv: ["--from-dir", "input", "--publish"],
+      checkMacArchive: (path, version) => {
+        assert.equal(version, f.version);
+        assert.deepEqual(readFileSync(path), macBytes);
+      },
       run,
     });
     assert.deepEqual(Object.keys(manifest.platforms).sort(), [
@@ -471,5 +497,41 @@ test("existing PDFium DLL and corrupt archive cache are repaired from pinned byt
     );
   } finally {
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a signed macOS archive containing AppleDouble is rejected before upload", () => {
+  const f = fixture();
+  try {
+    const name = artifactNames(f.version)["darwin-aarch64"];
+    const path = join(f.root, "input", name);
+    const tar = spawnSync(
+      process.platform === "win32" ? "python" : "python3",
+      [
+        "-c",
+        "import tarfile,sys; t=tarfile.open(sys.argv[1],'w:gz'); t.addfile(tarfile.TarInfo('._Nexora.app')); t.close()",
+        path,
+      ],
+      { encoding: "utf8" },
+    );
+    assert.equal(tar.status, 0, tar.stderr);
+    const { signature } = signed(readFileSync(path), "ED", f);
+    writeFileSync(path + ".sig", signature);
+    assert.throws(
+      () =>
+        publishRelease({
+          root: f.root,
+          argv: ["--from-dir", "input", "--publish"],
+          run: (args) => {
+            assert.equal(args[0], "api", "no debe mutar el remoto");
+            throw Object.assign(new Error("missing release"), {
+              stderr: "(HTTP 404)",
+            });
+          },
+        }),
+      /Paquete de actualización macOS inválido: .*\._Nexora\.app/,
+    );
+  } finally {
+    f.cleanup();
   }
 });

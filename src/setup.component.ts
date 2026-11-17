@@ -40,7 +40,7 @@ import { parseMoney, today, dateLabel } from "./money";
         }
       </div>
       <p class="eyebrow">Paso {{ step() }} de 4</p>
-      <h2>{{ titles[step() - 1] }}</h2>
+      <h2 id="setup-start-title" tabindex="-1">{{ titles[step() - 1] }}</h2>
       <p class="muted">{{ descriptions[step() - 1] }}</p>
       <nx-error [message]="error()" />
       <form [formGroup]="form" (ngSubmit)="next()">

@@ -93,12 +93,16 @@ test("el worker genera PDF y Excel extensos con la política de producción", as
       "51000";
   await page.addInitScript((book) => {
     // Test-only IPC adapter: no commands reach the user's installed application.
+    let snapshots = 0;
     Object.assign(window, {
       isTauri: true,
       __TAURI_INTERNALS__: {
         invoke: async (command: string, args: Record<string, unknown>) => {
           if (command === "get_book") return { ...book, query: args.query };
-          if (command === "report_snapshot") return book;
+          if (command === "report_snapshot") {
+            if (++snapshots === 2) throw Error("Lectura de informe fallida");
+            return book;
+          }
           if (command === "report_preferences") return null;
           if (command === "plugin:app|version") return "1.2.0";
           if (command === "update_configured") return false;
@@ -148,6 +152,20 @@ test("el worker genera PDF y Excel extensos con la política de producción", as
     "Resumen",
   ]);
   expect(workbook.getWorksheet("Movimientos")?.rowCount).toBe(511);
+  await page.getByRole("button", { name: "Actualizar vista previa" }).click();
+  await expect(page.getByRole("alert")).toContainText(
+    "No se ha preparado el informe",
+  );
+  await expect(page.getByRole("alert")).toContainText(
+    "Lectura de informe fallida",
+  );
+  await expect(page.getByTitle("Vista previa del informe PDF")).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Exportar datos" }),
+  ).toBeDisabled();
+  await expect(
+    page.getByRole("button", { name: "Guardar PDF" }),
+  ).toBeDisabled();
   expect(violations).toEqual([]);
 });
 
@@ -181,6 +199,11 @@ test.describe("arranque de Nexora en la ventana principal", () => {
           finishRead = resolve;
         });
         await page.exposeFunction("waitForInitialRead", () => readPending);
+        let finishFailedRetry!: () => void;
+        const retryPending = new Promise<void>(
+          (resolve) => (finishFailedRetry = resolve),
+        );
+        await page.exposeFunction("waitForFailedRetry", () => retryPending);
         let recoveryAttempts = 0;
         await page.exposeFunction("recordRecovery", () => {
           recoveryAttempts++;
@@ -201,6 +224,7 @@ test.describe("arranque de Nexora en la ventana principal", () => {
           ({ book, firstRun }) => {
             const hooks = window as unknown as {
               waitForInitialRead: () => Promise<void>;
+              waitForFailedRetry: () => Promise<void>;
               recordRecovery: () => Promise<void>;
             };
             let reads = 0;
@@ -216,6 +240,10 @@ test.describe("arranque de Nexora en la ventana principal", () => {
                       await hooks.waitForInitialRead();
                       if (!firstRun)
                         throw new Error("Libro de prueba inaccesible");
+                    }
+                    if (!firstRun && reads === 2) {
+                      await hooks.waitForFailedRetry();
+                      throw new Error("Segundo intento fallido");
                     }
                     return { ...book, query: args.query };
                   }
@@ -256,6 +284,13 @@ test.describe("arranque de Nexora en la ventana principal", () => {
           await retry.focus();
           await expect(retry).toBeFocused();
           await page.keyboard.press("Enter");
+          await expect(page.locator(".boot-status")).toBeFocused();
+          finishFailedRetry();
+          await expect(page.getByRole("alert")).toContainText(
+            "Segundo intento fallido",
+          );
+          await expect(retry).toBeFocused();
+          await page.keyboard.press("Enter");
         }
         await expect(
           page.getByRole("heading", {
@@ -265,6 +300,7 @@ test.describe("arranque de Nexora en la ventana principal", () => {
         ).toBeVisible();
         await expect(page.locator(".boot-screen")).toHaveCount(0);
         if (!firstRun) {
+          await expect(page.locator("#main-book")).toBeFocused();
           await page
             .getByRole("textbox", { name: "Buscar movimientos" })
             .fill("prueba");

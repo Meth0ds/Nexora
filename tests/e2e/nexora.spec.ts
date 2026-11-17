@@ -507,10 +507,11 @@ test("edición, desglose pendiente, errores, teclado y selección entre periodos
   const inspectedPath = settings.getByLabel("Ruta de copia", { exact: true });
   const originalPath = await inspectedPath.inputValue();
   await inspectedPath.fill(originalPath + ".otra");
-  await expect(
-    settings.getByRole("button", { name: "Restaurar copia", exact: true }),
-  ).toBeDisabled();
+  await expect(settings.locator(".restore-card")).toHaveCount(0);
   await inspectedPath.fill(originalPath);
+  await settings
+    .getByRole("button", { name: "Comprobar copia", exact: true })
+    .click();
   await expect(
     settings.getByRole("button", { name: "Restaurar copia", exact: true }),
   ).toBeEnabled();

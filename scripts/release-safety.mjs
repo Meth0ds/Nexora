@@ -1,5 +1,5 @@
 import { createHash, createPublicKey, verify } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { closeSync, openSync, readFileSync, readSync } from "node:fs";
 
 export const supportedPlatforms = ["windows-x86_64", "darwin-aarch64"];
 export function artifactNames(version) {
@@ -11,11 +11,43 @@ export function artifactNames(version) {
 export function sha256(bytes) {
   return `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
 }
+function digestFile(path, algorithm) {
+  const hash = createHash(algorithm);
+  const buffer = Buffer.allocUnsafe(1024 * 1024);
+  const file = openSync(path, "r");
+  try {
+    let read;
+    while ((read = readSync(file, buffer)) > 0)
+      hash.update(buffer.subarray(0, read));
+    return hash.digest();
+  } finally {
+    closeSync(file);
+  }
+}
+
+export function sha256File(path) {
+  return `sha256:${digestFile(path, "sha256").toString("hex")}`;
+}
+
 export function verifyUpdaterSignature(
   bytes,
   encodedSignature,
   encodedPublicKey,
 ) {
+  verifySignedPayload(encodedSignature, encodedPublicKey, (algorithm) =>
+    algorithm === "ED"
+      ? createHash("blake2b512").update(bytes).digest()
+      : bytes,
+  );
+}
+
+export function verifyUpdaterFile(path, encodedSignature, encodedPublicKey) {
+  verifySignedPayload(encodedSignature, encodedPublicKey, (algorithm) =>
+    algorithm === "ED" ? digestFile(path, "blake2b512") : readFileSync(path),
+  );
+}
+
+function verifySignedPayload(encodedSignature, encodedPublicKey, payloadFor) {
   const keyLines = Buffer.from(encodedPublicKey.trim(), "base64")
     .toString("utf8")
     .trim()
@@ -54,10 +86,7 @@ export function verifyUpdaterSignature(
     format: "der",
     type: "spki",
   });
-  const payload =
-    algorithm === "ED"
-      ? createHash("blake2b512").update(bytes).digest()
-      : bytes;
+  const payload = payloadFor(algorithm);
   const rawSignature = signature.subarray(10);
   const trustedComment = lines[2].slice("trusted comment: ".length);
   if (

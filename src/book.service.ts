@@ -18,6 +18,16 @@ export function emptyQuery(): Query {
     show_empty: false,
   };
 }
+export function hasMovementFilters(query: Query): boolean {
+  return Boolean(
+    query.text ||
+    query.boxes.length ||
+    query.kind ||
+    query.category ||
+    query.min_cents ||
+    query.max_cents,
+  );
+}
 export class SavedRefreshError extends Error {
   constructor() {
     super(
@@ -25,6 +35,8 @@ export class SavedRefreshError extends Error {
     );
   }
 }
+export type BookReadResult = "applied" | "failed" | "superseded";
+
 @Injectable({ providedIn: "root" })
 export class BookService {
   readonly book = signal<Book | null>(null);
@@ -40,32 +52,24 @@ export class BookService {
   readonly error = signal("");
   readonly selected = signal(new Set<string>());
   readonly highlighted = signal("");
-  readonly density = signal(
-    localStorage.getItem("nexora.density") === "compact"
-      ? "compact"
-      : "comfortable",
-  );
+  readonly density = signal(this.readDensity());
   readonly filtered = computed(() => {
     const q = this.query();
-    return !!(
-      q.text ||
-      q.boxes.length ||
-      q.kind ||
-      q.category ||
-      q.min_cents ||
-      q.max_cents ||
-      q.include_voided
-    );
+    return hasMovementFilters(q) || q.include_voided;
   });
   private revision = 0;
   private reading = false;
   private pendingRead?: {
     id: number;
     query: Query;
-    finish: (ok: boolean) => void;
+    finish: (result: BookReadResult) => void;
   };
+  private latestRead?: Promise<BookReadResult>;
   private highlightTimer?: ReturnType<typeof setTimeout>;
-  load(patch?: Partial<Query>): Promise<boolean> {
+  async load(patch?: Partial<Query>): Promise<boolean> {
+    return (await this.loadResult(patch)) === "applied";
+  }
+  loadResult(patch?: Partial<Query>): Promise<BookReadResult> {
     const requested = patch
       ? { ...this.requestedQuery(), ...patch }
       : this.requestedQuery();
@@ -73,36 +77,54 @@ export class BookService {
     const id = ++this.revision;
     this.loading.set(true);
     this.error.set("");
-    return new Promise<boolean>((finish) => {
-      this.pendingRead?.finish(false);
+    const read = new Promise<BookReadResult>((finish) => {
+      this.pendingRead?.finish("superseded");
       this.pendingRead = { id, query: requested, finish };
-      void this.readNext();
     });
+    this.latestRead = read;
+    void this.readNext();
+    return read;
+  }
+  async refresh(): Promise<BookReadResult> {
+    let read = this.loadResult();
+    let result = await read;
+    while (
+      result === "superseded" &&
+      this.latestRead &&
+      this.latestRead !== read
+    ) {
+      read = this.latestRead;
+      result = await read;
+    }
+    return result;
   }
   private async readNext() {
     if (this.reading || !this.pendingRead) return;
     const { id, query: requested, finish } = this.pendingRead;
     this.pendingRead = undefined;
     if (id !== this.revision) {
-      finish(false);
+      finish("superseded");
       return;
     }
     this.reading = true;
-    let applied = false;
+    let result: BookReadResult = "superseded";
     try {
       const book = await api.book(requested);
       if (id === this.revision) {
         this.book.set(book);
         this.refreshRequired.set(false);
         this.query.set(requested);
-        applied = true;
+        result = "applied";
       }
     } catch (e) {
-      if (id === this.revision) this.error.set(errorText(e));
+      if (id === this.revision) {
+        this.error.set(errorText(e));
+        result = "failed";
+      }
     } finally {
       if (id === this.revision) this.loading.set(false);
       this.reading = false;
-      finish(applied);
+      finish(result);
       void this.readNext();
     }
   }
@@ -131,6 +153,11 @@ export class BookService {
         this.loading.set(false);
         throw this.requireRefresh();
       }
+      if (
+        !this.loading() &&
+        JSON.stringify(this.query()) !== JSON.stringify(this.requestedQuery())
+      )
+        void this.load();
       throw e;
     } finally {
       this.saving.set(false);
@@ -173,9 +200,22 @@ export class BookService {
       return next;
     });
   }
+  private readDensity() {
+    try {
+      if (localStorage.getItem("nexora.density") === "compact")
+        return "compact";
+    } catch {
+      // Preferences are optional when the webview has disabled storage.
+    }
+    return "comfortable";
+  }
   setDensity(value: string) {
     this.density.set(value);
-    localStorage.setItem("nexora.density", value);
+    try {
+      localStorage.setItem("nexora.density", value);
+    } catch {
+      // Keep the preference for the current session.
+    }
   }
   highlight(id: string, reveal = false) {
     clearTimeout(this.highlightTimer);

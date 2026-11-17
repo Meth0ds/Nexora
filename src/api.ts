@@ -1,3 +1,4 @@
+import type { ReportKind } from "./report-model";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import type {
   Action,
@@ -70,7 +71,7 @@ export const api = {
     call<BackupInfo>("create_backup", { directory }),
   inspect: (path: string) => call<RestorePreview>("inspect_backup", { path }),
   restore: (token: string) => call<void>("restore_backup", { token }),
-  snapshot: (query: Query, ids: string[] | null, reportKind: string) =>
+  snapshot: (query: Query, ids: string[] | null, reportKind: ReportKind) =>
     call<Book>("report_snapshot", {
       query,
       ids,

@@ -6,7 +6,21 @@ use std::time::Instant;
 
 #[tokio::main]
 async fn main() {
-    for size in [1_000, 10_000, 50_000] {
+    let sizes = [1_000, 10_000, 50_000];
+    let selected = std::env::var("NEXORA_BENCH_BOOK_SIZE").ok().map(|value| {
+        let size: i32 = value
+            .parse()
+            .expect("NEXORA_BENCH_BOOK_SIZE debe ser numérico");
+        assert!(
+            sizes.contains(&size),
+            "Tamaño admitido: 1000, 10000 o 50000"
+        );
+        size
+    });
+    for size in sizes
+        .into_iter()
+        .filter(|size| selected.is_none_or(|value| value == *size))
+    {
         let temp = tempfile::tempdir().unwrap();
         let mut store = Store::open(temp.path().join("data")).await.unwrap();
         let settings = Settings {
@@ -33,6 +47,21 @@ async fn main() {
             to: "2026-10-31".into(),
             ..Default::default()
         };
+        let mut startup = Vec::new();
+        let mut backups = Vec::new();
+        for _ in 0..5 {
+            let (mut restarted, phases) =
+                Store::open_measured(store.data_dir.clone()).await.unwrap();
+            let start = Instant::now();
+            let _ = restarted.view(query.clone()).await.unwrap();
+            startup.push(json!({ "open": phases, "first_query_us": start.elapsed().as_micros() }));
+            let (info, phases) = restarted
+                .backup_measured(temp.path().join("measured"), false)
+                .await
+                .unwrap();
+            std::fs::remove_file(info.path).unwrap();
+            backups.push(phases);
+        }
         let mut baseline = Vec::new();
         let mut scoped = Vec::new();
         let mut returned = 0;
@@ -56,6 +85,20 @@ async fn main() {
             assert_eq!(view.entries.len(), reference.entries.len());
             returned = view.entries.len();
         }
+        let ids: Vec<_> = (0..10)
+            .map(|index| format!("bench-{}", size - index * 73))
+            .collect();
+        let mut selected_reports = Vec::new();
+        for _ in 0..5 {
+            let start = Instant::now();
+            let report = store
+                .report(query.clone(), Some(ids.clone()), "custom")
+                .await
+                .unwrap();
+            selected_reports.push(start.elapsed().as_secs_f64() * 1000.0);
+            assert_eq!(report.entries.len(), ids.len());
+        }
+        selected_reports.sort_by(f64::total_cmp);
         baseline.sort_by(f64::total_cmp);
         scoped.sort_by(f64::total_cmp);
         let draft = || Entry {
@@ -107,7 +150,7 @@ async fn main() {
         writes.sort_by(f64::total_cmp);
         println!(
             "{}",
-            json!({"platform":std::env::consts::OS,"arch":std::env::consts::ARCH,"movements":size,"returned":returned,"rounds":5,"full_read_reference_median_ms":baseline[2],"scoped_read_median_ms":scoped[2],"first_write_with_backup_ms":first_write,"write_and_refresh_median_ms":writes[2],"note":"Reference uses current domain with full-history loading, not a historical release binary"})
+            json!({"platform":std::env::consts::OS,"arch":std::env::consts::ARCH,"movements":size,"returned":returned,"rounds":5,"full_read_reference_median_ms":baseline[2],"scoped_read_median_ms":scoped[2],"first_write_with_backup_ms":first_write,"write_and_refresh_median_ms":writes[2],"selected_report_median_ms":selected_reports[2],"startup_samples":startup,"backup_samples":backups,"note":"Reference uses current domain with full-history loading, not a historical release binary"})
         );
     }
 }

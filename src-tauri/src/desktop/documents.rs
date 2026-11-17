@@ -1,0 +1,120 @@
+use crate::{domain::Result, CommandError, CommandResult};
+use std::path::PathBuf;
+#[cfg(not(target_os = "macos"))]
+use tauri::Manager;
+
+#[tauri::command]
+pub async fn write_export(path: String, format: String, bytes: Vec<u8>) -> Result<()> {
+    crate::exports::write_export_as(PathBuf::from(path), &format, bytes).await
+}
+fn raw_bytes(request: &tauri::ipc::Request<'_>) -> Result<Vec<u8>> {
+    match request.body() {
+        tauri::ipc::InvokeBody::Raw(bytes) => Ok(bytes.clone()),
+        _ => Err("Envía el archivo como contenido binario.".into()),
+    }
+}
+fn decode_path(value: &str) -> Result<String> {
+    let mut decoded = Vec::with_capacity(value.len());
+    let mut bytes = value.as_bytes().iter().copied();
+    while let Some(c) = bytes.next() {
+        if c == b'%' {
+            let high = bytes
+                .next()
+                .and_then(|v| (v as char).to_digit(16))
+                .ok_or("Ruta codificada inválida.")?;
+            let low = bytes
+                .next()
+                .and_then(|v| (v as char).to_digit(16))
+                .ok_or("Ruta codificada inválida.")?;
+            decoded.push((high * 16 + low) as u8);
+        } else {
+            decoded.push(c);
+        }
+    }
+    String::from_utf8(decoded).map_err(|_| "Ruta UTF-8 inválida.".into())
+}
+
+#[tauri::command]
+pub async fn write_export_binary(request: tauri::ipc::Request<'_>) -> CommandResult<()> {
+    let result: Result<()> = async {
+        let path = request
+            .headers()
+            .get("x-nexora-path")
+            .and_then(|v| v.to_str().ok())
+            .ok_or("Falta la ruta de exportación.")?;
+        let path = PathBuf::from(decode_path(path)?);
+        let format = request
+            .headers()
+            .get("x-nexora-format")
+            .and_then(|v| v.to_str().ok())
+            .ok_or("Falta el formato de exportación.")?
+            .to_owned();
+        let bytes = raw_bytes(&request)?;
+        crate::exports::write_export_as(path, &format, bytes).await
+    }
+    .await;
+    result.map_err(CommandError::from)
+}
+
+#[tauri::command]
+pub async fn print_pdf_binary(
+    app: tauri::AppHandle,
+    request: tauri::ipc::Request<'_>,
+) -> CommandResult<bool> {
+    let bytes = raw_bytes(&request).map_err(CommandError::from)?;
+    print_pdf(app, bytes).await.map_err(CommandError::from)
+}
+
+#[tauri::command]
+pub async fn print_pdf(app: tauri::AppHandle, bytes: Vec<u8>) -> Result<bool> {
+    #[cfg(target_os = "macos")]
+    {
+        let (sender, receiver) = tokio::sync::oneshot::channel();
+        app.run_on_main_thread(move || {
+            let _ = sender.send(crate::printing::print_pdf(
+                std::path::Path::new(""),
+                &bytes,
+                0,
+            ));
+        })
+        .map_err(|e| format!("No se ha podido abrir la impresión: {e}"))?;
+        receiver
+            .await
+            .map_err(|_| "La impresión se ha cerrado antes de completarse.".to_string())?
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let resource = app.path().resource_dir().map_err(|e| e.to_string())?;
+        #[cfg(target_os = "windows")]
+        let owner = app
+            .get_webview_window("main")
+            .and_then(|w| w.hwnd().ok())
+            .map_or(0, |hwnd| hwnd.0 as usize);
+        #[cfg(not(target_os = "windows"))]
+        let owner = 0;
+        tauri::async_runtime::spawn_blocking(move || {
+            crate::printing::print_pdf(&resource, &bytes, owner)
+        })
+        .await
+        .map_err(|e| e.to_string())?
+    }
+}
+
+#[cfg(test)]
+mod binary_tests {
+    use super::decode_path;
+    #[test]
+    fn binary_headers_preserve_unicode_windows_and_macos_paths() {
+        assert_eq!(
+            decode_path("C%3A%5CInformes%20de%20Nexora%5CCaja%20%C3%91%201%25.pdf").unwrap(),
+            r"C:\Informes de Nexora\Caja Ñ 1%.pdf"
+        );
+        assert_eq!(
+            decode_path("%2FUsers%2FPrueba%2FCaja%20%C3%91.pdf").unwrap(),
+            "/Users/Prueba/Caja Ñ.pdf"
+        );
+        for invalid in ["%", "%XZ", "%FF"] {
+            assert!(decode_path(invalid).is_err());
+        }
+    }
+}

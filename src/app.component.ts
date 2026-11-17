@@ -1,10 +1,12 @@
 import { FinancialSummaryComponent } from "./financial-summary.component";
 import {
   ChangeDetectionStrategy,
+  afterNextRender,
   Component,
   computed,
   effect,
   inject,
+  Injector,
   signal,
   HostListener,
   NgZone,
@@ -46,6 +48,7 @@ import { movementShortcut } from "./platform";
   styleUrl: "./app.component.scss",
 })
 export class AppComponent {
+  private readonly injector = inject(Injector);
   store = inject(BookService);
   updater = inject(UpdaterService);
   dialogs = inject(MatDialog);
@@ -390,6 +393,28 @@ export class AppComponent {
       this.snack.open(errorText(e), "Cerrar");
     }
   }
+  async retryStartup() {
+    const initial = this.store.loadResult();
+    afterNextRender(
+      () => {
+        document.querySelector<HTMLElement>(".boot-status")?.focus();
+      },
+      { injector: this.injector },
+    );
+    const result = await initial;
+    if (result === "superseded") return;
+    afterNextRender(
+      () => {
+        document
+          .querySelector<HTMLElement>(
+            "#retry-boot, #main-book, #setup-start-title",
+          )
+          ?.focus({ preventScroll: true });
+      },
+      { injector: this.injector },
+    );
+  }
+
   async recover() {
     try {
       if (!desktop)

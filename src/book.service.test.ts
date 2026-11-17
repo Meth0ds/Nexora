@@ -169,3 +169,58 @@ it("una lectura anterior no levanta el bloqueo de una escritura confirmada", asy
   expect(await store.load()).toBe(true);
   expect(store.refreshRequired()).toBe(false);
 });
+
+it("mantiene el libro utilizable cuando el WebView rechaza el almacenamiento local", async () => {
+  const get = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+    throw new DOMException("Almacenamiento no disponible", "SecurityError");
+  });
+  const set = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new DOMException("Almacenamiento no disponible", "SecurityError");
+  });
+  try {
+    mocks.book.mockResolvedValue(book("Negocio"));
+    const store = new BookService();
+    expect(store.density()).toBe("comfortable");
+    store.setDensity("compact");
+    expect(store.density()).toBe("compact");
+    expect(await store.load()).toBe(true);
+    expect(store.book()?.settings?.business).toBe("Negocio");
+  } finally {
+    get.mockRestore();
+    set.mockRestore();
+  }
+});
+
+it("distingue las lecturas descartadas de los errores observables", async () => {
+  let finish!: (value: Book) => void;
+  mocks.book
+    .mockReturnValueOnce(new Promise<Book>((resolve) => (finish = resolve)))
+    .mockRejectedValueOnce(Error("Sin conexión"));
+  const store = new BookService();
+  const first = store.loadResult({ text: "antigua" });
+  const latest = store.loadResult({ text: "nueva" });
+  finish(book("Obsoleto"));
+  expect(await first).toBe("superseded");
+  expect(await latest).toBe("failed");
+  expect(store.error()).toBe("Sin conexión");
+});
+
+it("reanuda la navegación invalidada por una escritura fallida", async () => {
+  let resolvePrevious!: (value: Book) => void;
+  mocks.book
+    .mockResolvedValueOnce(book("Vista inicial"))
+    .mockReturnValueOnce(
+      new Promise<Book>((resolve) => (resolvePrevious = resolve)),
+    )
+    .mockResolvedValueOnce(book("Consulta pendiente"));
+  mocks.mutateAndRead.mockRejectedValueOnce(Error("Disco lleno"));
+  const store = new BookService();
+  await store.load();
+  const navigation = store.loadResult({ text: "otra consulta" });
+  await expect(store.mutate(action)).rejects.toThrow("Disco lleno");
+  expect(store.loading()).toBe(true);
+  resolvePrevious(book("Lectura invalidada"));
+  expect(await navigation).toBe("superseded");
+  await vi.waitFor(() => expect(store.query().text).toBe("otra consulta"));
+  expect(store.book()?.settings?.business).toBe("Consulta pendiente");
+});
