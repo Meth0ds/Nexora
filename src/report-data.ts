@@ -137,7 +137,7 @@ export async function generateXlsx(
   book: Book,
   options: ReportOptions,
 ): Promise<Uint8Array> {
-  const ExcelJS = await import("exceljs");
+  const { default: ExcelJS } = await import("exceljs");
   const workbook = new ExcelJS.Workbook();
   workbook.creator = "Nexora";
   workbook.created = new Date(book.generated_at);

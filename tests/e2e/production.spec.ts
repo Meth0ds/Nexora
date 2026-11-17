@@ -45,13 +45,17 @@ test("estilos Material y paneles diferidos funcionan en producción con CSP y no
   expect(violations).toEqual([]);
 });
 
-test("el worker genera y une un PDF extenso con la política de producción", async ({
+test("el worker genera PDF y Excel extensos con la política de producción", async ({
   page,
 }) => {
   const violations: string[] = [];
   await page.exposeFunction("cspViolation", (value: string) =>
     violations.push(value),
   );
+  let exportedBytes: number[] = [];
+  await page.exposeFunction("captureExport", (bytes: number[]) => {
+    exportedBytes = bytes;
+  });
   const book = preview({
     ...monthRange(),
     text: "",
@@ -99,6 +103,15 @@ test("el worker genera y une un PDF extenso con la política de producción", as
           if (command === "plugin:app|version") return "1.2.0";
           if (command === "update_configured") return false;
           if (command === "mutate") return "";
+          if (command === "plugin:dialog|save") return "/tmp/Informe Ñ.xlsx";
+          if (command === "write_export_binary" && args instanceof Uint8Array) {
+            await (
+              window as unknown as {
+                captureExport: (bytes: number[]) => Promise<void>;
+              }
+            ).captureExport(Array.from(args));
+            return;
+          }
           throw Error("Comando de prueba inesperado: " + command);
         },
       },
@@ -119,5 +132,21 @@ test("el worker genera y une un PDF extenso con la política de producción", as
   await expect(
     page.getByRole("button", { name: "Imprimir", exact: true }),
   ).toBeEnabled();
+  await page
+    .getByRole("button", { name: "Exportar datos", exact: true })
+    .click();
+  await page
+    .getByRole("menuitem", { name: "Exportar Excel", exact: true })
+    .click();
+  await expect.poll(() => exportedBytes.length).toBeGreaterThan(0);
+  const { default: ExcelJS } = await import("exceljs");
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(Buffer.from(exportedBytes));
+  expect(workbook.worksheets.map((sheet) => sheet.name)).toEqual([
+    "Informe",
+    "Movimientos",
+    "Resumen",
+  ]);
+  expect(workbook.getWorksheet("Movimientos")?.rowCount).toBe(511);
   expect(violations).toEqual([]);
 });
