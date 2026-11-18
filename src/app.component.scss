@@ -105,7 +105,8 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  flex-shrink: 0;
+  justify-content: flex-end;
+  flex-wrap: wrap;
 }
 .primary-actions button:not([mat-icon-button]) nx-icon {
   margin-right: 6px;
@@ -196,34 +197,16 @@
   font-size: 12px;
   white-space: nowrap;
 }
-.view-tabs {
-  display: flex;
-  align-self: stretch;
-  gap: var(--space-6);
-}
-.view-tabs button {
-  border: 0;
-  border-bottom: 2px solid transparent;
-  padding: 8px 0;
-  background: none;
-  color: var(--muted);
-  font-size: 14px;
-  min-height: 40px;
-  transition:
-    color var(--motion-fast),
-    border-color var(--motion-fast);
-}
-.view-tabs button.active {
-  color: var(--teal);
-  border-bottom-color: var(--teal);
-  font-weight: 500;
+.ledger-toolbar .view-switch {
+  margin-block: 2px;
 }
 .entry-date-context {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: var(--space-1);
-  margin-left: auto;
+  padding-inline-start: var(--space-2);
+  border-inline-start: 2px solid var(--brand);
   font-size: 12px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
@@ -246,7 +229,7 @@
   color: #174d43;
   font-size: 12px;
 }
-.ledger-toolbar:has(.selection-info) > :is(.muted, .entry-date-context) {
+.ledger-toolbar:has(.selection-info) > .muted {
   display: none;
 }
 .selection-info strong {
@@ -330,14 +313,19 @@ nx-ledger {
 .persistent-error nx-error {
   flex: 1;
 }
-.query-failure-context {
-  font-size: 13px;
-  color: var(--muted);
-  margin: 0 0 8px;
+.query-failure-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
 }
-.query-retry {
+.query-failure-actions p {
+  flex: 1 1 220px;
+  font-size: 13px;
+  margin: 0;
+}
+.book-alert > button {
   align-self: flex-start;
-  margin-bottom: var(--space-3);
 }
 @media (max-width: 1100px) {
   .workspace {
@@ -349,9 +337,6 @@ nx-ledger {
   }
   .local-status {
     display: none;
-  }
-  .entry-date-context {
-    margin-left: 0;
   }
   .ledger-toolbar {
     gap: 4px 16px;
@@ -391,6 +376,10 @@ nx-ledger {
   }
   .selection-info {
     gap: 4px 8px;
+    flex-basis: min(100%, 320px);
+  }
+  .selection-report-label {
+    display: none;
   }
 }
 @media (max-width: 580px) {
@@ -406,8 +395,9 @@ nx-ledger {
   }
   .primary-actions {
     width: 100%;
+    justify-content: flex-start;
   }
-  .primary-actions button:not([mat-icon-button]) {
+  .primary-actions > button:not([mat-icon-button]) {
     flex: 1;
   }
   .primary-actions button:not([mat-icon-button]) nx-icon {
@@ -429,20 +419,29 @@ nx-ledger {
     flex-wrap: wrap;
   }
 }
-@media (max-height: 580px) {
+@media (max-width: 620px), (max-height: 580px) {
   .app-shell {
     height: auto;
     min-height: 100dvh;
     overflow: visible;
   }
   .workspace {
-    min-height: 540px;
+    min-height: 0;
+    padding-block: var(--space-2);
+  }
+  .page-heading {
+    margin-bottom: var(--space-1);
   }
   .ledger-surface {
-    min-height: 300px;
+    min-height: 235px;
   }
   .app-header {
-    height: 48px;
+    height: 44px;
+  }
+  .demo-notice {
+    padding: 4px 8px;
+    margin-block: 0 var(--space-2);
+    font-size: 12px;
   }
 }
 @media (forced-colors: active) {
@@ -461,8 +460,5 @@ nx-ledger {
     border: 2px solid Highlight;
     background: Canvas;
     color: CanvasText;
-  }
-  .view-tabs button.active {
-    color: Highlight;
   }
 }

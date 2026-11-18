@@ -29,6 +29,9 @@ import {
   parseMoney,
   today,
   dateLabel,
+  isBookDate,
+  MAX_BOOK_DATE,
+  MAX_AMOUNT_CENTS,
 } from "./money";
 import type { Entry, EntryDraft, Kind } from "./types";
 
@@ -113,10 +116,10 @@ export interface EntryData {
             Corrigiendo: {{ data.initial.concept }}
           </p>
         }
-        @if (form.controls.date.value < today()) {
+        @if (form.controls.date.value && form.controls.date.value !== today()) {
           <p class="past-date-note">
-            Jornada anterior ·
-            {{ dateLabel(form.controls.date.value) }}
+            {{ data.initial ? "Fecha del movimiento" : "Fecha de registro" }}
+            <strong>{{ dateLabel(form.controls.date.value) }}</strong>
           </p>
         }
         <nx-error
@@ -138,13 +141,14 @@ export interface EntryData {
           </button>
         }
         <div class="form-grid">
-          <mat-form-field appearance="outline"
+          <mat-form-field appearance="outline" subscriptSizing="dynamic"
             ><mat-label>Fecha</mat-label
             ><input
               matInput
               type="date"
               formControlName="date"
               [min]="store.book()!.settings!.opening_date"
+              [max]="maxDate"
               required
             />
             @if (form.controls.date.errors) {
@@ -191,39 +195,53 @@ export interface EntryData {
           >
         }
         @if (grouped() && split()) {
-          <div class="allocation-fields">
+          <div
+            class="allocation-fields"
+            role="group"
+            aria-label="Importes por caja"
+          >
             @for (id of boxes(); track id) {
-              <mat-form-field appearance="outline"
-                ><mat-label>Importe {{ boxName(id) }}</mat-label
-                ><input
-                  matInput
-                  [attr.aria-label]="'Importe ' + boxName(id)"
-                  inputmode="decimal"
-                  [value]="amounts()[id] || ''"
-                  [attr.aria-invalid]="allocationErrors()[id] ? true : null"
-                  [attr.aria-describedby]="
-                    allocationErrors()[id] ? 'allocation-error-' + id : null
-                  "
-                  (input)="setAmount(id, $any($event.target).value)"
-                  (blur)="formatAllocation(id)"
-                /><span matTextSuffix>€</span></mat-form-field
-              >
-              @if (allocationErrors()[id]) {
-                <p
-                  class="field-error"
-                  role="status"
-                  [id]="'allocation-error-' + id"
+              <div class="allocation-field">
+                <mat-form-field appearance="outline" subscriptSizing="dynamic"
+                  ><mat-label>Importe {{ boxName(id) }}</mat-label
+                  ><input
+                    matInput
+                    [attr.aria-label]="'Importe ' + boxName(id)"
+                    inputmode="decimal"
+                    [value]="amounts()[id] || ''"
+                    [attr.aria-invalid]="allocationErrors()[id] ? true : null"
+                    [aria-describedby]="
+                      allocationErrors()[id] ? 'allocation-error-' + id : ''
+                    "
+                    (input)="setAmount(id, $any($event.target).value)"
+                    (blur)="formatAllocation(id)"
+                  /><span matTextSuffix>€</span></mat-form-field
                 >
-                  {{ boxName(id) }}: {{ allocationErrors()[id] }}
-                </p>
-              }
+                @if (allocationErrors()[id]) {
+                  <p
+                    class="field-error"
+                    role="status"
+                    [id]="'allocation-error-' + id"
+                  >
+                    {{ boxName(id) }}: {{ allocationErrors()[id] }}
+                  </p>
+                }
+              </div>
             }
             <div class="allocation-total">
               <span>Entrada total</span><strong>{{ total() }}</strong>
             </div>
+            @if (allocationTotalError()) {
+              <p class="field-error" role="status">
+                {{ allocationTotalError() }}
+              </p>
+            }
           </div>
         } @else {
-          <mat-form-field appearance="outline" class="amount-field"
+          <mat-form-field
+            appearance="outline"
+            subscriptSizing="dynamic"
+            class="amount-field"
             ><mat-label>Importe</mat-label
             ><input
               matInput
@@ -348,6 +366,8 @@ export class EntryComponent implements OnDestroy {
   updater = inject(UpdaterService);
   labels = kindLabels;
   money = money;
+  readonly maxDate = MAX_BOOK_DATE;
+  allocationTotalError = signal("");
   dirty = false;
   busy = signal(false);
   committed = signal(false);
@@ -434,7 +454,11 @@ export class EntryComponent implements OnDestroy {
     this.sub.add(this.ref.backdropClick().subscribe(() => void this.close()));
     this.sub.add(
       this.ref.keydownEvents().subscribe((e) => {
-        if (e.key === "Escape" && !e.defaultPrevented) {
+        if (
+          e.key === "Escape" &&
+          !e.defaultPrevented &&
+          this.dialogs.openDialogs.at(-1) === this.ref
+        ) {
           if (this.suggestions().some((trigger) => trigger.panelOpen)) return;
           e.preventDefault();
           void this.close();
@@ -527,10 +551,12 @@ export class EntryComponent implements OnDestroy {
     );
     this.dirty = true;
     this.boxError.set(false);
+    this.allocationTotalError.set("");
   }
   setAmount(id: string, value: string) {
     this.amounts.update((a) => ({ ...a, [id]: value }));
     this.dirty = true;
+    this.allocationTotalError.set("");
   }
   formatAmount() {
     try {
@@ -578,7 +604,7 @@ export class EntryComponent implements OnDestroy {
     );
   }
   async close() {
-    if (this.busy()) return;
+    if (this.busy() || this.dialogs.openDialogs.at(-1) !== this.ref) return;
     if (this.committed()) {
       this.ref.close();
       return;
@@ -606,15 +632,19 @@ export class EntryComponent implements OnDestroy {
     this.error.set("");
     this.boxError.set(false);
     this.allocationErrors.set({});
+    this.allocationTotalError.set("");
     const v = this.form.getRawValue();
     try {
       if (this.collection() && !this.boxes().length) {
         this.boxError.set(true);
         return;
       }
-      if (!v.date || v.date < this.store.book()!.settings!.opening_date) {
+      const validDate = isBookDate(v.date);
+      if (!validDate || v.date < this.store.book()!.settings!.opening_date) {
         this.form.controls.date.setErrors({
-          field: "Elige una fecha a partir de la apertura del libro.",
+          field: validDate
+            ? "Elige una fecha a partir de la apertura del libro."
+            : "Elige una fecha entre 1900 y 9999.",
         });
         this.form.controls.date.markAsTouched();
         return;
@@ -640,6 +670,12 @@ export class EntryComponent implements OnDestroy {
       } catch (e) {
         this.form.controls.amount.setErrors({ invalid: errorText(e) });
         this.form.controls.amount.markAsTouched();
+        return;
+      }
+      if (BigInt(cents) > MAX_AMOUNT_CENTS) {
+        this.allocationTotalError.set(
+          "La suma del reparto supera 90.000.000.000 €.",
+        );
         return;
       }
       const concept = v.concept.trim() || this.suggested();
@@ -747,7 +783,8 @@ export class EntryComponent implements OnDestroy {
       if (
         this.boxError() ||
         this.form.invalid ||
-        Object.keys(this.allocationErrors()).length
+        Object.keys(this.allocationErrors()).length ||
+        this.allocationTotalError()
       ) {
         requestAnimationFrame(() => {
           const invalid = document.querySelector<HTMLElement>(
@@ -756,7 +793,14 @@ export class EntryComponent implements OnDestroy {
           const boxes = document.querySelector<HTMLElement>(
             ".entry-form .box-choices input",
           );
-          (invalid ?? (this.boxError() ? boxes : null))?.focus();
+          const allocation = document.querySelector<HTMLElement>(
+            ".entry-form .allocation-fields input",
+          );
+          (
+            invalid ??
+            (this.boxError() ? boxes : null) ??
+            (this.allocationTotalError() ? allocation : null)
+          )?.focus();
         });
       }
     }

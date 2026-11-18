@@ -47,13 +47,22 @@
   overflow-wrap: anywhere;
 }
 .past-date-note {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
   font-size: 12px;
   padding: 8px 12px;
   margin-bottom: var(--space-4);
   background: var(--surface-subtle);
   color: var(--muted);
   border: 1px solid var(--line);
+  border-inline-start: 3px solid var(--brand);
   border-radius: var(--radius-control);
+}
+.past-date-note strong {
+  color: var(--navy);
+  font-size: 14px;
 }
 .form-grid {
   display: grid;
@@ -98,6 +107,9 @@ mat-button-toggle {
 .allocation-fields {
   margin-top: 0;
 }
+.allocation-fields .field-error {
+  margin-block: 0 var(--space-3);
+}
 .allocation-total {
   display: flex;
   justify-content: space-between;
@@ -113,6 +125,7 @@ mat-button-toggle {
 .allocation-total strong {
   font-size: 24px;
   font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
   white-space: nowrap;
 }
 .amount-field {

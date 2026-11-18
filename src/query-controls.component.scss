@@ -137,8 +137,18 @@
 }
 @media (max-width: 460px) {
   .month-navigation .period-field {
-    width: 160px;
-    flex-basis: 160px;
+    width: auto;
+    min-width: 0;
+    flex: 1;
+  }
+  .search-form {
+    min-width: 0;
+  }
+  .query-toolbar > button[mat-stroked-button] {
+    padding-inline: var(--space-2);
+  }
+  .query-toolbar nx-icon[matPrefix] {
+    margin-inline: var(--space-2);
   }
   .filter-fields {
     grid-template-columns: 1fr;
@@ -149,5 +159,19 @@
   .automatic-hint {
     display: block;
     margin: 8px 0 0;
+  }
+}
+
+@media (max-height: 580px) and (min-width: 701px) {
+  .query-toolbar {
+    min-height: 44px;
+    padding-block: 2px;
+  }
+  .month-navigation .period-field {
+    width: 210px;
+    flex-basis: 210px;
+  }
+  .effective-period {
+    min-height: 0;
   }
 }

@@ -1,5 +1,5 @@
 import "@angular/compiler";
-import { Injector, runInInjectionContext } from "@angular/core";
+import { ElementRef, Injector, runInInjectionContext } from "@angular/core";
 import { expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   mutate: vi.fn(),
@@ -16,7 +16,13 @@ it("reintenta solo la lectura tras una inicialización confirmada", async () => 
   const load = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
   mocks.mutate.mockResolvedValue("settings");
   const injector = Injector.create({
-    providers: [{ provide: BookService, useValue: { load } }],
+    providers: [
+      { provide: BookService, useValue: { load } },
+      {
+        provide: ElementRef,
+        useValue: new ElementRef(document.createElement("nx-setup")),
+      },
+    ],
   });
   const setup = runInInjectionContext(injector, () => new SetupComponent());
   setup.step.set(4);

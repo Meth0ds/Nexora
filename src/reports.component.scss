@@ -39,10 +39,12 @@
 }
 .report-actions {
   display: flex;
-  flex-direction: column;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  flex-shrink: 0;
   gap: var(--space-2);
-  padding-top: 20px;
-  margin-top: 20px;
+  padding: var(--space-2) var(--space-4);
+  background: var(--surface);
   border-top: 1px solid var(--line);
 }
 .report-preview {
@@ -104,11 +106,23 @@
 }
 .preview-state {
   font-size: 12px;
+  margin: 0;
   color: var(--muted);
   line-height: 1.5;
   border: 1px solid var(--line);
   border-radius: var(--radius-control);
   padding: 2px 8px;
+}
+.report-filters {
+  font-size: 12px;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+.report-filters ul {
+  max-block-size: 76px;
+  overflow: auto;
+  margin: 4px 0 0;
+  padding-inline-start: 20px;
 }
 .report-preview > mat-progress-bar {
   flex-shrink: 0;
@@ -125,9 +139,11 @@
     border-bottom: 1px solid var(--line);
     flex-shrink: 0;
   }
-  .report-mobile-tabs [aria-pressed="true"] {
-    background: var(--selected);
-    color: var(--teal);
+  .report-mobile-tabs .view-switch {
+    width: 100%;
+  }
+  .report-mobile-tabs mat-button-toggle {
+    flex: 1 1 0;
   }
   .report-layout {
     display: flex;
@@ -149,14 +165,52 @@
     padding: var(--space-4);
   }
 }
+@media (max-width: 440px) {
+  .report-actions {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-1);
+    padding-inline: var(--space-2);
+  }
+  .report-actions > button {
+    padding: 4px;
+    min-width: 0;
+    font-size: 12px;
+    line-height: 1.2;
+    white-space: normal;
+  }
+  .report-actions > button:nth-of-type(n + 4) {
+    grid-column: 1 / -1;
+  }
+  .report-actions > button nx-icon {
+    display: none;
+  }
+  .report-preview iframe {
+    min-height: 160px;
+  }
+}
+
+@media (max-height: 560px) {
+  .panel-header,
+  .report-context {
+    padding-block: var(--space-2);
+  }
+  .report-error {
+    max-block-size: min(18dvh, 82px);
+  }
+  .report-mobile-tabs {
+    padding-block: var(--space-1);
+  }
+  .report-actions {
+    padding-block: var(--space-1);
+  }
+}
+
 @media (forced-colors: active) {
   .report-preview {
     background: Canvas;
   }
   .report-preview iframe {
     border-color: CanvasText;
-  }
-  .report-mobile-tabs [aria-pressed="true"] {
-    outline: 2px solid Highlight;
   }
 }

@@ -1,4 +1,7 @@
 mod backups;
+mod protection;
+use crate::security::{self, Generation, Key};
+pub(crate) use protection::Protection;
 mod writes;
 
 use backups::BackupStatus;
@@ -8,11 +11,8 @@ use crate::domain::*;
 use chrono::Utc;
 use futures_util::TryStreamExt;
 use serde::{Deserialize, Serialize};
-use sqlx::{
-    sqlite::{SqliteConnectOptions, SqliteJournalMode},
-    Connection, Row, SqliteConnection, TransactionManager,
-};
-use std::path::{Path, PathBuf};
+use sqlx::{Row, SqliteConnection, TransactionManager};
+use std::path::PathBuf;
 use uuid::Uuid;
 
 const BOOK_FILES: [&str; 3] = ["nexora.sqlite", "nexora.sqlite-wal", "nexora.sqlite-shm"];
@@ -97,6 +97,8 @@ pub struct BookOpenTimings {
 
 pub struct Store {
     pub conn: SqliteConnection,
+    protection: Option<Protection>,
+    book_path: PathBuf,
     pub data_dir: PathBuf,
     pub last_backup: Option<String>,
     pub backup_error: Option<String>,
@@ -160,27 +162,49 @@ impl Drop for StoreTransaction<'_> {
 }
 
 impl Store {
-    async fn connect_book(path: &Path, create: bool) -> Result<SqliteConnection> {
-        let options = SqliteConnectOptions::new()
-            .filename(path)
-            .create_if_missing(create)
-            .busy_timeout(std::time::Duration::from_secs(3))
-            .foreign_keys(true)
-            .journal_mode(SqliteJournalMode::Wal)
-            .synchronous(sqlx::sqlite::SqliteSynchronous::Full);
-        SqliteConnection::connect_with(&options).await.map_err(err)
-    }
-
     pub async fn open(data_dir: PathBuf) -> Result<Self> {
         Self::open_measured(data_dir).await.map(|(store, _)| store)
     }
 
     pub async fn open_measured(data_dir: PathBuf) -> Result<(Self, BookOpenTimings)> {
+        let generation = Generation::load(&data_dir)?;
+        if generation.as_ref().is_some_and(|g| g.envelope.is_some()) {
+            return Err(security::LOCKED.into());
+        }
+        Self::open_generation(data_dir, generation.as_ref(), None).await
+    }
+
+    pub(crate) async fn open_generation(
+        data_dir: PathBuf,
+        generation: Option<&Generation>,
+        key: Option<Key>,
+    ) -> Result<(Self, BookOpenTimings)> {
         let start = std::time::Instant::now();
         std::fs::create_dir_all(&data_dir).map_err(err)?;
-        Self::resume_startup_recovery(&data_dir)?;
-        // Preserve the pre-migration database before SQLx changes its schema.
-        let mut conn = Self::connect_book(&data_dir.join(BOOK_FILES[0]), true).await?;
+        let (book_path, protection) = if let Some(generation) = generation {
+            let protection = match (&generation.envelope, key) {
+                (Some(envelope), Some(key)) => Some(Protection::new(envelope.clone(), key)),
+                (Some(_), None) => return Err(security::LOCKED.into()),
+                (None, Some(_)) => return Err(security::DAMAGED.into()),
+                (None, None) => None,
+            };
+            let path = generation.path(&data_dir);
+            if !path.try_exists().map_err(security::io_error)? {
+                return Err(security::DAMAGED.into());
+            }
+            (path, protection)
+        } else {
+            Self::resume_startup_recovery(&data_dir)?;
+            (data_dir.join(BOOK_FILES[0]), None)
+        };
+        let mut conn = protection::open_connection(
+            &book_path,
+            protection.as_ref().map(|p| &p.key),
+            generation.is_none(),
+            false,
+            true,
+        )
+        .await?;
         let sqlite_us = start.elapsed().as_micros();
         let migrations_started = std::time::Instant::now();
         let version: i64 = sqlx::query_scalar("PRAGMA user_version")
@@ -219,16 +243,19 @@ impl Store {
             if migrator.iter().any(|m| m.version > applied) {
                 let recovery = data_dir.join("recovery");
                 std::fs::create_dir_all(&recovery).map_err(err)?;
-                let target =
-                    recovery.join(format!("nexora-previa-migracion-{}.sqlite", Uuid::new_v4()));
-                sqlx::query("VACUUM main INTO ?")
-                    .bind(target.to_string_lossy().as_ref())
-                    .execute(&mut conn)
-                    .await
-                    .map_err(err)?;
+                let target = recovery.join(format!(
+                    "nexora-previa-migracion-{}.{}",
+                    Uuid::new_v4(),
+                    if protection.is_some() {
+                        "nexora"
+                    } else {
+                        "sqlite"
+                    },
+                ));
+                protection::snapshot_to(&mut conn, &target, protection.as_ref()).await?;
             }
         }
-        migrator.run(&mut conn).await.map_err(|e| {
+        migrator.run_direct(&mut conn).await.map_err(|e| {
             format!("No se ha podido migrar el libro. Se ha detenido la apertura: {e}")
         })?;
         let migrations_us = migrations_started.elapsed().as_micros();
@@ -251,6 +278,8 @@ impl Store {
             .unwrap_or_default();
         let mut store = Self {
             conn,
+            book_path,
+            protection,
             data_dir,
             last_backup: previous.last_backup,
             auto_day: previous.auto_day,

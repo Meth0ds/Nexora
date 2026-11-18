@@ -1,6 +1,20 @@
 import { test, expect } from "@playwright/test";
 import { preview } from "../../src/preview";
 import { monthRange } from "../../src/money";
+const plainSecurity = {
+  phase: "plain",
+  protected: false,
+  revision: 0,
+  session: "plain-session",
+  operation: null,
+  step: null,
+  cancellable: false,
+  message: null,
+  errorCode: null,
+  notice: null,
+  metadataAvailable: true,
+};
+
 test("estilos Material y paneles diferidos funcionan en producción con CSP y nonce", async ({
   page,
 }) => {
@@ -33,16 +47,84 @@ test("estilos Material y paneles diferidos funcionan en producción con CSP y no
   await expect(dialog.getByLabel("Importe", { exact: true })).toBeVisible();
   await dialog.getByRole("button", { name: "Cancelar", exact: true }).click();
   await page.getByRole("button", { name: "Ajustes", exact: true }).click();
-  await page
-    .getByRole("dialog")
+  const settings = page.getByRole("dialog", { name: "Ajustes", exact: true });
+  await settings
     .getByRole("button", { name: "Aplicación", exact: true })
     .click();
   await expect(
-    page
-      .getByRole("dialog")
-      .getByRole("button", { name: "Buscar actualizaciones", exact: true }),
+    settings.getByRole("button", {
+      name: "Buscar actualizaciones",
+      exact: true,
+    }),
   ).toBeVisible();
   expect(violations).toEqual([]);
+});
+
+test("los controles de los paneles caben en ventanas de 320 y 390 px", async ({
+  page,
+}) => {
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: width === 320 ? 480 : 600 });
+    await page.goto("http://127.0.0.1:1422");
+    const entry = page.getByRole("button", { name: "Entrada", exact: true });
+    await expect(entry).toBeInViewport();
+    const filters = await page
+      .getByRole("button", { name: "Filtros", exact: true })
+      .boundingBox();
+    const display = await page
+      .getByRole("button", { name: "Opciones de visualización" })
+      .boundingBox();
+    expect(
+      Math.abs(
+        filters!.y + filters!.height / 2 - display!.y - display!.height / 2,
+      ),
+    ).toBeLessThan(3);
+    await entry.press("Enter");
+    const entryDialog = page.getByRole("dialog", { name: "Nueva entrada" });
+    await expect(
+      entryDialog.getByRole("button", { name: "Guardar", exact: true }),
+    ).toBeInViewport();
+    await entryDialog
+      .getByRole("button", { name: "Cancelar", exact: true })
+      .click();
+    await expect(entry).toBeFocused();
+
+    await page.getByRole("button", { name: "Ajustes", exact: true }).click();
+    const settings = page.getByRole("dialog", { name: "Ajustes", exact: true });
+    const sections = settings.getByRole("navigation").getByRole("button");
+    await expect(sections).toHaveCount(4);
+    for (const item of await sections.all()) {
+      await expect(item).toBeInViewport({ ratio: 0.98 });
+    }
+    await settings.getByRole("button", { name: "Cerrar ventana" }).click();
+
+    await page.getByRole("button", { name: "Preparar informe" }).click();
+    const report = page.getByRole("dialog", { name: "Preparar informe" });
+    await expect(report.getByRole("alert")).toBeVisible();
+    await expect(
+      report.getByRole("heading", { name: "¿Qué quieres incluir?" }),
+    ).toBeInViewport();
+    await expect(
+      report.getByRole("combobox", { name: "Contenido" }),
+    ).toBeInViewport();
+    const preview = report.getByRole("radio", {
+      name: "Vista previa",
+      exact: true,
+    });
+    await report
+      .getByRole("radio", { name: "Opciones", exact: true })
+      .press("ArrowRight");
+    await expect(preview).toBeFocused();
+    await expect(preview).toBeChecked();
+    await expect(
+      report.getByRole("button", { name: "Guardar PDF" }),
+    ).toBeInViewport({ ratio: 0.98 });
+    await report.getByRole("button", { name: "Cerrar ventana" }).click();
+
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBe(width);
+  }
 });
 
 test("el worker genera PDF y Excel extensos con la política de producción", async ({
@@ -91,13 +173,16 @@ test("el worker genera PDF y Excel extensos con la política de producción", as
     book.totals.query_income_cents =
     book.totals.closing_cents =
       "51000";
-  await page.addInitScript((book) => {
+  await page.addInitScript(({ book, plainSecurity }) => {
     // Test-only IPC adapter: no commands reach the user's installed application.
     let snapshots = 0;
     Object.assign(window, {
       isTauri: true,
       __TAURI_INTERNALS__: {
+        transformCallback: () => 1,
         invoke: async (command: string, args: Record<string, unknown>) => {
+          if (command === "plugin:event|listen") return 1;
+          if (command === "security_status") return plainSecurity;
           if (command === "get_book") return { ...book, query: args.query };
           if (command === "report_snapshot") {
             if (++snapshots === 2) throw Error("Lectura de informe fallida");
@@ -125,7 +210,7 @@ test("el worker genera PDF y Excel extensos con la política de producción", as
         window as unknown as { cspViolation: (value: string) => Promise<void> }
       ).cspViolation(event.violatedDirective + ": " + event.blockedURI);
     });
-  }, book);
+  }, { book, plainSecurity });
   await page.goto("http://127.0.0.1:1422");
   await page
     .getByRole("button", { name: "Preparar informe", exact: true })
@@ -182,6 +267,7 @@ test.describe("arranque de Nexora en la ventana principal", () => {
       await expect(page.getByRole("heading", { name: "Nexora" })).toBeVisible();
       await expect(page.getByRole("status")).toHaveText("Abriendo tu libro…");
       await expect(page.locator(".boot-track")).toBeVisible();
+      await expect(page.locator(".boot-progress")).toHaveCSS("height", "4px");
     } finally {
       await page.close();
     }
@@ -221,7 +307,7 @@ test.describe("arranque de Nexora en la ventana principal", () => {
         });
         if (firstRun) book.settings = null;
         await page.addInitScript(
-          ({ book, firstRun }) => {
+          ({ book, firstRun, plainSecurity }) => {
             const hooks = window as unknown as {
               waitForInitialRead: () => Promise<void>;
               waitForFailedRetry: () => Promise<void>;
@@ -231,10 +317,13 @@ test.describe("arranque de Nexora en la ventana principal", () => {
             Object.assign(window, {
               isTauri: true,
               __TAURI_INTERNALS__: {
+                transformCallback: () => 1,
                 invoke: async (
                   command: string,
                   args: Record<string, unknown>,
                 ) => {
+                  if (command === "plugin:event|listen") return 1;
+                  if (command === "security_status") return plainSecurity;
                   if (command === "get_book") {
                     if (++reads === 1) {
                       await hooks.waitForInitialRead();
@@ -261,6 +350,7 @@ test.describe("arranque de Nexora en la ventana principal", () => {
           {
             firstRun,
             book,
+            plainSecurity,
           },
         );
 
@@ -269,10 +359,14 @@ test.describe("arranque de Nexora en la ventana principal", () => {
           name: "Apertura del libro",
         });
         await expect(progress).toBeVisible();
+        const initialTrack = await page.locator(".boot-progress").boundingBox();
         await expect(page.getByRole("status")).toHaveText("Abriendo tu libro…");
         await page.emulateMedia({ reducedMotion: "reduce" });
         await expect(progress).toBeHidden();
         await expect(page.locator(".boot-track-reduced")).toBeVisible();
+        expect(await page.locator(".boot-progress").boundingBox()).toEqual(
+          initialTrack,
+        );
         finishRead();
         if (!firstRun) {
           await expect(page.getByRole("alert")).toContainText(

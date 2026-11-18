@@ -1,0 +1,628 @@
+use super::err;
+#[cfg(any(feature = "desktop", test))]
+use super::Store;
+#[cfg(any(feature = "desktop", test))]
+use crate::security::Generation;
+use crate::{
+    domain::Result,
+    security::{self, Envelope, Key},
+};
+use sqlx::{sqlite::SqliteConnectOptions, ConnectOptions, Connection, SqliteConnection};
+use std::path::Path;
+
+#[derive(Clone)]
+pub(crate) struct Protection {
+    pub(super) envelope: Envelope,
+    pub(crate) key: Key,
+}
+
+impl Protection {
+    pub(super) fn new(envelope: Envelope, key: Key) -> Self {
+        Self { envelope, key }
+    }
+}
+
+pub(super) async fn open_connection(
+    path: &Path,
+    key: Option<&Key>,
+    create: bool,
+    read_only: bool,
+    wal: bool,
+) -> Result<SqliteConnection> {
+    let options = SqliteConnectOptions::new()
+        .filename(path)
+        .create_if_missing(create)
+        .read_only(read_only)
+        .foreign_keys(false)
+        .busy_timeout(std::time::Duration::from_secs(3))
+        .disable_statement_logging();
+    let mut conn = SqliteConnection::connect_with(&options)
+        .await
+        .map_err(err)?;
+    if let Some(key) = key {
+        let value = security::sqlcipher_key(key);
+        let mut handle = conn.lock_handle().await.map_err(err)?;
+        // The guarded connection is idle and the key bytes outlive this call.
+        let code = unsafe {
+            libsqlite3_sys::sqlite3_key(
+                handle.as_raw_handle().as_ptr(),
+                value.as_ptr().cast(),
+                value.len() as i32,
+            )
+        };
+        if code != libsqlite3_sys::SQLITE_OK {
+            return Err(security::DAMAGED.into());
+        }
+        drop(handle);
+        let version: Option<String> = sqlx::query_scalar("PRAGMA cipher_version")
+            .fetch_optional(&mut conn)
+            .await
+            .map_err(err)?;
+        if !version.is_some_and(|v| v.starts_with("4.")) {
+            return Err(security::FORMAT.into());
+        }
+        sqlx::query("PRAGMA cipher_compatibility=4; PRAGMA cipher_memory_security=ON")
+            .execute(&mut conn)
+            .await
+            .map_err(err)?;
+    }
+    sqlx::query("PRAGMA temp_store=MEMORY; PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON")
+        .execute(&mut conn)
+        .await
+        .map_err(err)?;
+    if wal {
+        #[cfg(target_os = "macos")]
+        sqlx::query("PRAGMA fullfsync=ON; PRAGMA checkpoint_fullfsync=ON")
+            .execute(&mut conn)
+            .await
+            .map_err(err)?;
+        sqlx::query("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL")
+            .execute(&mut conn)
+            .await
+            .map_err(err)?;
+    }
+    Ok(conn)
+}
+
+pub(super) async fn attach(
+    conn: &mut SqliteConnection,
+    path: &Path,
+    alias: &'static str,
+    key: Option<&Key>,
+) -> Result<()> {
+    let value = key.map(security::sqlcipher_key).unwrap_or_default();
+    sqlx::query(&format!("ATTACH DATABASE ? AS {alias} KEY ?"))
+        .bind(path.to_str().ok_or("La ruta seleccionada no es válida.")?)
+        .bind(value.as_str())
+        .execute(conn)
+        .await
+        .map_err(err)?;
+    Ok(())
+}
+
+pub(super) async fn export_database(
+    conn: &mut SqliteConnection,
+    path: &Path,
+    key: Option<&Key>,
+) -> Result<()> {
+    std::fs::File::create_new(path).map_err(security::io_error)?;
+    let version: i64 = sqlx::query_scalar("PRAGMA user_version")
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(err)?;
+    attach(conn, path, "nexora_snapshot", key).await?;
+    let exported = async {
+        sqlx::query("SELECT sqlcipher_export('nexora_snapshot')")
+            .execute(&mut *conn)
+            .await
+            .map_err(err)?;
+        sqlx::query(&format!("PRAGMA nexora_snapshot.user_version={version}"))
+            .execute(&mut *conn)
+            .await
+            .map_err(err)?;
+        Ok(())
+    }
+    .await;
+    let detached = sqlx::query("DETACH DATABASE nexora_snapshot")
+        .execute(&mut *conn)
+        .await
+        .map_err(err);
+    exported.and(detached.map(|_| ()))
+}
+
+pub(super) async fn import_plain_backup(source: &Path, target: &Path, key: &Key) -> Result<()> {
+    let absolute = std::path::absolute(source).map_err(security::io_error)?;
+    let mut uri =
+        url::Url::from_file_path(absolute).map_err(|_| "La ruta de la copia no es válida.")?;
+    uri.set_query(Some("mode=ro"));
+    let mut conn = open_connection(target, Some(key), true, false, false).await?;
+    attach(&mut conn, Path::new(uri.as_str()), "source", None).await?;
+    let version: i64 = sqlx::query_scalar("PRAGMA source.user_version")
+        .fetch_one(&mut conn)
+        .await
+        .map_err(err)?;
+    sqlx::query("SELECT sqlcipher_export('main', 'source')")
+        .execute(&mut conn)
+        .await
+        .map_err(err)?;
+    sqlx::query(&format!("PRAGMA main.user_version={version}"))
+        .execute(&mut conn)
+        .await
+        .map_err(err)?;
+    conn.close().await.map_err(err)
+}
+
+pub(super) async fn verify_cipher(conn: &mut SqliteConnection) -> Result<()> {
+    let failures: Vec<String> = sqlx::query_scalar("PRAGMA cipher_integrity_check")
+        .fetch_all(conn)
+        .await
+        .map_err(err)?;
+    if !failures.is_empty() {
+        return Err(security::DAMAGED.into());
+    }
+    Ok(())
+}
+
+pub(super) async fn snapshot_to(
+    conn: &mut SqliteConnection,
+    path: &Path,
+    protection: Option<&Protection>,
+) -> Result<()> {
+    let Some(protection) = protection else {
+        sqlx::query("VACUUM main INTO ?")
+            .bind(path.to_string_lossy().as_ref())
+            .execute(conn)
+            .await
+            .map_err(err)?;
+        return Ok(());
+    };
+    let stage = tempfile::tempdir_in(path.parent().expect("snapshot directory"))
+        .map_err(security::io_error)?;
+    let sqlite = stage.path().join("snapshot.sqlite");
+    export_database(conn, &sqlite, Some(&protection.key)).await?;
+    let sqlite_path = sqlite.clone();
+    let output = path.to_path_buf();
+    let envelope = protection.envelope.clone();
+    tokio::task::spawn_blocking(move || {
+        let _stage = stage;
+        security::pack_backup(&sqlite_path, &output, &envelope)
+    })
+    .await
+    .map_err(err)?
+}
+
+#[cfg(any(feature = "desktop", test))]
+impl Store {
+    #[cfg(feature = "desktop")]
+    pub(crate) fn protection(&self) -> Option<&Protection> {
+        self.protection.as_ref()
+    }
+
+    pub(crate) async fn close(self) -> Result<()> {
+        self.conn.close().await.map_err(err)
+    }
+
+    pub(crate) async fn stage_generation(
+        &self,
+        generation: &Generation,
+        key: Option<Key>,
+    ) -> Result<Self> {
+        let mut source = open_connection(
+            &self.book_path,
+            self.protection.as_ref().map(|p| &p.key),
+            false,
+            false,
+            false,
+        )
+        .await?;
+        export_database(&mut source, &generation.path(&self.data_dir), key.as_ref()).await?;
+        source.close().await.map_err(err)?;
+        let (mut store, _) =
+            Self::open_generation(self.data_dir.clone(), Some(generation), key).await?;
+        store.verify_generation().await?;
+        Ok(store)
+    }
+
+    async fn verify_generation(&mut self) -> Result<()> {
+        if self.protection.is_some() {
+            verify_cipher(&mut self.conn).await?;
+        }
+        let integrity: Vec<String> = sqlx::query_scalar("PRAGMA integrity_check")
+            .fetch_all(&mut self.conn)
+            .await
+            .map_err(err)?;
+        if integrity.as_slice() != ["ok"] {
+            return Err(security::DAMAGED.into());
+        }
+        let (busy, _, _): (i64, i64, i64) = sqlx::query_as("PRAGMA wal_checkpoint(TRUNCATE)")
+            .fetch_one(&mut self.conn)
+            .await
+            .map_err(err)?;
+        if busy != 0 {
+            return Err("NEXORA_SECURITY_IO:Otro proceso está utilizando el libro. Cierra la otra aplicación y vuelve a intentarlo.".into());
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "desktop")]
+    pub(crate) async fn replace_plain_generation(
+        directory: &Path,
+        candidate: &super::PreparedRestore,
+    ) -> Result<()> {
+        let generation = Generation::new(None);
+        generation.record_pending(directory)?;
+        let result: Result<()> = async {
+            candidate
+                .export_to(&generation.path(directory), None)
+                .await?;
+            let (mut store, _) =
+                Self::open_generation(directory.to_path_buf(), Some(&generation), None).await?;
+            store
+                .set_restored_backup_dir(directory.join("backups").to_string_lossy().into())
+                .await?;
+            store.record_startup_recovery().await?;
+            store.verify_generation().await?;
+            let publication = generation.publish(directory);
+            if publication.is_ok() {
+                store.reset_backup_after_restore();
+            }
+            let closed = store.close().await;
+            publication?;
+            closed.map_err(|_| security::COMMITTED_CLEANUP.into())
+        }
+        .await;
+        if result
+            .as_ref()
+            .err()
+            .is_some_and(|e| !e.starts_with("NEXORA_WRITE_COMMITTED:"))
+        {
+            generation.rollback(directory)?;
+        }
+        result?;
+        generation
+            .cleanup(directory)
+            .and_then(|_| Generation::finish_pending(directory))
+            .map_err(|_| security::COMMITTED_CLEANUP.into())
+    }
+
+    pub(crate) async fn stage_recovery(
+        directory: &Path,
+        candidate: &super::PreparedRestore,
+        generation: &Generation,
+        key: Key,
+    ) -> Result<Self> {
+        let path = generation.path(directory);
+        candidate.export_to(&path, Some(&key)).await?;
+        let (mut store, _) =
+            Self::open_generation(directory.to_path_buf(), Some(generation), Some(key)).await?;
+        store
+            .set_restored_backup_dir(directory.join("backups").to_string_lossy().into())
+            .await?;
+        store.record_startup_recovery().await?;
+        store.verify_generation().await?;
+        Ok(store)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        domain::{default_boxes, Settings},
+        store::{Action, PreparedRestore},
+    };
+    use std::{fs, path::PathBuf};
+    const PASSWORD: &str = "muchas palabras en la contraseña 🔐";
+    const NEW_PASSWORD: &str = "una nueva frase para abrir el libro";
+    const MARKER: &str = "NEGOCIO-FICTICIO-SOLO-PARA-PRUEBAS";
+
+    async fn initialized(path: PathBuf, backups: &Path) -> Store {
+        let mut store = Store::open(path).await.unwrap();
+        store
+            .mutate(Action::Initialize {
+                settings: Settings {
+                    business: MARKER.into(),
+                    opening_date: "2026-10-01".into(),
+                    opening_cents: "100".into(),
+                    backup_dir: backups.to_string_lossy().into(),
+                    retention: 2,
+                    check_updates: false,
+                },
+                boxes: default_boxes(),
+                confirm_zero: false,
+            })
+            .await
+            .unwrap();
+        store
+    }
+
+    fn encrypted(path: &Path) {
+        let bytes = fs::read(path).unwrap();
+        assert!(
+            !bytes.starts_with(b"SQLite format 3\0"),
+            "{}",
+            path.display()
+        );
+        assert!(
+            !bytes.windows(MARKER.len()).any(|w| w == MARKER.as_bytes()),
+            "{}",
+            path.display()
+        );
+    }
+
+    #[tokio::test]
+    async fn converts_rotates_recovers_and_restores_authenticated_snapshots() {
+        let temp = tempfile::tempdir().unwrap();
+        let data = temp.path().join("libro de caja");
+        let backups = temp.path().join("copias");
+        let mut legacy = initialized(data.clone(), &backups).await;
+        let plain_backup = legacy.backup(backups.clone(), false).await.unwrap();
+        let code = security::recovery_code().unwrap();
+        let (envelope, key) = Envelope::new(PASSWORD, &code).unwrap();
+        let generation = Generation::new(Some(envelope.clone()));
+        let mut store = legacy
+            .stage_generation(&generation, Some(key.clone()))
+            .await
+            .unwrap();
+        encrypted(&generation.path(&data));
+        assert!(Generation::load(&data).unwrap().is_none());
+        generation.publish(&data).unwrap();
+        legacy.close().await.unwrap();
+        generation.cleanup(&data).unwrap();
+        assert_eq!(
+            Store::open(data.clone()).await.err().unwrap(),
+            security::LOCKED
+        );
+        assert!(
+            open_connection(&generation.path(&data), None, false, true, false)
+                .await
+                .is_ok(),
+            "SQLite must defer page reads until the first query"
+        );
+        let mut unkeyed = open_connection(&generation.path(&data), None, false, true, false)
+            .await
+            .unwrap();
+        assert!(sqlx::query("SELECT value FROM settings")
+            .fetch_one(&mut unkeyed)
+            .await
+            .is_err());
+        unkeyed.close().await.unwrap();
+        assert_eq!(
+            envelope.unlock("no es la contraseña", false).unwrap_err(),
+            security::BAD_CREDENTIAL
+        );
+        assert_eq!(envelope.unlock(&code.to_lowercase(), true).unwrap(), key);
+
+        sqlx::query("UPDATE settings SET value=value || ' '")
+            .execute(&mut store.conn)
+            .await
+            .unwrap();
+        encrypted(&PathBuf::from(format!(
+            "{}-wal",
+            generation.path(&data).display()
+        )));
+        let backup = store.backup(backups.clone(), false).await.unwrap();
+        let automatic = store.backup(backups.clone(), true).await.unwrap();
+        let updater = store.recovery_backup().await.unwrap();
+        for path in [
+            Path::new(&backup.path),
+            Path::new(&automatic.path),
+            &updater,
+        ] {
+            encrypted(path);
+            assert_eq!(
+                PreparedRestore::new(&data, path).await.err().unwrap(),
+                security::CREDENTIAL_REQUIRED
+            );
+            assert!(PreparedRestore::with_credentials(
+                &data,
+                path,
+                Some((zeroize::Zeroizing::new(PASSWORD.into()), false)),
+                None,
+            )
+            .await
+            .is_ok());
+        }
+        let tampered = backups.join("dañada.nexora");
+        let mut bytes = fs::read(&backup.path).unwrap();
+        let index = bytes.len() - 30;
+        bytes[index] ^= 0x20;
+        fs::write(&tampered, bytes).unwrap();
+        assert_eq!(
+            PreparedRestore::with_credentials(
+                &data,
+                &tampered,
+                Some((zeroize::Zeroizing::new(PASSWORD.into()), false)),
+                None,
+            )
+            .await
+            .err()
+            .unwrap(),
+            security::DAMAGED
+        );
+
+        let new_code = security::recovery_code().unwrap();
+        let (new_envelope, new_key) = Envelope::new(NEW_PASSWORD, &new_code).unwrap();
+        let rotated = Generation::new(Some(new_envelope.clone()));
+        let mut destination = store
+            .stage_generation(&rotated, Some(new_key.clone()))
+            .await
+            .unwrap();
+        rotated.publish(&data).unwrap();
+        store.close().await.unwrap();
+        rotated.cleanup(&data).unwrap();
+        assert!(!generation.path(&data).exists());
+        assert!(new_envelope.unlock(PASSWORD, false).is_err());
+        assert!(new_envelope.unlock(&code, true).is_err());
+        assert!(
+            open_connection(&rotated.path(&data), Some(&key), false, false, true)
+                .await
+                .is_err()
+        );
+        assert_eq!(new_envelope.unlock(NEW_PASSWORD, false).unwrap(), new_key);
+
+        let other_data = temp.path().join("otro equipo");
+        let other_backups = temp.path().join("otras copias");
+        let mut other_store = initialized(other_data.clone(), &other_backups).await;
+        let candidate = PreparedRestore::with_credentials(
+            &other_data,
+            Path::new(&backup.path),
+            Some((zeroize::Zeroizing::new(code.to_string()), true)),
+            None,
+        )
+        .await
+        .unwrap();
+        other_store.restore_prepared(&candidate).await.unwrap();
+        assert_eq!(
+            other_store.settings().await.unwrap().unwrap().backup_dir,
+            other_backups.to_string_lossy()
+        );
+
+        let old_plain = PreparedRestore::with_credentials(
+            &data,
+            Path::new(&plain_backup.path),
+            None,
+            Some(&new_key),
+        )
+        .await
+        .unwrap();
+        destination.restore_prepared(&old_plain).await.unwrap();
+        encrypted(&rotated.path(&data));
+        let recovered = Generation::new(Some(new_envelope));
+        let recovered_store = Store::stage_recovery(&data, &candidate, &recovered, new_key)
+            .await
+            .unwrap();
+        recovered_store.close().await.unwrap();
+        recovered.discard(&data).unwrap();
+
+        let unprotected = Generation::new(None);
+        let ordinary = destination
+            .stage_generation(&unprotected, None)
+            .await
+            .unwrap();
+        unprotected.publish(&data).unwrap();
+        destination.close().await.unwrap();
+        unprotected.cleanup(&data).unwrap();
+        ordinary.close().await.unwrap();
+        assert!(fs::read(unprotected.path(&data))
+            .unwrap()
+            .starts_with(b"SQLite format 3\0"));
+        assert_eq!(
+            Store::open(data)
+                .await
+                .unwrap()
+                .settings()
+                .await
+                .unwrap()
+                .unwrap()
+                .business,
+            MARKER
+        );
+        assert!(Path::new(&backup.path).exists());
+    }
+
+    #[tokio::test]
+    async fn restart_keeps_the_committed_generation_and_finishes_cleanup() {
+        let root = tempfile::tempdir().unwrap();
+        let data = root.path().join("data");
+        let legacy = initialized(data.clone(), &root.path().join("copies")).await;
+        let next = Generation::new(None);
+        next.record_pending(&data).unwrap();
+        let candidate = legacy.stage_generation(&next, None).await.unwrap();
+        candidate.close().await.unwrap();
+        next.publish(&data).unwrap();
+        legacy.close().await.unwrap();
+        let loaded = Generation::load(&data).unwrap().unwrap();
+        assert!(Generation::resume(&data, Some(&loaded))
+            .unwrap()
+            .unwrap()
+            .contains("Se guardó"));
+        assert!(loaded.path(&data).is_file());
+        loaded.cleanup(&data).unwrap();
+        Generation::finish_pending(&data).unwrap();
+        assert!(Generation::resume(&data, Some(&loaded)).unwrap().is_none());
+    }
+
+    #[tokio::test]
+    #[ignore = "Medición de cifrado en modo release sobre un libro sintético de 10000 movimientos"]
+    async fn measures_conversion_unlock_and_report() {
+        use crate::domain::Query;
+        use std::time::Instant;
+
+        let root = tempfile::tempdir().unwrap();
+        let data = root.path().join("data");
+        let mut legacy = initialized(data.clone(), &root.path().join("copies")).await;
+        sqlx::query(
+            "WITH RECURSIVE numbers(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM numbers WHERE n<10000)
+            INSERT INTO journal_entries(id,date,position,kind,concept,cents,notes,created_at,updated_at)
+            SELECT 'bench-'||n,'2026-10-01',n,'other_income','Movimiento ficticio',100,
+              printf('%0500d',n),'2026-10-01T10:00:00Z','2026-10-01T10:00:00Z' FROM numbers",
+        ).execute(&mut legacy.conn).await.unwrap();
+        let clock = Instant::now();
+        let (envelope, key) = Envelope::new(PASSWORD, &security::recovery_code().unwrap()).unwrap();
+        let generation = Generation::new(Some(envelope.clone()));
+        let converted = legacy
+            .stage_generation(&generation, Some(key))
+            .await
+            .unwrap();
+        generation.publish(&data).unwrap();
+        legacy.close().await.unwrap();
+        generation.cleanup(&data).unwrap();
+        converted.close().await.unwrap();
+        let conversion = clock.elapsed();
+        let clock = Instant::now();
+        let key = envelope.unlock(PASSWORD, false).unwrap();
+        let (mut store, _) = Store::open_generation(data, Some(&generation), Some(key))
+            .await
+            .unwrap();
+        let unlock = clock.elapsed();
+        let clock = Instant::now();
+        let report = store
+            .report(
+                Query {
+                    from: "2026-10-01".into(),
+                    to: "2026-10-01".into(),
+                    ..Query::default()
+                },
+                None,
+                "custom",
+            )
+            .await
+            .unwrap();
+        let report_time = clock.elapsed();
+        assert_eq!(report.entries.len(), 10_000);
+        assert_eq!(report.totals.closing_cents, "1000100");
+        println!("10000 movimientos: conversión {conversion:?}, desbloqueo {unlock:?}, informe {report_time:?}");
+    }
+
+    #[tokio::test]
+    async fn a_failed_publish_keeps_the_previous_generation() {
+        let root = tempfile::tempdir().unwrap();
+        let data = root.path().join("data");
+        let previous = initialized(data.clone(), &root.path().join("copies")).await;
+        let next = Generation::new(None);
+        assert!(next.publish(&data).is_err());
+        next.record_pending(&data).unwrap();
+        let stage = previous.stage_generation(&next, None).await.unwrap();
+        stage.close().await.unwrap();
+        assert!(Generation::load(&data).unwrap().is_none());
+        assert!(Generation::resume(&data, None)
+            .unwrap()
+            .unwrap()
+            .contains("se interrumpió"));
+        assert!(!next.path(&data).exists());
+        assert!(Generation::resume(&data, None).unwrap().is_none());
+        previous.close().await.unwrap();
+        assert_eq!(
+            Store::open(data)
+                .await
+                .unwrap()
+                .settings()
+                .await
+                .unwrap()
+                .unwrap()
+                .business,
+            MARKER
+        );
+    }
+}

@@ -1,21 +1,23 @@
 mod backups;
 mod book;
 mod documents;
+mod protection;
 mod updates;
 
 use super::{
     domain::Result,
     store::{PreparedRestore, Store},
 };
+use crate::security;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{Emitter, Manager};
-use tokio::sync::{Mutex, OnceCell};
+use tokio::sync::{MappedMutexGuard, Mutex};
 pub struct AppState {
-    store: OnceCell<std::sync::Arc<Mutex<Store>>>,
+    store: Mutex<Option<Store>>,
+    security: protection::Security,
     data_dir: PathBuf,
     updating: AtomicBool,
-    startup: Mutex<()>,
     first_query_logged: AtomicBool,
     restore_candidate: Mutex<Option<PreparedRestore>>,
 }
@@ -27,38 +29,68 @@ impl AppState {
             Ok(())
         }
     }
-    async fn store(&self) -> Result<std::sync::Arc<Mutex<Store>>> {
-        if let Some(store) = self.store.get() {
-            return Ok(store.clone());
+    async fn store(&self) -> Result<MappedMutexGuard<'_, Store>> {
+        self.open_store(None, false).await
+    }
+
+    async fn store_for(&self, session: Option<uuid::Uuid>) -> Result<MappedMutexGuard<'_, Store>> {
+        self.open_store(session, true).await
+    }
+
+    async fn open_store(
+        &self,
+        session: Option<uuid::Uuid>,
+        from_webview: bool,
+    ) -> Result<MappedMutexGuard<'_, Store>> {
+        let admitted = if from_webview {
+            self.security.admit_webview(session)?
+        } else {
+            self.security.admit()?
+        };
+        let mut slot = self.store.lock().await;
+        if self.security.admit()? != admitted {
+            return Err(security::LOCKED.into());
         }
-        let _startup = self.startup.lock().await;
-        let path = self.data_dir.clone();
-        self.store
-            .get_or_try_init(|| async move {
-                let (opened, timings) = tauri::async_runtime::spawn_blocking(move || {
-                    tauri::async_runtime::block_on(Store::open_measured(path))
-                        .map_err(|e| format!("NEXORA_INVALID_DATA:{e}"))
-                })
-                .await
-                .map_err(|e| e.to_string())??;
-                let _ = tokio::fs::write(
-                    opened.data_dir.join("startup.log"),
-                    format!(
-                        "{} · SQLite: {} µs · Migraciones: {} µs · Validación: {} µs\n",
-                        chrono::Utc::now().to_rfc3339(),
-                        timings.sqlite_us,
-                        timings.migrations_us,
-                        timings.validation_us,
-                    ),
-                )
-                .await;
-                Ok::<_, String>(std::sync::Arc::new(Mutex::new(opened)))
-            })
-            .await
-            .cloned()
+        if slot.is_none() {
+            let (opened, timings) =
+                Store::open_measured(self.data_dir.clone())
+                    .await
+                    .map_err(|error| {
+                        if error.starts_with("NEXORA_") {
+                            error
+                        } else {
+                            format!("NEXORA_INVALID_DATA:{error}")
+                        }
+                    })?;
+            let _ = tokio::fs::write(
+                opened.data_dir.join("startup.log"),
+                format!(
+                    "{} · SQLite: {} µs · Migraciones: {} µs · Validación: {} µs\n",
+                    chrono::Utc::now().to_rfc3339(),
+                    timings.sqlite_us,
+                    timings.migrations_us,
+                    timings.validation_us,
+                ),
+            )
+            .await;
+            if let Some(generation) = security::Generation::load(&self.data_dir)? {
+                generation.cleanup(&self.data_dir)?;
+                security::Generation::finish_pending(&self.data_dir)?;
+            }
+            *slot = Some(opened);
+        }
+        Ok(tokio::sync::MutexGuard::map(slot, |slot| {
+            slot.as_mut().unwrap()
+        }))
     }
 }
 fn show_main_window(app: &tauri::AppHandle) {
+    if app
+        .try_state::<AppState>()
+        .is_some_and(|state| state.security.closing.load(Ordering::SeqCst))
+    {
+        return;
+    }
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
         let _ = window.show();
@@ -72,9 +104,11 @@ fn install_macos_menu(app: &tauri::App) -> tauri::Result<()> {
     let handle = app.handle();
     let about = MenuItem::with_id(handle, "about", "Acerca de Nexora", true, None::<&str>)?;
     let settings = MenuItem::with_id(handle, "settings", "Ajustes…", true, Some("CmdOrCtrl+,"))?;
+    let lock = MenuItem::with_id(handle, "lock-book", "Bloquear libro", true, None::<&str>)?;
     let app_menu = SubmenuBuilder::new(handle, "Nexora")
         .item(&about)
         .item(&settings)
+        .item(&lock)
         .separator()
         .hide_with_text("Ocultar Nexora")
         .hide_others_with_text("Ocultar otros")
@@ -113,25 +147,38 @@ pub fn run() {
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
             app.manage(AppState {
-                store: OnceCell::new(),
+                security: protection::Security::new(&data_dir),
+                store: Mutex::new(None),
                 data_dir,
                 updating: AtomicBool::new(false),
-                startup: Mutex::new(()),
                 first_query_logged: AtomicBool::new(false),
                 restore_candidate: Mutex::new(None),
             });
             #[cfg(target_os = "macos")]
             {
                 install_macos_menu(app)?;
-                if let Some(window) = app.get_webview_window("main") {
-                    let window_for_close = window.clone();
-                    window.on_window_event(move |event| {
-                        if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                            api.prevent_close();
-                            let _ = window_for_close.hide();
+            }
+            if let Some(window) = app.get_webview_window("main") {
+                let window_for_close = window.clone();
+                window.on_window_event(move |event| {
+                    if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                        api.prevent_close();
+                        let window = window_for_close.clone();
+                        let app = window.app_handle().clone();
+                        let state = app.state::<AppState>();
+                        if state.security.closing.swap(true, Ordering::SeqCst) {
+                            return;
                         }
-                    });
-                }
+                        let _ = window.hide();
+                        tauri::async_runtime::spawn(async move {
+                            let state = app.state::<AppState>();
+                            let _ = protection::lock(&state, &app, true).await;
+                            state.security.closing.store(false, Ordering::SeqCst);
+                            #[cfg(not(target_os = "macos"))]
+                            let _ = window.destroy();
+                        });
+                    }
+                });
             }
             Ok(())
         })
@@ -140,6 +187,16 @@ pub fn run() {
                 show_main_window(app);
                 let _ = app.emit("nexora:settings", ());
             }
+            "lock-book" => {
+                let app = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    let state = app.state::<AppState>();
+                    if let Err(error) = protection::lock(&state, &app, false).await {
+                        let message = crate::CommandError::from(error).message;
+                        let _ = app.emit("nexora:security-error", message);
+                    }
+                });
+            }
             "about" => {
                 show_main_window(app);
                 let _ = app.emit("nexora:about", ());
@@ -147,6 +204,13 @@ pub fn run() {
             _ => {}
         })
         .invoke_handler(tauri::generate_handler![
+            protection::security_status,
+            protection::security_new_code,
+            protection::security_unlock,
+            protection::security_lock,
+            protection::security_change,
+            protection::security_cancel,
+            backups::discard_backup_preview,
             book::get_book,
             book::mutate,
             updates::prepare_update,

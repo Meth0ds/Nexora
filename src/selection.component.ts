@@ -2,6 +2,7 @@ import {
   Component,
   ChangeDetectionStrategy,
   computed,
+  ElementRef,
   inject,
   signal,
 } from "@angular/core";
@@ -32,7 +33,10 @@ import type { EntryView } from "./types";
         <button mat-stroked-button (click)="load()">Reintentar</button>
       }
       @if (loading()) {
-        <mat-progress-bar mode="indeterminate" />
+        <mat-progress-bar
+          mode="indeterminate"
+          aria-label="Cargando selección"
+        />
       }
       @for (group of groups(); track group.date) {
         <section class="selection-group">
@@ -85,6 +89,7 @@ import type { EntryView } from "./types";
 export class SelectionComponent {
   store = inject(BookService);
   ref = inject(MatDialogRef<SelectionComponent>);
+  private host = inject<ElementRef<HTMLElement>>(ElementRef);
   loading = signal(false);
   error = signal("");
   entries = signal<EntryView[]>([]);
@@ -121,13 +126,11 @@ export class SelectionComponent {
     this.store.toggle(id);
     requestAnimationFrame(() => {
       const target = next
-        ? document.querySelector<HTMLElement>(
+        ? this.host.nativeElement.querySelector<HTMLElement>(
             `[data-selection-id="${CSS.escape(next.id)}"] input`,
           )
         : null;
-      (
-        target ?? document.querySelector<HTMLElement>("[data-selection-return]")
-      )?.focus();
+      (target ?? this.returnButton())?.focus();
     });
   }
   async load() {
@@ -152,6 +155,12 @@ export class SelectionComponent {
   removeUnavailable() {
     this.store.selected.update(
       (ids) => new Set([...ids].filter((id) => this.availableIds().has(id))),
+    );
+    this.returnButton()?.focus();
+  }
+  private returnButton() {
+    return this.host.nativeElement.querySelector<HTMLElement>(
+      "[data-selection-return]",
     );
   }
 }

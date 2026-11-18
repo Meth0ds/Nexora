@@ -1,0 +1,33 @@
+.security-content {
+  display: grid;
+  gap: 14px;
+  overflow-wrap: anywhere;
+}
+.security-content p {
+  margin: 0;
+}
+.fields {
+  display: grid;
+  gap: 12px;
+}
+.hint {
+  font-size: 0.875rem;
+}
+.notice,
+.recovery-code {
+  padding: 0.875rem 1rem;
+  border: 1px solid var(--mat-sys-outline-variant);
+  border-radius: 12px;
+  background: var(--mat-sys-surface-container);
+  color: var(--mat-sys-on-surface);
+}
+.recovery-code {
+  font: 600 1rem/1.65 monospace;
+  letter-spacing: 0.06em;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.security-actions {
+  gap: 8px;
+  flex-wrap: wrap;
+}

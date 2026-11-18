@@ -1,22 +1,38 @@
 import {
+  afterNextRender,
   Component,
   ChangeDetectionStrategy,
+  ElementRef,
   inject,
+  Injector,
   signal,
   DestroyRef,
 } from "@angular/core";
 import { FormControl, FormGroup } from "@angular/forms";
-import { MatDialog, MatDialogRef } from "@angular/material/dialog";
+import {
+  MAT_DIALOG_DATA,
+  MatDialog,
+  MatDialogRef,
+} from "@angular/material/dialog";
 import { firstValueFrom } from "rxjs";
 import { UI, Icon, ErrorMessage } from "./ui";
 import { BookService, errorText } from "./book.service";
 import { UpdaterService } from "./updater.service";
 import { ConfirmComponent } from "./confirm.component";
 import { api, chooseDirectory, desktop } from "./api";
-import { inputMoney, parseMoney } from "./money";
+import {
+  inputMoney,
+  parseMoney,
+  isBookDate,
+  MIN_BOOK_DATE,
+  MAX_BOOK_DATE,
+} from "./money";
 import type { RestorePreview, CashBox, Settings } from "./types";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { isMacPlatform } from "./platform";
+import { BookSecurity, ProtectionChange } from "./book-security.service";
+import { SecurityChangeComponent } from "./security-change.component";
+import { discardBackup, inspectBackup } from "./security-backup.component";
 @Component({
   standalone: true,
   imports: [...UI, Icon, ErrorMessage],
@@ -25,14 +41,22 @@ import { isMacPlatform } from "./platform";
   styleUrl: "./settings.component.scss",
 })
 export class SettingsComponent {
+  private host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private injector = inject(Injector);
   private readonly destroyRef = inject(DestroyRef);
   private inspectionRevision = 0;
   private restoreCommitted = false;
   store = inject(BookService);
+  readonly security = inject(BookSecurity);
+  readonly minDate = MIN_BOOK_DATE;
+  readonly maxDate = MAX_BOOK_DATE;
   updater = inject(UpdaterService);
   ref = inject(MatDialogRef<SettingsComponent>);
   dialogs = inject(MatDialog);
-  tab = signal("general");
+  tab = signal<"general" | "boxes" | "backups" | "app" | "security">(
+    inject<{ section?: "general" | "backups" } | null>(MAT_DIALOG_DATA)
+      ?.section ?? "general",
+  );
   error = signal("");
   message = signal("");
   busy = signal(false);
@@ -41,9 +65,10 @@ export class SettingsComponent {
   desktop = desktop;
   mac = isMacPlatform();
   constructor() {
+    this.destroyRef.onDestroy(() => this.clearCandidate());
     this.restorePath.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => {
       ++this.inspectionRevision;
-      this.candidate.set(null);
+      this.clearCandidate();
       if (
         this.message() ===
         "Copia comprobada. Revisa sus datos antes de restaurar."
@@ -88,7 +113,8 @@ export class SettingsComponent {
     ["boxes", "Cajas"],
     ["backups", "Copias de seguridad"],
     ["app", "Aplicación"],
-  ];
+    ...(desktop ? [["security", "Seguridad"] as const] : []),
+  ] as const;
   phaseLabels: Record<string, string> = {
     idle: "Actualizaciones de Nexora",
     checking: "Buscando actualizaciones…",
@@ -108,12 +134,17 @@ export class SettingsComponent {
       ) + " MB"
     );
   }
-  async confirm(title: string, message: string, action: string) {
+  async confirm(
+    title: string,
+    message: string,
+    action: string,
+    details?: { label: string; value: string }[],
+  ) {
     return firstValueFrom(
       this.dialogs
         .open(ConfirmComponent, {
           width: "460px",
-          data: { title, message, action },
+          data: { title, message, action, details },
         })
         .afterClosed(),
     );
@@ -218,19 +249,65 @@ export class SettingsComponent {
     );
     if (refreshed && this.restoreCommitted) this.ref.close();
   }
+  private invalidField(
+    name: "business" | "opening_date" | "opening" | "backup_dir" | "retention",
+    message: string,
+  ) {
+    this.tab.set(
+      name === "backup_dir" || name === "retention" ? "backups" : "general",
+    );
+    const control = this.form.controls[name];
+    control.setErrors({ message });
+    control.markAsTouched();
+    afterNextRender(
+      () =>
+        this.host.nativeElement
+          .querySelector<HTMLElement>(`[formControlName="${name}"]`)
+          ?.focus(),
+      { injector: this.injector },
+    );
+  }
   async save() {
+    if (this.busy() || this.updater.locked() || this.store.refreshRequired())
+      return;
+    this.error.set("");
+    this.message.set("");
+    const v = this.form.getRawValue();
+    if (!v.business.trim()) {
+      this.invalidField("business", "Escribe el nombre de tu negocio.");
+      return;
+    }
+    if (!isBookDate(v.opening_date)) {
+      this.invalidField("opening_date", "Elige una fecha entre 1900 y 9999.");
+      return;
+    }
+    let openingCents: string;
     try {
-      const v = this.form.getRawValue();
-      if (
-        !Number.isInteger(v.retention) ||
-        v.retention < 1 ||
-        v.retention > 365
-      )
-        throw Error("Conserva entre 1 y 365 copias automáticas.");
+      openingCents = parseMoney(v.opening, true);
+    } catch (error) {
+      this.invalidField("opening", errorText(error));
+      return;
+    }
+    if (!v.backup_dir.trim()) {
+      this.invalidField("backup_dir", "Indica dónde guardar tus copias.");
+      return;
+    }
+    if (
+      !Number.isInteger(v.retention) ||
+      v.retention < 1 ||
+      v.retention > 365
+    ) {
+      this.invalidField(
+        "retention",
+        "Conserva entre 1 y 365 copias automáticas.",
+      );
+      return;
+    }
+    try {
       const next: Settings = {
         business: v.business.trim(),
         opening_date: v.opening_date,
-        opening_cents: parseMoney(v.opening, true),
+        opening_cents: openingCents,
         backup_dir: v.backup_dir,
         retention: v.retention,
         check_updates: v.check_updates,
@@ -302,12 +379,41 @@ export class SettingsComponent {
       this.error.set(errorText(e));
     }
   }
+  private clearCandidate() {
+    const candidate = this.candidate();
+    this.candidate.set(null);
+    if (desktop && candidate) void discardBackup(candidate);
+  }
+
+  async changeProtection(change: ProtectionChange) {
+    if (this.busy() || this.updater.locked()) return;
+    this.busy.set(true);
+    try {
+      const updated = await firstValueFrom(
+        this.dialogs.open(SecurityChangeComponent, {
+          data: change,
+          width: "520px",
+          maxWidth: "calc(100vw - 24px)",
+          maxHeight: "calc(100dvh - 24px)",
+          disableClose: true,
+          ariaLabelledBy: "security-change-title",
+        }).afterClosed(),
+      );
+      if (updated && !this.destroyRef.destroyed) {
+        this.clearCandidate();
+        this.message.set(change === "disable" ? "Cifrado desactivado." : "Protección del libro actualizada.");
+      }
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
   async pickRestore() {
     try {
       const { open } = await import("@tauri-apps/plugin-dialog");
       const path = await open({
         multiple: false,
-        filters: [{ name: "Copia de Nexora", extensions: ["sqlite"] }],
+        filters: [{ name: "Copia de Nexora", extensions: ["sqlite", "nexora"] }],
         title: "Seleccionar copia de Nexora",
       });
       if (typeof path === "string" && !this.destroyRef.destroyed) {
@@ -323,14 +429,17 @@ export class SettingsComponent {
       return;
     const revision = ++this.inspectionRevision;
     const path = this.restorePath.value;
-    this.candidate.set(null);
+    this.clearCandidate();
     this.busy.set(true);
     this.error.set("");
     this.message.set("");
     try {
-      const inspected = await api.inspect(path);
-      if (this.destroyRef.destroyed || revision !== this.inspectionRevision)
+      const inspected = desktop ? await inspectBackup(this.dialogs, path) : await api.inspect(path);
+      if (!inspected) return;
+      if (this.destroyRef.destroyed || revision !== this.inspectionRevision) {
+        if (desktop) void discardBackup(inspected);
         return;
+      }
       this.candidate.set(inspected);
       this.message.set(
         "Copia comprobada. Revisa sus datos antes de restaurar.",
@@ -349,8 +458,15 @@ export class SettingsComponent {
       c.path !== this.restorePath.value ||
       !(await this.confirm(
         "¿Restaurar esta copia?",
-        `${c.business} · ${c.entries} movimientos. Se sustituirá el libro actual después de conservar una copia de recuperación.`,
+        c.encrypted && !this.security.state()?.protected
+          ? "Se conservará una copia de recuperación. El libro restaurado quedará sin cifrar porque el cifrado está desactivado en este equipo."
+          : "Se sustituirá el libro actual después de conservar una copia de recuperación.",
         "Restaurar copia",
+        [
+          { label: "Negocio", value: c.business },
+          { label: "Fecha de la copia", value: this.date(c.created_at) },
+          { label: "Movimientos", value: String(c.entries) },
+        ],
       ))
     )
       return;

@@ -1,10 +1,18 @@
-use super::{err, Store, StoreTransaction, BOOK_FILES};
+use super::{
+    err,
+    protection::{
+        attach, export_database, import_plain_backup, open_connection, snapshot_to, verify_cipher,
+    },
+    Store, StoreTransaction, BOOK_FILES,
+};
 use crate::domain::*;
+#[cfg(feature = "desktop")]
+use crate::security::Envelope;
+use crate::security::{self, Key};
 use chrono::{Local, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::{
     migrate::{Migrate, Migrator},
-    sqlite::SqliteConnectOptions,
     Connection, SqliteConnection,
 };
 use std::path::{Path, PathBuf};
@@ -32,37 +40,104 @@ pub struct RestorePreview {
     #[serde(flatten)]
     info: BackupInfo,
     token: String,
+    encrypted: bool,
 }
 
 pub struct PreparedRestore {
     directory: tempfile::TempDir,
     info: BackupInfo,
     token: String,
+    key: Option<Key>,
+    encrypted: bool,
+    #[cfg(feature = "desktop")]
+    envelope: Option<Envelope>,
 }
 
 impl PreparedRestore {
     pub async fn new(data_dir: &Path, source: &Path) -> Result<Self> {
-        std::fs::create_dir_all(data_dir).map_err(err)?;
-        let directory = tempfile::tempdir_in(data_dir).map_err(err)?;
+        Self::with_credentials(data_dir, source, None, None).await
+    }
+
+    pub(crate) async fn with_credentials(
+        data_dir: &Path,
+        source: &Path,
+        credential: Option<(zeroize::Zeroizing<String>, bool)>,
+        destination_key: Option<&Key>,
+    ) -> Result<Self> {
+        std::fs::create_dir_all(data_dir).map_err(security::io_error)?;
+        let directory = tempfile::Builder::new()
+            .prefix(".nexora-restore-")
+            .tempdir_in(data_dir)
+            .map_err(security::io_error)?;
         let snapshot = directory.path().join("snapshot.sqlite");
-        let mut conn = Store::open_backup(source).await?;
-        copy_sqlite(&mut conn, &snapshot).await?;
-        conn.close().await.map_err(err)?;
+        let mut file = std::fs::File::open(source).map_err(security::io_error)?;
+        let envelope = security::read_backup(&mut file)?;
+        let encrypted = envelope.is_some();
+        let key = if let Some(envelope) = envelope.clone() {
+            let (secret, recovery) = credential.ok_or(security::CREDENTIAL_REQUIRED)?;
+            let key = tokio::task::spawn_blocking(move || envelope.unlock(&secret, recovery))
+                .await
+                .map_err(|_| security::DAMAGED)??;
+            let mut input = tokio::fs::File::from_std(file);
+            let mut output = tokio::fs::File::create(&snapshot)
+                .await
+                .map_err(security::io_error)?;
+            tokio::io::copy(&mut input, &mut output)
+                .await
+                .map_err(security::io_error)?;
+            output.sync_all().await.map_err(security::io_error)?;
+            Some(key)
+        } else {
+            if let Some(key) = destination_key {
+                import_plain_backup(source, &snapshot, key).await?;
+            } else {
+                let mut conn = Store::open_backup(source).await?;
+                copy_sqlite(&mut conn, &snapshot).await?;
+                conn.close().await.map_err(err)?;
+            }
+            destination_key.cloned()
+        };
         let migrator = sqlx::migrate!("./migrations");
-        let mut info = Store::upgrade_and_inspect_copy(&snapshot, &migrator).await?;
+        let mut info = Store::upgrade_and_inspect_copy(&snapshot, &migrator, key.as_ref())
+            .await
+            .map_err(|error| {
+                if key.is_some() {
+                    security::storage_error(error)
+                } else {
+                    error
+                }
+            })?;
         info.path = source.to_string_lossy().into();
         info.created_at = Store::backup_date(source)?;
         Ok(Self {
             directory,
             info,
             token: Uuid::new_v4().to_string(),
+            key,
+            encrypted,
+            #[cfg(feature = "desktop")]
+            envelope,
         })
+    }
+
+    #[cfg(feature = "desktop")]
+    pub(crate) fn backup_protection(&self) -> Option<(Envelope, Key)> {
+        Some((self.envelope.clone()?, self.key.clone()?))
+    }
+
+    #[cfg(any(feature = "desktop", test))]
+    pub(crate) async fn export_to(&self, path: &Path, key: Option<&Key>) -> Result<()> {
+        let mut source =
+            open_connection(&self.snapshot(), self.key.as_ref(), false, false, false).await?;
+        export_database(&mut source, path, key).await?;
+        source.close().await.map_err(err)
     }
 
     pub fn preview(&self) -> RestorePreview {
         RestorePreview {
             info: self.info.clone(),
             token: self.token.clone(),
+            encrypted: self.encrypted,
         }
     }
 
@@ -122,7 +197,9 @@ async fn prune_backups(destination: PathBuf, prefix: &'static str, retention: us
                 .filter_map(|p| p.ok())
                 .filter(|p| {
                     p.file_name().to_string_lossy().starts_with(prefix)
-                        && p.path().extension().is_some_and(|x| x == "sqlite")
+                        && p.path()
+                            .extension()
+                            .is_some_and(|x| x == "sqlite" || x == "nexora")
                 })
                 .collect();
             paths.sort_by_key(|p| p.file_name());
@@ -144,7 +221,29 @@ impl Store {
             .map_err(err)?
     }
 
+    #[cfg(feature = "desktop")]
+    pub(crate) async fn recover_startup(
+        data_dir: &Path,
+        mut candidate: PreparedRestore,
+    ) -> Result<()> {
+        if candidate.key.is_some() {
+            let ordinary = candidate.directory.path().join("recovered.sqlite");
+            candidate.export_to(&ordinary, None).await?;
+            tokio::fs::rename(&ordinary, candidate.directory.path().join("legacy.sqlite"))
+                .await
+                .map_err(security::io_error)?;
+            candidate.key = None;
+        }
+        let directory = data_dir.to_path_buf();
+        tokio::task::spawn_blocking(move || Self::recover_prepared(&directory, &candidate))
+            .await
+            .map_err(err)?
+    }
+
     pub fn recover_prepared(data_dir: &Path, candidate: &PreparedRestore) -> Result<()> {
+        if crate::security::Generation::load(data_dir)?.is_some() {
+            return Err(security::LOCKED.into());
+        }
         Self::resume_startup_recovery(data_dir)?;
         let id = Uuid::new_v4();
         let rescue = data_dir
@@ -152,7 +251,19 @@ impl Store {
             .join(format!("previo-arranque-{id}"));
         std::fs::create_dir_all(&rescue).map_err(err)?;
         let staged = rescue.join("candidate.sqlite");
-        std::fs::copy(candidate.snapshot(), &staged).map_err(err)?;
+        if candidate.key.is_some() {
+            return Err(security::LOCKED.into());
+        }
+        let legacy = candidate.directory.path().join("legacy.sqlite");
+        std::fs::copy(
+            if legacy.is_file() {
+                legacy
+            } else {
+                candidate.snapshot()
+            },
+            &staged,
+        )
+        .map_err(err)?;
         std::fs::OpenOptions::new()
             .write(true)
             .open(&staged)
@@ -236,15 +347,16 @@ impl Store {
         let destination = self.data_dir.join("recovery");
         tokio::fs::create_dir_all(&destination).await.map_err(err)?;
         let path = destination.join(format!(
-            "nexora-internal-{}-{}.sqlite",
+            "nexora-internal-{}-{}.{}",
             Local::now().format("%Y%m%d-%H%M%S"),
-            Uuid::new_v4()
+            Uuid::new_v4(),
+            if self.protection.is_some() {
+                "nexora"
+            } else {
+                "sqlite"
+            }
         ));
-        sqlx::query("VACUUM main INTO ?")
-            .bind(path.to_string_lossy().as_ref())
-            .execute(&mut self.conn)
-            .await
-            .map_err(err)?;
+        snapshot_to(&mut self.conn, &path, self.protection.as_ref()).await?;
         let file = tokio::fs::OpenOptions::new()
             .write(true)
             .open(&path)
@@ -285,6 +397,11 @@ impl Store {
             format!("Nexora no pudo guardar el estado de las copias. Los archivos ya creados siguen disponibles. {error}")
         });
     }
+    pub(crate) fn reset_backup_after_restore(&mut self) {
+        self.auto_day = None;
+        self.clear_backup_error();
+    }
+
     pub(super) fn clear_backup_error(&mut self) {
         self.backup_error = None;
         self.persist_backup_status();
@@ -311,9 +428,14 @@ impl Store {
             "nexora-manual"
         };
         let path = destination.join(format!(
-            "{prefix}-{}-{}.sqlite",
+            "{prefix}-{}-{}.{}",
             Local::now().format("%Y%m%d-%H%M%S"),
-            Uuid::new_v4()
+            Uuid::new_v4(),
+            if self.protection.is_some() {
+                "nexora"
+            } else {
+                "sqlite"
+            }
         ));
         let stage = tempfile::Builder::new()
             .prefix(".nexora-backup-")
@@ -321,14 +443,17 @@ impl Store {
             .map_err(err)?;
         let temporary = stage.path().join("backup.sqlite");
         let snapshot_started = std::time::Instant::now();
-        sqlx::query("VACUUM main INTO ?")
-            .bind(temporary.to_string_lossy().as_ref())
-            .execute(&mut self.conn)
-            .await
-            .map_err(err)?;
+        let key = self.protection.as_ref().map(|p| &p.key);
+        if key.is_some() {
+            export_database(&mut self.conn, &temporary, key).await?;
+        } else {
+            copy_sqlite(&mut self.conn, &temporary).await?;
+        }
         let snapshot_us = snapshot_started.elapsed().as_micros();
         let verification_started = std::time::Instant::now();
-        let mut info = Self::inspect(&temporary).await?;
+        let mut info =
+            Self::upgrade_and_inspect_copy(&temporary, &sqlx::migrate!("./migrations"), key)
+                .await?;
         let verification_us = verification_started.elapsed().as_micros();
         tokio::fs::OpenOptions::new()
             .write(true)
@@ -338,7 +463,18 @@ impl Store {
             .sync_all()
             .await
             .map_err(err)?;
-        tokio::fs::rename(&temporary, &path).await.map_err(err)?;
+        if let Some(protection) = &self.protection {
+            let output = path.clone();
+            let envelope = protection.envelope.clone();
+            tokio::task::spawn_blocking(move || {
+                let _stage = stage;
+                security::pack_backup(&temporary, &output, &envelope)
+            })
+            .await
+            .map_err(err)??;
+        } else {
+            tokio::fs::rename(&temporary, &path).await.map_err(err)?;
+        }
         info.path = path.to_string_lossy().into();
         self.last_backup = Some(info.created_at.clone());
         if automatic || destination == Path::new(&s.backup_dir) {
@@ -362,14 +498,11 @@ impl Store {
         if !path.is_file() {
             return Err("No se encuentra el archivo de copia.".into());
         }
-        let options = SqliteConnectOptions::new()
-            .filename(path)
-            .read_only(true)
-            .busy_timeout(std::time::Duration::from_secs(3))
-            .foreign_keys(true);
-        SqliteConnection::connect_with(&options).await.map_err(|_| {
-            "No se puede abrir la copia. Selecciona una copia SQLite de Nexora.".to_string()
-        })
+        open_connection(path, None, false, true, false)
+            .await
+            .map_err(|_| {
+                "No se puede abrir la copia. Selecciona una copia SQLite de Nexora.".to_string()
+            })
     }
     fn backup_date(path: &Path) -> Result<String> {
         std::fs::metadata(path)
@@ -390,24 +523,26 @@ impl Store {
         let snapshot = directory.path().join("snapshot.sqlite");
         copy_sqlite(&mut conn, &snapshot).await?;
         conn.close().await.map_err(err)?;
-        let mut info = Self::upgrade_and_inspect_copy(&snapshot, migrator).await?;
+        let mut info = Self::upgrade_and_inspect_copy(&snapshot, migrator, None).await?;
         info.path = path.to_string_lossy().into();
         info.created_at = Self::backup_date(path)?;
         Ok(info)
     }
 
-    async fn upgrade_and_inspect_copy(path: &Path, migrator: &Migrator) -> Result<BackupInfo> {
-        let mut source = Self::open_backup(path).await?;
+    async fn upgrade_and_inspect_copy(
+        path: &Path,
+        migrator: &Migrator,
+        key: Option<&Key>,
+    ) -> Result<BackupInfo> {
+        let mut source = open_connection(path, key, false, true, false).await?;
+        if key.is_some() {
+            verify_cipher(&mut source).await?;
+        }
         if !Self::copy_needs_migration(&mut source, migrator).await? {
             return Self::inspect_copy_data(path, source).await;
         }
         source.close().await.map_err(err)?;
-        let options = SqliteConnectOptions::new()
-            .filename(path)
-            .foreign_keys(true);
-        let mut upgraded = SqliteConnection::connect_with(&options)
-            .await
-            .map_err(err)?;
+        let mut upgraded = open_connection(path, key, false, false, false).await?;
         migrator.run_direct(&mut upgraded).await.map_err(err)?;
         if Self::copy_needs_migration(&mut upgraded, migrator).await? {
             return Err("La copia no se ha podido migrar por completo.".into());
@@ -427,6 +562,14 @@ impl Store {
             .fetch_one(&mut *conn)
             .await
             .map_err(err)?;
+        if migrator
+            .iter()
+            .map(|m| m.version)
+            .max()
+            .is_some_and(|latest| version > latest)
+        {
+            return Err(security::FORMAT.into());
+        }
         if integrity != "ok" || version < 1 {
             return Err("La copia está dañada o pertenece a una versión incompatible.".into());
         }
@@ -468,6 +611,8 @@ impl Store {
         // Validate complete domain data, not just the SQLite file structure.
         let mut probe = Self {
             conn,
+            protection: None,
+            book_path: path.to_path_buf(),
             data_dir: PathBuf::new(),
             last_backup: None,
             backup_error: None,
@@ -506,18 +651,23 @@ impl Store {
         // The attachment belongs to a connection used only for this restore.
         // Dropping it also releases the attachment after errors or cancellation.
         let mut restore = Self {
-            conn: Self::connect_book(&self.data_dir.join(BOOK_FILES[0]), false).await?,
+            conn: open_connection(
+                &self.book_path,
+                self.protection.as_ref().map(|p| &p.key),
+                false,
+                false,
+                true,
+            )
+            .await?,
+            protection: self.protection.clone(),
+            book_path: self.book_path.clone(),
             data_dir: self.data_dir.clone(),
             last_backup: self.last_backup.clone(),
             backup_error: self.backup_error.clone(),
             backup_status_warning: self.backup_status_warning.clone(),
             auto_day: self.auto_day.clone(),
         };
-        sqlx::query("ATTACH DATABASE ? AS recovery")
-            .bind(path.to_string_lossy().as_ref())
-            .execute(&mut restore.conn)
-            .await
-            .map_err(err)?;
+        attach(&mut restore.conn, &path, "recovery", candidate.key.as_ref()).await?;
         let mut transaction = StoreTransaction::begin(&mut restore).await?;
         for table in [
             "entry_allocations",
@@ -564,8 +714,7 @@ impl Store {
             )
             .await?;
         transaction.commit().await?;
-        self.auto_day = None;
-        self.clear_backup_error();
+        self.reset_backup_after_restore();
         Ok(())
     }
 }
@@ -573,6 +722,51 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn a_plain_copy_can_be_previewed_encrypted_and_restored_into_a_plain_book() {
+        let root = tempfile::tempdir().unwrap();
+        let data = root.path().join("data");
+        let destination = root.path().join("copies");
+        let mut store = Store::open(data.clone()).await.unwrap();
+        store
+            .mutate(super::super::Action::Initialize {
+                settings: Settings {
+                    business: "Prueba temporal".into(),
+                    opening_date: "2026-11-01".into(),
+                    opening_cents: "100".into(),
+                    backup_dir: destination.to_string_lossy().into(),
+                    retention: 2,
+                    check_updates: false,
+                },
+                boxes: default_boxes(),
+                confirm_zero: false,
+            })
+            .await
+            .unwrap();
+        let copy = store.backup(destination.clone(), true).await.unwrap();
+        let ephemeral = security::random::<32>().unwrap();
+        let candidate =
+            PreparedRestore::with_credentials(&data, Path::new(&copy.path), None, Some(&ephemeral))
+                .await
+                .unwrap();
+        let snapshot = candidate.snapshot();
+        assert!(!std::fs::read(&snapshot)
+            .unwrap()
+            .starts_with(b"SQLite format 3\0"));
+        assert!(!candidate.preview().encrypted);
+        store.restore_prepared(&candidate).await.unwrap();
+        assert!(store.auto_day.is_none());
+        assert_eq!(
+            store.settings().await.unwrap().unwrap().business,
+            "Prueba temporal"
+        );
+        assert!(std::fs::read(&store.book_path)
+            .unwrap()
+            .starts_with(b"SQLite format 3\0"));
+        drop(candidate);
+        assert!(!snapshot.exists());
+    }
+
     #[tokio::test]
     async fn an_older_copy_is_migrated_only_in_a_temporary_snapshot() {
         let root = tempfile::tempdir().unwrap();
@@ -618,7 +812,7 @@ mod tests {
 
         let stage = root.path().join("stage.sqlite");
         std::fs::copy(&path, &stage).unwrap();
-        Store::upgrade_and_inspect_copy(&stage, &newer)
+        Store::upgrade_and_inspect_copy(&stage, &newer, None)
             .await
             .unwrap();
         assert!(Store::inspect(&stage).await.is_err());

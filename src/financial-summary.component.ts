@@ -16,26 +16,26 @@ import { Icon } from "./ui";
         >{{ money(totals().closing_cents) }}</strong
       >
     </div>
-    <div>
-      <span>Saldo inicial del periodo</span
-      ><strong>{{ money(totals().opening_cents) }}</strong>
-    </div>
-    <div>
-      <span><nx-icon name="down" /> Entradas</span
-      ><strong class="income">{{ money(totals().income_cents) }}</strong>
-    </div>
-    <div>
-      <span><nx-icon name="up" /> Salidas</span
-      ><strong class="negative">{{
-        debitMoney(totals().outgoing_cents)
-      }}</strong>
-    </div>
-    @if (totals().adjustment_cents !== "0") {
-      <p class="adjustments">
-        Ajustes del periodo: {{ money(totals().adjustment_cents) }} · Incluidos
-        en el saldo final.
-      </p>
-    }
+    <dl class="breakdown">
+      <div>
+        <dt>Saldo inicial</dt>
+        <dd>{{ money(totals().opening_cents) }}</dd>
+      </div>
+      <div>
+        <dt><nx-icon name="down" /> Entradas</dt>
+        <dd class="income">{{ money(totals().income_cents) }}</dd>
+      </div>
+      <div>
+        <dt><nx-icon name="up" /> Salidas</dt>
+        <dd class="negative">{{ debitMoney(totals().outgoing_cents) }}</dd>
+      </div>
+      @if (totals().adjustment_cents !== "0") {
+        <div>
+          <dt>Ajustes del periodo</dt>
+          <dd>{{ money(totals().adjustment_cents) }}</dd>
+        </div>
+      }
+    </dl>
   </section>`,
   styleUrl: "./financial-summary.component.scss",
 })

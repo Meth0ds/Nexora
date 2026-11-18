@@ -13,7 +13,16 @@ import { debounceTime } from "rxjs";
 import { BookService, errorText } from "./book.service";
 import { UI, Icon } from "./ui";
 import { kindLabels } from "./domain";
-import { dateLabel, inputMoney, monthRange, parseMoney, today } from "./money";
+import {
+  dateLabel,
+  inputMoney,
+  isBookDate,
+  MAX_BOOK_DATE,
+  MIN_BOOK_DATE,
+  monthRange,
+  parseMoney,
+  today,
+} from "./money";
 import {
   inferPeriod,
   PeriodPreset,
@@ -33,6 +42,7 @@ import type { Kind } from "./types";
           mat-icon-button
           aria-label="Mes anterior"
           matTooltip="Mes anterior"
+          [disabled]="!canStepMonth(-1)"
           (click)="step(-1)"
         >
           <nx-icon name="chevron" class="back-chevron" /></button
@@ -54,6 +64,7 @@ import type { Kind } from "./types";
           mat-icon-button
           aria-label="Mes siguiente"
           matTooltip="Mes siguiente"
+          [disabled]="!canStepMonth(1)"
           (click)="step(1)"
         >
           <nx-icon name="chevron" />
@@ -64,9 +75,10 @@ import type { Kind } from "./types";
         (submit)="$event.preventDefault(); applyFilters()"
       >
         <mat-form-field subscriptSizing="dynamic" appearance="outline"
-          ><mat-label>Buscar movimientos</mat-label
+          ><mat-label>Buscar</mat-label
           ><nx-icon matPrefix name="search" /><input
             matInput
+            aria-label="Buscar movimientos"
             [formControl]="form.controls.text"
             placeholder="Concepto u observaciones"
           />
@@ -107,20 +119,37 @@ import type { Kind } from "./types";
             ><input
               matInput
               type="month"
+              [min]="minMonth"
+              [max]="maxMonth"
+              [aria-describedby]="rangeError() ? 'period-field-error' : ''"
               [value]="month()"
               (input)="specific($any($event.target).value)"
           /></mat-form-field>
         } @else {
           <mat-form-field subscriptSizing="dynamic" appearance="outline"
             ><mat-label>Desde</mat-label
-            ><input matInput type="date" [formControl]="from" /></mat-form-field
+            ><input
+              matInput
+              type="date"
+              [min]="minDate"
+              [max]="maxDate"
+              [aria-describedby]="rangeError() ? 'period-field-error' : ''"
+              [formControl]="from" /></mat-form-field
           ><mat-form-field subscriptSizing="dynamic" appearance="outline"
             ><mat-label>Hasta</mat-label
-            ><input matInput type="date" [formControl]="to"
+            ><input
+              matInput
+              type="date"
+              [min]="minDate"
+              [max]="maxDate"
+              [aria-describedby]="rangeError() ? 'period-field-error' : ''"
+              [formControl]="to"
           /></mat-form-field>
         }
         @if (rangeError()) {
-          <p class="field-error" role="status">{{ rangeError() }}</p>
+          <p class="field-error" role="status" id="period-field-error">
+            {{ rangeError() }}
+          </p>
         }
       </div>
     }
@@ -202,6 +231,10 @@ import type { Kind } from "./types";
 export class QueryControlsComponent {
   store = inject(BookService);
   dateLabel = dateLabel;
+  readonly minDate = MIN_BOOK_DATE;
+  readonly maxDate = MAX_BOOK_DATE;
+  readonly minMonth = MIN_BOOK_DATE.slice(0, 7);
+  readonly maxMonth = MAX_BOOK_DATE.slice(0, 7);
   period = signal<PeriodPreset>("month");
   month = signal(today().slice(0, 7));
   expanded = signal(false);
@@ -305,15 +338,22 @@ export class QueryControlsComponent {
     this.to.markAsPristine();
     await this.store.load(presetRange(p));
   }
-  async step(delta: number) {
-    this.from.markAsPristine();
-    this.to.markAsPristine();
-    this.rangeError.set("");
-    const month = shiftMonth(
+  private shiftedMonth(delta: number) {
+    return shiftMonth(
       (this.store.error() ? this.store.query() : this.store.requestedQuery())
         .from || today(),
       delta,
     );
+  }
+  canStepMonth(delta: number) {
+    return isBookDate(this.shiftedMonth(delta) + "-01");
+  }
+  async step(delta: number) {
+    const month = this.shiftedMonth(delta);
+    if (!isBookDate(month + "-01")) return;
+    this.from.markAsPristine();
+    this.to.markAsPristine();
+    this.rangeError.set("");
     this.month.set(month);
     await this.store.load(monthRange(month));
   }
@@ -321,7 +361,12 @@ export class QueryControlsComponent {
     this.from.markAsPristine();
     this.to.markAsPristine();
     this.month.set(month);
-    if (/^\d{4}-\d{2}$/.test(month)) await this.store.load(monthRange(month));
+    if (!isBookDate(month + "-01")) {
+      this.rangeError.set("Elige un mes entre 1900 y 9999.");
+      return;
+    }
+    this.rangeError.set("");
+    await this.store.load(monthRange(month));
   }
   syncFields(q: import("./types").Query) {
     this.form.setValue(
@@ -341,6 +386,10 @@ export class QueryControlsComponent {
       to = this.to.value;
     if (!from || !to) {
       this.rangeError.set("Completa las dos fechas para aplicar el intervalo.");
+      return;
+    }
+    if (!isBookDate(from) || !isBookDate(to)) {
+      this.rangeError.set("Elige fechas entre 1900 y 9999.");
       return;
     }
     if (from > to) {

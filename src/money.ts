@@ -1,4 +1,19 @@
-const MAX = 9_000_000_000_000n;
+export const MAX_AMOUNT_CENTS = 9_000_000_000_000n;
+export const MIN_BOOK_DATE = "1900-01-01";
+export const MAX_BOOK_DATE = "9999-12-31";
+
+export function isBookDate(value: string): boolean {
+  if (
+    !/^\d{4}-\d{2}-\d{2}$/.test(value) ||
+    value < MIN_BOOK_DATE ||
+    value > MAX_BOOK_DATE
+  )
+    return false;
+  const date = new Date(value + "T00:00:00Z");
+  return (
+    Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value
+  );
+}
 export function parseMoney(value: string, allowZero = false): string {
   const clean = value.trim().replace(/\s*€$/, "");
   if (!/^(?:\d+|\d{1,3}(?:\.\d{3})+)(?:,\d{1,2})?$/.test(clean))
@@ -7,9 +22,11 @@ export function parseMoney(value: string, allowZero = false): string {
     );
   const [whole, decimal = ""] = clean.replaceAll(".", "").split(",");
   const cents = BigInt(whole) * 100n + BigInt(decimal.padEnd(2, "0"));
-  if (cents > MAX || (!allowZero && cents === 0n))
+  if (cents > MAX_AMOUNT_CENTS || (!allowZero && cents === 0n))
     throw new Error(
-      "El importe debe ser mayor que cero y no superar 90.000.000.000 €.",
+      allowZero
+        ? "El importe no puede superar 90.000.000.000 €."
+        : "El importe debe ser mayor que cero y no superar 90.000.000.000 €.",
     );
   return cents.toString();
 }

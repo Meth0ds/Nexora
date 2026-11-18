@@ -7,7 +7,7 @@ import {
   OnDestroy,
 } from "@angular/core";
 import { FormControl, FormGroup } from "@angular/forms";
-import { MAT_DIALOG_DATA, MatDialogRef } from "@angular/material/dialog";
+import { MAT_DIALOG_DATA, MatDialog, MatDialogRef } from "@angular/material/dialog";
 import { MatSnackBar } from "@angular/material/snack-bar";
 import { DomSanitizer, SafeResourceUrl } from "@angular/platform-browser";
 import { UI, Icon, ErrorMessage } from "./ui";
@@ -17,7 +17,10 @@ import {
   reportLabels,
   PreparedReport,
 } from "./reports.service";
-import { api, call } from "./api";
+import { api, call, currentBookSession } from "./api";
+import { BookSecurity } from "./book-security.service";
+import { ConfirmComponent } from "./confirm.component";
+import { firstValueFrom } from "rxjs";
 import { dateLabel } from "./money";
 import type { ReportKind, ReportOptions } from "./report-model";
 @Component({
@@ -28,8 +31,7 @@ import type { ReportKind, ReportOptions } from "./report-model";
   styleUrl: "./reports.component.scss",
   template: ` <header class="panel-header">
       <div>
-        <p class="eyebrow">DOCUMENTOS</p>
-        <h2>Preparar informe</h2>
+        <h2 id="report-title">Preparar informe</h2>
       </div>
       <button
         mat-icon-button
@@ -55,46 +57,58 @@ import type { ReportKind, ReportOptions } from "./report-model";
             incluidos según el tipo de informe
           }
         </p>
-        <span class="report-dates">{{ reportDates() }}</span>
-        @if (changed()) {
-          <span class="preview-state"
-            >Vista previa anterior ·
-            {{
-              error() ? "Vuelve a generar el informe" : "Actualizando…"
-            }}</span
-          >
+        @if (r.options.scope.startsWith("Movimientos seleccionados")) {
+          <span class="report-dates">{{ reportDates() }}</span>
         }
       } @else {
         <strong>{{ labels[form.controls.kind.value] }}</strong>
         <p class="report-summary">{{ scopeText() }}</p>
       }
+      @if (activeFilters.length) {
+        <details class="report-filters">
+          <summary>
+            {{ activeFilters.length }}
+            {{
+              activeFilters.length === 1 ? "filtro activo" : "filtros activos"
+            }}
+          </summary>
+          <ul>
+            @for (filter of activeFilters; track $index) {
+              <li>{{ filter }}</li>
+            }
+          </ul>
+        </details>
+      }
+      @if (changed() && !busy() && !previewBusy()) {
+        <p class="preview-state">
+          {{
+            error()
+              ? "Genera de nuevo la vista previa para continuar."
+              : "Las opciones han cambiado. Actualizando la vista previa…"
+          }}
+        </p>
+      }
     </div>
     @if (error()) {
       <nx-error
         class="report-error"
+        tabindex="0"
+        role="region"
+        aria-label="Error del informe"
         [message]="error()"
         [heading]="errorTitle()"
       />
     }
-    <div
-      class="report-mobile-tabs"
-      role="group"
-      aria-label="Sección del informe"
-    >
-      <button
-        mat-button
-        [attr.aria-pressed]="mobileSection() === 'options'"
-        (click)="mobileSection.set('options')"
+    <div class="report-mobile-tabs">
+      <mat-button-toggle-group
+        class="view-switch"
+        aria-label="Vista del informe"
+        [value]="mobileSection()"
+        (change)="mobileSection.set($event.value)"
       >
-        Opciones
-      </button>
-      <button
-        mat-button
-        [attr.aria-pressed]="mobileSection() === 'preview'"
-        (click)="mobileSection.set('preview')"
-      >
-        Vista previa
-      </button>
+        <mat-button-toggle value="options">Opciones</mat-button-toggle>
+        <mat-button-toggle value="preview">Vista previa</mat-button-toggle>
+      </mat-button-toggle-group>
     </div>
     <div
       class="report-layout"
@@ -139,7 +153,7 @@ import type { ReportKind, ReportOptions } from "./report-model";
               >Mostrar desglose por caja</mat-checkbox
             ></mat-expansion-panel
           ><button
-            mat-stroked-button
+            mat-flat-button
             class="generate-report"
             [disabled]="busy() || exporting()"
           >
@@ -152,38 +166,6 @@ import type { ReportKind, ReportOptions } from "./report-model";
             }}
           </button>
         </form>
-        <div class="report-actions">
-          <button
-            mat-flat-button
-            [disabled]="!report()?.blob || busy() || exporting() || changed()"
-            (click)="print()"
-          >
-            <nx-icon name="print" /> Imprimir</button
-          ><button
-            mat-stroked-button
-            [disabled]="!report()?.blob || busy() || exporting() || changed()"
-            (click)="exportFile('pdf')"
-          >
-            Guardar PDF</button
-          ><button
-            mat-button
-            [disabled]="!report() || busy() || exporting() || changed()"
-            [matMenuTriggerFor]="exportMenu"
-          >
-            Exportar datos</button
-          ><mat-menu #exportMenu="matMenu"
-            ><button mat-menu-item (click)="exportFile('xlsx')">
-              Exportar Excel</button
-            ><button mat-menu-item (click)="exportFile('csv')">
-              Exportar CSV
-            </button></mat-menu
-          >
-          @if (canCancelExport()) {
-            <button mat-button type="button" (click)="cancelExport()">
-              Cancelar exportación
-            </button>
-          }
-        </div>
       </aside>
       <section class="report-preview">
         @if (busy() || previewBusy() || exporting()) {
@@ -224,6 +206,38 @@ import type { ReportKind, ReportOptions } from "./report-model";
           </div>
         }
       </section>
+    </div>
+    <div class="report-actions" role="group" aria-label="Acciones del informe">
+      <button
+        mat-stroked-button
+        [disabled]="!report()?.blob || busy() || exporting() || changed()"
+        (click)="print()"
+      >
+        <nx-icon name="print" /> Imprimir</button
+      ><button
+        mat-stroked-button
+        [disabled]="!report()?.blob || busy() || exporting() || changed()"
+        (click)="exportFile('pdf')"
+      >
+        Guardar PDF</button
+      ><button
+        mat-button
+        [disabled]="!report() || busy() || exporting() || changed()"
+        [matMenuTriggerFor]="exportMenu"
+      >
+        Exportar datos</button
+      ><mat-menu #exportMenu="matMenu"
+        ><button mat-menu-item (click)="exportFile('xlsx')">
+          Exportar Excel</button
+        ><button mat-menu-item (click)="exportFile('csv')">
+          Exportar CSV
+        </button></mat-menu
+      >
+      @if (canCancelExport()) {
+        <button mat-button type="button" (click)="cancelExport()">
+          Cancelar exportación
+        </button>
+      }
     </div>`,
 })
 export class ReportsComponent implements OnDestroy {
@@ -233,9 +247,17 @@ export class ReportsComponent implements OnDestroy {
   snack = inject(MatSnackBar);
   sanitizer = inject(DomSanitizer);
   selected = Array.from(this.store.selected());
-  private initialScope = inject<{ scope: "query" | "selection" }>(
+  private data = inject<{ scope: "query" | "selection"; filters?: string[] }>(
     MAT_DIALOG_DATA,
-  ).scope;
+  );
+  private initialScope = this.data.scope;
+  get activeFilters() {
+    const scope = this.report()?.options.scope;
+    const isSelection = scope
+      ? scope.startsWith("Movimientos seleccionados")
+      : this.form.controls.scope.value === "selection";
+    return isSelection ? [] : (this.data.filters ?? []);
+  }
   query = { ...this.store.query(), boxes: [...this.store.query().boxes] };
   labels = reportLabels;
   kinds = Object.keys(reportLabels) as ReportKind[];
@@ -399,6 +421,20 @@ export class ReportsComponent implements OnDestroy {
       }
     }
   }
+  private readonly security = inject(BookSecurity);
+  private readonly dialogs = inject(MatDialog);
+
+  private async confirmUnencryptedExport() {
+    return firstValueFrom(this.dialogs.open(ConfirmComponent, {
+      data: {
+        title: "¿Guardar un informe sin cifrar?",
+        message: "El archivo exportado se podrá abrir sin la contraseña del libro. Elige una carpeta en la que puedas protegerlo.",
+        action: "Continuar",
+      },
+      width: "460px", maxWidth: "calc(100vw - 24px)",
+    }).afterClosed());
+  }
+
   async exportFile(type: "pdf" | "csv" | "xlsx") {
     const r = this.report();
     if (
@@ -410,15 +446,19 @@ export class ReportsComponent implements OnDestroy {
     )
       return;
     this.exporting.set(true);
-    const controller = type === "pdf" ? undefined : new AbortController();
+    const session = currentBookSession();
+    const controller = new AbortController();
     this.exportAbort = controller;
-    this.canCancelExport.set(Boolean(controller));
     this.errorTitle.set("No se ha guardado el archivo");
     this.error.set("");
     try {
+      if (this.security.state()?.protected && !(await this.confirmUnencryptedExport()))
+        return;
+      if (this.destroyed || session !== currentBookSession()) return;
+      this.canCancelExport.set(type !== "pdf");
       if (
-        (await this.service.export(r, type, controller?.signal, () =>
-          this.canCancelExport.set(false),
+        (await this.service.export(
+          r, type, controller.signal, () => this.canCancelExport.set(false), session,
         )) &&
         !this.destroyed
       )
@@ -448,10 +488,11 @@ export class ReportsComponent implements OnDestroy {
     const r = this.report();
     if (!r?.blob || this.busy() || this.exporting() || this.changed()) return;
     this.exporting.set(true);
+    const session = currentBookSession();
     this.errorTitle.set("No se ha enviado el documento a la impresora");
     this.error.set("");
     try {
-      if (await this.service.print(r, this.url))
+      if (await this.service.print(r, this.url, session) && !this.destroyed)
         this.snack.open("Documento enviado a la impresora.", "", {
           duration: 4000,
         });
@@ -486,7 +527,8 @@ export class ReportsComponent implements OnDestroy {
     clearTimeout(this.timer);
     ++this.generation;
     this.pdfAbort?.abort();
-    this.cancelExport();
+    this.exportAbort?.abort();
+    this.report.set(null);
     this.releaseUrl();
     this.sub.unsubscribe();
   }

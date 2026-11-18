@@ -33,6 +33,7 @@ export class ReportsService {
     type: "pdf" | "csv" | "xlsx",
     signal?: AbortSignal,
     onSaving?: () => void,
+    session?: string | null,
   ) {
     signal?.throwIfAborted();
     if (type === "pdf" && !report.blob)
@@ -50,15 +51,17 @@ export class ReportsService {
           );
     signal?.throwIfAborted();
     onSaving?.();
-    return saveFile(`Nexora-${report.options.kind}-${today()}.${type}`, bytes);
+    const filename = `Nexora-${report.options.kind}-${today()}.${type}`;
+    return session === undefined ? saveFile(filename, bytes) : saveFile(filename, bytes, session);
   }
-  async print(report: PreparedReport, url: string) {
+  async print(report: PreparedReport, url: string, session?: string | null) {
     if (!report.blob)
       throw new Error("Espera a que termine la vista previa PDF.");
     if (desktop)
       return callBinary<boolean>(
         "print_pdf_binary",
         new Uint8Array(await report.blob.arrayBuffer()),
+        ...(session ? [{ "x-nexora-session": session }] : []),
       );
     if (!window.open(url, "_blank"))
       throw Error("Permite abrir la vista PDF para imprimir.");

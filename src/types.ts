@@ -131,6 +131,7 @@ export interface BackupInfo {
 }
 export interface RestorePreview extends BackupInfo {
   token: string;
+  encrypted?: boolean;
 }
 export type Action =
   | {

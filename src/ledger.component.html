@@ -1,3 +1,8 @@
+@if (days().length) {
+  <p class="ledger-scroll-hint">
+    Desplaza la tabla para ver los importes y las acciones.
+  </p>
+}
 <div
   #viewport
   class="ledger-scroll"
@@ -207,7 +212,7 @@
                   [title]="e.concept"
                   (click)="edit.emit(e)"
                 >
-                  {{ e.concept }}</button
+                  <span>{{ e.concept }}</span></button
                 ><button
                   mat-icon-button
                   class="row-edit"
@@ -247,6 +252,7 @@
               </td>
               <td>
                 <button
+                  #rowMenuButton
                   mat-icon-button
                   class="row-menu"
                   [matMenuTriggerFor]="rowMenu"
@@ -308,7 +314,10 @@
                   >
                     Bajar
                   </button>
-                  <button mat-menu-item (click)="history.emit(e.id)">
+                  <button
+                    mat-menu-item
+                    (click)="history.emit({ id: e.id, trigger: rowMenuButton })"
+                  >
                     Consultar historial
                   </button>
                   <mat-divider />

@@ -1,5 +1,6 @@
 pub mod domain;
 pub mod exports;
+mod security;
 /// Stable IPC error shape, independent of translated messages.
 #[derive(Debug, serde::Serialize)]
 pub struct CommandError {
@@ -15,6 +16,14 @@ impl From<String> for CommandError {
             ("NEXORA_CONFLICT:", "CONFLICT", false),
             ("NEXORA_INVALID_DATA:", "INVALID_DATA", false),
             ("NEXORA_UPDATE_IN_PROGRESS:", "UPDATE_IN_PROGRESS", false),
+            ("NEXORA_BOOK_LOCKED:", "BOOK_LOCKED", false),
+            ("NEXORA_SECURITY_BUSY:", "SECURITY_BUSY", false),
+            ("NEXORA_BAD_CREDENTIAL:", "BAD_CREDENTIAL", false),
+            ("NEXORA_CREDENTIAL_REQUIRED:", "CREDENTIAL_REQUIRED", false),
+            ("NEXORA_SECURITY_FORMAT:", "SECURITY_FORMAT", false),
+            ("NEXORA_SECURITY_DAMAGED:", "SECURITY_DAMAGED", false),
+            ("NEXORA_SECURITY_IO:", "SECURITY_IO", false),
+            ("NEXORA_SECURITY_CANCELLED:", "SECURITY_CANCELLED", false),
         ] {
             if let Some(message) = value.strip_prefix(prefix) {
                 return Self {

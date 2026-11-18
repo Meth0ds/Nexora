@@ -42,9 +42,14 @@
 }
 @media (max-width: 460px) {
   .selection-row {
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    row-gap: var(--space-1);
   }
   .selection-row > strong {
-    margin-left: 48px;
+    grid-column: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 }

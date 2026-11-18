@@ -1,14 +1,24 @@
 import {
+  afterNextRender,
   ChangeDetectionStrategy,
   Component,
+  ElementRef,
   inject,
+  Injector,
   signal,
 } from "@angular/core";
 import { FormControl, FormGroup, Validators } from "@angular/forms";
 import { UI, Icon, ErrorMessage } from "./ui";
 import { BookService, errorText } from "./book.service";
 import { api, call, chooseDirectory } from "./api";
-import { parseMoney, today, dateLabel } from "./money";
+import {
+  parseMoney,
+  today,
+  dateLabel,
+  isBookDate,
+  MIN_BOOK_DATE,
+  MAX_BOOK_DATE,
+} from "./money";
 @Component({
   selector: "nx-setup",
   standalone: true,
@@ -46,7 +56,7 @@ import { parseMoney, today, dateLabel } from "./money";
       <form [formGroup]="form" (ngSubmit)="next()">
         @switch (step()) {
           @case (1) {
-            <mat-form-field appearance="outline"
+            <mat-form-field appearance="outline" subscriptSizing="dynamic"
               ><mat-label>Nombre del negocio o del libro</mat-label
               ><input
                 matInput
@@ -54,7 +64,12 @@ import { parseMoney, today, dateLabel } from "./money";
                 maxlength="200"
                 required
                 autofocus
-            /></mat-form-field>
+              />
+              <mat-error>{{
+                form.controls.business.getError("message") ??
+                  "Escribe el nombre de tu negocio."
+              }}</mat-error>
+            </mat-form-field>
           }
           @case (2) {
             <div class="setup-boxes">
@@ -71,31 +86,42 @@ import { parseMoney, today, dateLabel } from "./money";
             </p>
           }
           @case (3) {
-            <mat-form-field appearance="outline"
+            <mat-form-field appearance="outline" subscriptSizing="dynamic"
               ><mat-label>Fecha de apertura</mat-label
               ><input
                 matInput
                 type="date"
                 formControlName="date"
-                required /></mat-form-field
-            ><mat-form-field appearance="outline"
+                [min]="minDate"
+                [max]="maxDate"
+                required
+              />
+              <mat-error
+                >Elige una fecha entre 1900 y 9999.</mat-error
+              > </mat-form-field
+            ><mat-form-field appearance="outline" subscriptSizing="dynamic"
               ><mat-label>Efectivo inicial (€)</mat-label
               ><input
                 matInput
                 formControlName="amount"
                 inputmode="decimal"
-                required /></mat-form-field
+                required
+              />
+              <mat-error>{{
+                form.controls.amount.getError("message") ??
+                  "Introduce el efectivo inicial."
+              }}</mat-error> </mat-form-field
             ><mat-checkbox formControlName="zero"
               >Confirmo que el efectivo inicial es cero</mat-checkbox
             >
           }
           @case (4) {
-            <mat-form-field appearance="outline"
+            <mat-form-field appearance="outline" subscriptSizing="dynamic"
               ><mat-label>Carpeta de copias</mat-label
-              ><input
-                matInput
-                formControlName="directory"
-                required /></mat-form-field
+              ><input matInput formControlName="directory" required />
+              <mat-error
+                >Indica dónde guardar tus copias.</mat-error
+              > </mat-form-field
             ><button mat-stroked-button type="button" (click)="choose()">
               <nx-icon name="folder" /> Elegir carpeta
             </button>
@@ -125,7 +151,7 @@ import { parseMoney, today, dateLabel } from "./money";
             mat-button
             type="button"
             [disabled]="step() === 1 || busy() || initialized()"
-            (click)="step.set(step() - 1)"
+            (click)="goToStep(step() - 1)"
           >
             Atrás</button
           ><button mat-flat-button [disabled]="busy()">
@@ -145,8 +171,12 @@ import { parseMoney, today, dateLabel } from "./money";
   </main>`,
 })
 export class SetupComponent {
+  private host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private injector = inject(Injector);
   store = inject(BookService);
   dateLabel = dateLabel;
+  readonly minDate = MIN_BOOK_DATE;
+  readonly maxDate = MAX_BOOK_DATE;
   chosenBoxes = () =>
     this.boxes
       .filter((b) => b.active)
@@ -194,10 +224,34 @@ export class SetupComponent {
   async choose() {
     try {
       const d = await chooseDirectory();
-      if (d) this.form.controls.directory.setValue(d);
+      if (d) {
+        this.form.controls.directory.setValue(d);
+        this.form.controls.directory.markAsDirty();
+      }
     } catch (e) {
       this.error.set(errorText(e));
     }
+  }
+  goToStep(step: number) {
+    this.error.set("");
+    this.step.set(step);
+    this.focusAfterRender("#setup-start-title");
+  }
+  private focusAfterRender(selector: string) {
+    afterNextRender(
+      () =>
+        this.host.nativeElement.querySelector<HTMLElement>(selector)?.focus(),
+      { injector: this.injector },
+    );
+  }
+  private invalidField(
+    name: "business" | "date" | "amount" | "directory",
+    message: string,
+  ) {
+    const control = this.form.controls[name];
+    control.setErrors({ message });
+    control.markAsTouched();
+    this.focusAfterRender(`[formControlName="${name}"]`);
   }
   async next() {
     if (this.busy()) return;
@@ -212,14 +266,37 @@ export class SetupComponent {
         return;
       }
       const v = this.form.getRawValue();
-      if (this.step() === 1 && !v.business.trim())
-        throw Error("Escribe el nombre de tu negocio.");
-      if (this.step() === 2 && !this.boxes.some((box) => box.active))
-        throw Error("Selecciona al menos una caja de venta.");
-      if (this.step() === 3 && parseMoney(v.amount, true) === "0" && !v.zero)
-        throw Error("Confirma que el efectivo inicial es cero.");
+      if (this.step() === 1 && !v.business.trim()) {
+        this.invalidField("business", "Escribe el nombre de tu negocio.");
+        return;
+      }
+      if (this.step() === 2 && !this.boxes.some((box) => box.active)) {
+        this.error.set("Selecciona al menos una caja de venta.");
+        this.focusAfterRender(".setup-boxes input");
+        return;
+      }
+      if (this.step() === 3) {
+        if (!isBookDate(v.date)) {
+          this.invalidField("date", "Elige una fecha entre 1900 y 9999.");
+          return;
+        }
+        try {
+          if (parseMoney(v.amount, true) === "0" && !v.zero) {
+            this.error.set("Confirma que el efectivo inicial es cero.");
+            this.focusAfterRender('mat-checkbox[formControlName="zero"] input');
+            return;
+          }
+        } catch (error) {
+          this.invalidField("amount", errorText(error));
+          return;
+        }
+      }
       if (this.step() < 4) {
-        this.step.update((n) => n + 1);
+        this.goToStep(this.step() + 1);
+        return;
+      }
+      if (!v.directory.trim()) {
+        this.invalidField("directory", "Indica dónde guardar tus copias.");
         return;
       }
       this.busy.set(true);

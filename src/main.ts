@@ -31,7 +31,7 @@ if (environment.development && location.pathname === "/__tests/reports") {
       status.setAttribute("role", "alert");
       status.textContent =
         "No se ha podido abrir Nexora. Cierra la aplicación y vuelve a abrirla.";
-      startupScreen.querySelector(".boot-track")?.remove();
+      startupScreen.querySelector(".boot-progress")?.remove();
       root.replaceChildren(startupScreen);
     }
   });

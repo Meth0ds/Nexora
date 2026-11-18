@@ -3,7 +3,7 @@ import {
   Component,
   ChangeDetectionStrategy,
   input,
-  signal,
+  linkedSignal,
 } from "@angular/core";
 import { MatButtonModule } from "@angular/material/button";
 import { MatFormFieldModule } from "@angular/material/form-field";
@@ -69,31 +69,58 @@ export class Icon {
         <details class="technical-error">
           <summary>Detalles del error</summary>
           <pre>{{ message() }}</pre>
-          <button mat-button type="button" (click)="copy()">
-            {{ copied() ? "Detalles copiados" : "Copiar detalles" }}
+          <button
+            mat-button
+            type="button"
+            disabledInteractive
+            [disabled]="copyState().phase === 'copying'"
+            (click)="copy()"
+          >
+            Copiar detalles
           </button>
+          <p class="error-description" role="status">
+            @switch (copyState().phase) {
+              @case ("copied") {
+                Detalles copiados.
+              }
+              @case ("failed") {
+                No se pudieron copiar los detalles. Puedes seleccionar el texto
+                y copiarlo manualmente.
+              }
+            }
+          </p>
         </details>
       } @else {
         <span class="error-description">{{ message() }}</span>
       }
+      <ng-content select="[error-actions]" />
     </div>
   }`,
 })
 export class ErrorMessage {
   heading = input("No se ha completado la operación");
   message = input("");
-  copied = signal(false);
+  copyState = linkedSignal({
+    source: this.message,
+    computation: () => ({
+      phase: "idle" as "idle" | "copying" | "copied" | "failed",
+    }),
+  });
   technical = () =>
     this.message().length > 260 ||
     /RuntimeError|WebAssembly|stack trace|Content Security|SQLITE_|\bat .+\(.*:\d+/i.test(
       this.message(),
     );
   async copy() {
+    const message = this.message();
+    if (!message || this.copyState().phase === "copying") return;
+    const pending = { phase: "copying" as const };
+    this.copyState.set(pending);
     try {
-      await navigator.clipboard.writeText(this.message());
-      this.copied.set(true);
+      await navigator.clipboard.writeText(message);
+      if (this.copyState() === pending) this.copyState.set({ phase: "copied" });
     } catch {
-      this.copied.set(false);
+      if (this.copyState() === pending) this.copyState.set({ phase: "failed" });
     }
   }
 }

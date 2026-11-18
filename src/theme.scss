@@ -98,6 +98,25 @@ html {
   );
 }
 
+.view-switch {
+  @include mat.button-toggle-overrides(
+    (
+      height: 36px,
+      divider-color: var(--line),
+      text-color: var(--muted),
+      selected-state-background-color: var(--selected),
+      selected-state-text-color: var(--teal),
+    )
+  );
+}
+
+@media (forced-colors: active) {
+  .view-switch button[aria-checked="true"] {
+    outline: 1px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
 .app-header {
   @include mat.icon-button-overrides(
     (

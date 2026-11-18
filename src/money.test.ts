@@ -3,6 +3,7 @@ import {
   debitMoney,
   inputMoney,
   isNegative,
+  isBookDate,
   money,
   parseMoney,
   monthRange,
@@ -52,6 +53,22 @@ describe("importes españoles exactos", () => {
       to: "2028-02-29",
     });
   });
+});
+
+it("solo acepta fechas reales dentro del intervalo contable", () => {
+  for (const date of ["1900-01-01", "2000-02-29", "9999-12-31"]) {
+    expect(isBookDate(date)).toBe(true);
+  }
+  for (const date of [
+    "",
+    "1899-12-31",
+    "1900-02-29",
+    "2028-02-30",
+    "2026-1-01",
+    "10000-01-01",
+  ]) {
+    expect(isBookDate(date)).toBe(false);
+  }
 });
 
 it("formatea céntimos negativos para edición sin signo dentro de los decimales", () => {

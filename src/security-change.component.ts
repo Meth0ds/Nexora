@@ -1,0 +1,315 @@
+import {
+  afterNextRender,
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  ElementRef,
+  Injector,
+  computed,
+  inject,
+  signal,
+} from "@angular/core";
+import { MAT_DIALOG_DATA, MatDialogRef } from "@angular/material/dialog";
+import { call } from "./api";
+import {
+  BookSecurity,
+  ProtectionChange,
+  protectionSteps,
+} from "./book-security.service";
+import { errorCode, errorText } from "./ipc-error";
+import { ErrorMessage, UI } from "./ui";
+import { SecurityCredentialComponent } from "./security-credential.component";
+
+const labels: Record<ProtectionChange, string> = {
+  enable: "Cifrar el libro",
+  change_password: "Cambiar contraseña",
+  renew_recovery: "Renovar clave de emergencia",
+  recover_password: "Recuperar el acceso",
+  disable: "Desactivar el cifrado",
+};
+
+@Component({
+  standalone: true,
+  imports: [...UI, ErrorMessage, SecurityCredentialComponent],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <h2 mat-dialog-title id="security-change-title">{{ title }}</h2>
+    <mat-dialog-content class="security-content">
+      <nx-error heading="Revisa esta operación" [message]="error()" />
+      @if (stage() === "credentials") {
+        @switch (change) {
+          @case ("enable") {
+            <p>
+              El libro y las nuevas copias de Nexora se guardarán cifrados. Las
+              copias anteriores y los informes que hayas exportado conservan su
+              formato original.
+            </p>
+            <p>
+              Mientras el libro esté abierto, deja el equipo bajo tu control o
+              bloquéalo desde Nexora. Para abrir el libro y sus copias cifradas,
+              usa una versión de Nexora compatible con el cifrado.
+            </p>
+          }
+          @case ("disable") {
+            <p class="notice">
+              El libro activo y las nuevas copias quedarán sin cifrar. Las
+              copias cifradas existentes conservarán sus credenciales.
+            </p>
+          }
+          @case ("recover_password") {
+            <p>
+              Introduce la clave de emergencia que guardaste y elige una
+              contraseña nueva.
+            </p>
+          }
+          @default {
+            <p>
+              Se emitirá una nueva clave de emergencia. Las copias existentes
+              seguirán usando las credenciales con las que se crearon.
+            </p>
+          }
+        }
+        <form id="security-change-form" class="fields" (submit)="next($event)">
+          @if (change !== "enable") {
+            <nx-security-credential
+              [label]="
+                change === 'recover_password'
+                  ? 'Clave de emergencia actual'
+                  : 'Contraseña actual'
+              "
+              [autocomplete]="
+                change === 'recover_password' ? 'off' : 'current-password'
+              "
+              [busy]="busy()"
+              [(value)]="current"
+            />
+          }
+          @if (asksPassword) {
+            <p class="hint">
+              Usa al menos 15 caracteres. Una frase larga y fácil de recordar es
+              una buena opción.
+            </p>
+            <nx-security-credential
+              label="Nueva contraseña"
+              autocomplete="new-password"
+              fieldName="new-password"
+              [busy]="busy()"
+              [(value)]="password"
+            />
+            <nx-security-credential
+              label="Repite la contraseña"
+              autocomplete="new-password"
+              fieldName="confirm-password"
+              [busy]="busy()"
+              [(value)]="repeated"
+            />
+          }
+        </form>
+      } @else {
+        <p>
+          Guarda esta clave fuera de Nexora, en un gestor de contraseñas o en
+          papel. Si pierdes la contraseña y la clave, perderás el acceso al
+          libro y a las copias protegidas con ellas.
+        </p>
+        <div class="recovery-code" aria-label="Clave de emergencia">
+          {{ code() }}
+        </div>
+        <form
+          id="security-change-form"
+          class="fields"
+          (submit)="commit($event)"
+        >
+          <nx-security-credential
+            label="Introduce la clave que has guardado"
+            autocomplete="off"
+            [busy]="busy()"
+            [(value)]="confirmation"
+          />
+        </form>
+      }
+      @if (busy()) {
+        <p role="status" class="hint">{{ progress() }}</p>
+        <mat-progress-bar mode="indeterminate" [attr.aria-label]="progress()" />
+      }
+    </mat-dialog-content>
+    <mat-dialog-actions align="end" class="security-actions">
+      @if (busy() && canCancel()) {
+        <button
+          mat-button
+          type="button"
+          (click)="cancelOperation()"
+          [disabled]="cancelling()"
+        >
+          {{ cancelling() ? "Cancelando…" : "Cancelar operación" }}
+        </button>
+      } @else {
+        <button
+          mat-button
+          type="button"
+          [disabled]="busy()"
+          (click)="ref.close()"
+        >
+          Cancelar
+        </button>
+      }
+      @if (stage() === "code") {
+        <button mat-button type="button" (click)="back()" [disabled]="busy()">
+          Atrás
+        </button>
+      }
+      <button
+        mat-flat-button
+        type="submit"
+        form="security-change-form"
+        [disabled]="busy()"
+      >
+        {{
+          stage() === "credentials" && change !== "disable"
+            ? "Continuar"
+            : title
+        }}
+      </button>
+    </mat-dialog-actions>
+  `,
+  styleUrl: "./security-dialog.scss",
+})
+export class SecurityChangeComponent {
+  readonly ref = inject(MatDialogRef<SecurityChangeComponent, boolean>);
+  private readonly destroy = inject(DestroyRef);
+  private readonly element = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
+  readonly security = inject(BookSecurity);
+  readonly change = inject<ProtectionChange>(MAT_DIALOG_DATA);
+  readonly title = labels[this.change];
+  readonly asksPassword = [
+    "enable",
+    "change_password",
+    "recover_password",
+  ].includes(this.change);
+  readonly current = signal("");
+  readonly password = signal("");
+  readonly repeated = signal("");
+  readonly code = signal("");
+  readonly confirmation = signal("");
+  readonly stage = signal<"credentials" | "code">("credentials");
+  readonly busy = signal(false);
+  readonly cancelling = signal(false);
+  readonly error = signal("");
+  readonly canCancel = computed(
+    () => this.security.state()?.cancellable ?? false,
+  );
+  readonly progress = computed(
+    () =>
+      protectionSteps[this.security.state()?.step ?? ""] ??
+      "Preparando operación…",
+  );
+
+  constructor() {
+    this.destroy.onDestroy(() => this.clear());
+  }
+
+  private clear() {
+    for (const field of [
+      this.current,
+      this.password,
+      this.repeated,
+      this.code,
+      this.confirmation,
+    ])
+      field.set("");
+  }
+
+  async next(event: Event) {
+    event.preventDefault();
+    if (this.busy()) return;
+    if (
+      this.asksPassword &&
+      ([...this.password()].length < 15 ||
+        new TextEncoder().encode(this.password()).length > 1024)
+    ) {
+      this.error.set(
+        "Elige una contraseña de al menos 15 caracteres y hasta 1024 bytes.",
+      );
+      return;
+    }
+    if (this.asksPassword && this.password() !== this.repeated()) {
+      this.error.set("Las contraseñas no coinciden.");
+      return;
+    }
+    if (this.change === "disable") {
+      await this.commit();
+      return;
+    }
+    this.error.set("");
+    this.busy.set(true);
+    try {
+      const code = await call<string>("security_new_code");
+      if (this.destroy.destroyed) return;
+      this.code.set(code);
+      this.stage.set("code");
+      this.focusInput();
+    } catch (error) {
+      this.error.set(errorText(error));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  private focusInput() {
+    afterNextRender(
+      () => this.element.nativeElement.querySelector("input")?.focus(),
+      { injector: this.injector },
+    );
+  }
+
+  back() {
+    this.confirmation.set("");
+    this.code.set("");
+    this.error.set("");
+    this.stage.set("credentials");
+    this.focusInput();
+  }
+
+  async commit(event?: Event) {
+    event?.preventDefault();
+    if (this.busy()) return;
+    this.error.set("");
+    this.busy.set(true);
+    try {
+      await this.security.run("security_change", {
+        request: {
+          change: this.change,
+          current: this.current(),
+          password: this.password(),
+          recovery: this.code(),
+          confirmation: this.confirmation(),
+        },
+      });
+      this.clear();
+      this.ref.close(true);
+    } catch (error) {
+      if (this.destroy.destroyed) return;
+      const code = errorCode(error);
+      if (code === "BAD_CREDENTIAL") {
+        this.current.set("");
+        this.back();
+      }
+      this.error.set(errorText(error));
+    } finally {
+      this.cancelling.set(false);
+      this.busy.set(false);
+    }
+  }
+
+  async cancelOperation() {
+    const operation = this.security.state()?.operation;
+    if (!operation) return;
+    this.cancelling.set(true);
+    try {
+      await call("security_cancel", { operation });
+    } catch (error) {
+      this.cancelling.set(false);
+      this.error.set(errorText(error));
+    }
+  }
+}

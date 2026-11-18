@@ -58,6 +58,7 @@ export class BookService {
     return hasMovementFilters(q) || q.include_voided;
   });
   private revision = 0;
+  private sessionRevision = 0;
   private reading = false;
   private pendingRead?: {
     id: number;
@@ -66,6 +67,23 @@ export class BookService {
   };
   private latestRead?: Promise<BookReadResult>;
   private highlightTimer?: ReturnType<typeof setTimeout>;
+  clearSession() {
+    ++this.sessionRevision;
+    ++this.revision;
+    this.pendingRead?.finish("superseded");
+    this.pendingRead = undefined;
+    this.latestRead = undefined;
+    clearTimeout(this.highlightTimer);
+    this.book.set(null);
+    this.query.set(emptyQuery());
+    this.requestedQuery.set(emptyQuery());
+    this.loading.set(false);
+    this.saving.set(false);
+    this.refreshRequired.set(false);
+    this.error.set("");
+    this.selected.set(new Set());
+    this.highlighted.set("");
+  }
   async load(patch?: Partial<Query>): Promise<boolean> {
     return (await this.loadResult(patch)) === "applied";
   }
@@ -133,6 +151,7 @@ export class BookService {
       throw new Error("Actualiza el libro antes de registrar otro cambio.");
     if (this.saving())
       throw new Error("Espera a que termine la operación en curso.");
+    const session = this.sessionRevision;
     this.saving.set(true);
     this.error.set("");
     ++this.revision; // invalidate reads started before this write
@@ -140,6 +159,7 @@ export class BookService {
     try {
       const requested = this.query();
       const book = await api.mutateAndRead(action, requested);
+      if (session !== this.sessionRevision) throw new Error("La sesión del libro ha cambiado.");
       ++this.revision;
       this.loading.set(false);
       this.book.set(book);
@@ -148,6 +168,7 @@ export class BookService {
         await this.load();
       return book;
     } catch (e) {
+      if (session !== this.sessionRevision) throw e;
       if (writeCommitted(e)) {
         ++this.revision; // reads already in flight cannot clear the recovery barrier
         this.loading.set(false);
@@ -160,7 +181,7 @@ export class BookService {
         void this.load();
       throw e;
     } finally {
-      this.saving.set(false);
+      if (session === this.sessionRevision) this.saving.set(false);
     }
   }
   requireRefresh() {

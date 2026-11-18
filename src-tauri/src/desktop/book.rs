@@ -7,12 +7,16 @@ use crate::{
 use std::sync::atomic::Ordering;
 use tauri::State;
 use tokio::io::AsyncWriteExt;
+use uuid::Uuid;
 
 #[tauri::command]
-pub async fn get_book(state: State<'_, AppState>, query: Query) -> CommandResult<BookView> {
+pub async fn get_book(
+    state: State<'_, AppState>,
+    query: Query,
+    session: Option<Uuid>,
+) -> CommandResult<BookView> {
     let result: Result<_> = async {
-        let shared = state.store().await?;
-        let mut store = shared.lock().await;
+        let mut store = state.store_for(session).await?;
         let started = std::time::Instant::now();
         let result = store.view(query).await;
         let elapsed = started.elapsed().as_micros();
@@ -35,10 +39,13 @@ pub async fn get_book(state: State<'_, AppState>, query: Query) -> CommandResult
 }
 
 #[tauri::command]
-pub async fn mutate(state: State<'_, AppState>, action: Action) -> CommandResult<String> {
+pub async fn mutate(
+    state: State<'_, AppState>,
+    action: Action,
+    session: Option<Uuid>,
+) -> CommandResult<String> {
     let result: Result<_> = async {
-        let shared = state.store().await?;
-        let mut store = shared.lock().await;
+        let mut store = state.store_for(session).await?;
         state.writable()?;
         store.mutate(action).await
     }
@@ -49,12 +56,12 @@ pub async fn mutate(state: State<'_, AppState>, action: Action) -> CommandResult
 #[tauri::command]
 pub async fn mutate_and_get_book(
     state: State<'_, AppState>,
+    session: Option<Uuid>,
     action: Action,
     query: Query,
 ) -> CommandResult<BookView> {
     let result: Result<_> = async {
-        let shared = state.store().await?;
-        let mut store = shared.lock().await;
+        let mut store = state.store_for(session).await?;
         state.writable()?;
         store.mutate_and_view(action, query).await
     }
@@ -65,15 +72,14 @@ pub async fn mutate_and_get_book(
 #[tauri::command]
 pub async fn history(
     state: State<'_, AppState>,
+    session: Option<Uuid>,
     id: Option<String>,
     before: Option<i64>,
 ) -> CommandResult<Vec<Audit>> {
     let result: Result<_> = async {
         state
-            .store()
+            .store_for(session)
             .await?
-            .lock()
-            .await
             .history_page(id, before)
             .await
     }
@@ -84,25 +90,25 @@ pub async fn history(
 #[tauri::command]
 pub async fn report_preferences(
     state: State<'_, AppState>,
+    session: Option<Uuid>,
 ) -> CommandResult<Option<ReportPreferences>> {
     let result: Result<_> =
-        async { state.store().await?.lock().await.report_preferences().await }.await;
+        async { state.store_for(session).await?.report_preferences().await }.await;
     result.map_err(CommandError::from)
 }
 
 #[tauri::command]
 pub async fn report_snapshot(
     state: State<'_, AppState>,
+    session: Option<Uuid>,
     query: Query,
     ids: Option<Vec<String>>,
     report_kind: ReportKind,
 ) -> CommandResult<BookView> {
     let result: Result<_> = async {
         state
-            .store()
+            .store_for(session)
             .await?
-            .lock()
-            .await
             .report_with_kind(query, ids, report_kind)
             .await
     }

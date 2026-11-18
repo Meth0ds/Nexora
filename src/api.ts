@@ -15,6 +15,13 @@ const bridge =
   environment.development && !new URLSearchParams(location.search).has("demo")
     ? "/bridge"
     : undefined;
+let bookSession: string | null = null;
+export const currentBookSession = () => bookSession;
+export function setBookSession(session: string | null) { bookSession = session; }
+const guardedCommands = new Set([
+  "get_book", "mutate", "mutate_and_get_book", "history", "report_preferences",
+  "report_snapshot", "create_backup", "inspect_backup", "restore_backup",
+]);
 export const previewOnly = !desktop && !bridge;
 export async function call<T>(
   command: string,
@@ -22,7 +29,12 @@ export async function call<T>(
 ): Promise<T> {
   if (desktop) {
     try {
-      return await invoke<T>(command, args);
+      const session = bookSession;
+      const guarded = guardedCommands.has(command);
+      const result = await invoke<T>(command, guarded ? { ...args, session } : args);
+      if (guarded && session !== bookSession)
+        throw new IpcError({ code: "BOOK_LOCKED", message: "La sesión del libro ha cambiado." });
+      return result;
     } catch (error) {
       throw new IpcError(error);
     }
@@ -69,7 +81,8 @@ export const api = {
     call<Audit[]>("history", { id, before }),
   backup: (directory: string) =>
     call<BackupInfo>("create_backup", { directory }),
-  inspect: (path: string) => call<RestorePreview>("inspect_backup", { path }),
+  inspect: (path: string, credential?: string, recovery?: boolean) =>
+    call<RestorePreview>("inspect_backup", { path, credential, recovery }),
   restore: (token: string) => call<void>("restore_backup", { token }),
   snapshot: (query: Query, ids: string[] | null, reportKind: ReportKind) =>
     call<Book>("report_snapshot", {
@@ -91,6 +104,7 @@ export async function chooseDirectory(): Promise<string | null> {
 export async function saveFile(
   name: string,
   bytes: Uint8Array,
+  session = bookSession,
 ): Promise<boolean> {
   if (desktop) {
     const { save } = await import("@tauri-apps/plugin-dialog");
@@ -100,9 +114,12 @@ export async function saveFile(
       filters: [{ name: ext.toUpperCase(), extensions: [ext] }],
     });
     if (!path) return false;
+    if (session !== bookSession)
+      throw new IpcError({ code: "BOOK_LOCKED", message: "Se cerró la sesión antes de guardar el documento." });
     await callBinary("write_export_binary", bytes, {
       "x-nexora-path": encodeURIComponent(path),
       "x-nexora-format": ext,
+      ...(session ? { "x-nexora-session": session } : {}),
     });
     return true;
   }

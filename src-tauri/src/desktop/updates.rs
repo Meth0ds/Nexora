@@ -43,8 +43,7 @@ fn update_reservation_releases_on_drop_and_survives_successful_handoff() {
 pub async fn prepare_update(state: State<'_, AppState>) -> CommandResult<String> {
     let result: Result<_> = async {
         let reservation = UpdatePreparation::reserve(&state.updating)?;
-        let shared = state.store().await?;
-        let mut store = shared.lock().await;
+        let mut store = state.store().await?;
         let path = if store.settings().await?.is_none() {
             String::new()
         } else {

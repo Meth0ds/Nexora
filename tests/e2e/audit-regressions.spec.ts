@@ -33,8 +33,114 @@ test("Escape cierra Ajustes y pide confirmar sus cambios", async ({ page }) => {
   await expect(
     page.getByRole("heading", { name: "¿Descartar los cambios?" }),
   ).toBeVisible();
+  const confirmation = page.getByRole("dialog", {
+    name: "¿Descartar los cambios?",
+  });
+  await expect(
+    confirmation.getByRole("button", { name: "Cancelar" }),
+  ).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(confirmation).toHaveCount(0);
+  await expect(
+    page.getByLabel("Nombre del negocio", { exact: true }),
+  ).toHaveValue("Borrador");
+  await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Descartar", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("copiar detalles anuncia el resultado y permite reintentar", async ({
+  page,
+}) => {
+  const diagnostic = "SQLITE_TEST: fallo simulado al comprobar la copia";
+  const clipboard: string[] = [];
+  await page.exposeFunction("writeDiagnostic", (value: string) => {
+    clipboard.push(value);
+    if (clipboard.length === 1) throw Error("Portapapeles bloqueado");
+  });
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        writeText: (
+          window as unknown as {
+            writeDiagnostic: (value: string) => Promise<void>;
+          }
+        ).writeDiagnostic,
+      },
+    });
+  });
+  await page.route("**/bridge/get_book", (route) =>
+    route.fulfill({ json: preview(query) }),
+  );
+  await page.route("**/bridge/inspect_backup", (route) =>
+    route.fulfill({
+      status: 400,
+      json: { error: { code: "OPERATION_FAILED", message: diagnostic } },
+    }),
+  );
+  await page.goto("/");
+  await page.getByRole("button", { name: "Ajustes", exact: true }).click();
+  const settings = page.getByRole("dialog", { name: "Ajustes", exact: true });
+  await settings.getByRole("button", { name: "Copias de seguridad" }).click();
+  await settings.getByLabel("Ruta de copia").fill("/tmp/copia.sqlite");
+  await settings.getByRole("button", { name: "Comprobar copia" }).click();
+  const alert = settings.getByRole("alert");
+  await alert.getByText("Detalles del error", { exact: true }).click();
+  const copy = alert.getByRole("button", { name: "Copiar detalles" });
+  await copy.press("Enter");
+  await expect(alert.getByRole("status")).toContainText(
+    "No se pudieron copiar los detalles",
+  );
+  await expect(copy).toBeFocused();
+  await copy.press("Enter");
+  await expect(alert.getByRole("status")).toHaveText("Detalles copiados.");
+  expect(clipboard).toEqual([diagnostic, diagnostic]);
+});
+
+test("el aviso de copia abre su sección y el reintento de consulta conserva el foco", async ({
+  page,
+}) => {
+  let queries = 0;
+  let resume!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  await page.route("**/bridge/get_book", async (route) => {
+    const { query: requested } = route.request().postDataJSON();
+    const book = preview(requested);
+    if (++queries === 1)
+      book.backup_error = "La carpeta de copias no está disponible.";
+    if (queries === 2)
+      return route.fulfill({
+        status: 400,
+        json: { error: "Lectura de prueba fallida" },
+      });
+    if (queries === 3) await pending;
+    await route.fulfill({ json: book });
+  });
+  await page.setViewportSize({ width: 720, height: 480 });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Revisar copias" }).press("Enter");
+  const settings = page.getByRole("dialog", { name: "Ajustes", exact: true });
+  await expect(
+    settings.getByRole("heading", { name: "Copias de seguridad" }),
+  ).toBeVisible();
+  await settings.getByRole("button", { name: "Cerrar ventana" }).click();
+  const period = page.getByRole("combobox", { name: "Periodo", exact: true });
+  await period.click();
+  await page.getByRole("option", { name: "Hoy", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Reintentar consulta" })
+    .press("Enter");
+  const retrying = page.getByRole("button", {
+    name: "Actualizando…",
+    exact: true,
+  });
+  await expect(retrying).toBeDisabled();
+  await expect(retrying).toBeFocused();
+  resume();
+  await expect(page.locator("#ledger-toolbar")).toBeFocused();
+  await expect(period).toHaveText("Hoy");
 });
 
 test("el asistente reintenta la lectura sin volver a inicializar el libro", async ({
@@ -65,13 +171,39 @@ test("el asistente reintenta la lectura sin volver a inicializar el libro", asyn
     initialized = true;
     return route.fulfill({ json: "settings" });
   });
+  await page.setViewportSize({ width: 320, height: 480 });
   await page.goto("/");
-  await page
-    .getByLabel("Nombre del negocio o del libro")
-    .fill("Prueba aislada");
+  const business = page.getByLabel("Nombre del negocio o del libro");
+  await business.fill("   ");
   await page.getByRole("button", { name: "Continuar", exact: true }).click();
+  await expect(business).toBeFocused();
+  await expect(business).toHaveAccessibleDescription(
+    "Escribe el nombre de tu negocio.",
+  );
+  await expect(
+    page.getByRole("button", { name: "Continuar", exact: true }),
+  ).toBeInViewport({ ratio: 0.98 });
+  await business.fill("Prueba aislada");
   await page.getByRole("button", { name: "Continuar", exact: true }).click();
-  await page.getByLabel("Efectivo inicial (€)").fill("1,00");
+  await expect(
+    page.getByRole("heading", { name: "Tus cajas de venta" }),
+  ).toBeFocused();
+  await page.getByRole("button", { name: "Continuar", exact: true }).click();
+  const amount = page.getByLabel("Efectivo inicial (€)");
+  const date = page.getByLabel("Fecha de apertura");
+  const originalDate = await date.inputValue();
+  await date.fill("1899-12-31");
+  await page.getByRole("button", { name: "Continuar", exact: true }).click();
+  await expect(date).toBeFocused();
+  await expect(date).toHaveAccessibleDescription(
+    "Elige una fecha entre 1900 y 9999.",
+  );
+  await date.fill(originalDate);
+  await amount.fill("inválido");
+  await page.getByRole("button", { name: "Continuar", exact: true }).click();
+  await expect(amount).toBeFocused();
+  await expect(amount).toHaveAttribute("aria-invalid", "true");
+  await amount.fill("1,00");
   await page.getByRole("button", { name: "Continuar", exact: true }).click();
   await page
     .getByRole("button", { name: "Abrir mi libro", exact: true })
@@ -84,6 +216,60 @@ test("el asistente reintenta la lectura sin volver a inicializar el libro", asyn
     page.getByRole("heading", { name: "Libro de caja", exact: true }),
   ).toBeVisible();
   expect(writes).toBe(1);
+});
+
+test("el intervalo conserva la consulta aplicada mientras una fecha está fuera de rango", async ({
+  page,
+}) => {
+  const reads: string[] = [];
+  await page.route("**/bridge/get_book", (route) => {
+    const { query: requested } = route.request().postDataJSON();
+    reads.push(requested.from);
+    return route.fulfill({ json: preview(requested) });
+  });
+  await page.goto("/");
+  await page.getByRole("combobox", { name: "Periodo", exact: true }).click();
+  await page.getByRole("option", { name: "Intervalo", exact: true }).click();
+  const from = page.getByLabel("Desde", { exact: true });
+  const to = page.getByLabel("Hasta", { exact: true });
+  await from.fill("1899-12-31");
+  await expect(from).toHaveAccessibleDescription(
+    "Elige fechas entre 1900 y 9999.",
+  );
+  expect(reads).not.toContain("1899-12-31");
+  await from.fill("1900-01-01");
+  await expect.poll(() => reads.includes("1900-01-01")).toBe(true);
+  await expect(to).not.toHaveAccessibleDescription(
+    "Elige fechas entre 1900 y 9999.",
+  );
+});
+
+test("Ajustes muestra la validación de apertura junto al campo y no escribe datos inválidos", async ({
+  page,
+}) => {
+  const book = preview(query);
+  book.settings!.backup_dir = "/tmp/copias";
+  let writes = 0;
+  await page.route("**/bridge/get_book", (route) =>
+    route.fulfill({ json: book }),
+  );
+  await page.route("**/bridge/mutate", (route) => {
+    writes++;
+    return route.fulfill({ json: "settings" });
+  });
+  await page.setViewportSize({ width: 320, height: 480 });
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: "Ajustes", exact: true })
+    .press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Ajustes" });
+  const amount = dialog.getByLabel("Efectivo inicial (€)");
+  await amount.fill("inválido");
+  await dialog.getByRole("button", { name: "Guardar ajustes" }).click();
+  await expect(amount).toBeFocused();
+  await expect(amount).toHaveAttribute("aria-invalid", "true");
+  await expect(dialog.locator("mat-error")).toBeVisible();
+  expect(writes).toBe(0);
 });
 
 test("la selección identifica registros anulados sin atribuirles efecto", async ({
@@ -137,6 +323,65 @@ test("la selección identifica registros anulados sin atribuirles efecto", async
   await expect(page.getByRole("dialog")).toContainText(
     "Anulado · Sin efecto en el fondo",
   );
+  const selection = page.getByRole("dialog", { name: "Revisar selección" });
+  await selection
+    .getByRole("checkbox", { name: "Quitar de la selección Registro anulado" })
+    .press("Space");
+  await expect(
+    selection.getByRole("button", { name: "Volver al libro" }),
+  ).toBeFocused();
+  await selection
+    .getByRole("button", { name: "Volver al libro" })
+    .press("Enter");
+  await expect(page.locator("#ledger-toolbar")).toBeFocused();
+});
+
+test("el historial conserva el foco tras paginar y al volver al menú del libro", async ({
+  page,
+}) => {
+  const items = Array.from({ length: 101 }, (_, index) => ({
+    id: 101 - index,
+    entry_id: null,
+    occurred_at: "2026-11-10T12:00:00Z",
+    action: "edición",
+    before_json: null,
+    after_json: null,
+  }));
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/bridge/get_book", (route) =>
+    route.fulfill({ json: preview(query) }),
+  );
+  await page.route("**/bridge/history", async (route) => {
+    const { before } = route.request().postDataJSON();
+    if (before !== null) await pending;
+    await route.fulfill({
+      json: before === null ? items.slice(0, 100) : items.slice(100),
+    });
+  });
+  await page.setViewportSize({ width: 320, height: 480 });
+  await page.goto("/");
+  const trigger = page.getByRole("button", { name: "Más acciones del libro" });
+  await trigger.press("Enter");
+  await page
+    .getByRole("menuitem", { name: "Historial del libro" })
+    .press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Historial del libro" });
+  await dialog
+    .getByRole("button", { name: "Ver cambios anteriores" })
+    .press("Enter");
+  const busy = dialog.getByRole("button", { name: "Cargando cambios…" });
+  await expect(busy).toBeFocused();
+  await expect(busy).toBeDisabled();
+  release();
+  await expect(dialog.locator("article")).toHaveCount(101);
+  await expect(
+    dialog.getByRole("button", { name: "No hay más cambios" }),
+  ).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
 });
 
 test("Escape cierra el informe inmediatamente aunque su PDF siga preparándose", async ({

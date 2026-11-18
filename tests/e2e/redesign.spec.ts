@@ -119,9 +119,17 @@ test("libro extenso: jornadas, legibilidad, foco y selección en ventanas adapta
   await expect(dayActions.last()).toHaveAccessibleName(
     `Acciones del día ${recent}`,
   );
-  await page
-    .getByRole("button", { name: "Resumen diario", exact: true })
-    .click();
+  const movements = page.getByRole("radio", {
+    name: "Movimientos",
+    exact: true,
+  });
+  const summary = page.getByRole("radio", {
+    name: "Resumen diario",
+    exact: true,
+  });
+  await movements.press("ArrowRight");
+  await expect(summary).toBeFocused();
+  await expect(summary).toBeChecked();
   await expect(page.locator(".movement-row")).toHaveCount(0);
   await expect(dayActions.first()).toHaveAccessibleName(
     `Acciones del día ${older}`,
@@ -129,7 +137,9 @@ test("libro extenso: jornadas, legibilidad, foco y selección en ventanas adapta
   await expect(dayActions.last()).toHaveAccessibleName(
     `Acciones del día ${recent}`,
   );
-  await page.getByRole("button", { name: "Movimientos", exact: true }).click();
+  await summary.press("ArrowLeft");
+  await expect(movements).toBeFocused();
+  await expect(movements).toBeChecked();
   await expect
     .poll(() => page.locator(".movement-row").count())
     .toBeGreaterThan(0);
@@ -177,6 +187,23 @@ test("libro extenso: jornadas, legibilidad, foco y selección en ventanas adapta
   await page.screenshot({ path: info.outputPath("panel-estrecho.png") });
   await dialog.getByRole("button", { name: "Cancelar", exact: true }).click();
 
+  await page.setViewportSize({ width: 720, height: 480 });
+  await expect(page.locator(".movement-row").nth(1)).toBeInViewport({
+    ratio: 0.98,
+  });
+  await page.screenshot({ path: info.outputPath("libro-720.png") });
+
+  await page.setViewportSize({ width: 390, height: 600 });
+  const ledger = page.locator(".ledger-scroll");
+  await expect(page.locator(".ledger-scroll-hint")).toBeVisible();
+  await ledger.evaluate(
+    (element) => (element.scrollLeft = element.scrollWidth),
+  );
+  await expect(
+    page.getByRole("columnheader", { name: "Saldo" }),
+  ).toBeInViewport();
+  await ledger.evaluate((element) => (element.scrollLeft = 0));
+
   await page.setViewportSize({ width: 800, height: 600 });
   await expect(
     page.getByRole("columnheader", { name: "Procedencia" }),
@@ -210,7 +237,7 @@ test("libro extenso: jornadas, legibilidad, foco y selección en ventanas adapta
     .click();
   await expect(page.locator(".recording-day")).toHaveText("Fecha de registro");
   await page
-    .getByRole("button", { name: "Resumen diario", exact: true })
+    .getByRole("radio", { name: "Resumen diario", exact: true })
     .click();
   const jump = page.getByRole("button", { name: "Ir al último movimiento" });
   await jump.focus();

@@ -30,6 +30,17 @@ jobs:
         with:
           components: clippy
           targets: ${{ matrix.target }}
+      - name: Preparar Perl para compilar OpenSSL en Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $perlBin = "$env:SystemDrive\Strawberry\perl\bin"
+          if (!(Test-Path "$perlBin\perl.exe")) {
+            choco install strawberryperl --no-progress -y
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          if (!(Test-Path "$perlBin\perl.exe")) { throw "Falta Strawberry Perl." }
+          $perlBin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
       - run: npm ci
       - run: npm run check:versions
       - run: npm run test:scripts

@@ -1,10 +1,40 @@
+use super::AppState;
 use crate::{domain::Result, CommandError, CommandResult};
 use std::path::PathBuf;
+use tauri::State;
+use uuid::Uuid;
+
+async fn document_session<'a>(
+    state: &'a AppState,
+    session: Option<Uuid>,
+) -> Result<tokio::sync::MappedMutexGuard<'a, crate::store::Store>> {
+    let store = state.store().await?;
+    let active = state.security.admit()?;
+    if session != Some(active) && (session.is_some() || store.protection().is_some()) {
+        return Err(crate::security::LOCKED.into());
+    }
+    Ok(store)
+}
+
+fn session_header(request: &tauri::ipc::Request<'_>) -> Option<Uuid> {
+    request
+        .headers()
+        .get("x-nexora-session")
+        .and_then(|h| h.to_str().ok())
+        .and_then(|s| Uuid::parse_str(s).ok())
+}
 #[cfg(not(target_os = "macos"))]
 use tauri::Manager;
 
 #[tauri::command]
-pub async fn write_export(path: String, format: String, bytes: Vec<u8>) -> Result<()> {
+pub async fn write_export(
+    state: State<'_, AppState>,
+    path: String,
+    format: String,
+    bytes: Vec<u8>,
+    session: Option<Uuid>,
+) -> Result<()> {
+    let _store = document_session(&state, session).await?;
     crate::exports::write_export_as(PathBuf::from(path), &format, bytes).await
 }
 fn raw_bytes(request: &tauri::ipc::Request<'_>) -> Result<Vec<u8>> {
@@ -35,8 +65,12 @@ fn decode_path(value: &str) -> Result<String> {
 }
 
 #[tauri::command]
-pub async fn write_export_binary(request: tauri::ipc::Request<'_>) -> CommandResult<()> {
+pub async fn write_export_binary(
+    state: State<'_, AppState>,
+    request: tauri::ipc::Request<'_>,
+) -> CommandResult<()> {
     let result: Result<()> = async {
+        let _store = document_session(&state, session_header(&request)).await?;
         let path = request
             .headers()
             .get("x-nexora-path")
@@ -59,14 +93,28 @@ pub async fn write_export_binary(request: tauri::ipc::Request<'_>) -> CommandRes
 #[tauri::command]
 pub async fn print_pdf_binary(
     app: tauri::AppHandle,
+    state: State<'_, AppState>,
     request: tauri::ipc::Request<'_>,
 ) -> CommandResult<bool> {
     let bytes = raw_bytes(&request).map_err(CommandError::from)?;
-    print_pdf(app, bytes).await.map_err(CommandError::from)
+    let _store = document_session(&state, session_header(&request))
+        .await
+        .map_err(CommandError::from)?;
+    run_print(app, bytes).await.map_err(CommandError::from)
 }
 
 #[tauri::command]
-pub async fn print_pdf(app: tauri::AppHandle, bytes: Vec<u8>) -> Result<bool> {
+pub async fn print_pdf(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    bytes: Vec<u8>,
+    session: Option<Uuid>,
+) -> Result<bool> {
+    let _store = document_session(&state, session).await?;
+    run_print(app, bytes).await
+}
+
+async fn run_print(app: tauri::AppHandle, bytes: Vec<u8>) -> Result<bool> {
     #[cfg(target_os = "macos")]
     {
         let (sender, receiver) = tokio::sync::oneshot::channel();

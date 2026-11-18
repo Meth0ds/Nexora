@@ -1,6 +1,7 @@
 import { FinancialSummaryComponent } from "./financial-summary.component";
 import {
   ChangeDetectionStrategy,
+  DestroyRef,
   afterNextRender,
   Component,
   computed,
@@ -26,7 +27,10 @@ import { ConfirmComponent } from "./confirm.component";
 import { kindLabels } from "./domain";
 import { dateLabel, money, today } from "./money";
 import type { EntryView, Kind } from "./types";
-import { api, call, desktop, previewOnly } from "./api";
+import { call, currentBookSession, desktop, previewOnly } from "./api";
+import { BookSecurity } from "./book-security.service";
+import { SecurityLockComponent } from "./security-lock.component";
+import { discardBackup, inspectBackup, recoverWithBookCredential } from "./security-backup.component";
 import { listen } from "@tauri-apps/api/event";
 import { errorCode } from "./ipc-error";
 import { movementShortcut } from "./platform";
@@ -40,6 +44,7 @@ import { movementShortcut } from "./platform";
     Icon,
     ErrorMessage,
     SetupComponent,
+    SecurityLockComponent,
     FinancialSummaryComponent,
     QueryControlsComponent,
     LedgerComponent,
@@ -50,6 +55,14 @@ import { movementShortcut } from "./platform";
 export class AppComponent {
   private readonly injector = inject(Injector);
   store = inject(BookService);
+  readonly security = inject(BookSecurity);
+  private readonly destroy = inject(DestroyRef);
+  private showedProtectionNotice = false;
+  private displayedSession: string | null = null;
+  readonly protectedScreen = computed(() => {
+    const state = this.security.state();
+    return Boolean(state && ((state.protected && !state.session) || state.phase === "locking"));
+  });
   updater = inject(UpdaterService);
   dialogs = inject(MatDialog);
   snack = inject(MatSnackBar);
@@ -57,6 +70,7 @@ export class AppComponent {
   newSet = new Set<string>();
   today = today;
   operationError = signal("");
+  retryingBookError = signal("");
   retryOperation: (() => Promise<void>) | null = null;
   selectedOutside = computed(
     () =>
@@ -108,19 +122,80 @@ export class AppComponent {
     ];
   });
   constructor() {
-    void this.store.load();
+    if (desktop) {
+      void this.security.connect();
+      effect(() => {
+        const state = this.security.state();
+        if (!state) return;
+        if (this.protectedScreen()) {
+          if (this.displayedSession) {
+            this.displayedSession = null;
+            for (const dialog of this.dialogs.openDialogs) {
+              dialog.addPanelClass("nx-session-closing");
+            }
+            this.dialogs.closeAll();
+            this.snack.dismiss();
+            this.store.clearSession();
+            this.undo.set(null);
+            this.newSet.clear();
+            this.collapsed.set(new Set());
+            this.activeDate.set("");
+            this.summary.set(false);
+            this.operationError.set("");
+            this.retryOperation = null;
+          }
+          return;
+        }
+        if (state.session && !["locking", "working", "unlocking"].includes(state.phase)
+          && this.displayedSession !== state.session) {
+          const focus = !this.store.book();
+          this.displayedSession = state.session;
+          if (state.notice && !this.showedProtectionNotice) {
+            this.showedProtectionNotice = true;
+            this.snack.open(state.notice, "Cerrar");
+          }
+          if (focus) void this.retryStartup();
+          else void this.store.load();
+        }
+      });
+    } else {
+      void this.store.load();
+    }
     effect(() => {
       this.updater.configure(
         this.store.book()?.settings?.check_updates ?? false,
       );
     });
     if (desktop) {
-      void listen("nexora:settings", () =>
-        this.zone.run(() => void this.settings()),
-      );
-      void listen("nexora:about", () => this.zone.run(() => void this.about()));
+      this.nativeEvent("nexora:settings", () => void this.settings());
+      this.nativeEvent("nexora:about", () => void this.about());
+      void listen<string>("nexora:security-error", ({ payload }) => {
+        this.zone.run(() => this.snack.open(payload, "Cerrar"));
+      }).then((stop) => {
+        if (this.destroy.destroyed) stop();
+        else this.destroy.onDestroy(stop);
+      }).catch(() => {});
     }
   }
+  private nativeEvent(event: string, action: () => void) {
+    void listen(event, () => this.zone.run(action)).then((stop) => {
+      if (this.destroy.destroyed) stop();
+      else this.destroy.onDestroy(stop);
+    }).catch(() => {});
+  }
+
+  @HostListener("window:focus") syncSecurity() {
+    void this.security.sync();
+  }
+
+  async lockBook() {
+    try {
+      await this.security.run("security_lock");
+    } catch (error) {
+      this.snack.open(errorText(error), "Cerrar");
+    }
+  }
+
   @HostListener("window:keydown", ["$event"]) shortcut(event: KeyboardEvent) {
     if (this.dialogs.openDialogs.length || !this.store.book()?.settings) return;
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f") {
@@ -333,10 +408,15 @@ export class AppComponent {
       const { SelectionComponent } = await import("./selection.component");
       const ref = this.dialogs.open(SelectionComponent, {
         width: "760px",
+        maxWidth: "calc(100vw - 32px)",
         maxHeight: "90dvh",
       });
       ref.afterClosed().subscribe((result) => {
-        if (result === "report") void this.reports("selection");
+        if (result === "report") {
+          void this.reports("selection");
+        } else if (document.activeElement === document.body) {
+          document.getElementById("ledger-toolbar")?.focus();
+        }
       });
     } catch (e) {
       this.snack.open(errorText(e), "Cerrar");
@@ -344,9 +424,12 @@ export class AppComponent {
   }
   async reports(scope: "query" | "selection" = "query") {
     try {
+      const session = currentBookSession();
       const { ReportsComponent } = await import("./reports.component");
+      if (this.dialogs.openDialogs.length || this.protectedScreen() || session !== currentBookSession()) return;
       this.dialogs.open(ReportsComponent, {
-        data: { scope },
+        data: { scope, filters: this.chips().map(({ label }) => label) },
+        ariaLabelledBy: "report-title",
         width: "1240px",
         maxWidth: "calc(100vw - 48px)",
         height: "calc(100dvh - 48px)",
@@ -359,11 +442,28 @@ export class AppComponent {
       this.snack.open(errorText(e), "Cerrar");
     }
   }
-  async settings() {
+  async retryBookQuery(event: Event) {
+    const error = this.store.error();
+    if (!error || this.retryingBookError()) return;
+    const trigger = event.currentTarget;
+    this.retryingBookError.set(error);
+    try {
+      await this.store.refresh();
+    } finally {
+      if (!this.store.error() && document.activeElement === trigger)
+        document.getElementById("ledger-toolbar")?.focus();
+      this.retryingBookError.set("");
+    }
+  }
+  async settings(section: "general" | "backups" = "general") {
     if (!this.store.book()?.settings || this.dialogs.openDialogs.length) return;
     try {
+      const session = currentBookSession();
       const { SettingsComponent } = await import("./settings.component");
+      if (this.dialogs.openDialogs.length || this.protectedScreen() || session !== currentBookSession()) return;
       this.dialogs.open(SettingsComponent, {
+        ariaLabelledBy: "settings-title",
+        data: { section },
         width: "840px",
         maxWidth: "calc(100vw - 32px)",
         maxHeight: "calc(100dvh - 32px)",
@@ -381,13 +481,22 @@ export class AppComponent {
       maxWidth: "calc(100vw - 32px)",
     });
   }
-  async history(id: string | null) {
+  async history(id: string | null, trigger: { focus(): void }) {
     try {
+      const session = currentBookSession();
       const { HistoryComponent } = await import("./history.component");
-      this.dialogs.open(HistoryComponent, {
+      if (this.dialogs.openDialogs.length || this.protectedScreen() || session !== currentBookSession()) return;
+      const ref = this.dialogs.open(HistoryComponent, {
         data: { id },
         width: "800px",
+        maxWidth: "calc(100vw - 32px)",
         maxHeight: "90dvh",
+        restoreFocus: false,
+      });
+      ref.afterClosed().subscribe(() => {
+        trigger.focus();
+        if (document.activeElement === document.body)
+          document.getElementById("ledger-toolbar")?.focus();
       });
     } catch (e) {
       this.snack.open(errorText(e), "Cerrar");
@@ -415,7 +524,11 @@ export class AppComponent {
     );
   }
 
+  readonly restoringBook = signal(false);
   async recover() {
+    if (this.restoringBook()) return;
+    this.restoringBook.set(true);
+    let copy;
     try {
       if (!desktop)
         throw Error(
@@ -425,16 +538,19 @@ export class AppComponent {
       const path = await open({
         multiple: false,
         title: "Seleccionar copia de recuperación",
-        filters: [{ name: "Copia de Nexora", extensions: ["sqlite"] }],
+        filters: [{ name: "Copia de Nexora", extensions: ["sqlite", "nexora"] }],
       });
       if (typeof path !== "string") return;
-      const copy = await api.inspect(path);
+      copy = await inspectBackup(this.dialogs, path);
+      if (!copy) return;
+      const protectedBook = this.security.state()?.protected ?? false;
+      const verifyBook = protectedBook && this.security.state()?.metadataAvailable;
       const yes = await firstValueFrom(
         this.dialogs
           .open(ConfirmComponent, {
             data: {
               title: "¿Recuperar el libro?",
-              message: `${copy.business} · ${copy.entries} movimientos · ${dateLabel(copy.created_at.slice(0, 10))}. Se conservarán los archivos anteriores.`,
+              message: `${copy.business} · ${copy.entries} movimientos · ${dateLabel(copy.created_at.slice(0, 10))}. ${protectedBook && !verifyBook ? "El libro recuperado se abrirá con las credenciales de esta copia cifrada." : copy.encrypted && !protectedBook ? "El libro restaurado quedará sin cifrar porque la protección está desactivada en este equipo." : "Se sustituirá el libro actual."}`,
               action: "Recuperar libro",
             },
             width: "460px",
@@ -442,10 +558,18 @@ export class AppComponent {
           .afterClosed(),
       );
       if (!yes) return;
-      await call("recover_book", { token: copy.token });
-      await this.store.load();
+      if (verifyBook) {
+        await recoverWithBookCredential(this.dialogs, copy.token);
+        return;
+      }
+      await this.security.run("recover_book", { token: copy.token });
+      if (!protectedBook) await this.store.load();
     } catch (e) {
-      this.store.error.set(errorText(e));
+      if (this.protectedScreen()) this.snack.open(errorText(e), "Cerrar");
+      else this.store.error.set(errorText(e));
+    } finally {
+      if (copy) void discardBackup(copy);
+      this.restoringBook.set(false);
     }
   }
 }

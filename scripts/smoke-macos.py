@@ -3,13 +3,30 @@
 Run from the repo root after npm run desktop:build. The sandbox denies access
 to the normal Nexora data directory; no test data is written there.
 """
+import argparse
 import json
 import os
 import pathlib
+import shutil
 import sqlite3
 import subprocess
 import tempfile
 import time
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--fixture", type=pathlib.Path, help="Copia SQLite ficticia para probar un libro existente")
+fixture = parser.parse_args().fixture
+
+
+def read_book(path):
+    with sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True) as db:
+        assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+        assert not db.execute("PRAGMA foreign_key_check").fetchall()
+        return (
+            db.execute("SELECT * FROM journal_entries ORDER BY id").fetchall(),
+            db.execute("SELECT * FROM settings").fetchall(),
+        )
+
 
 bundle = pathlib.Path("src-tauri/target/aarch64-apple-darwin/release/bundle/macos/Nexora.app/Contents/MacOS/nexora").resolve()
 if not bundle.is_file():
@@ -19,7 +36,27 @@ real_data = pathlib.Path.home() / "Library/Application Support/com.nexora.cashbo
 with tempfile.TemporaryDirectory(prefix="nexora-native-smoke-") as directory:
     home = pathlib.Path(directory)
     isolated_data = home / "Library/Application Support/com.nexora.cashbook"
-    profile = f'(version 1) (allow default) (deny file-read* file-write* (subpath {json.dumps(str(real_data))}))'
+    database = isolated_data / "nexora.sqlite"
+    expected = ([], [])
+    if fixture:
+        isolated_data.mkdir(parents=True)
+        shutil.copyfile(fixture, database)
+        expected = read_book(database)
+        if not expected[0] or len(expected[1]) != 1:
+            raise ValueError("La copia de prueba debe contener un libro configurado con movimientos.")
+    # Tauri's single-instance plugin uses a per-app socket in /tmp even when
+    # HOME is isolated. Deny connections and writes so this process neither
+    # hands off to the installed app nor replaces its socket.
+    socket = "/tmp/com_nexora_cashbook_si.sock"
+    resolved_socket = str(pathlib.Path(socket).resolve())
+    profile = f"""(version 1)
+    (allow default)
+    (deny file-read* file-write* (subpath {json.dumps(str(real_data))}))
+    (deny network-outbound
+      (remote unix-socket (path {json.dumps(socket)}))
+      (remote unix-socket (path {json.dumps(resolved_socket)})))
+    (deny file-write* (literal {json.dumps(resolved_socket)}))
+    """
     with open(".tools/qa/final/macos-smoke-process.log", "w") as log:
         process = subprocess.Popen(
             ["/usr/bin/sandbox-exec", "-p", profile, str(bundle)],
@@ -30,18 +67,20 @@ with tempfile.TemporaryDirectory(prefix="nexora-native-smoke-") as directory:
         try:
             marker = isolated_data / "startup.log"
             deadline = time.monotonic() + 30
-            while not marker.is_file() and time.monotonic() < deadline:
+            startup_log = ""
+            while time.monotonic() < deadline:
                 if process.poll() is not None:
                     raise RuntimeError(f"Nexora exited before startup: {process.returncode}")
+                if marker.is_file():
+                    startup_log = marker.read_text()
+                    if "Primera consulta:" in startup_log:
+                        break
                 time.sleep(.2)
-            if not marker.is_file():
-                raise RuntimeError("No isolated startup log; see process log.")
-            with sqlite3.connect(str(isolated_data / "nexora.sqlite")) as db:
-                assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
-                assert db.execute("SELECT count(*) FROM journal_entries").fetchone() == (0,)
-                assert db.execute("SELECT count(*) FROM settings").fetchone() == (0,)
-            print(marker.read_text().strip())
-            print("Packaged WKWebView invoked Rust; isolated SQLite created and validated.", flush=True)
+            else:
+                raise RuntimeError("No successful first query in the isolated app; see process log.")
+            assert read_book(database) == expected
+            print(startup_log.strip())
+            print(f"WKWebView consultó SQLite correctamente. Movimientos verificados: {len(expected[0])}.", flush=True)
         finally:
             if process.poll() is None:
                 process.terminate()

@@ -28,6 +28,15 @@ test("configuración, recaudación agrupada, gasto, informe y recuperación", as
   const form = page.getByRole("dialog", { name: "Nueva entrada" });
   await form.getByText("Caja 1", { exact: true }).click();
   await form.getByText("Caja 2", { exact: true }).click();
+  const firstAllocation = form.getByLabel("Importe Caja 1", { exact: true });
+  await firstAllocation.fill("90.000.000.000,00");
+  await form.getByLabel("Importe Caja 2").fill("0,01");
+  await form.getByRole("button", { name: "Guardar", exact: true }).click();
+  await expect(
+    form.getByRole("status").filter({ hasText: "La suma del reparto supera" }),
+  ).toBeVisible();
+  await expect(firstAllocation).toBeFocused();
+  await expect(page.locator(".movement-row")).toHaveCount(0);
   await form.getByLabel("Importe Caja 1").fill("175,00");
   await form.getByLabel("Importe Caja 2").fill("125,00");
   await form.getByRole("button", { name: "Guardar", exact: true }).click();
@@ -47,7 +56,7 @@ test("configuración, recaudación agrupada, gasto, informe y recuperación", as
   await out.getByRole("button", { name: "Guardar", exact: true }).click();
   await expect(page.getByTestId("closing-balance")).toHaveText("726,00 €");
   await expect(page.locator(".movement-row")).toHaveCount(2);
-  await page.getByRole("button", { name: "Movimientos", exact: true }).click();
+  await page.getByRole("radio", { name: "Movimientos", exact: true }).click();
   await expect(
     page.getByRole("button", { name: /^Material de limpieza/ }),
   ).toBeVisible();
@@ -143,7 +152,7 @@ test("configuración, recaudación agrupada, gasto, informe y recuperación", as
   await page.reload();
   await expect(page.getByTestId("closing-balance")).toHaveText("726,00 €");
   expect(errors).toEqual([]);
-  await page.getByRole("button", { name: "Movimientos", exact: true }).click();
+  await page.getByRole("radio", { name: "Movimientos", exact: true }).click();
   const first = page
     .locator(".movement-row")
     .filter({ has: page.getByRole("button", { name: /^Caja 1 \+ Caja 2/ }) });
@@ -164,7 +173,7 @@ test("configuración, recaudación agrupada, gasto, informe y recuperación", as
   await expect(page.locator(".movement-row").first()).toContainText("426,00 €");
   await expect(page.getByTestId("closing-balance")).toHaveText("726,00 €");
   await page.reload();
-  await page.getByRole("button", { name: "Movimientos", exact: true }).click();
+  await page.getByRole("radio", { name: "Movimientos", exact: true }).click();
   await expect(page.locator(".movement-row").first()).toContainText(
     "Material de limpieza",
   );
@@ -211,6 +220,7 @@ test("Ver movimiento enfoca la inserción exacta y Ajustes recupera una lectura 
     include_voided: false,
     show_empty: false,
   });
+  fixture.settings!.backup_dir = "/tmp/copias";
   const last: EntryView = {
     id: "last",
     date,
@@ -864,9 +874,13 @@ test("la vista previa se actualiza automáticamente y bloquea documentos obsolet
   await expect(page.locator(".report-error [role=alert]")).toHaveCount(0);
   await page.setViewportSize({ width: 800, height: 600 });
   await expect(page.locator(".report-context")).toContainText("Resumen diario");
-  await page.getByRole("button", { name: "Vista previa", exact: true }).click();
+  await page.getByRole("radio", { name: "Vista previa", exact: true }).click();
   await expect(page.locator(".report-context")).toBeInViewport();
   await expect(page.getByTitle("Vista previa del informe PDF")).toBeVisible();
+  const reportDialog = page.getByRole("dialog", { name: "Preparar informe" });
+  await expect(
+    reportDialog.getByRole("button", { name: "Guardar PDF" }),
+  ).toBeInViewport();
   await page.getByRole("button", { name: "Cerrar ventana" }).click();
 });
 

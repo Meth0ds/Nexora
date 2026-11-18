@@ -1,7 +1,6 @@
 <header class="panel-header">
   <div>
-    <p class="eyebrow">NEXORA</p>
-    <h2>Ajustes</h2>
+    <h2 id="settings-title">Ajustes</h2>
     <p class="save-state" [class.unsaved]="hasChanges()" role="status">
       {{
         busy()
@@ -30,7 +29,12 @@
         [disabled]="busy() || updater.locked()"
         [class.active]="tab() === t[0]"
         [attr.aria-current]="tab() === t[0] ? 'page' : null"
-        (click)="tab.set(t[0]); error.set(''); message.set('')"
+        (click)="
+          tab.set(t[0]);
+          settingsBody.scrollTop = 0;
+          error.set('');
+          message.set('')
+        "
       >
         <span class="nav-label"
           ><nx-icon
@@ -41,14 +45,14 @@
                   ? 'folder'
                   : t[0] === 'backups'
                     ? 'shield'
-                    : 'settings'
+                    : t[0] === 'security' ? 'lock' : 'settings'
             "
           /><span>{{ t[1] }}</span></span
         >
       </button>
     }
   </nav>
-  <div class="settings-body">
+  <div class="settings-body" #settingsBody>
     <nx-error [message]="error()" />
     @if (store.refreshRequired()) {
       <button mat-stroked-button [disabled]="busy()" (click)="refreshBook()">
@@ -68,28 +72,45 @@
         <h3>Negocio y apertura</h3>
         <p class="muted">El punto de partida de tu libro.</p>
         <form [formGroup]="form" (ngSubmit)="save()">
-          <mat-form-field appearance="outline"
+          <mat-form-field appearance="outline" subscriptSizing="dynamic"
             ><mat-label>Nombre del negocio</mat-label
             ><input
               matInput
               formControlName="business"
               required
-              maxlength="200" /></mat-form-field
-          ><mat-form-field appearance="outline"
+              maxlength="200"
+            />
+            <mat-error>{{
+              form.controls.business.getError("message") ??
+                "Escribe el nombre de tu negocio."
+            }}</mat-error></mat-form-field
+          ><mat-form-field appearance="outline" subscriptSizing="dynamic"
             ><mat-label>Fecha de apertura</mat-label
             ><input
               matInput
               type="date"
               formControlName="opening_date"
-              required /></mat-form-field
-          ><mat-form-field appearance="outline"
+              [min]="minDate"
+              [max]="maxDate"
+              required
+            />
+            <mat-error>{{
+              form.controls.opening_date.getError("message") ??
+                "Elige una fecha entre 1900 y 9999."
+            }}</mat-error></mat-form-field
+          ><mat-form-field appearance="outline" subscriptSizing="dynamic"
             ><mat-label>Efectivo inicial (€)</mat-label
             ><input
               matInput
               inputmode="decimal"
               formControlName="opening"
               required
-          /></mat-form-field>
+            />
+            <mat-error>{{
+              form.controls.opening.getError("message") ??
+                "Introduce el efectivo inicial."
+            }}</mat-error></mat-form-field
+          >
           <p class="help">
             Cambiar la apertura recalcula los saldos. Los movimientos y su
             historial se conservan.
@@ -178,15 +199,16 @@
           <p class="notice" role="status">{{ warning }}</p>
         }
         <form [formGroup]="form" (ngSubmit)="save()">
-          <mat-form-field appearance="outline"
+          <mat-form-field appearance="outline" subscriptSizing="dynamic"
             ><mat-label>Carpeta de copias automáticas</mat-label
-            ><input
-              matInput
-              formControlName="backup_dir"
-              required /></mat-form-field
+            ><input matInput formControlName="backup_dir" required />
+            <mat-error>{{
+              form.controls.backup_dir.getError("message") ??
+                "Indica dónde guardar tus copias."
+            }}</mat-error></mat-form-field
           ><button mat-button type="button" (click)="choose()">
             Elegir carpeta</button
-          ><mat-form-field appearance="outline"
+          ><mat-form-field appearance="outline" subscriptSizing="dynamic"
             ><mat-label>Copias que se conservarán</mat-label
             ><input
               matInput
@@ -195,7 +217,12 @@
               max="365"
               formControlName="retention"
               step="1"
-              required /></mat-form-field
+              required
+            />
+            <mat-error>{{
+              form.controls.retention.getError("message") ??
+                "Conserva entre 1 y 365 copias automáticas."
+            }}</mat-error></mat-form-field
           ><button
             mat-flat-button
             [disabled]="busy() || store.refreshRequired()"
@@ -207,43 +234,86 @@
         <button mat-stroked-button [disabled]="busy()" (click)="backup()">
           Crear copia ahora
         </button>
-        <h3>Restaurar una copia</h3>
-        <p class="help">
-          Antes de restaurar, Nexora comprobará la copia y protegerá el estado
-          actual.
-        </p>
-        @if (desktop) {
-          <button
-            mat-stroked-button
-            [disabled]="busy()"
-            (click)="pickRestore()"
-          >
-            Elegir copia para restaurar
-          </button>
-        } @else {
-          <mat-form-field appearance="outline"
-            ><mat-label>Ruta de copia</mat-label
-            ><input matInput [formControl]="restorePath" /></mat-form-field
-          ><button mat-button (click)="inspect()">Comprobar copia</button>
-        }
-        @if (candidate(); as c) {
-          <div class="restore-card">
-            <strong>{{ c.business }}</strong>
-            <p>{{ c.entries }} movimientos · {{ date(c.created_at) }}</p>
-            <p class="help backup-destination">{{ c.path }}</p>
+        <section
+          class="restore-section"
+          aria-labelledby="restore-section-title"
+        >
+          <h3 id="restore-section-title">Restaurar una copia</h3>
+          <p class="help">
+            Antes de restaurar, Nexora comprobará la copia y protegerá el estado
+            actual.
+          </p>
+          @if (desktop) {
             <button
-              mat-flat-button
-              [disabled]="
-                busy() ||
-                store.refreshRequired() ||
-                c.path !== restorePath.value
-              "
-              (click)="restore()"
+              mat-stroked-button
+              [disabled]="busy()"
+              (click)="pickRestore()"
             >
-              Restaurar copia
+              Elegir copia para restaurar
             </button>
+          } @else {
+            <mat-form-field appearance="outline"
+              ><mat-label>Ruta de copia</mat-label
+              ><input matInput [formControl]="restorePath" /></mat-form-field
+            ><button mat-button (click)="inspect()">Comprobar copia</button>
+          }
+          @if (candidate(); as c) {
+            <div class="restore-card">
+              <strong>{{ c.business }}</strong>
+              <dl class="restore-details">
+                <div>
+                  <dt>Fecha de la copia</dt>
+                  <dd>{{ date(c.created_at) }}</dd>
+                </div>
+                <div>
+                  <dt>Movimientos</dt>
+                  <dd>{{ c.entries }}</dd>
+                </div>
+              </dl>
+              <details class="backup-destination">
+                <summary>Ver ruta del archivo</summary>
+                <p>{{ c.path }}</p>
+              </details>
+              <button
+                mat-flat-button
+                [disabled]="
+                  busy() ||
+                  store.refreshRequired() ||
+                  c.path !== restorePath.value
+                "
+                (click)="restore()"
+              >
+                Restaurar copia
+              </button>
+            </div>
+          }
+        </section>
+      }
+      @case ("security") {
+        <section class="security-settings" aria-labelledby="security-settings-title">
+          <h3 id="security-settings-title">Seguridad del libro</h3>
+          <div class="protection-summary">
+            <nx-icon name="lock" />
+            <div>
+              <strong>{{ security.state()?.protected ? "Cifrado activado" : "Cifrado desactivado" }}</strong>
+              <p>{{ security.state()?.protected
+                ? "Nexora pedirá la contraseña al abrir el libro. Las nuevas copias también se guardan cifradas."
+                : "Protege los datos del libro y las nuevas copias con una contraseña y una clave de emergencia." }}</p>
+            </div>
           </div>
-        }
+          @if (security.state()?.protected) {
+            <div class="protection-actions">
+              <button mat-stroked-button type="button" [disabled]="busy() || updater.locked()" (click)="changeProtection('change_password')">Cambiar contraseña</button>
+              <button mat-stroked-button type="button" [disabled]="busy() || updater.locked()" (click)="changeProtection('renew_recovery')">Renovar clave de emergencia</button>
+              <button mat-button type="button" [disabled]="busy() || updater.locked()" (click)="changeProtection('disable')">Desactivar el cifrado</button>
+            </div>
+            <p class="help">Puedes bloquear el libro desde la barra principal. Nexora también lo bloquea al cerrar la aplicación.</p>
+          } @else {
+            <div class="protection-actions">
+              <button mat-flat-button type="button" [disabled]="busy() || updater.locked()" (click)="changeProtection('enable')">Cifrar el libro</button>
+            </div>
+          }
+        </section>
       }
       @case ("app") {
         <div class="about">

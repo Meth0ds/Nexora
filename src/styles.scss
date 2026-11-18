@@ -302,15 +302,18 @@ kbd {
   margin-block-end: var(--space-3);
   color: var(--muted);
 }
-.boot-panel mat-progress-bar,
-.boot-track {
+.boot-progress {
+  block-size: 4px;
   border-radius: 2px;
   overflow: hidden;
+  background: var(--selected);
+}
+.boot-progress mat-progress-bar,
+.boot-progress .boot-track {
+  block-size: 100%;
 }
 .boot-track {
-  block-size: 4px;
   border-inline-start: 36px solid var(--teal);
-  background: var(--selected);
 }
 .boot-actions {
   display: flex;
@@ -320,6 +323,26 @@ kbd {
 }
 .boot-track-reduced {
   display: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .app-shell {
+    animation: nexora-workspace-in var(--motion-panel) var(--motion-ease-out);
+  }
+  .report-preview iframe,
+  .restore-card {
+    animation: nexora-content-in var(--motion-panel) var(--motion-ease-out);
+  }
+}
+@keyframes nexora-workspace-in {
+  from {
+    opacity: 0.82;
+  }
+}
+@keyframes nexora-content-in {
+  from {
+    opacity: 0.8;
+    transform: translateY(3px);
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .boot-panel mat-progress-bar {
@@ -354,4 +377,9 @@ kbd {
   .panel-scroll {
     padding: var(--space-4);
   }
+}
+
+.cdk-overlay-pane.nx-session-closing {
+  visibility: hidden;
+  pointer-events: none;
 }

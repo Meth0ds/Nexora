@@ -1,11 +1,16 @@
-@if (!store.book()) {
+@if (protectedScreen()) {
+  <nx-book-lock [restoring]="restoringBook()" (restore)="recover()" />
+} @else if (!store.book()) {
   <main class="boot-screen">
     <div class="boot-panel">
       <div class="boot-brand">
         <img src="/app-icon.png" alt="" width="64" height="64" />
         <h1 class="boot-title">Nexora</h1>
       </div>
-      @if (store.error()) {
+      @if (security.error() && !security.state()) {
+        <nx-error heading="No se ha podido comprobar la protección del libro" [message]="security.error()" />
+        <button mat-flat-button type="button" (click)="security.connect()">Volver a intentar</button>
+      } @else if (store.error()) {
         <nx-error
           heading="No se ha podido abrir el libro"
           [message]="store.error()"
@@ -19,7 +24,7 @@
           >
             Volver a intentar
           </button>
-          <button mat-button type="button" (click)="recover()">
+          <button mat-button type="button" [disabled]="restoringBook()" (click)="recover()">
             Recuperar libro
           </button>
         </div>
@@ -27,11 +32,13 @@
         <p class="boot-status" role="status" tabindex="-1">
           Abriendo tu libro…
         </p>
-        <mat-progress-bar
-          mode="indeterminate"
-          aria-label="Apertura del libro"
-        />
-        <div class="boot-track boot-track-reduced" aria-hidden="true"></div>
+        <div class="boot-progress">
+          <mat-progress-bar
+            mode="indeterminate"
+            aria-label="Apertura del libro"
+          />
+          <div class="boot-track boot-track-reduced" aria-hidden="true"></div>
+        </div>
       }
     </div>
   </main>
@@ -63,6 +70,12 @@
             Actualización disponible
           </button>
         }
+        @if (security.state()?.protected) {
+          <button mat-icon-button type="button" aria-label="Bloquear libro" matTooltip="Bloquear libro"
+            [disabled]="updater.locked()" (click)="lockBook()">
+            <nx-icon name="lock" />
+          </button>
+        }
         <button
           mat-icon-button
           aria-label="Ajustes"
@@ -79,7 +92,21 @@
           <h1>Libro de caja</h1>
         </div>
         <div class="primary-actions">
+          @if (activeDate() && activeDate() !== today()) {
+            <div class="entry-date-context">
+              <span role="status"
+                >Registrar el <strong>{{ recordingDate() }}</strong></span
+              >
+              <button
+                mat-button
+                (click)="activeDate.set(''); newEntryButton.focus()"
+              >
+                Usar hoy
+              </button>
+            </div>
+          }
           <button
+            #newEntryButton
             mat-flat-button
             (click)="openEntry('collection')"
             [disabled]="
@@ -101,8 +128,9 @@
             (click)="reports()"
             aria-label="Preparar informe"
           >
-            <nx-icon name="print" /> Informes</button
+            <nx-icon name="file" /> Informes</button
           ><button
+            #bookMenuButton
             mat-icon-button
             [matMenuTriggerFor]="bookMenu"
             aria-label="Más acciones del libro"
@@ -118,47 +146,70 @@
               (click)="openEntry('adjustment_positive')"
             >
               Ajustar el fondo</button
-            ><button mat-menu-item (click)="history(null)">
+            ><button mat-menu-item (click)="history(null, bookMenuButton)">
               Historial del libro
-            </button></mat-menu
+            </button>
+            @if (security.state()?.protected) {
+              <button mat-menu-item type="button" [disabled]="updater.locked()" (click)="lockBook()">
+                <nx-icon name="lock" /> Bloquear libro
+              </button>
+            }
+          </mat-menu
           >
         </div>
       </section>
       @if (previewOnly) {
-        <p class="notice">Vista de demostración · Los datos son ficticios.</p>
+        <p class="notice demo-notice">
+          Vista de demostración · Los datos son ficticios.
+        </p>
       }
       @if (store.book()!.backup_error) {
-        <div class="error-message" role="alert">
-          <strong>No se ha podido crear la copia de seguridad.</strong
-          ><span>{{ store.book()!.backup_error }}</span
-          ><button mat-button (click)="settings()">Revisar copias</button>
-        </div>
+        <nx-error
+          class="book-alert"
+          heading="No se ha podido crear la copia de seguridad"
+          [message]="store.book()!.backup_error!"
+        >
+          <button error-actions mat-button (click)="settings('backups')">
+            Revisar copias
+          </button>
+        </nx-error>
       }
       @if (store.book()!.backup_status_warning; as warning) {
         <p class="notice" role="status">{{ warning }}</p>
       }
       <nx-error
-        [message]="store.error()"
+        class="book-alert"
+        [message]="store.error() || retryingBookError()"
         [heading]="
           store.refreshRequired()
             ? 'El movimiento ya está guardado'
             : 'No se ha actualizado la consulta'
         "
-      />
-      @if (store.error()) {
-        <p class="query-failure-context">
-          {{
-            store.refreshRequired()
-              ? "Actualiza la vista para continuar. No vuelvas a registrar el movimiento."
-              : "El cambio solicitado todavía no se ha aplicado. Sigues viendo la consulta anterior."
-          }}
-        </p>
-        <button class="query-retry" mat-stroked-button (click)="store.load()">
-          {{
-            store.refreshRequired() ? "Actualizar libro" : "Reintentar consulta"
-          }}
-        </button>
-      }
+      >
+        <div class="query-failure-actions" error-actions>
+          <p>
+            {{
+              store.refreshRequired()
+                ? "Actualiza la vista para continuar. No vuelvas a registrar el movimiento."
+                : "El cambio solicitado todavía no se ha aplicado. Sigues viendo la consulta anterior."
+            }}
+          </p>
+          <button
+            mat-stroked-button
+            disabledInteractive
+            [disabled]="!!retryingBookError()"
+            (click)="retryBookQuery($event)"
+          >
+            {{
+              retryingBookError()
+                ? "Actualizando…"
+                : store.refreshRequired()
+                  ? "Actualizar libro"
+                  : "Reintentar consulta"
+            }}
+          </button>
+        </div>
+      </nx-error>
       <nx-financial-summary [totals]="store.book()!.totals" />
       <section class="ledger-surface">
         <nx-query-controls
@@ -168,7 +219,7 @@
             aria-label="Opciones de visualización"
             matTooltip="Opciones de visualización"
           >
-            <nx-icon name="more" /></button
+            <nx-icon name="view" /></button
           ><mat-menu #viewMenu="matMenu"
             ><button mat-menu-item (click)="setDensity('comfortable')">
               Densidad cómoda
@@ -236,33 +287,21 @@
           tabindex="-1"
           aria-label="Controles del libro"
         >
-          <div class="view-tabs">
-            <button
-              [class.active]="!summary()"
-              [attr.aria-pressed]="!summary()"
-              (click)="summary.set(false)"
-            >
-              Movimientos</button
-            ><button
-              [class.active]="summary()"
-              [attr.aria-pressed]="summary()"
-              (click)="summary.set(true)"
-            >
-              Resumen diario
-            </button>
-          </div>
+          <mat-button-toggle-group
+            class="view-switch"
+            aria-label="Vista del libro"
+            [value]="summary()"
+            (change)="summary.set($event.value)"
+          >
+            <mat-button-toggle [value]="false">Movimientos</mat-button-toggle>
+            <mat-button-toggle [value]="true">Resumen diario</mat-button-toggle>
+          </mat-button-toggle-group>
           <span class="muted"
             >{{ store.book()!.entries.length }}
             {{
               store.book()!.entries.length === 1 ? "movimiento" : "movimientos"
             }}</span
-          ><span class="entry-date-context"
-            >Nuevos movimientos:
-            <strong>{{ recordingDate() }}</strong>
-            @if (activeDate() && activeDate() !== today()) {
-              <button mat-button (click)="activeDate.set('')">Usar hoy</button>
-            }
-          </span>
+          >
           @if (store.selected().size) {
             <div
               class="selection-info"
@@ -288,8 +327,14 @@
                 >
                   Revisar
                 </button>
-                <button mat-button (click)="reports('selection')">
-                  Informe de selección
+                <button
+                  mat-button
+                  aria-label="Informe de selección"
+                  (click)="reports('selection')"
+                >
+                  Informe<span class="selection-report-label">
+                    de selección</span
+                  >
                 </button>
               </div>
               <button
@@ -368,7 +413,7 @@
             (edit)="openEntry($event.kind, $event)"
             (create)="openEntry($event.kind, undefined, $event)"
             (insert)="openEntry('collection', undefined, $event)"
-            (history)="history($event)"
+            (history)="history($event.id, $event.trigger)"
             (voidEntry)="voidEntry($event)"
             (reorder)="persistMove($event.entry, $event.before, $event.after)"
           />

@@ -159,6 +159,19 @@
     margin-bottom: var(--space-2);
   }
 }
+@media (max-width: 760px) and (max-height: 560px) {
+  .setup-logo {
+    width: 104px;
+    margin-bottom: var(--space-4);
+  }
+  .step-track,
+  .setup-content > .muted {
+    margin-bottom: var(--space-3);
+  }
+  .form-footer {
+    margin-top: var(--space-4);
+  }
+}
 @media (forced-colors: active) {
   .setup-story {
     background: Canvas;

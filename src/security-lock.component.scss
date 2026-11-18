@@ -1,0 +1,65 @@
+:host {
+  display: block;
+}
+.lock-layout {
+  display: grid;
+  place-items: center;
+  min-block-size: 100dvh;
+  box-sizing: border-box;
+  background: var(--mat-sys-surface);
+  padding: clamp(12px, 4vw, 48px);
+}
+.lock-panel {
+  box-sizing: border-box;
+  display: grid;
+  gap: 14px;
+  max-inline-size: 440px;
+  inline-size: 100%;
+  padding: clamp(16px, 6vw, 38px);
+  border: 1px solid var(--mat-sys-outline-variant);
+  border-radius: 24px;
+  background: var(--mat-sys-surface-container-lowest);
+  color: var(--mat-sys-on-surface);
+  overflow-wrap: anywhere;
+}
+.lock-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 650;
+}
+.lock-icon {
+  margin-block-start: 12px;
+  display: grid;
+  place-items: center;
+  inline-size: 46px;
+  block-size: 46px;
+  border-radius: 14px;
+  color: var(--mat-sys-on-primary-container);
+  background: var(--mat-sys-primary-container);
+}
+h1 {
+  font-size: clamp(1.35rem, 4vw, 1.8rem);
+  line-height: 1.2;
+}
+p {
+  color: var(--mat-sys-on-surface-variant);
+  line-height: 1.55;
+}
+h1,
+p {
+  margin: 0;
+}
+form {
+  display: grid;
+  gap: 14px;
+}
+.lock-actions {
+  display: flex;
+  flex-wrap: wrap;
+}
+@media (max-width: 360px) {
+  .lock-panel {
+    border-radius: 16px;
+  }
+}

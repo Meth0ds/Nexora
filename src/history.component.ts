@@ -25,13 +25,11 @@ import { reportLabels, type ReportKind } from "./report-model";
         Los cambios se conservan aunque corrijas fechas anteriores.
       </p>
       <nx-error [message]="error()" />
-      @if (error()) {
-        <button mat-stroked-button (click)="load()">
-          Reintentar historial
-        </button>
-      }
       @if (loading()) {
-        <mat-progress-bar mode="indeterminate" />
+        <mat-progress-bar
+          mode="indeterminate"
+          aria-label="Cargando historial"
+        />
       }
       @for (item of items(); track item.id) {
         <article class="history-item">
@@ -63,14 +61,28 @@ import { reportLabels, type ReportKind } from "./report-model";
           <p>No hay cambios que mostrar.</p>
         }
       }
-      @if (hasMore() && !loading() && !error()) {
-        <button mat-stroked-button (click)="load()">
-          Ver cambios anteriores
+    </mat-dialog-content>
+    <mat-dialog-actions align="end">
+      @if (hasMore() || error() || historyActionUsed()) {
+        <button
+          mat-stroked-button
+          disabledInteractive
+          [disabled]="loading() || (!hasMore() && !error())"
+          (click)="loadEarlier()"
+        >
+          {{
+            loading()
+              ? "Cargando cambios…"
+              : error()
+                ? "Reintentar historial"
+                : hasMore()
+                  ? "Ver cambios anteriores"
+                  : "No hay más cambios"
+          }}
         </button>
-      }</mat-dialog-content
-    ><mat-dialog-actions align="end"
-      ><button mat-button mat-dialog-close>Cerrar</button></mat-dialog-actions
-    >`,
+      }
+      <button mat-button mat-dialog-close>Cerrar</button>
+    </mat-dialog-actions>`,
 })
 export class HistoryComponent {
   data = inject<{ id: string | null }>(MAT_DIALOG_DATA);
@@ -79,6 +91,7 @@ export class HistoryComponent {
   error = signal("");
   loading = signal(false);
   hasMore = signal(false);
+  historyActionUsed = signal(false);
   labels: Record<string, string> = {
     date: "Fecha contable",
     position: "Orden",
@@ -107,7 +120,12 @@ export class HistoryComponent {
   constructor() {
     void this.load();
   }
-  async load() {
+  loadEarlier() {
+    if (this.loading() || (!this.hasMore() && !this.error())) return;
+    this.historyActionUsed.set(true);
+    void this.load();
+  }
+  private async load() {
     if (this.loading()) return;
     this.loading.set(true);
     this.error.set("");

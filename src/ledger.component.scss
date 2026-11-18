@@ -1,9 +1,13 @@
 @use "@angular/material" as mat;
 :host {
   display: flex;
+  flex-direction: column;
   flex: 1;
   min-height: 0;
   min-width: 0;
+}
+.ledger-scroll-hint {
+  display: none;
 }
 .ledger-scroll {
   flex: 1;
@@ -236,11 +240,7 @@
   padding-right: 40px;
 }
 .concept-button {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-  overflow-wrap: anywhere;
+  display: block;
   border: 0;
   background: none;
   text-align: left;
@@ -251,6 +251,14 @@
   line-height: 20px;
   color: var(--text);
   border-radius: 2px;
+}
+.concept-button > span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  max-block-size: 2lh;
+  overflow: hidden;
+  overflow-wrap: anywhere;
 }
 .concept-button:hover {
   text-decoration: underline;
@@ -409,6 +417,36 @@
     white-space: normal;
   }
 }
+@media (max-width: 620px) {
+  .ledger-scroll-hint {
+    display: block;
+    margin: 0;
+    padding: 6px var(--space-3);
+    color: var(--muted);
+    background: var(--surface-subtle);
+    border-block-end: 1px solid var(--line);
+    font-size: 12px;
+  }
+}
+
+@media (max-height: 580px) {
+  .ledger-table .movement-row td {
+    height: min(var(--row), 40px);
+    padding-block: 2px;
+  }
+
+  .ledger-table .day-divider > td,
+  .day-header {
+    height: auto;
+    min-height: 40px;
+  }
+
+  .day-header,
+  .day-toggle {
+    padding-block: 0;
+  }
+}
+
 @media (forced-colors: active) {
   .movement-row.selected td {
     border-block: 1px solid Highlight;

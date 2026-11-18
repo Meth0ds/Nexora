@@ -122,6 +122,34 @@
 .update-card p {
   font-size: 14px;
 }
+.restore-section {
+  margin-block-start: var(--space-5);
+  padding-block-start: var(--space-4);
+  border-block-start: 1px solid var(--line);
+}
+.restore-card > strong {
+  color: var(--navy);
+  font-size: 17px;
+}
+.restore-details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+  margin-block: var(--space-3);
+}
+.restore-details dt,
+.restore-card details {
+  color: var(--muted);
+  font-size: 12px;
+}
+.restore-details dd {
+  margin: 2px 0 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.restore-card details {
+  margin-block-end: var(--space-3);
+}
 .release-notes {
   white-space: pre-wrap;
   font-size: 13px;
@@ -190,6 +218,21 @@
     margin-bottom: var(--space-3);
   }
 }
+@media (max-width: 560px) {
+  .settings-nav {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    overflow: visible;
+  }
+  .settings-nav > button {
+    min-width: 0;
+    padding: 6px 8px;
+    white-space: normal;
+    font-size: 13px;
+    line-height: 1.3;
+  }
+}
+
 @media (max-width: 420px) {
   .keyboard-help dl {
     grid-template-columns: 1fr;
@@ -213,3 +256,22 @@
     border-color: CanvasText;
   }
 }
+
+.security-settings {
+  display: grid;
+  gap: 16px;
+  min-inline-size: 0;
+}
+.protection-summary {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: clamp(12px, 4vw, 20px);
+  border: 1px solid var(--mat-sys-outline-variant);
+  border-radius: 16px;
+  background: var(--mat-sys-surface-container-low);
+}
+.protection-summary nx-icon { color: var(--mat-sys-primary); }
+.protection-summary p { margin: 4px 0 0; color: var(--mat-sys-on-surface-variant); }
+.protection-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.protection-actions button { white-space: normal; min-height: 40px; height: auto; }

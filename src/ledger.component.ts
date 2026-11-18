@@ -81,7 +81,7 @@ export class LedgerComponent {
   edit = output<EntryView>();
   create = output<{ date: string; kind: Kind }>();
   insert = output<{ date: string; beforeId?: string; afterId?: string }>();
-  history = output<string>();
+  history = output<{ id: string; trigger: { focus(): void } }>();
   voidEntry = output<EntryView>();
   reorder = output<{
     entry: EntryView;
