@@ -176,7 +176,7 @@ test("cifra desde Ajustes y bloquea el libro sin mostrar datos ni aceptar evento
   await expect(dialog.getByText("Las contraseñas no coinciden.")).toBeVisible();
   await dialog
     .getByLabel("Repite la contraseña", { exact: true })
-    .fill(password);
+    .fill(password.normalize("NFD"));
   await dialog.getByRole("button", { name: "Continuar" }).click();
   await expect(dialog.getByText(recovery, { exact: true })).toBeVisible();
   await dialog

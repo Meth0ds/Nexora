@@ -23,7 +23,7 @@ import { UI } from "./ui";
         spellcheck="false"
         autocapitalize="none"
         autocorrect="off"
-        [attr.maxlength]="autocomplete() === 'off' ? 160 : 1024"
+        [attr.maxlength]="autocomplete() === 'off' ? 160 : 4096"
         [value]="value()"
         [readOnly]="busy()"
         (input)="value.set($any($event.target).value)"

@@ -441,7 +441,7 @@ impl Store {
             .prefix(".nexora-backup-")
             .tempdir_in(&destination)
             .map_err(err)?;
-        let temporary = stage.path().join("backup.sqlite");
+        let temporary = stage.path().join("snapshot.sqlite");
         let snapshot_started = std::time::Instant::now();
         let key = self.protection.as_ref().map(|p| &p.key);
         if key.is_some() {
@@ -466,12 +466,9 @@ impl Store {
         if let Some(protection) = &self.protection {
             let output = path.clone();
             let envelope = protection.envelope.clone();
-            tokio::task::spawn_blocking(move || {
-                let _stage = stage;
-                security::pack_backup(&temporary, &output, &envelope)
-            })
-            .await
-            .map_err(err)??;
+            tokio::task::spawn_blocking(move || security::pack_backup(stage, &output, &envelope))
+                .await
+                .map_err(err)??;
         } else {
             tokio::fs::rename(&temporary, &path).await.map_err(err)?;
         }

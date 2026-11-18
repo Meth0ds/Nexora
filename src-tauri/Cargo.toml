@@ -1,6 +1,6 @@
 [package]
 name = "nexora"
-version = "1.5.7"
+version = "1.5.8"
 description = "Control de cajas y tesorería"
 authors = ["Nexora"]
 edition = "2021"
@@ -46,6 +46,7 @@ chacha20poly1305 = "0.10"
 getrandom = "0.3"
 sha2 = "0.10"
 zeroize = "1"
+unicode-normalization = "0.1"
 url = "2"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 tokio = { version = "1", features = ["sync", "rt-multi-thread", "macros", "fs", "io-util"] }
@@ -59,6 +60,7 @@ pdfium-render = { version = "0.8", optional = true }
 windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Memory", "Win32_Graphics_Gdi", "Win32_Storage_Xps", "Win32_UI_Controls_Dialogs"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
 objc2 = { version = "0.6", optional = true }
 objc2-app-kit = { version = "0.3", optional = true, features = ["NSPrintInfo", "NSPrintOperation"] }
 objc2-foundation = { version = "0.3", optional = true, features = ["NSData"] }

@@ -11,11 +11,14 @@ use std::{
     io::{self, Read, Write},
     path::{Path, PathBuf},
 };
+use unicode_normalization::UnicodeNormalization;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
 pub(crate) type Key = Zeroizing<[u8; 32]>;
 const VERSION: u8 = 1;
+const NFC_ENVELOPE: u8 = 2;
+const MAX_PASSWORD_BYTES: usize = 1024;
 const ACTIVE: &str = "book-protection.json";
 #[cfg(any(feature = "desktop", test))]
 const INTENT: &str = "book-protection-pending.json";
@@ -84,9 +87,17 @@ pub(crate) fn random<const N: usize>() -> Result<Zeroizing<[u8; N]>> {
     Ok(value)
 }
 
+fn normalized_password(value: &str) -> Result<Zeroizing<String>> {
+    // Bound the input before allocating, including decomposed Unicode from older clients.
+    if value.len() > MAX_PASSWORD_BYTES * 4 {
+        return Err(BAD_CREDENTIAL.into());
+    }
+    Ok(Zeroizing::new(value.nfc().collect()))
+}
+
 #[cfg(any(feature = "desktop", test))]
-pub(crate) fn password_valid(value: &str) -> Result<()> {
-    if value.len() > 1024 || value.chars().count() < 15 {
+fn password_valid(value: &str) -> Result<()> {
+    if value.len() > MAX_PASSWORD_BYTES || value.chars().count() < 15 {
         return Err(
             "La contraseña debe tener al menos 15 caracteres y ocupar como máximo 1024 bytes."
                 .into(),
@@ -96,7 +107,7 @@ pub(crate) fn password_valid(value: &str) -> Result<()> {
 }
 
 fn password_key(value: &str, salt: &[u8; 16]) -> Result<Key> {
-    if value.len() > 1024 || value.is_empty() {
+    if value.len() > MAX_PASSWORD_BYTES || value.is_empty() {
         return Err(BAD_CREDENTIAL.into());
     }
     let parameters =
@@ -232,10 +243,16 @@ impl Envelope {
 
     #[cfg(any(feature = "desktop", test))]
     pub(crate) fn new(password: &str, code: &str) -> Result<(Self, Key)> {
-        password_valid(password)?;
+        let normalized = normalized_password(password)?;
+        password_valid(&normalized)?;
+        Self::seal(&normalized, code, NFC_ENVELOPE)
+    }
+
+    #[cfg(any(feature = "desktop", test))]
+    fn seal(password: &str, code: &str, version: u8) -> Result<(Self, Key)> {
         let key = random::<32>()?;
         let mut envelope = Self {
-            version: VERSION,
+            version,
             id: Uuid::new_v4(),
             salt: *random()?,
             password: Slot {
@@ -271,7 +288,7 @@ impl Envelope {
     }
 
     fn validate(&self) -> Result<()> {
-        if self.version != VERSION {
+        if !matches!(self.version, VERSION | NFC_ENVELOPE) {
             return Err(FORMAT.into());
         }
         if self.password.wrapped.len() != 48 || self.recovery.wrapped.len() != 48 {
@@ -282,10 +299,49 @@ impl Envelope {
 
     pub(crate) fn unlock(&self, credential: &str, recovery: bool) -> Result<Key> {
         self.validate()?;
-        let (wrapping, slot) = if recovery {
-            (recovery_key(credential)?, &self.recovery)
+        if recovery {
+            return self.unwrap_key(recovery_key(credential)?, true);
+        }
+
+        if self.version == NFC_ENVELOPE {
+            let normalized = normalized_password(credential)?;
+            return self.unwrap_key(password_key(&normalized, &self.salt)?, false);
+        }
+
+        // Version 1 used raw input. Try it first to preserve all existing passwords,
+        // then try the common canonical forms used when typing on another platform.
+        let exact =
+            password_key(credential, &self.salt).and_then(|key| self.unwrap_key(key, false));
+        if exact
+            .as_ref()
+            .err()
+            .is_none_or(|error| error != BAD_CREDENTIAL)
+        {
+            return exact;
+        }
+        let nfc = normalized_password(credential)?;
+        if nfc.as_str() != credential {
+            let result = password_key(&nfc, &self.salt).and_then(|key| self.unwrap_key(key, false));
+            if result
+                .as_ref()
+                .err()
+                .is_none_or(|error| error != BAD_CREDENTIAL)
+            {
+                return result;
+            }
+        }
+        let nfd = Zeroizing::new(credential.nfd().collect::<String>());
+        if nfd.as_str() != credential && nfd != nfc {
+            return self.unwrap_key(password_key(&nfd, &self.salt)?, false);
+        }
+        exact
+    }
+
+    fn unwrap_key(&self, wrapping: Key, recovery: bool) -> Result<Key> {
+        let slot = if recovery {
+            &self.recovery
         } else {
-            (password_key(credential, &self.salt)?, &self.password)
+            &self.password
         };
         let mut key = Zeroizing::new(
             XChaCha20Poly1305::new((&*wrapping).into())
@@ -347,7 +403,18 @@ impl Generation {
         let mut bytes = Vec::new();
         file.take(80).read_to_end(&mut bytes).map_err(io_error)?;
         let id = serde_json::from_slice(&bytes).map_err(|_| DAMAGED)?;
-        if current.is_some_and(|generation| generation.id == id) {
+        if let Some(generation) = current.filter(|generation| generation.id == id) {
+            // Confirm that the published file is present before deleting its predecessor.
+            generation.check_published_image(directory)?;
+            generation.sync_image(directory)?;
+            File::options()
+                .write(true)
+                .open(directory.join(ACTIVE))
+                .and_then(|file| sync_file_durable(&file))
+                .map_err(io_error)?;
+            sync_directory(directory).map_err(io_error)?;
+            generation.cleanup(directory)?;
+            Self::finish_pending(directory)?;
             return Ok(Some(
                 "Se guardó el último cambio de seguridad antes de que Nexora se cerrara.",
             ));
@@ -399,7 +466,7 @@ impl Generation {
         if bytes.len() > MAX_METADATA {
             return Err(DAMAGED.into());
         }
-        let value: Self = decode_metadata(&bytes)?;
+        let value: Self = decode_metadata(&bytes, &[VERSION])?;
         if let Some(envelope) = &value.envelope {
             envelope.validate()?;
         }
@@ -411,12 +478,33 @@ impl Generation {
     }
 
     #[cfg(any(feature = "desktop", test))]
-    pub(crate) fn publish(&self, directory: &Path) -> Result<()> {
+    fn check_published_image(&self, directory: &Path) -> Result<()> {
+        let mut file = File::open(self.path(directory)).map_err(io_error)?;
+        let size = file.metadata().map_err(io_error)?.len();
+        let mut header = [0; 16];
+        file.read_exact(&mut header).map_err(|_| DAMAGED)?;
+        if size < 4096
+            || size % 4096 != 0
+            || header == [0; 16]
+            || (header == *b"SQLite format 3\0") == self.envelope.is_some()
+        {
+            return Err(DAMAGED.into());
+        }
+        Ok(())
+    }
+
+    #[cfg(any(feature = "desktop", test))]
+    fn sync_image(&self, directory: &Path) -> Result<()> {
         File::options()
             .write(true)
             .open(self.path(directory))
-            .and_then(|file| file.sync_all())
-            .map_err(io_error)?;
+            .and_then(|file| sync_file_durable(&file))
+            .map_err(io_error)
+    }
+
+    #[cfg(any(feature = "desktop", test))]
+    pub(crate) fn publish(&self, directory: &Path) -> Result<()> {
+        self.sync_image(directory)?;
         sync_directory(directory).map_err(io_error)?;
         let bytes = serde_json::to_vec(self).map_err(|_| DAMAGED)?;
         replace(directory, &directory.join(ACTIVE), &bytes)
@@ -483,14 +571,36 @@ fn remove(path: &Path) -> Result<()> {
     }
 }
 
-fn decode_metadata<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T> {
+fn decode_metadata<T: serde::de::DeserializeOwned>(bytes: &[u8], versions: &[u8]) -> Result<T> {
     let value: serde_json::Value = serde_json::from_slice(bytes).map_err(|_| DAMAGED)?;
     match value.get("version").and_then(serde_json::Value::as_u64) {
-        Some(version) if version == u64::from(VERSION) => {}
+        Some(version)
+            if versions
+                .iter()
+                .any(|allowed| u64::from(*allowed) == version) => {}
         Some(_) => return Err(FORMAT.into()),
         None => return Err(DAMAGED.into()),
     }
     serde_json::from_value(value).map_err(|_| DAMAGED.into())
+}
+
+fn sync_file_durable(file: &File) -> io::Result<()> {
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::fd::AsRawFd;
+        // The descriptor belongs to the borrowed file for the duration of the call.
+        loop {
+            if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_FULLFSYNC) } == 0 {
+                return Ok(());
+            }
+            let error = io::Error::last_os_error();
+            if error.kind() != io::ErrorKind::Interrupted {
+                return Err(error);
+            }
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    file.sync_all()
 }
 
 #[cfg(unix)]
@@ -507,7 +617,7 @@ fn replace(directory: &Path, target: &Path, bytes: &[u8]) -> Result<()> {
     let mut temporary = tempfile::NamedTempFile::new_in(directory).map_err(io_error)?;
     temporary
         .write_all(bytes)
-        .and_then(|()| temporary.as_file().sync_all())
+        .and_then(|()| sync_file_durable(temporary.as_file()))
         .map_err(io_error)?;
     move_file(temporary.path(), target)?;
     if sync_directory(directory).is_err() {
@@ -565,13 +675,25 @@ pub(crate) fn read_backup(file: &mut File) -> Result<Option<Envelope>> {
     }
     let mut bytes = vec![0; size];
     file.read_exact(&mut bytes).map_err(|_| DAMAGED)?;
-    let envelope: Envelope = decode_metadata(&bytes)?;
+    let envelope: Envelope = decode_metadata(&bytes, &[VERSION, NFC_ENVELOPE])?;
     envelope.validate()?;
     Ok(Some(envelope))
 }
 
-pub(crate) fn pack_backup(source: &Path, destination: &Path, envelope: &Envelope) -> Result<()> {
-    let mut source = File::open(source).map_err(io_error)?;
+pub(crate) fn pack_backup(
+    stage: tempfile::TempDir,
+    destination: &Path,
+    envelope: &Envelope,
+) -> Result<()> {
+    let snapshot = stage.path().join("snapshot.sqlite");
+    for filename in ["snapshot.sqlite-wal", "snapshot.sqlite-journal"] {
+        if stage.path().join(filename).try_exists().map_err(io_error)? {
+            return Err(
+                "NEXORA_SECURITY_IO:La copia temporal todavía contiene un diario de SQLite.".into(),
+            );
+        }
+    }
+    let mut source = File::open(snapshot).map_err(io_error)?;
     let mut packed =
         tempfile::NamedTempFile::new_in(destination.parent().expect("backup directory"))
             .map_err(io_error)?;
@@ -590,6 +712,65 @@ pub(crate) fn pack_backup(source: &Path, destination: &Path, envelope: &Envelope
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn password_formats_accept_canonical_input_and_keep_legacy_exact_bytes() {
+        let composed = "La contraseña es ñandú, pingüino y café";
+        let decomposed: String = composed.nfd().collect();
+        let code = recovery_code().unwrap();
+        let (current, key) = Envelope::new(&decomposed, &code).unwrap();
+        assert_eq!(current.version, NFC_ENVELOPE);
+        assert_eq!(current.unlock(composed, false).unwrap(), key);
+        assert_eq!(current.unlock(&decomposed, false).unwrap(), key);
+        assert_eq!(current.unlock(&code, true).unwrap(), key);
+
+        for password in [composed, &decomposed] {
+            let (legacy, key) = Envelope::seal(password, &code, VERSION).unwrap();
+            assert_eq!(legacy.unlock(composed, false).unwrap(), key);
+            assert_eq!(legacy.unlock(&decomposed, false).unwrap(), key);
+        }
+        assert_eq!(
+            current
+                .unlock("La contrasena es nandu, pinguino y cafe", false)
+                .unwrap_err(),
+            BAD_CREDENTIAL
+        );
+        assert!(Envelope::new(&"n\u{303}".repeat(14), &code).is_err());
+    }
+
+    #[test]
+    fn packaging_refuses_a_staged_database_with_a_pending_journal() {
+        let root = tempfile::tempdir().unwrap();
+        let stage = tempfile::tempdir_in(root.path()).unwrap();
+        fs::write(stage.path().join("snapshot.sqlite"), b"image").unwrap();
+        fs::write(stage.path().join("snapshot.sqlite-wal"), b"journal").unwrap();
+        let (envelope, _) =
+            Envelope::new("Una contraseña ficticia", &recovery_code().unwrap()).unwrap();
+        let path = root.path().join("copy.nexora");
+        let error = pack_backup(stage, &path, &envelope).unwrap_err();
+        assert!(error.contains("diario de SQLite"));
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn an_incomplete_published_image_keeps_the_predecessor_and_intent() {
+        let root = tempfile::tempdir().unwrap();
+        let directory = root.path();
+        let previous = Generation::new(None);
+        fs::write(previous.path(directory), b"previous").unwrap();
+        previous.publish(directory).unwrap();
+        let next = Generation::new(None);
+        next.record_pending(directory).unwrap();
+        fs::write(next.path(directory), vec![0; 4096]).unwrap();
+        next.publish(directory).unwrap();
+        let active = Generation::load(directory).unwrap().unwrap();
+        assert_eq!(
+            Generation::resume(directory, Some(&active)).unwrap_err(),
+            DAMAGED
+        );
+        assert!(directory.join(INTENT).is_file());
+        assert_eq!(fs::read(previous.path(directory)).unwrap(), b"previous");
+    }
 
     #[test]
     fn sqlite_storage_errors_keep_their_cause_instead_of_reporting_corruption() {

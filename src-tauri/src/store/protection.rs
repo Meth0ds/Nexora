@@ -112,6 +112,16 @@ pub(super) async fn export_database(
         .map_err(err)?;
     attach(conn, path, "nexora_snapshot", key).await?;
     let exported = async {
+        let mode: String = sqlx::query_scalar("PRAGMA nexora_snapshot.journal_mode=DELETE")
+            .fetch_one(&mut *conn)
+            .await
+            .map_err(err)?;
+        if !mode.eq_ignore_ascii_case("delete") {
+            return Err(
+                "NEXORA_SECURITY_IO:No se ha podido preparar una copia independiente del WAL."
+                    .into(),
+            );
+        }
         sqlx::query("SELECT sqlcipher_export('nexora_snapshot')")
             .execute(&mut *conn)
             .await
@@ -180,15 +190,11 @@ pub(super) async fn snapshot_to(
         .map_err(security::io_error)?;
     let sqlite = stage.path().join("snapshot.sqlite");
     export_database(conn, &sqlite, Some(&protection.key)).await?;
-    let sqlite_path = sqlite.clone();
     let output = path.to_path_buf();
     let envelope = protection.envelope.clone();
-    tokio::task::spawn_blocking(move || {
-        let _stage = stage;
-        security::pack_backup(&sqlite_path, &output, &envelope)
-    })
-    .await
-    .map_err(err)?
+    tokio::task::spawn_blocking(move || security::pack_backup(stage, &output, &envelope))
+        .await
+        .map_err(err)?
 }
 
 #[cfg(any(feature = "desktop", test))]
@@ -393,14 +399,18 @@ mod tests {
         );
         assert_eq!(envelope.unlock(&code.to_lowercase(), true).unwrap(), key);
 
-        sqlx::query("UPDATE settings SET value=value || ' '")
-            .execute(&mut store.conn)
-            .await
-            .unwrap();
+        let main_before = fs::read(generation.path(&data)).unwrap();
+        sqlx::query(
+            "UPDATE settings SET value=json_set(value, '$.business', 'Venta confirmada en el WAL')",
+        )
+        .execute(&mut store.conn)
+        .await
+        .unwrap();
         encrypted(&PathBuf::from(format!(
             "{}-wal",
             generation.path(&data).display()
         )));
+        assert_eq!(fs::read(generation.path(&data)).unwrap(), main_before);
         let backup = store.backup(backups.clone(), false).await.unwrap();
         let automatic = store.backup(backups.clone(), true).await.unwrap();
         let updater = store.recovery_backup().await.unwrap();
@@ -414,14 +424,17 @@ mod tests {
                 PreparedRestore::new(&data, path).await.err().unwrap(),
                 security::CREDENTIAL_REQUIRED
             );
-            assert!(PreparedRestore::with_credentials(
+            use unicode_normalization::UnicodeNormalization;
+            let candidate = PreparedRestore::with_credentials(
                 &data,
                 path,
-                Some((zeroize::Zeroizing::new(PASSWORD.into()), false)),
+                Some((zeroize::Zeroizing::new(PASSWORD.nfd().collect()), false)),
                 None,
             )
             .await
-            .is_ok());
+            .unwrap();
+            let preview = serde_json::to_value(candidate.preview()).unwrap();
+            assert_eq!(preview["business"], "Venta confirmada en el WAL");
         }
         let tampered = backups.join("dañada.nexora");
         let mut bytes = fs::read(&backup.path).unwrap();
@@ -527,6 +540,10 @@ mod tests {
         let data = root.path().join("data");
         let legacy = initialized(data.clone(), &root.path().join("copies")).await;
         let next = Generation::new(None);
+        let previous = Generation::new(None);
+        fs::write(previous.path(&data), b"previous").unwrap();
+        let previous_wal = previous.path(&data).with_extension("sqlite-wal");
+        fs::write(&previous_wal, b"journal").unwrap();
         next.record_pending(&data).unwrap();
         let candidate = legacy.stage_generation(&next, None).await.unwrap();
         candidate.close().await.unwrap();
@@ -538,8 +555,11 @@ mod tests {
             .unwrap()
             .contains("Se guardó"));
         assert!(loaded.path(&data).is_file());
-        loaded.cleanup(&data).unwrap();
-        Generation::finish_pending(&data).unwrap();
+        assert!(fs::read(data.join("nexora.sqlite"))
+            .unwrap()
+            .starts_with(b"Este libro"));
+        assert!(!previous.path(&data).exists());
+        assert!(!previous_wal.exists());
         assert!(Generation::resume(&data, Some(&loaded)).unwrap().is_none());
     }
 

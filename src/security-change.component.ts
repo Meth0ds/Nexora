@@ -227,17 +227,18 @@ export class SecurityChangeComponent {
   async next(event: Event) {
     event.preventDefault();
     if (this.busy()) return;
+    const normalized = this.password().normalize("NFC");
     if (
       this.asksPassword &&
-      ([...this.password()].length < 15 ||
-        new TextEncoder().encode(this.password()).length > 1024)
+      ([...normalized].length < 15 ||
+        new TextEncoder().encode(normalized).length > 1024)
     ) {
       this.error.set(
         "Elige una contraseña de al menos 15 caracteres y hasta 1024 bytes.",
       );
       return;
     }
-    if (this.asksPassword && this.password() !== this.repeated()) {
+    if (this.asksPassword && normalized !== this.repeated().normalize("NFC")) {
       this.error.set("Las contraseñas no coinciden.");
       return;
     }
