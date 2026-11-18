@@ -31,3 +31,16 @@
   gap: 8px;
   flex-wrap: wrap;
 }
+
+.security-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--navy);
+}
+
+.security-actions button {
+  white-space: normal;
+  min-height: 40px;
+  height: auto;
+}

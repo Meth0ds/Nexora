@@ -383,3 +383,13 @@ kbd {
   visibility: hidden;
   pointer-events: none;
 }
+
+.settings-overlay {
+  --settings-inset: 32px;
+}
+
+@media (max-width: 760px) {
+  .settings-overlay {
+    --settings-inset: 16px;
+  }
+}

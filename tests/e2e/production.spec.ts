@@ -127,6 +127,50 @@ test("los controles de los paneles caben en ventanas de 320 y 390 px", async ({
   }
 });
 
+test("Ajustes deja espacio entre los campos y sus etiquetas flotantes", async ({
+  page,
+  browserName,
+}) => {
+  for (const width of [1280, 760, 640, 390, 320]) {
+    const forcedColors = browserName === "chromium" && width === 640;
+    if (browserName === "chromium") {
+      await page.emulateMedia({
+        forcedColors: forcedColors ? "active" : "none",
+      });
+    }
+    await page.setViewportSize({ width, height: 600 });
+    await page.goto("http://127.0.0.1:1422");
+    await page.getByRole("button", { name: "Ajustes", exact: true }).click();
+    const settings = page.getByRole("dialog", { name: "Ajustes", exact: true });
+    if (forcedColors) {
+      await expect(settings.locator("[aria-current=page]")).toHaveCSS(
+        "outline-style",
+        "solid",
+      );
+    }
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBe(width);
+
+    for (const section of ["Negocio y apertura", "Copias de seguridad"]) {
+      await settings
+        .getByRole("button", { name: section, exact: true })
+        .click();
+      const fields = settings.locator("form mat-form-field");
+      await expect(fields).toHaveCount(
+        section === "Negocio y apertura" ? 3 : 2,
+      );
+      const gaps = await fields.evaluateAll((elements) => {
+        const boxes = elements.map((element) =>
+          element.getBoundingClientRect(),
+        );
+        return boxes.slice(1).map((box, i) => box.top - boxes[i].bottom);
+      });
+      for (const gap of gaps) expect(gap).toBeGreaterThanOrEqual(11);
+    }
+  }
+});
+
 test("el worker genera PDF y Excel extensos con la política de producción", async ({
   page,
 }) => {
@@ -173,44 +217,52 @@ test("el worker genera PDF y Excel extensos con la política de producción", as
     book.totals.query_income_cents =
     book.totals.closing_cents =
       "51000";
-  await page.addInitScript(({ book, plainSecurity }) => {
-    // Test-only IPC adapter: no commands reach the user's installed application.
-    let snapshots = 0;
-    Object.assign(window, {
-      isTauri: true,
-      __TAURI_INTERNALS__: {
-        transformCallback: () => 1,
-        invoke: async (command: string, args: Record<string, unknown>) => {
-          if (command === "plugin:event|listen") return 1;
-          if (command === "security_status") return plainSecurity;
-          if (command === "get_book") return { ...book, query: args.query };
-          if (command === "report_snapshot") {
-            if (++snapshots === 2) throw Error("Lectura de informe fallida");
-            return book;
-          }
-          if (command === "report_preferences") return null;
-          if (command === "plugin:app|version") return "1.2.0";
-          if (command === "update_configured") return false;
-          if (command === "mutate") return "";
-          if (command === "plugin:dialog|save") return "/tmp/Informe Ñ.xlsx";
-          if (command === "write_export_binary" && args instanceof Uint8Array) {
-            await (
-              window as unknown as {
-                captureExport: (bytes: number[]) => Promise<void>;
-              }
-            ).captureExport(Array.from(args));
-            return;
-          }
-          throw Error("Comando de prueba inesperado: " + command);
+  await page.addInitScript(
+    ({ book, plainSecurity }) => {
+      // Test-only IPC adapter: no commands reach the user's installed application.
+      let snapshots = 0;
+      Object.assign(window, {
+        isTauri: true,
+        __TAURI_INTERNALS__: {
+          transformCallback: () => 1,
+          invoke: async (command: string, args: Record<string, unknown>) => {
+            if (command === "plugin:event|listen") return 1;
+            if (command === "security_status") return plainSecurity;
+            if (command === "get_book") return { ...book, query: args.query };
+            if (command === "report_snapshot") {
+              if (++snapshots === 2) throw Error("Lectura de informe fallida");
+              return book;
+            }
+            if (command === "report_preferences") return null;
+            if (command === "plugin:app|version") return "1.2.0";
+            if (command === "update_configured") return false;
+            if (command === "mutate") return "";
+            if (command === "plugin:dialog|save") return "/tmp/Informe Ñ.xlsx";
+            if (
+              command === "write_export_binary" &&
+              args instanceof Uint8Array
+            ) {
+              await (
+                window as unknown as {
+                  captureExport: (bytes: number[]) => Promise<void>;
+                }
+              ).captureExport(Array.from(args));
+              return;
+            }
+            throw Error("Comando de prueba inesperado: " + command);
+          },
         },
-      },
-    });
-    document.addEventListener("securitypolicyviolation", (event) => {
-      void (
-        window as unknown as { cspViolation: (value: string) => Promise<void> }
-      ).cspViolation(event.violatedDirective + ": " + event.blockedURI);
-    });
-  }, { book, plainSecurity });
+      });
+      document.addEventListener("securitypolicyviolation", (event) => {
+        void (
+          window as unknown as {
+            cspViolation: (value: string) => Promise<void>;
+          }
+        ).cspViolation(event.violatedDirective + ": " + event.blockedURI);
+      });
+    },
+    { book, plainSecurity },
+  );
   await page.goto("http://127.0.0.1:1422");
   await page
     .getByRole("button", { name: "Preparar informe", exact: true })

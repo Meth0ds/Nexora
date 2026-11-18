@@ -19,7 +19,7 @@ import { BookSecurity, protectionSteps } from "./book-security.service";
 import { errorCode, errorText } from "./ipc-error";
 import { SecurityCredentialComponent } from "./security-credential.component";
 import type { RestorePreview } from "./types";
-import { ErrorMessage, UI } from "./ui";
+import { ErrorMessage, Icon, UI } from "./ui";
 
 type BackupCredential = { secret: string; recovery: boolean };
 type CredentialDialogData =
@@ -27,10 +27,11 @@ type CredentialDialogData =
 type BookRecoveryResult = true | { failure: unknown };
 
 @Component({
-  imports: [...UI, ErrorMessage, SecurityCredentialComponent],
+  imports: [...UI, ErrorMessage, Icon, SecurityCredentialComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <h2 id="backup-credential-title" mat-dialog-title>
+    <h2 id="backup-credential-title" mat-dialog-title class="security-title">
+      <nx-icon name="lock" />
       {{
         data.kind === "backup" ? "Copia cifrada" : "Confirma el acceso al libro"
       }}

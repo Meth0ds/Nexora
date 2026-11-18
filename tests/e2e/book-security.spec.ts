@@ -68,6 +68,19 @@ test("cifra desde Ajustes y bloquea el libro sin mostrar datos ni aceptar evento
               case "plugin:event|unlisten":
                 events.delete(Number(args.eventId));
                 return;
+              case "plugin:dialog|open":
+                return "/tmp/otra carpeta";
+              case "create_backup": {
+                if (args.directory !== "/tmp/otra carpeta")
+                  throw new Error("Destino alternativo incorrecto");
+                return {
+                  path: "/tmp/otra carpeta/copia.nexora",
+                  business: book.settings?.business,
+                  entries: 0,
+                  opening_date: book.settings?.opening_date,
+                  created_at: "2026-11-18T11:00:00Z",
+                };
+              }
               case "security_status":
                 return state;
               case "update_configured":
@@ -77,6 +90,15 @@ test("cifra desde Ajustes y bloquea el libro sin mostrar datos ni aceptar evento
                   return book;
                 throw { code: "BOOK_LOCKED", message: "Desbloquea el libro." };
               case "security_new_code":
+                if (
+                  args.change !== "enable" &&
+                  args.current !==
+                    (args.change === "recover_password" ? recovery : password)
+                )
+                  throw {
+                    code: "BAD_CREDENTIAL",
+                    message: "La credencial actual no es correcta.",
+                  };
                 return recovery;
               case "security_change":
                 if (
@@ -126,6 +148,18 @@ test("cifra desde Ajustes y bloquea el libro sin mostrar datos ni aceptar evento
   ).toBeVisible();
   await page.getByRole("button", { name: "Ajustes", exact: true }).click();
   const settings = page.getByRole("dialog", { name: "Ajustes" });
+  const sections = settings.getByRole("navigation").getByRole("button");
+  await expect(sections).toHaveCount(5);
+  for (const item of await sections.all()) {
+    await expect(item).toBeInViewport();
+  }
+  await settings
+    .getByRole("button", { name: "Copias de seguridad", exact: true })
+    .click();
+  await settings.getByRole("button", { name: "Crear en otra carpeta" }).click();
+  await expect(
+    settings.getByText("/tmp/otra carpeta/copia.nexora", { exact: true }),
+  ).toBeVisible();
   await settings
     .getByRole("button", { name: "Seguridad", exact: true })
     .click();
@@ -155,6 +189,25 @@ test("cifra desde Ajustes y bloquea el libro sin mostrar datos ni aceptar evento
     settings.getByText("Cifrado activado", { exact: true }),
   ).toBeVisible();
   await expect(dialog).toHaveCount(0);
+  await settings
+    .getByRole("button", { name: "Renovar clave de emergencia", exact: true })
+    .click();
+  const renewal = page.getByRole("dialog", {
+    name: "Renovar clave de emergencia",
+  });
+  await renewal
+    .getByLabel("Contraseña actual", { exact: true })
+    .fill("Contraseña incorrecta");
+  await renewal.getByRole("button", { name: "Continuar" }).click();
+  await expect(renewal.getByRole("alert")).toContainText(
+    "La credencial actual no es correcta.",
+  );
+  await expect(renewal.locator(".recovery-code")).toHaveCount(0);
+  await renewal.getByLabel("Contraseña actual", { exact: true }).fill(password);
+  await renewal.getByRole("button", { name: "Continuar" }).click();
+  await expect(renewal.locator(".recovery-code")).toHaveText(recovery);
+  await renewal.getByRole("button", { name: "Cancelar", exact: true }).click();
+  await expect(renewal).toHaveCount(0);
   await settings.getByRole("button", { name: "Cerrar ventana" }).click();
 
   await page
@@ -180,6 +233,27 @@ test("cifra desde Ajustes y bloquea el libro sin mostrar datos ni aceptar evento
   expect(
     await page.locator("body").evaluate((body) => body.scrollWidth),
   ).toBeLessThanOrEqual(390);
+  await page.getByRole("button", { name: "Usar clave de emergencia" }).click();
+  const reset = page.getByRole("dialog", { name: "Recuperar el acceso" });
+  await reset
+    .getByLabel("Clave de emergencia actual", { exact: true })
+    .fill("1111-2222");
+  await reset.getByLabel("Nueva contraseña", { exact: true }).fill(password);
+  await reset
+    .getByLabel("Repite la contraseña", { exact: true })
+    .fill(password);
+  await reset.getByRole("button", { name: "Continuar" }).click();
+  await expect(reset.getByRole("alert")).toContainText(
+    "La credencial actual no es correcta.",
+  );
+  await expect(reset.locator(".recovery-code")).toHaveCount(0);
+  await reset
+    .getByLabel("Clave de emergencia actual", { exact: true })
+    .fill(recovery);
+  await reset.getByRole("button", { name: "Continuar" }).click();
+  await expect(reset.locator(".recovery-code")).toHaveText(recovery);
+  await reset.getByRole("button", { name: "Cancelar", exact: true }).click();
+  await expect(reset).toHaveCount(0);
   await input.fill(password);
   await input.press("Enter");
   await expect(

@@ -426,7 +426,9 @@ test("la animación de apertura no roba el foco del importe ya elegido", async (
   ).toHaveCount(0);
   await expect(amount).toBeFocused();
   await expect(amount).toHaveValue("24,00");
-  await expect(dialog.getByLabel("Concepto", { exact: true })).toHaveValue("");
+  await expect(
+    dialog.getByRole("combobox", { name: "Concepto", exact: true }),
+  ).toHaveValue("");
 });
 
 test("una inspección anterior no reaparece al cambiar la ruta de copia", async ({
@@ -594,4 +596,94 @@ test("una restauración confirmada conserva el resultado si falla la recarga", a
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.locator(".business")).toHaveText("Libro restaurado");
   expect(restores).toBe(1);
+});
+
+test("Ajustes guarda por sección y aplica la densidad sin escribir en el libro", async ({
+  page,
+}) => {
+  const fixture = preview(query);
+  fixture.settings!.backup_dir = "/tmp/Nexora copias";
+  const original = { ...fixture.settings! };
+  const writes: unknown[] = [];
+  const destinations: string[] = [];
+  await page.route("**/bridge/get_book", (route) =>
+    route.fulfill({ json: fixture }),
+  );
+  await page.route("**/bridge/mutate", (route) => {
+    const { action } = route.request().postDataJSON();
+    writes.push(action);
+    fixture.settings = action.settings;
+    return route.fulfill({ json: "settings" });
+  });
+  await page.route("**/bridge/create_backup", (route) => {
+    const { directory } = route.request().postDataJSON();
+    destinations.push(directory);
+    return route.fulfill({
+      json: {
+        path: directory + "/nexora.sqlite",
+        business: original.business,
+        created_at: "2026-11-18T11:00:00Z",
+        entries: 0,
+        opening_date: original.opening_date,
+      },
+    });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Ajustes", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Ajustes" });
+  const business = dialog.getByLabel("Nombre del negocio", { exact: true });
+  await business.fill("Nombre del negocio pendiente");
+  await dialog
+    .getByRole("button", { name: "Copias de seguridad", exact: true })
+    .click();
+  await expect(
+    dialog.getByRole("heading", { name: "Copias de seguridad", exact: true }),
+  ).toBeFocused();
+  const selectedCopy = dialog.getByLabel("Ruta de copia", { exact: true });
+  await selectedCopy.fill("/tmp/restauracion-pendiente.sqlite");
+  const destination = dialog.getByLabel("Carpeta de copias automáticas");
+  const newDestination = original.backup_dir + "/Nuevo destino";
+  await destination.fill(newDestination);
+  await dialog
+    .getByRole("button", { name: "Crear copia ahora", exact: true })
+    .click();
+  await expect.poll(() => destinations).toEqual([original.backup_dir]);
+  await expect(selectedCopy).toHaveValue("/tmp/restauracion-pendiente.sqlite");
+  await expect(
+    dialog.getByText("Copia de seguridad creada y comprobada."),
+  ).toBeVisible();
+  await dialog.getByRole("button", { name: "Guardar configuración" }).click();
+  await expect(dialog.getByText("Ajustes guardados.")).toBeVisible();
+  expect(writes).toEqual([
+    {
+      type: "save_settings",
+      settings: { ...original, backup_dir: newDestination },
+    },
+  ]);
+  await dialog
+    .getByRole("button", { name: "Crear copia ahora", exact: true })
+    .click();
+  await expect
+    .poll(() => destinations)
+    .toEqual([original.backup_dir, newDestination]);
+
+  await dialog.getByRole("button", { name: "Aplicación", exact: true }).click();
+  await dialog.getByRole("combobox", { name: "Densidad del libro" }).click();
+  await page.getByRole("option", { name: "Compacta", exact: true }).click();
+  await expect(page.locator(".app-shell")).not.toHaveClass(/compact/);
+  await dialog.getByRole("button", { name: "Guardar preferencias" }).click();
+  await expect(page.locator(".app-shell")).toHaveClass(/compact/);
+  expect(writes).toHaveLength(1);
+
+  await dialog
+    .getByRole("button", { name: "Negocio y apertura", exact: true })
+    .click();
+  await expect(business).toHaveValue("Nombre del negocio pendiente");
+  await expect(dialog.locator(".save-state")).toHaveText("Cambios sin guardar");
+  await dialog.getByRole("button", { name: "Cerrar ventana" }).click();
+  await page.getByRole("button", { name: "Descartar", exact: true }).click();
+  await page.getByRole("button", { name: "Opciones de visualización" }).click();
+  await expect(
+    page.getByRole("menuitem", { name: /Densidad compacta/ }),
+  ).toContainText("✓");
 });

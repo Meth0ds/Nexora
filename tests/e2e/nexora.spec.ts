@@ -511,7 +511,7 @@ test("edición, desglose pendiente, errores, teclado y selección entre periodos
     "creada y comprobada",
   );
   await settings
-    .getByRole("button", { name: "Comprobar copia", exact: true })
+    .getByRole("button", { name: "Comprobar esta copia", exact: true })
     .click();
   await expect(settings.locator(".restore-card")).toBeVisible();
   const inspectedPath = settings.getByLabel("Ruta de copia", { exact: true });

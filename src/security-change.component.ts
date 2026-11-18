@@ -17,7 +17,7 @@ import {
   protectionSteps,
 } from "./book-security.service";
 import { errorCode, errorText } from "./ipc-error";
-import { ErrorMessage, UI } from "./ui";
+import { ErrorMessage, Icon, UI } from "./ui";
 import { SecurityCredentialComponent } from "./security-credential.component";
 
 const labels: Record<ProtectionChange, string> = {
@@ -30,10 +30,12 @@ const labels: Record<ProtectionChange, string> = {
 
 @Component({
   standalone: true,
-  imports: [...UI, ErrorMessage, SecurityCredentialComponent],
+  imports: [...UI, ErrorMessage, Icon, SecurityCredentialComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <h2 mat-dialog-title id="security-change-title">{{ title }}</h2>
+    <h2 mat-dialog-title id="security-change-title" class="security-title">
+      <nx-icon name="lock" />{{ title }}
+    </h2>
     <mat-dialog-content class="security-content">
       <nx-error heading="Revisa esta operación" [message]="error()" />
       @if (stage() === "credentials") {
@@ -111,9 +113,12 @@ const labels: Record<ProtectionChange, string> = {
           papel. Si pierdes la contraseña y la clave, perderás el acceso al
           libro y a las copias protegidas con ellas.
         </p>
-        <div class="recovery-code" aria-label="Clave de emergencia">
+        <div class="recovery-code" aria-label="Nueva clave de emergencia">
           {{ code() }}
         </div>
+        <p class="hint">
+          La nueva clave quedará activa al confirmar este cambio.
+        </p>
         <form
           id="security-change-form"
           class="fields"
@@ -243,16 +248,28 @@ export class SecurityChangeComponent {
     this.error.set("");
     this.busy.set(true);
     try {
-      const code = await call<string>("security_new_code");
+      const code = await call<string>("security_new_code", {
+        change: this.change,
+        current: this.change === "enable" ? null : this.current(),
+      });
       if (this.destroy.destroyed) return;
       this.code.set(code);
       this.stage.set("code");
       this.focusInput();
     } catch (error) {
-      this.error.set(errorText(error));
+      if (this.destroy.destroyed) return;
+      this.showCredentialError(error);
     } finally {
       this.busy.set(false);
     }
+  }
+
+  private showCredentialError(error: unknown) {
+    if (errorCode(error) === "BAD_CREDENTIAL") {
+      this.current.set("");
+      this.back();
+    }
+    this.error.set(errorText(error));
   }
 
   private focusInput() {
@@ -289,12 +306,7 @@ export class SecurityChangeComponent {
       this.ref.close(true);
     } catch (error) {
       if (this.destroy.destroyed) return;
-      const code = errorCode(error);
-      if (code === "BAD_CREDENTIAL") {
-        this.current.set("");
-        this.back();
-      }
-      this.error.set(errorText(error));
+      this.showCredentialError(error);
     } finally {
       this.cancelling.set(false);
       this.busy.set(false);

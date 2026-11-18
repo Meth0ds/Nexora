@@ -26,33 +26,25 @@
     @for (t of tabs; track t[0]) {
       <button
         mat-button
+        type="button"
         [disabled]="busy() || updater.locked()"
         [class.active]="tab() === t[0]"
+        [class.has-draft]="hasSectionChanges(t[0])"
         [attr.aria-current]="tab() === t[0] ? 'page' : null"
-        (click)="
-          tab.set(t[0]);
-          settingsBody.scrollTop = 0;
-          error.set('');
-          message.set('')
+        [attr.aria-description]="
+          hasSectionChanges(t[0]) ? 'Cambios sin guardar' : null
         "
+        (click)="selectSection(t[0])"
       >
-        <span class="nav-label"
-          ><nx-icon
-            [name]="
-              t[0] === 'general'
-                ? 'book'
-                : t[0] === 'boxes'
-                  ? 'folder'
-                  : t[0] === 'backups'
-                    ? 'shield'
-                    : t[0] === 'security' ? 'lock' : 'settings'
-            "
-          /><span>{{ t[1] }}</span></span
-        >
+        <span class="nav-label">
+          <nx-icon [name]="t[2]" />
+          <span>{{ t[1] }}</span>
+        </span>
       </button>
     }
   </nav>
-  <div class="settings-body" #settingsBody>
+  <section class="settings-body" aria-labelledby="settings-section-title">
+    <h3 id="settings-section-title" tabindex="-1">{{ sectionTitle() }}</h3>
     <nx-error [message]="error()" />
     @if (store.refreshRequired()) {
       <button mat-stroked-button [disabled]="busy()" (click)="refreshBook()">
@@ -69,57 +61,71 @@
     }
     @switch (tab()) {
       @case ("general") {
-        <h3>Negocio y apertura</h3>
-        <p class="muted">El punto de partida de tu libro.</p>
-        <form [formGroup]="form" (ngSubmit)="save()">
-          <mat-form-field appearance="outline" subscriptSizing="dynamic"
-            ><mat-label>Nombre del negocio</mat-label
-            ><input
-              matInput
-              formControlName="business"
-              required
-              maxlength="200"
-            />
-            <mat-error>{{
-              form.controls.business.getError("message") ??
-                "Escribe el nombre de tu negocio."
-            }}</mat-error></mat-form-field
-          ><mat-form-field appearance="outline" subscriptSizing="dynamic"
-            ><mat-label>Fecha de apertura</mat-label
-            ><input
-              matInput
-              type="date"
-              formControlName="opening_date"
-              [min]="minDate"
-              [max]="maxDate"
-              required
-            />
-            <mat-error>{{
-              form.controls.opening_date.getError("message") ??
-                "Elige una fecha entre 1900 y 9999."
-            }}</mat-error></mat-form-field
-          ><mat-form-field appearance="outline" subscriptSizing="dynamic"
-            ><mat-label>Efectivo inicial (€)</mat-label
-            ><input
-              matInput
-              inputmode="decimal"
-              formControlName="opening"
-              required
-            />
-            <mat-error>{{
-              form.controls.opening.getError("message") ??
-                "Introduce el efectivo inicial."
-            }}</mat-error></mat-form-field
-          >
-          <p class="help">
-            Cambiar la apertura recalcula los saldos. Los movimientos y su
-            historial se conservan.
-          </p>
+        <form
+          class="settings-form"
+          [formGroup]="form"
+          (ngSubmit)="save('general')"
+        >
+          <section class="settings-group" aria-labelledby="business-title">
+            <h4 id="business-title">Identidad del negocio</h4>
+            <mat-form-field appearance="outline" subscriptSizing="dynamic">
+              <mat-label>Nombre del negocio</mat-label>
+              <input
+                matInput
+                formControlName="business"
+                required
+                maxlength="200"
+              />
+              <mat-error>{{
+                form.controls.business.getError("message") ??
+                  "Escribe el nombre de tu negocio."
+              }}</mat-error>
+            </mat-form-field>
+          </section>
+          <section class="settings-group" aria-labelledby="opening-title">
+            <h4 id="opening-title">Apertura del libro</h4>
+            <p class="help">
+              Cambiar la apertura recalcula los saldos. Se conservan los
+              movimientos y el historial.
+            </p>
+            <div class="settings-fields">
+              <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                <mat-label>Fecha de apertura</mat-label>
+                <input
+                  matInput
+                  type="date"
+                  formControlName="opening_date"
+                  [min]="minDate"
+                  [max]="maxDate"
+                  required
+                />
+                <mat-error>{{
+                  form.controls.opening_date.getError("message") ??
+                    "Elige una fecha entre 1900 y 9999."
+                }}</mat-error>
+              </mat-form-field>
+              <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                <mat-label>Efectivo inicial (€)</mat-label>
+                <input
+                  matInput
+                  inputmode="decimal"
+                  formControlName="opening"
+                  required
+                />
+                <mat-error>{{
+                  form.controls.opening.getError("message") ??
+                    "Introduce el efectivo inicial."
+                }}</mat-error>
+              </mat-form-field>
+            </div>
+          </section>
           <div class="settings-actions">
             <button mat-button type="button" (click)="history()">
-              Historial del libro</button
-            ><button
+              Historial del libro
+            </button>
+            <button
               mat-flat-button
+              type="submit"
               [disabled]="busy() || updater.locked() || store.refreshRequired()"
             >
               Guardar ajustes
@@ -128,117 +134,217 @@
         </form>
       }
       @case ("boxes") {
-        <h3>Cajas de venta</h3>
-        <p class="muted">
-          Identifican la procedencia del efectivo. Desactivarlas conserva su
-          historial y debe quedar al menos una activa.
+        <p class="section-description">
+          Cada caja identifica dónde se registra el efectivo. Desactivar una
+          caja conserva su historial.
         </p>
-        @for (b of boxes(); track b.id) {
-          <div class="box-edit">
-            <mat-form-field appearance="outline"
-              ><mat-label>Nombre {{ b.name }}</mat-label
-              ><input
-                matInput
-                [value]="b.name"
-                (input)="updateBox(b.id, { name: $any($event.target).value })"
-                maxlength="100" /></mat-form-field
-            ><mat-checkbox
-              [checked]="b.active"
-              [disabled]="lastActive(b)"
-              (change)="updateBox(b.id, { active: $event.checked })"
-              >Activa</mat-checkbox
-            ><button
-              mat-button
-              [disabled]="busy() || store.refreshRequired()"
-              (click)="saveBox(b)"
-            >
-              Guardar
-            </button>
-          </div>
-        }
-        <div class="box-edit">
-          <mat-form-field appearance="outline"
-            ><mat-label>Nueva caja</mat-label
-            ><input
-              matInput
-              [formControl]="newBox"
-              maxlength="100" /></mat-form-field
-          ><button
-            mat-stroked-button
-            [disabled]="
-              busy() || store.refreshRequired() || !newBox.value.trim()
-            "
-            (click)="saveBox({ id: '', name: newBox.value, active: true })"
+        <section class="settings-group" aria-labelledby="boxes-list-title">
+          <h4 id="boxes-list-title">Cajas de venta</h4>
+          @for (b of boxes(); track b.id) {
+            <div class="box-row">
+              <div class="box-edit">
+                <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                  <mat-label>Nombre de la caja</mat-label>
+                  <input
+                    matInput
+                    [value]="b.name"
+                    [readOnly]="busy()"
+                    (input)="
+                      updateBox(b.id, { name: $any($event.target).value })
+                    "
+                    maxlength="100"
+                  />
+                </mat-form-field>
+                <mat-checkbox
+                  [checked]="b.active"
+                  [disabled]="busy() || (b.active && lastActive(b))"
+                  [aria-describedby]="
+                    lastActive(b) ? 'last-active-' + b.id : ''
+                  "
+                  (change)="updateBox(b.id, { active: $event.checked })"
+                  >Activa</mat-checkbox
+                >
+                <button
+                  mat-button
+                  type="button"
+                  [disabled]="
+                    busy() ||
+                    store.refreshRequired() ||
+                    !b.name.trim() ||
+                    (!b.active && lastActive(b))
+                  "
+                  (click)="saveBox(b)"
+                >
+                  Guardar
+                </button>
+              </div>
+              @if (lastActive(b)) {
+                <p class="help" [id]="'last-active-' + b.id">
+                  Activa y guarda otra caja antes de desactivar esta.
+                </p>
+              }
+            </div>
+          }
+        </section>
+        <section class="settings-group" aria-labelledby="new-box-title">
+          <h4 id="new-box-title">Añadir una caja</h4>
+          <form
+            class="box-edit"
+            (ngSubmit)="saveBox({ id: '', name: newBox.value, active: true })"
           >
-            Añadir caja
-          </button>
-        </div>
+            <mat-form-field appearance="outline" subscriptSizing="dynamic">
+              <mat-label>Nueva caja</mat-label>
+              <input
+                matInput
+                [formControl]="newBox"
+                [readOnly]="busy()"
+                maxlength="100"
+              />
+            </mat-form-field>
+            <button
+              mat-flat-button
+              type="submit"
+              [disabled]="
+                busy() || store.refreshRequired() || !newBox.value.trim()
+              "
+            >
+              Añadir caja
+            </button>
+          </form>
+        </section>
       }
       @case ("backups") {
-        <h3>Copias de seguridad</h3>
-        <div class="backup-status">
-          <nx-icon name="shield" />
-          <div>
-            <strong>Última copia</strong>
-            <p>
-              {{
-                store.book()!.last_backup
-                  ? date(store.book()!.last_backup!)
-                  : "Se creará antes del siguiente cambio."
-              }}
-            </p>
-            <p class="backup-destination">
-              Destino configurado: {{ original.backup_dir }}
-            </p>
-          </div>
-        </div>
-        @if (store.book()!.backup_error) {
-          <nx-error [message]="store.book()!.backup_error!" />
-        }
-        @if (store.book()!.backup_status_warning; as warning) {
-          <p class="notice" role="status">{{ warning }}</p>
-        }
-        <form [formGroup]="form" (ngSubmit)="save()">
-          <mat-form-field appearance="outline" subscriptSizing="dynamic"
-            ><mat-label>Carpeta de copias automáticas</mat-label
-            ><input matInput formControlName="backup_dir" required />
-            <mat-error>{{
-              form.controls.backup_dir.getError("message") ??
-                "Indica dónde guardar tus copias."
-            }}</mat-error></mat-form-field
-          ><button mat-button type="button" (click)="choose()">
-            Elegir carpeta</button
-          ><mat-form-field appearance="outline" subscriptSizing="dynamic"
-            ><mat-label>Copias que se conservarán</mat-label
-            ><input
-              matInput
-              type="number"
-              min="1"
-              max="365"
-              formControlName="retention"
-              step="1"
-              required
-            />
-            <mat-error>{{
-              form.controls.retention.getError("message") ??
-                "Conserva entre 1 y 365 copias automáticas."
-            }}</mat-error></mat-form-field
-          ><button
-            mat-flat-button
-            [disabled]="busy() || store.refreshRequired()"
-          >
-            Guardar configuración
-          </button>
-        </form>
-        <hr />
-        <button mat-stroked-button [disabled]="busy()" (click)="backup()">
-          Crear copia ahora
-        </button>
         <section
-          class="restore-section"
+          class="settings-group"
+          aria-labelledby="automatic-backups-title"
+        >
+          <h4 id="automatic-backups-title">Copias automáticas</h4>
+          <div class="settings-summary backup-status">
+            <nx-icon name="shield" />
+            <div>
+              <strong>Última copia</strong>
+              <p>
+                {{
+                  store.book()!.last_backup
+                    ? date(store.book()!.last_backup!)
+                    : "Se creará antes del siguiente cambio."
+                }}
+              </p>
+            </div>
+          </div>
+          @if (store.book()!.backup_error) {
+            <nx-error
+              heading="No se ha podido crear la copia automática"
+              [message]="store.book()!.backup_error!"
+            />
+          }
+          @if (store.book()!.backup_status_warning; as warning) {
+            <p class="help" role="status">{{ warning }}</p>
+          }
+          <form
+            class="settings-form"
+            [formGroup]="form"
+            (ngSubmit)="save('backups')"
+          >
+            <mat-form-field appearance="outline" subscriptSizing="dynamic">
+              <mat-label>Carpeta de copias automáticas</mat-label>
+              <input matInput formControlName="backup_dir" required />
+              <mat-error>{{
+                form.controls.backup_dir.getError("message") ??
+                  "Indica dónde guardar tus copias."
+              }}</mat-error>
+            </mat-form-field>
+            @if (desktop) {
+              <button
+                mat-button
+                type="button"
+                [disabled]="busy()"
+                (click)="choose()"
+              >
+                Elegir carpeta
+              </button>
+            }
+            <mat-form-field appearance="outline" subscriptSizing="dynamic">
+              <mat-label>Copias que se conservarán</mat-label>
+              <input
+                matInput
+                type="number"
+                min="1"
+                max="365"
+                formControlName="retention"
+                step="1"
+                required
+              />
+              <mat-error>{{
+                form.controls.retention.getError("message") ??
+                  "Conserva entre 1 y 365 copias automáticas."
+              }}</mat-error>
+            </mat-form-field>
+            <div class="action-row">
+              <button
+                mat-stroked-button
+                type="submit"
+                [disabled]="busy() || store.refreshRequired()"
+              >
+                Guardar configuración
+              </button>
+            </div>
+          </form>
+        </section>
+        <section class="settings-group" aria-labelledby="manual-backup-title">
+          <h4 id="manual-backup-title">Crear una copia</h4>
+          @if (original.backup_dir.trim()) {
+            <p class="help backup-destination">
+              <strong>Carpeta guardada</strong> {{ original.backup_dir }}
+            </p>
+          } @else {
+            <p class="help">
+              Guarda una carpeta en Copias automáticas para usarla aquí.
+            </p>
+          }
+          <div class="action-row">
+            <button
+              mat-flat-button
+              type="button"
+              [disabled]="busy() || !original.backup_dir.trim()"
+              (click)="backup()"
+            >
+              Crear copia ahora
+            </button>
+            @if (desktop) {
+              <button
+                mat-stroked-button
+                type="button"
+                [disabled]="busy()"
+                (click)="backup(true)"
+              >
+                Crear en otra carpeta
+              </button>
+            }
+          </div>
+          @if (recentCopy(); as copy) {
+            <div class="settings-summary">
+              <nx-icon name="check" />
+              <div>
+                <strong>Copia creada</strong>
+                <p class="backup-destination">{{ copy.path }}</p>
+                <button
+                  mat-button
+                  type="button"
+                  [disabled]="busy()"
+                  (click)="inspectRecentCopy()"
+                >
+                  Comprobar esta copia
+                </button>
+              </div>
+            </div>
+          }
+        </section>
+        <section
+          class="settings-group restore-section"
           aria-labelledby="restore-section-title"
         >
-          <h3 id="restore-section-title">Restaurar una copia</h3>
+          <h4 id="restore-section-title">Restaurar una copia</h4>
           <p class="help">
             Antes de restaurar, Nexora comprobará la copia y protegerá el estado
             actual.
@@ -260,6 +366,9 @@
           @if (candidate(); as c) {
             <div class="restore-card">
               <strong>{{ c.business }}</strong>
+              <span class="restore-format">{{
+                c.encrypted ? "Copia cifrada" : "Copia SQLite"
+              }}</span>
               <dl class="restore-details">
                 <div>
                   <dt>Fecha de la copia</dt>
@@ -290,162 +399,260 @@
         </section>
       }
       @case ("security") {
-        <section class="security-settings" aria-labelledby="security-settings-title">
-          <h3 id="security-settings-title">Seguridad del libro</h3>
-          <div class="protection-summary">
+        <section class="settings-group" aria-labelledby="encryption-title">
+          <h4 id="encryption-title">Cifrado del libro</h4>
+          <div
+            class="settings-summary protection-summary"
+            [class.protected]="security.state()?.protected"
+          >
             <nx-icon name="lock" />
             <div>
-              <strong>{{ security.state()?.protected ? "Cifrado activado" : "Cifrado desactivado" }}</strong>
-              <p>{{ security.state()?.protected
-                ? "Nexora pedirá la contraseña al abrir el libro. Las nuevas copias también se guardan cifradas."
-                : "Protege los datos del libro y las nuevas copias con una contraseña y una clave de emergencia." }}</p>
+              <strong>{{
+                security.state()?.protected
+                  ? "Cifrado activado"
+                  : "Cifrado desactivado"
+              }}</strong>
+              <p>
+                {{
+                  security.state()?.protected
+                    ? "Nexora pide la contraseña al abrir el libro y cifra las nuevas copias."
+                    : "Protege el libro y sus copias nuevas con una contraseña y una clave de emergencia."
+                }}
+              </p>
             </div>
           </div>
           @if (security.state()?.protected) {
-            <div class="protection-actions">
-              <button mat-stroked-button type="button" [disabled]="busy() || updater.locked()" (click)="changeProtection('change_password')">Cambiar contraseña</button>
-              <button mat-stroked-button type="button" [disabled]="busy() || updater.locked()" (click)="changeProtection('renew_recovery')">Renovar clave de emergencia</button>
-              <button mat-button type="button" [disabled]="busy() || updater.locked()" (click)="changeProtection('disable')">Desactivar el cifrado</button>
-            </div>
-            <p class="help">Puedes bloquear el libro desde la barra principal. Nexora también lo bloquea al cerrar la aplicación.</p>
+            <p class="help">
+              Bloquea el libro desde la barra principal. Nexora también lo
+              bloquea al cerrar.
+            </p>
           } @else {
-            <div class="protection-actions">
-              <button mat-flat-button type="button" [disabled]="busy() || updater.locked()" (click)="changeProtection('enable')">Cifrar el libro</button>
+            <div class="action-row">
+              <button
+                mat-flat-button
+                type="button"
+                [disabled]="busy() || updater.locked()"
+                (click)="changeProtection('enable')"
+              >
+                Cifrar el libro
+              </button>
             </div>
           }
         </section>
+        @if (security.state()?.protected) {
+          <section class="settings-group" aria-labelledby="credentials-title">
+            <h4 id="credentials-title">Contraseña y recuperación</h4>
+            <div class="action-row">
+              <button
+                mat-stroked-button
+                type="button"
+                [disabled]="busy() || updater.locked()"
+                (click)="changeProtection('change_password')"
+              >
+                Cambiar contraseña
+              </button>
+              <button
+                mat-stroked-button
+                type="button"
+                [disabled]="busy() || updater.locked()"
+                (click)="changeProtection('renew_recovery')"
+              >
+                Renovar clave de emergencia
+              </button>
+            </div>
+          </section>
+          <section
+            class="settings-group danger-group"
+            aria-labelledby="disable-encryption-title"
+          >
+            <h4 id="disable-encryption-title">Desactivar el cifrado</h4>
+            <p class="help">
+              El libro y las nuevas copias se guardarán sin cifrar. Las copias
+              cifradas que ya existen conservarán su protección.
+            </p>
+            <div class="action-row">
+              <button
+                mat-button
+                type="button"
+                [disabled]="busy() || updater.locked()"
+                (click)="changeProtection('disable')"
+              >
+                Desactivar el cifrado
+              </button>
+            </div>
+          </section>
+        }
       }
       @case ("app") {
-        <div class="about">
-          <img src="/app-icon.png" alt="" />
-          <div>
-            <h3>Nexora {{ updater.currentVersion() }}</h3>
-            <p>Control de cajas y tesorería</p>
-          </div>
-        </div>
-        <p class="help">Tu libro se guarda localmente en este equipo.</p>
-        <section class="keyboard-help" aria-label="Atajos de teclado">
-          <h3>Trabaja con el teclado</h3>
-          <dl>
-            <dt><kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>F</kbd></dt>
-            <dd>Buscar movimientos</dd>
-            <dt>
-              <kbd>{{ mac ? "⌘ + Mayús" : "Alt" }}</kbd> + <kbd>E</kbd>
-            </dt>
-            <dd>Nueva entrada</dd>
-            <dt>
-              <kbd>{{ mac ? "⌘ + Mayús" : "Alt" }}</kbd> + <kbd>S</kbd>
-            </dt>
-            <dd>Nueva salida</dd>
-            <dt><kbd>↑</kbd> / <kbd>↓</kbd> en el asa</dt>
-            <dd>Reordenar dentro del día</dd>
-          </dl>
-        </section>
-        <form [formGroup]="form" (ngSubmit)="save()">
-          <mat-checkbox formControlName="check_updates"
-            >Buscar actualizaciones al abrir</mat-checkbox
+        <form
+          id="application-preferences"
+          class="settings-form"
+          [formGroup]="form"
+          (ngSubmit)="save('app')"
+        >
+          <section class="settings-group" aria-labelledby="appearance-title">
+            <h4 id="appearance-title">Visualización</h4>
+            <mat-form-field appearance="outline" subscriptSizing="dynamic">
+              <mat-label>Densidad del libro</mat-label>
+              <mat-select formControlName="density">
+                <mat-option value="comfortable">Cómoda</mat-option>
+                <mat-option value="compact">Compacta</mat-option>
+              </mat-select>
+              <mat-hint>Esta preferencia se guarda en este equipo.</mat-hint>
+            </mat-form-field>
+          </section>
+          <section
+            class="settings-group"
+            aria-labelledby="updates-section-title"
           >
-          <div class="settings-actions">
+            <div class="app-version">
+              <img src="/app-icon.png" alt="" width="36" height="36" />
+              <div>
+                <h4 id="updates-section-title">Actualizaciones</h4>
+                <p>Versión instalada {{ updater.currentVersion() }}</p>
+              </div>
+            </div>
+            <mat-checkbox formControlName="check_updates"
+              >Buscar actualizaciones al abrir</mat-checkbox
+            >
+            <div class="update-status" aria-live="polite">
+              <h4 id="update-status-title">
+                {{ phaseLabels[updater.status().phase] }}
+              </h4>
+              @if (updater.status().version) {
+                <p>Versión {{ updater.status().version }}</p>
+              }
+              @if (updater.status().notes) {
+                <p class="release-notes">{{ updater.status().notes }}</p>
+              }
+              @if (updater.status().phase === "downloading") {
+                <mat-progress-bar
+                  [mode]="
+                    updater.status().total ? 'determinate' : 'indeterminate'
+                  "
+                  [value]="progress()"
+                />
+                <p>
+                  {{
+                    updater.status().total
+                      ? progress() + " %"
+                      : "Descargando… " + downloadedSize()
+                  }}
+                </p>
+              }
+              @if (updater.locked() || updater.status().phase === "checking") {
+                <mat-progress-bar mode="indeterminate" />
+              }
+              <nx-error [message]="updater.status().error" />
+              @if (updater.status().phase === "restart_pending") {
+                <p>Reinicia Nexora para usar la nueva versión.</p>
+                <button
+                  type="button"
+                  mat-flat-button
+                  [disabled]="store.saving() || busy() || hasChanges()"
+                  (click)="updater.restart()"
+                >
+                  Reiniciar Nexora
+                </button>
+              } @else if (
+                updater.status().phase === "downloaded" ||
+                updater.retryInstall()
+              ) {
+                <p>
+                  Firma verificada. Se creará una copia del libro antes de
+                  instalar.
+                </p>
+                @if (hasChanges()) {
+                  <p class="help">
+                    Guarda o descarta los cambios de Ajustes antes de instalar
+                    la actualización.
+                  </p>
+                }
+                <button
+                  type="button"
+                  mat-flat-button
+                  [disabled]="
+                    store.saving() ||
+                    store.refreshRequired() ||
+                    busy() ||
+                    hasChanges()
+                  "
+                  (click)="updater.install()"
+                >
+                  {{
+                    updater.retryInstall()
+                      ? "Reintentar instalación"
+                      : "Instalar actualización"
+                  }}
+                </button>
+              } @else if (
+                updater.status().phase === "available" ||
+                updater.retryDownload()
+              ) {
+                <button
+                  type="button"
+                  mat-flat-button
+                  (click)="updater.download()"
+                >
+                  {{
+                    updater.retryDownload()
+                      ? "Reintentar descarga"
+                      : "Descargar actualización"
+                  }}
+                </button>
+              } @else if (
+                !updater.locked() &&
+                updater.status().phase !== "checking" &&
+                updater.status().phase !== "downloading"
+              ) {
+                <button
+                  type="button"
+                  mat-stroked-button
+                  (click)="updater.check()"
+                >
+                  Buscar actualizaciones
+                </button>
+              }
+              @if (updater.status().checkedAt) {
+                <p class="help">
+                  Última comprobación: {{ date(updater.status().checkedAt) }}
+                </p>
+              }
+            </div>
+          </section>
+          <div class="settings-actions align-end">
             <button
-              mat-button
+              mat-flat-button
+              type="submit"
               [disabled]="busy() || updater.locked() || store.refreshRequired()"
             >
-              Guardar preferencia
+              Guardar preferencias
             </button>
           </div>
         </form>
-        <section class="update-card" aria-live="polite">
-          <h3>{{ phaseLabels[updater.status().phase] }}</h3>
-          @if (updater.status().version) {
-            <p>Versión {{ updater.status().version }}</p>
-          }
-          @if (updater.status().notes) {
-            <p class="release-notes">{{ updater.status().notes }}</p>
-          }
-          @if (updater.status().phase === "downloading") {
-            <mat-progress-bar
-              [mode]="updater.status().total ? 'determinate' : 'indeterminate'"
-              [value]="progress()"
-            />
-            <p>
-              {{
-                updater.status().total
-                  ? progress() + " %"
-                  : "Descargando… " + downloadedSize()
-              }}
-            </p>
-          }
-          @if (updater.locked() || updater.status().phase === "checking") {
-            <mat-progress-bar mode="indeterminate" />
-          }
-          <nx-error [message]="updater.status().error" />
-          @if (updater.status().phase === "restart_pending") {
-            <p>Reinicia Nexora para usar la nueva versión.</p>
-            <button
-              mat-flat-button
-              [disabled]="store.saving() || busy() || hasChanges()"
-              (click)="updater.restart()"
-            >
-              Reiniciar Nexora
-            </button>
-          } @else if (
-            updater.status().phase === "downloaded" || updater.retryInstall()
-          ) {
-            <p>
-              Firma verificada. Se creará una copia del libro antes de instalar.
-            </p>
-            @if (hasChanges()) {
-              <p class="help">
-                Guarda o descarta los cambios de Ajustes antes de instalar la
-                actualización.
-              </p>
-            }
-            <button
-              mat-flat-button
-              [disabled]="
-                store.saving() ||
-                store.refreshRequired() ||
-                busy() ||
-                hasChanges()
-              "
-              (click)="updater.install()"
-            >
-              {{
-                updater.retryInstall()
-                  ? "Reintentar instalación"
-                  : "Instalar actualización"
-              }}
-            </button>
-          } @else if (
-            updater.status().phase === "available" || updater.retryDownload()
-          ) {
-            <button mat-flat-button (click)="updater.download()">
-              {{
-                updater.retryDownload()
-                  ? "Reintentar descarga"
-                  : "Descargar actualización"
-              }}
-            </button>
-          } @else if (
-            !updater.locked() &&
-            updater.status().phase !== "checking" &&
-            updater.status().phase !== "downloading"
-          ) {
-            <button mat-stroked-button (click)="updater.check()">
-              Buscar actualizaciones
-            </button>
-          }
-          @if (updater.status().checkedAt) {
-            <p class="help">
-              Última comprobación: {{ date(updater.status().checkedAt) }}
-            </p>
-          }
+        <section
+          class="settings-group keyboard-help"
+          aria-labelledby="shortcuts-title"
+        >
+          <h4 id="shortcuts-title">Atajos de teclado</h4>
+          <dl>
+            <dt>
+              <kbd>{{ mac ? "⌘" : "Ctrl" }} + F</kbd>
+            </dt>
+            <dd>Buscar movimientos</dd>
+            <dt>
+              <kbd>{{ mac ? "⌘ + Mayús" : "Alt" }} + E</kbd>
+            </dt>
+            <dd>Nueva entrada</dd>
+            <dt>
+              <kbd>{{ mac ? "⌘ + Mayús" : "Alt" }} + S</kbd>
+            </dt>
+            <dd>Nueva salida</dd>
+            <dt><kbd>↑</kbd> <kbd>↓</kbd></dt>
+            <dd>Reordenar desde el asa del movimiento</dd>
+          </dl>
         </section>
-        <p class="help">
-          Las comprobaciones no interrumpen tu trabajo. La instalación comienza
-          cuando tú la eliges.
-        </p>
       }
     }
-  </div>
+  </section>
 </div>

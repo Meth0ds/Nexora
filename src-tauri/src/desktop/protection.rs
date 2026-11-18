@@ -48,6 +48,7 @@ pub struct Snapshot {
 
 struct PendingCode {
     fingerprint: [u8; 32],
+    action: ProtectionAction,
     session: Option<Uuid>,
     expires: Instant,
 }
@@ -216,21 +217,33 @@ impl Security {
         });
     }
 
-    fn remember_code(&self, code: &str, session: Option<Uuid>) -> Result<()> {
+    fn remember_code(
+        &self,
+        code: &str,
+        action: ProtectionAction,
+        session: Option<Uuid>,
+    ) -> Result<()> {
         let fingerprint = security::recovery_fingerprint(code)?;
         *self.pending_code.lock().unwrap() = Some(PendingCode {
             fingerprint,
+            action,
             session,
             expires: Instant::now() + Duration::from_secs(15 * 60),
         });
         Ok(())
     }
 
-    fn verify_generated_code(&self, code: &str, session: Option<Uuid>) -> Result<()> {
+    fn verify_generated_code(
+        &self,
+        code: &str,
+        action: ProtectionAction,
+        session: Option<Uuid>,
+    ) -> Result<()> {
         let fingerprint = security::recovery_fingerprint(code)?;
         let pending = self.pending_code.lock().unwrap();
         if pending.as_ref().is_some_and(|pending| {
             pending.fingerprint == fingerprint
+                && pending.action == action
                 && pending.session == session
                 && Instant::now() < pending.expires
         }) {
@@ -295,27 +308,46 @@ pub fn security_status(state: State<'_, AppState>) -> Snapshot {
 }
 
 #[tauri::command]
-pub fn security_new_code(state: State<'_, AppState>) -> CommandResult<String> {
-    let result: Result<String> = (|| {
-        let _transition = state
-            .security
-            .exclusive
-            .try_lock()
-            .map_err(|_| security::BUSY)?;
-        let current = state.security.snapshot();
-        if state.security.closing.load(Ordering::SeqCst)
-            || !matches!(
-                current.phase,
-                Phase::Plain | Phase::Unlocked | Phase::Locked
-            )
-        {
-            return Err(security::BUSY.into());
-        }
-        let code = security::recovery_code()?;
-        state.security.remember_code(&code, current.session)?;
-        Ok(code.to_string())
-    })();
-    result.map_err(CommandError::from)
+pub async fn security_new_code(
+    state: State<'_, AppState>,
+    change: ProtectionAction,
+    current: Option<String>,
+) -> CommandResult<String> {
+    prepare_code(&state, change, current.map(Zeroizing::new))
+        .await
+        .map_err(CommandError::from)
+}
+
+async fn prepare_code(
+    state: &AppState,
+    change: ProtectionAction,
+    current: Option<Zeroizing<String>>,
+) -> Result<String> {
+    let _transition = state
+        .security
+        .exclusive
+        .try_lock()
+        .map_err(|_| security::BUSY)?;
+    state.writable()?;
+    let previous = state.security.snapshot();
+    if state.security.closing.load(Ordering::SeqCst)
+        || !change.allowed_in(previous.phase)
+        || change == ProtectionAction::Disable
+    {
+        return Err(security::LOCKED.into());
+    }
+    state.security.check_delay()?;
+    let authenticated = authenticate_change(state, change, current.as_ref()).await?;
+    let slot = state.store.lock().await;
+    change.check_open_book(slot.as_ref(), authenticated.as_ref())?;
+    if state.security.closing.load(Ordering::SeqCst) {
+        return Err(security::LOCKED.into());
+    }
+    let code = security::recovery_code()?;
+    state
+        .security
+        .remember_code(&code, change, previous.session)?;
+    Ok(code.to_string())
 }
 
 #[tauri::command]
@@ -449,14 +481,82 @@ pub async fn security_lock(app: AppHandle, state: State<'_, AppState>) -> Comman
     lock(&state, &app, false).await.map_err(CommandError::from)
 }
 
-#[derive(Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-enum ProtectionAction {
+pub(super) enum ProtectionAction {
     Enable,
     ChangePassword,
     RenewRecovery,
     RecoverPassword,
     Disable,
+}
+
+impl ProtectionAction {
+    fn allowed_in(self, phase: Phase) -> bool {
+        match self {
+            Self::Enable => phase == Phase::Plain,
+            Self::RecoverPassword => phase == Phase::Locked,
+            _ => phase == Phase::Unlocked,
+        }
+    }
+
+    fn check_open_book(
+        self,
+        store: Option<&Store>,
+        authenticated: Option<&(Generation, Key)>,
+    ) -> Result<()> {
+        if matches!(self, Self::Enable | Self::RecoverPassword) {
+            return Ok(());
+        }
+        let protection = store.and_then(Store::protection).ok_or(security::LOCKED)?;
+        if !authenticated.is_some_and(|(_, key)| *key == protection.key) {
+            return Err(security::DAMAGED.into());
+        }
+        Ok(())
+    }
+}
+
+async fn authenticate_change(
+    state: &AppState,
+    change: ProtectionAction,
+    current: Option<&Zeroizing<String>>,
+) -> Result<Option<(Generation, Key)>> {
+    if change == ProtectionAction::Enable {
+        return Ok(None);
+    }
+    let generation = Generation::load(&state.data_dir)?.ok_or(security::DAMAGED)?;
+    let envelope = generation.envelope.clone().ok_or(security::DAMAGED)?;
+    let key = if let Some(secret) = current {
+        unlock_key(
+            envelope,
+            secret.clone(),
+            change == ProtectionAction::RecoverPassword,
+        )
+        .await
+    } else {
+        Err(security::BAD_CREDENTIAL.into())
+    };
+    state.security.result_of_credential(&key);
+    Ok(Some((generation, key?)))
+}
+
+async fn authorize_change(
+    state: &AppState,
+    change: ProtectionAction,
+    current: Option<&Zeroizing<String>>,
+    generated_code: Option<&str>,
+    session: Option<Uuid>,
+    store: Option<&Store>,
+) -> Result<Option<(Generation, Key)>> {
+    let authenticated = authenticate_change(state, change, current).await?;
+    change.check_open_book(store, authenticated.as_ref())?;
+    if change != ProtectionAction::Disable {
+        let code = generated_code.ok_or("Genera una clave de emergencia.")?;
+        state
+            .security
+            .verify_generated_code(code, change, session)?;
+    }
+    Ok(authenticated)
 }
 
 #[derive(Deserialize)]
@@ -495,12 +595,7 @@ pub async fn security_change(
             drop(state.store().await?);
         }
         let previous = state.security.snapshot();
-        let allowed = match change {
-            ProtectionAction::Enable => previous.phase == Phase::Plain,
-            ProtectionAction::RecoverPassword => previous.phase == Phase::Locked,
-            _ => previous.phase == Phase::Unlocked,
-        };
-        if !allowed {
+        if !change.allowed_in(previous.phase) {
             return Err(security::LOCKED.into());
         }
         state.security.check_delay()?;
@@ -512,21 +607,15 @@ pub async fn security_change(
         let mut published = None;
         let mut staged = None;
         let mut result = async {
-            let credentials = if change != ProtectionAction::Enable {
-                let generation = Generation::load(&state.data_dir)?.ok_or(security::DAMAGED)?;
-                let envelope = generation.envelope.clone().ok_or(security::DAMAGED)?;
-                let secret = current.as_ref().ok_or(security::BAD_CREDENTIAL)?;
-                let key = unlock_key(
-                    envelope,
-                    secret.clone(),
-                    change == ProtectionAction::RecoverPassword,
-                )
-                .await;
-                state.security.result_of_credential(&key);
-                Some((generation, key?))
-            } else {
-                None
-            };
+            let credentials = authorize_change(
+                &state,
+                change,
+                current.as_ref(),
+                recovery.as_deref().map(String::as_str),
+                previous.session,
+                slot.as_ref(),
+            )
+            .await?;
             let source = if change == ProtectionAction::RecoverPassword {
                 let (generation, key) = credentials.ok_or(security::DAMAGED)?;
                 let (source, _) =
@@ -553,9 +642,6 @@ pub async fn security_change(
                 }
                 .ok_or("Introduce una contraseña nueva.")?;
                 let recovery = recovery.ok_or("Genera una clave de emergencia.")?;
-                state
-                    .security
-                    .verify_generated_code(&recovery, previous.session)?;
                 let confirmation =
                     confirmation.ok_or("Verifica la clave de emergencia guardada.")?;
                 let (envelope, key) = tokio::task::spawn_blocking(move || {
@@ -643,6 +729,167 @@ pub async fn security_change(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn recovery_and_renewal_require_the_books_credential_before_issuing_a_key() {
+        let root = tempfile::tempdir().unwrap();
+        let directory = root.path().to_owned();
+        let legacy = Store::open(directory.clone()).await.unwrap();
+        let password = "Una contraseña ficticia del libro";
+        let original_code = security::recovery_code().unwrap();
+        let other_code = security::recovery_code().unwrap();
+        let (envelope, key) = Envelope::new(password, &original_code).unwrap();
+        let generation = Generation::new(Some(envelope));
+        let protected_store = legacy
+            .stage_generation(&generation, Some(key))
+            .await
+            .unwrap();
+        generation.publish(&directory).unwrap();
+        legacy.close().await.unwrap();
+        generation.cleanup(&directory).unwrap();
+        let state = AppState {
+            security: Security::new(&directory),
+            store: tokio::sync::Mutex::new(None),
+            data_dir: directory,
+            updating: AtomicBool::new(false),
+            first_query_logged: AtomicBool::new(false),
+            restore_candidate: tokio::sync::Mutex::new(None),
+        };
+
+        let recover = ProtectionAction::RecoverPassword;
+        let denied = prepare_code(&state, recover, Some(other_code)).await;
+        assert_eq!(denied.err().as_deref(), Some(security::BAD_CREDENTIAL));
+        assert!(state.security.pending_code.lock().unwrap().is_none());
+        state.security.attempt.lock().unwrap().take();
+        let prepared = prepare_code(&state, recover, Some(original_code.clone()))
+            .await
+            .unwrap();
+        state
+            .security
+            .verify_generated_code(&prepared, recover, None)
+            .unwrap();
+        assert!(state
+            .security
+            .verify_generated_code(&prepared, ProtectionAction::RenewRecovery, None)
+            .is_err());
+
+        let session = Some(Uuid::new_v4());
+        *state.store.lock().await = Some(protected_store);
+        {
+            let mut snapshot = state.security.current.lock().unwrap();
+            snapshot.phase = Phase::Unlocked;
+            snapshot.session = session;
+        }
+        state.security.pending_code.lock().unwrap().take();
+        let renew = ProtectionAction::RenewRecovery;
+        let denied = prepare_code(&state, renew, Some(original_code)).await;
+        assert_eq!(denied.err().as_deref(), Some(security::BAD_CREDENTIAL));
+        assert!(state.security.pending_code.lock().unwrap().is_none());
+        state.security.attempt.lock().unwrap().take();
+        let prepared = prepare_code(&state, renew, Some(Zeroizing::new(password.into())))
+            .await
+            .unwrap();
+        state
+            .security
+            .verify_generated_code(&prepared, renew, session)
+            .unwrap();
+        assert!(state
+            .security
+            .verify_generated_code(&prepared, renew, None)
+            .is_err());
+    }
+
+    #[tokio::test]
+    async fn committing_a_credential_change_rechecks_the_current_book_credential() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().to_owned();
+        let legacy = Store::open(path.clone()).await.unwrap();
+        let current_password = Zeroizing::new("Contraseña ficticia del libro".to_owned());
+        let wrong_password = Zeroizing::new("Una contraseña distinta y válida".to_owned());
+        let current_code = security::recovery_code().unwrap();
+        let foreign_code = security::recovery_code().unwrap();
+        let (envelope, key) = Envelope::new(&current_password, &current_code).unwrap();
+        let generation = Generation::new(Some(envelope));
+        let store = legacy
+            .stage_generation(&generation, Some(key))
+            .await
+            .unwrap();
+        generation.publish(&path).unwrap();
+        legacy.close().await.unwrap();
+        generation.cleanup(&path).unwrap();
+        let state = AppState {
+            security: Security::new(&path),
+            store: tokio::sync::Mutex::new(None),
+            data_dir: path,
+            updating: AtomicBool::new(false),
+            first_query_logged: AtomicBool::new(false),
+            restore_candidate: tokio::sync::Mutex::new(None),
+        };
+        let recover = ProtectionAction::RecoverPassword;
+        let replacement = prepare_code(&state, recover, Some(current_code.clone()))
+            .await
+            .unwrap();
+        let denied = authorize_change(
+            &state,
+            recover,
+            Some(&foreign_code),
+            Some(&replacement),
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(denied.err().as_deref(), Some(security::BAD_CREDENTIAL));
+        assert!(authorize_change(
+            &state,
+            recover,
+            Some(&current_code),
+            Some(&replacement),
+            None,
+            None
+        )
+        .await
+        .is_ok());
+
+        let renew = ProtectionAction::RenewRecovery;
+        let session = Uuid::new_v4();
+        {
+            let mut snapshot = state.security.current.lock().unwrap();
+            snapshot.phase = Phase::Unlocked;
+            snapshot.session = Some(session);
+        }
+        *state.store.lock().await = Some(store);
+        let replacement = prepare_code(&state, renew, Some(current_password.clone()))
+            .await
+            .unwrap();
+        let open_store = state.store.lock().await;
+        let denied = authorize_change(
+            &state,
+            renew,
+            Some(&wrong_password),
+            Some(&replacement),
+            Some(session),
+            open_store.as_ref(),
+        )
+        .await;
+        assert_eq!(denied.err().as_deref(), Some(security::BAD_CREDENTIAL));
+        assert!(authorize_change(
+            &state,
+            renew,
+            Some(&current_password),
+            Some(&replacement),
+            Some(session),
+            open_store.as_ref()
+        )
+        .await
+        .is_ok());
+        assert_eq!(
+            Generation::load(&state.data_dir)
+                .unwrap()
+                .unwrap()
+                .path(&state.data_dir),
+            generation.path(&state.data_dir)
+        );
+    }
 
     #[test]
     fn book_commands_reject_missing_and_previous_protected_sessions() {

@@ -463,10 +463,13 @@ export class AppComponent {
       if (this.dialogs.openDialogs.length || this.protectedScreen() || session !== currentBookSession()) return;
       this.dialogs.open(SettingsComponent, {
         ariaLabelledBy: "settings-title",
-        data: { section },
-        width: "840px",
-        maxWidth: "calc(100vw - 32px)",
-        maxHeight: "calc(100dvh - 32px)",
+        autoFocus: "#settings-section-title",
+        data: { section, setDensity: (value: string) => this.setDensity(value) },
+        panelClass: "settings-overlay",
+        width: "960px",
+        maxWidth: "calc(100vw - var(--settings-inset, 32px))",
+        height: "min(760px, calc(100dvh - var(--settings-inset, 32px)))",
+        maxHeight: "calc(100dvh - var(--settings-inset, 32px))",
         disableClose: true,
         delayFocusTrap: false,
       });

@@ -27,12 +27,23 @@ import {
   MIN_BOOK_DATE,
   MAX_BOOK_DATE,
 } from "./money";
-import type { RestorePreview, CashBox, Settings } from "./types";
+import type { BackupInfo, RestorePreview, CashBox, Settings } from "./types";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { isMacPlatform } from "./platform";
 import { BookSecurity, ProtectionChange } from "./book-security.service";
 import { SecurityChangeComponent } from "./security-change.component";
 import { discardBackup, inspectBackup } from "./security-backup.component";
+type SettingsSection = "general" | "boxes" | "backups" | "app" | "security";
+type SaveSection = "general" | "backups" | "app";
+interface SettingsDialogData {
+  section?: SettingsSection;
+  setDensity: (value: string) => void;
+}
+
+function acceptSavedValue<T>(control: FormControl<T>, submitted: T, saved: T) {
+  if (control.value === submitted) control.reset(saved);
+}
+
 @Component({
   standalone: true,
   imports: [...UI, Icon, ErrorMessage],
@@ -53,10 +64,9 @@ export class SettingsComponent {
   updater = inject(UpdaterService);
   ref = inject(MatDialogRef<SettingsComponent>);
   dialogs = inject(MatDialog);
-  tab = signal<"general" | "boxes" | "backups" | "app" | "security">(
-    inject<{ section?: "general" | "backups" } | null>(MAT_DIALOG_DATA)
-      ?.section ?? "general",
-  );
+  private readonly data = inject<SettingsDialogData | null>(MAT_DIALOG_DATA);
+  readonly tab = signal<SettingsSection>(this.data?.section ?? "general");
+  readonly recentCopy = signal<BackupInfo | null>(null);
   error = signal("");
   message = signal("");
   busy = signal(false);
@@ -107,14 +117,40 @@ export class SettingsComponent {
     check_updates: new FormControl(this.original.check_updates, {
       nonNullable: true,
     }),
+    density: new FormControl(this.store.density(), { nonNullable: true }),
   });
-  tabs = [
-    ["general", "Negocio y apertura"],
-    ["boxes", "Cajas"],
-    ["backups", "Copias de seguridad"],
-    ["app", "Aplicación"],
-    ...(desktop ? [["security", "Seguridad"] as const] : []),
+  readonly tabs = [
+    ["general", "Negocio y apertura", "book"],
+    ["boxes", "Cajas", "folder"],
+    ["backups", "Copias de seguridad", "shield"],
+    ...(desktop ? [["security", "Seguridad", "lock"] as const] : []),
+    ["app", "Aplicación", "settings"],
   ] as const;
+
+  sectionTitle() {
+    return (
+      this.tabs.find(([section]) => section === this.tab())?.[1] ?? "Ajustes"
+    );
+  }
+
+  selectSection(section: SettingsSection) {
+    if (this.tab() === section) return;
+    this.tab.set(section);
+    this.error.set("");
+    this.message.set("");
+    afterNextRender(
+      () => {
+        const panel =
+          this.host.nativeElement.querySelector<HTMLElement>(".settings-body");
+        if (panel) panel.scrollTop = 0;
+        panel
+          ?.querySelector<HTMLElement>("#settings-section-title")
+          ?.focus({ preventScroll: true });
+      },
+      { injector: this.injector },
+    );
+  }
+
   phaseLabels: Record<string, string> = {
     idle: "Actualizaciones de Nexora",
     checking: "Buscando actualizaciones…",
@@ -162,42 +198,64 @@ export class SettingsComponent {
       return;
     this.ref.close();
   }
-  dirtyBoxes = new Set<string>();
   originalBoxes = this.boxes().map((b) => ({ ...b }));
+
   hasChanges() {
+    return this.tabs.some(([section]) => this.hasSectionChanges(section));
+  }
+
+  hasSectionChanges(section: SettingsSection) {
     const v = this.form.getRawValue();
-    try {
-      return (
-        JSON.stringify({
-          ...this.original,
-          ...v,
-          opening: undefined,
-          business: v.business.trim(),
-          opening_cents: parseMoney(v.opening, true),
-        }) !== JSON.stringify({ ...this.original, opening: undefined }) ||
-        this.boxesDirty
-      );
-    } catch {
-      return true;
+    switch (section) {
+      case "general":
+        try {
+          return (
+            v.business.trim() !== this.original.business ||
+            v.opening_date !== this.original.opening_date ||
+            parseMoney(v.opening, true) !== this.original.opening_cents
+          );
+        } catch {
+          return true;
+        }
+      case "backups":
+        return (
+          v.backup_dir !== this.original.backup_dir ||
+          v.retention !== this.original.retention
+        );
+      case "app":
+        return (
+          v.check_updates !== this.original.check_updates ||
+          v.density !== this.store.density()
+        );
+      case "boxes":
+        return (
+          !!this.newBox.value.trim() ||
+          this.boxes().some((box) => {
+            const saved = this.originalBoxes.find(
+              (entry) => entry.id === box.id,
+            );
+            return (
+              !saved ||
+              box.name.trim() !== saved.name ||
+              box.active !== saved.active
+            );
+          })
+        );
+      default:
+        return false;
     }
   }
-  get boxesDirty() {
-    return (
-      !!this.newBox.value.trim() ||
-      this.boxes().some((b) => {
-        const old = this.originalBoxes.find((x) => x.id === b.id);
-        return !old || b.name.trim() !== old.name || b.active !== old.active;
-      })
-    );
-  }
+
   updateBox(id: string, patch: Partial<CashBox>) {
     this.boxes.update((bs) =>
       bs.map((b) => (b.id === id ? { ...b, ...patch } : b)),
     );
-    this.dirtyBoxes.add(id);
   }
+
   lastActive = (box: CashBox) =>
-    box.active && this.boxes().filter((b) => b.active).length === 1;
+    this.originalBoxes.some((saved) => saved.id === box.id && saved.active) &&
+    !this.originalBoxes.some((saved) => saved.id !== box.id && saved.active);
+
   async work(
     fn: () => Promise<void>,
     success: string,
@@ -267,73 +325,105 @@ export class SettingsComponent {
       { injector: this.injector },
     );
   }
-  async save() {
+  async save(section: SaveSection) {
     if (this.busy() || this.updater.locked() || this.store.refreshRequired())
       return;
     this.error.set("");
     this.message.set("");
     const v = this.form.getRawValue();
-    if (!v.business.trim()) {
-      this.invalidField("business", "Escribe el nombre de tu negocio.");
-      return;
+    const next: Settings = { ...this.original };
+
+    switch (section) {
+      case "general": {
+        if (!v.business.trim())
+          return this.invalidField(
+            "business",
+            "Escribe el nombre de tu negocio.",
+          );
+        if (!isBookDate(v.opening_date))
+          return this.invalidField(
+            "opening_date",
+            "Elige una fecha entre 1900 y 9999.",
+          );
+        try {
+          next.opening_cents = parseMoney(v.opening, true);
+        } catch (error) {
+          return this.invalidField("opening", errorText(error));
+        }
+        next.business = v.business.trim();
+        next.opening_date = v.opening_date;
+        if (
+          next.opening_cents !== this.original.opening_cents ||
+          next.opening_date !== this.original.opening_date
+        ) {
+          this.busy.set(true);
+          try {
+            if (
+              !(await this.confirm(
+                "¿Modificar la apertura?",
+                "Se recalcularán los saldos. Se conservarán una copia previa y el historial.",
+                "Guardar apertura",
+              ))
+            )
+              return;
+          } finally {
+            this.busy.set(false);
+          }
+        }
+        break;
+      }
+      case "backups":
+        if (!v.backup_dir.trim())
+          return this.invalidField(
+            "backup_dir",
+            "Indica dónde guardar tus copias.",
+          );
+        if (
+          !Number.isInteger(v.retention) ||
+          v.retention < 1 ||
+          v.retention > 365
+        ) {
+          return this.invalidField(
+            "retention",
+            "Conserva entre 1 y 365 copias automáticas.",
+          );
+        }
+        next.backup_dir = v.backup_dir;
+        next.retention = v.retention;
+        break;
+      case "app":
+        next.check_updates = v.check_updates;
+        break;
     }
-    if (!isBookDate(v.opening_date)) {
-      this.invalidField("opening_date", "Elige una fecha entre 1900 y 9999.");
-      return;
-    }
-    let openingCents: string;
-    try {
-      openingCents = parseMoney(v.opening, true);
-    } catch (error) {
-      this.invalidField("opening", errorText(error));
-      return;
-    }
-    if (!v.backup_dir.trim()) {
-      this.invalidField("backup_dir", "Indica dónde guardar tus copias.");
-      return;
-    }
-    if (
-      !Number.isInteger(v.retention) ||
-      v.retention < 1 ||
-      v.retention > 365
-    ) {
-      this.invalidField(
-        "retention",
-        "Conserva entre 1 y 365 copias automáticas.",
-      );
-      return;
-    }
-    try {
-      const next: Settings = {
-        business: v.business.trim(),
-        opening_date: v.opening_date,
-        opening_cents: openingCents,
-        backup_dir: v.backup_dir,
-        retention: v.retention,
-        check_updates: v.check_updates,
-      };
-      if (
-        (next.opening_cents !== this.original.opening_cents ||
-          next.opening_date !== this.original.opening_date) &&
-        !(await this.confirm(
-          "¿Modificar la apertura?",
-          "Se recalcularán los saldos. Se conservarán una copia previa y el historial.",
-          "Guardar apertura",
-        ))
-      )
-        return;
-      await this.work(async () => {
-        await api.mutate({ type: "save_settings", settings: next });
-        this.original = next;
-        this.form.controls.business.setValue(next.business, {
-          emitEvent: false,
-        });
-        this.form.markAsPristine();
-      }, "Ajustes guardados.");
-    } catch (e) {
-      this.error.set(errorText(e));
-    }
+
+    const persistBook = JSON.stringify(next) !== JSON.stringify(this.original);
+    await this.work(
+      async () => {
+        if (persistBook) {
+          await api.mutate({ type: "save_settings", settings: next });
+          this.original = next;
+        }
+        if (section === "general") {
+          this.form.controls.business.reset(next.business);
+          this.form.controls.opening_date.reset(next.opening_date);
+          this.form.controls.opening.reset(inputMoney(next.opening_cents));
+        } else if (section === "backups") {
+          this.form.controls.backup_dir.reset(next.backup_dir);
+          this.form.controls.retention.reset(next.retention);
+        } else {
+          if (v.density !== this.store.density()) {
+            if (this.data) this.data.setDensity(v.density);
+            else this.store.setDensity(v.density);
+          }
+          this.form.controls.density.reset(v.density);
+          this.form.controls.check_updates.reset(next.check_updates);
+        }
+      },
+      "Ajustes guardados.",
+      persistBook ? "write" : "none",
+    );
   }
+
   async choose() {
     try {
       const d = await chooseDirectory();
@@ -347,6 +437,7 @@ export class SettingsComponent {
   }
   async saveBox(input: CashBox) {
     const box = { ...input, name: input.name.trim() };
+    if (!box.name || (!box.active && this.lastActive(box))) return;
     await this.work(async () => {
       const id = await api.mutate({ type: "save_box", cash_box: box });
       this.boxes.update((bs) =>
@@ -355,30 +446,52 @@ export class SettingsComponent {
           : [...bs, { ...box, id }],
       );
       if (!box.id) this.newBox.setValue("");
-      this.dirtyBoxes.delete(id);
       this.originalBoxes = this.originalBoxes.some((b) => b.id === id)
         ? this.originalBoxes.map((b) => (b.id === id ? { ...box, id } : b))
         : [...this.originalBoxes, { ...box, id }];
     }, "Caja guardada.");
   }
-  async backup() {
-    try {
-      const destination = desktop
-        ? await chooseDirectory()
-        : this.form.controls.backup_dir.value;
-      if (!destination) return;
-      await this.work(
-        async () => {
-          const copy = await api.backup(destination);
-          this.restorePath.setValue(copy.path);
-        },
-        "Copia de seguridad creada y comprobada.",
-        "backup",
-      );
-    } catch (e) {
-      this.error.set(errorText(e));
+  async backup(alternate = false) {
+    if (this.busy() || this.updater.locked()) return;
+    let destination = this.original.backup_dir;
+    if (alternate) {
+      this.busy.set(true);
+      try {
+        destination = (await chooseDirectory()) ?? "";
+      } catch (error) {
+        this.error.set(errorText(error));
+        return;
+      } finally {
+        this.busy.set(false);
+      }
     }
+    if (!destination.trim() || this.destroyRef.destroyed) return;
+    await this.work(
+      async () => {
+        this.recentCopy.set(await api.backup(destination));
+      },
+      "Copia de seguridad creada y comprobada.",
+      "backup",
+    );
   }
+
+  async inspectRecentCopy() {
+    const recent = this.recentCopy();
+    if (!recent || this.busy() || this.updater.locked()) return;
+    if (
+      this.restorePath.value &&
+      this.restorePath.value !== recent.path &&
+      !(await this.confirm(
+        "¿Comprobar la copia recién creada?",
+        "Esto sustituirá la copia que tienes seleccionada para restaurar.",
+        "Comprobar esta copia",
+      ))
+    )
+      return;
+    this.restorePath.setValue(recent.path);
+    await this.inspect();
+  }
+
   private clearCandidate() {
     const candidate = this.candidate();
     this.candidate.set(null);
@@ -390,18 +503,24 @@ export class SettingsComponent {
     this.busy.set(true);
     try {
       const updated = await firstValueFrom(
-        this.dialogs.open(SecurityChangeComponent, {
-          data: change,
-          width: "520px",
-          maxWidth: "calc(100vw - 24px)",
-          maxHeight: "calc(100dvh - 24px)",
-          disableClose: true,
-          ariaLabelledBy: "security-change-title",
-        }).afterClosed(),
+        this.dialogs
+          .open(SecurityChangeComponent, {
+            data: change,
+            width: "520px",
+            maxWidth: "calc(100vw - 24px)",
+            maxHeight: "calc(100dvh - 24px)",
+            disableClose: true,
+            ariaLabelledBy: "security-change-title",
+          })
+          .afterClosed(),
       );
       if (updated && !this.destroyRef.destroyed) {
         this.clearCandidate();
-        this.message.set(change === "disable" ? "Cifrado desactivado." : "Protección del libro actualizada.");
+        this.message.set(
+          change === "disable"
+            ? "Cifrado desactivado."
+            : "Protección del libro actualizada.",
+        );
       }
     } finally {
       this.busy.set(false);
@@ -413,7 +532,9 @@ export class SettingsComponent {
       const { open } = await import("@tauri-apps/plugin-dialog");
       const path = await open({
         multiple: false,
-        filters: [{ name: "Copia de Nexora", extensions: ["sqlite", "nexora"] }],
+        filters: [
+          { name: "Copia de Nexora", extensions: ["sqlite", "nexora"] },
+        ],
         title: "Seleccionar copia de Nexora",
       });
       if (typeof path === "string" && !this.destroyRef.destroyed) {
@@ -434,7 +555,9 @@ export class SettingsComponent {
     this.error.set("");
     this.message.set("");
     try {
-      const inspected = desktop ? await inspectBackup(this.dialogs, path) : await api.inspect(path);
+      const inspected = desktop
+        ? await inspectBackup(this.dialogs, path)
+        : await api.inspect(path);
       if (!inspected) return;
       if (this.destroyRef.destroyed || revision !== this.inspectionRevision) {
         if (desktop) void discardBackup(inspected);
