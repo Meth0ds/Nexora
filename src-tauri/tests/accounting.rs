@@ -1134,19 +1134,13 @@ async fn retention_failure_does_not_discard_a_fresh_backup() {
     let destination = std::path::PathBuf::from(&config.backup_dir);
     // Matches the automatic-backup naming, so retention selects it, but a
     // directory cannot be removed with remove_file.
-    let blocked =
-        destination.join("nexora-auto-00000000-000000-00000000-0000-0000-0000-000000000000.sqlite");
+    let previous = store.backup(destination.clone(), true).await.unwrap();
+    let blocked = std::path::PathBuf::from(previous.path);
+    std::fs::remove_file(&blocked).unwrap();
     std::fs::create_dir(&blocked).unwrap();
     let fresh = store.backup(destination.clone(), true).await.unwrap();
     assert!(std::path::Path::new(&fresh.path).exists());
     assert!(blocked.is_dir());
-    assert!(
-        std::fs::read_dir(&destination)
-            .unwrap()
-            .filter_map(|p| p.ok())
-            .any(|p| p.path().is_file()
-                && p.file_name().to_string_lossy().starts_with("nexora-auto-"))
-    );
 }
 
 #[tokio::test]
@@ -1993,4 +1987,121 @@ async fn detached_macos_backup_volume_does_not_redirect_the_copy() {
         .unwrap();
     save(&mut store, entry("2026-11-04", Kind::OtherIncome, "100")).await;
     assert_eq!(store.entries().await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn cash_is_available_from_the_opening_day_in_views_and_reports() {
+    let (_dir, mut store) = setup().await;
+    save(&mut store, entry("2026-11-02", Kind::Expense, "100")).await;
+    for (from, to, expected_open, expected_close, days) in [
+        ("2026-10-30", "2026-10-31", "0", "0", vec!["0", "0"]),
+        ("", "2026-10-31", "0", "0", vec![]),
+        (
+            "2026-10-31",
+            "2026-11-02",
+            "0",
+            "44900",
+            vec!["0", "45000", "44900"],
+        ),
+        (
+            "2026-11-01",
+            "2026-11-02",
+            "45000",
+            "44900",
+            vec!["45000", "44900"],
+        ),
+    ] {
+        let query = Query {
+            from: from.into(),
+            to: to.into(),
+            show_empty: true,
+            ..Default::default()
+        };
+        for view in [
+            store.view(query.clone()).await.unwrap(),
+            store.report(query, None, "daily").await.unwrap(),
+        ] {
+            assert_eq!(view.totals.opening_cents, expected_open);
+            assert_eq!(view.totals.closing_cents, expected_close);
+            assert_eq!(
+                view.days
+                    .iter()
+                    .rev()
+                    .map(|d| d.closing_cents.as_str())
+                    .collect::<Vec<_>>(),
+                days
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn automatic_retention_only_prunes_snapshots_of_the_same_book() {
+    let (dir, mut first) = setup().await;
+    let (_other_dir, mut second) = setup().await;
+    let mut config = settings(&dir);
+    config.retention = 1;
+    let shared = std::path::PathBuf::from(&config.backup_dir);
+    for store in [&mut first, &mut second] {
+        store
+            .mutate(Action::SaveSettings {
+                settings: config.clone(),
+            })
+            .await
+            .unwrap();
+    }
+    let first_copy = first.backup(shared.clone(), true).await.unwrap();
+    // Older clients prune every file whose basename begins with nexora-auto-.
+    assert!(!std::path::Path::new(&first_copy.path)
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .starts_with("nexora-auto-"));
+    let other_copy = second.backup(shared.clone(), true).await.unwrap();
+    let legacy = shared.join("nexora-auto-20261101-000000-legacy.sqlite");
+    std::fs::write(&legacy, b"legacy").unwrap();
+    let manual = first.backup(shared.clone(), false).await.unwrap();
+    let data = first.data_dir.clone();
+    first.conn.close().await.unwrap();
+    let mut reopened = Store::open(data).await.unwrap();
+    let latest = reopened.backup(shared.clone(), true).await.unwrap();
+    assert!(!std::path::Path::new(&first_copy.path).exists());
+    for path in [&latest.path, &other_copy.path, &manual.path] {
+        assert!(std::path::Path::new(path).is_file());
+    }
+    assert!(legacy.is_file());
+    second.restore(manual.path.into()).await.unwrap();
+    let restored = second.backup(shared, true).await.unwrap();
+    assert!(std::path::Path::new(&restored.path).is_file());
+    assert!(std::path::Path::new(&latest.path).is_file());
+    assert!(std::path::Path::new(&other_copy.path).is_file());
+}
+
+#[tokio::test]
+async fn a_version_one_book_and_its_backups_upgrade_without_altering_the_source_copy() {
+    let (dir, mut store) = setup().await;
+    let id = save(&mut store, entry("2026-11-03", Kind::Expense, "100")).await;
+    let copy = store
+        .backup(dir.path().join("manual"), false)
+        .await
+        .unwrap();
+    let path = std::path::PathBuf::from(copy.path);
+    let mut legacy = sqlx::SqliteConnection::connect_with(
+        &sqlx::sqlite::SqliteConnectOptions::new().filename(&path),
+    )
+    .await
+    .unwrap();
+    sqlx::raw_sql("DROP TABLE book_identity; DELETE FROM _sqlx_migrations WHERE version=2; PRAGMA user_version=1;")
+        .execute(&mut legacy).await.unwrap();
+    legacy.close().await.unwrap();
+    let original = std::fs::read(&path).unwrap();
+    let migrated_dir = dir.path().join("v1");
+    std::fs::create_dir_all(&migrated_dir).unwrap();
+    std::fs::copy(&path, migrated_dir.join("nexora.sqlite")).unwrap();
+    let mut migrated = Store::open(migrated_dir).await.unwrap();
+    assert_eq!(migrated.entries().await.unwrap()[0].id, id);
+    assert!(migrated.backup(dir.path().join("auto"), true).await.is_ok());
+    store.restore(path.clone()).await.unwrap();
+    assert_eq!(store.entries().await.unwrap()[0].id, id);
+    assert_eq!(std::fs::read(path).unwrap(), original);
 }

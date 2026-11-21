@@ -75,3 +75,21 @@ html {
     );
   }
 }
+
+.entry-overlay {
+  .box-choices {
+    @include mat.checkbox-overrides((
+      selected-focus-state-layer-opacity: 0,
+      unselected-focus-state-layer-opacity: 0,
+    ));
+    input:focus-visible {
+      outline: none;
+    }
+  }
+  .additional-options {
+    @include mat.expansion-overrides((
+      container-elevation-shadow: none,
+      container-background-color: var(--surface),
+    ));
+  }
+}

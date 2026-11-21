@@ -276,7 +276,7 @@ export async function generateXlsx(
       e.concept,
       e.cents,
       Number(e.cents) / 100,
-      provenance(book, e, true),
+      provenance(book, e, options.breakdown),
       e.category,
       options.notes ? e.notes : "",
       e.query_cents ?? "Pendiente",

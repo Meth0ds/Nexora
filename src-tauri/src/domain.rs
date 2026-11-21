@@ -405,6 +405,14 @@ pub fn build_view_seeded(
         .transpose()?
         .unwrap_or(0);
     let opening = initial_balance.unwrap_or(opening);
+    // Entries cannot predate the book. Their seeded balance includes the opening
+    // cash, but a requested boundary or an empty day can precede that deposit.
+    let before_opening = |day: &str| {
+        !day.is_empty()
+            && settings
+                .as_ref()
+                .is_some_and(|s| day < s.opening_date.as_str())
+    };
     let mut balance = opening;
     let (mut period_open, mut period_close) = (opening, opening);
     let (mut income, mut outgoing, mut adjustment) = (0i64, 0i64, 0i64);
@@ -550,12 +558,13 @@ pub fn build_view_seeded(
                 carry = d.closing_cents.parse().map_err(|_| "Saldo inválido")?;
                 days.entry(key.clone()).or_insert(d.clone());
             } else {
+                let day_balance = if before_opening(&key) { 0 } else { carry };
                 days.insert(
                     key.clone(),
                     Day {
                         date: key,
-                        opening_cents: carry.to_string(),
-                        closing_cents: carry.to_string(),
+                        opening_cents: day_balance.to_string(),
+                        closing_cents: day_balance.to_string(),
                         income_cents: "0".into(),
                         outgoing_cents: "0".into(),
                         adjustment_cents: "0".into(),
@@ -618,6 +627,12 @@ pub fn build_view_seeded(
             adjustment_cents: a.to_string(),
         })
         .collect();
+    if before_opening(&q.to) {
+        period_open = 0;
+        period_close = 0;
+    } else if before_opening(&q.from) {
+        period_open = 0;
+    }
     Ok(BookView {
         settings,
         boxes,

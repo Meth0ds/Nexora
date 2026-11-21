@@ -454,3 +454,52 @@ test.describe("arranque de Nexora en la ventana principal", () => {
     );
   }
 });
+
+test("Nueva entrada alinea los campos y conserva el foco y las acciones en tamaños de escritorio y móvil", async ({
+  page,
+}, info) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  for (const width of [1440, 760, 390, 320]) {
+    await page.setViewportSize({ width, height: width >= 760 ? 820 : 620 });
+    await page.goto("http://127.0.0.1:1422");
+    await page
+      .getByRole("button", { name: "Entrada", exact: true })
+      .press("Enter");
+    const panel = page.getByRole("dialog", { name: "Nueva entrada" });
+    await expect(panel.getByRole("checkbox").first()).toBeFocused();
+    const rect = async (selector: string) => {
+      const field = panel.locator(selector).first();
+      await expect(field).toBeVisible();
+      return (await field.boundingBox())!;
+    };
+    const date = await rect(
+      ".form-grid mat-form-field:first-child .mat-mdc-text-field-wrapper",
+    );
+    const kind = await rect(
+      ".form-grid mat-form-field:last-child .mat-mdc-text-field-wrapper",
+    );
+    expect(Math.abs(date.height - kind.height)).toBeLessThanOrEqual(1);
+    if (width >= 760) expect(Math.abs(date.y - kind.y)).toBeLessThanOrEqual(1);
+    else expect(kind.y - date.y - date.height).toBeGreaterThanOrEqual(11);
+    const amount = await rect(".amount-field .mat-mdc-text-field-wrapper");
+    const concept = await rect(
+      "mat-form-field:has([data-concept]) .mat-mdc-text-field-wrapper",
+    );
+    expect(concept.y - amount.y - amount.height).toBeGreaterThanOrEqual(16);
+    await expect(panel.locator(".box-choices mat-checkbox").first()).toHaveCSS(
+      "outline-style",
+      "solid",
+    );
+    await expect(
+      panel.getByRole("button", { name: "Guardar", exact: true }),
+    ).toBeInViewport();
+    expect(
+      await panel
+        .locator(".panel-scroll")
+        .evaluate((el) => el.scrollWidth - el.clientWidth),
+    ).toBeLessThanOrEqual(1);
+    await panel.screenshot({
+      path: info.outputPath("nueva-entrada-" + width + ".png"),
+    });
+  }
+});

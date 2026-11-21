@@ -17,7 +17,7 @@ Monetary API values are decimal strings containing integer cents. Dates are ISO 
 
 One application instance and one asynchronous Store mutex serialize readers, reports and writes. SQLite uses WAL, foreign keys and FULL synchronization. A transaction includes each mutation and all affected audit records. Failed validation rolls back the entire operation. Opening is a separately audited setting, adjustments are classified independently, and voided entries remain stored.
 
-Backups use `VACUUM INTO` outside mutation transactions. Validation checks SQLite integrity, foreign keys, schema version and all financial domain rules. Restoration first stages a private candidate and creates a pre-restore backup, then imports all data inside one SQLite transaction. Failed restoration does not replace the active book. User backup retention affects only generated `nexora-auto-*` files, never manual copies.
+Backups use `VACUUM INTO` outside mutation transactions. Validation checks SQLite integrity, foreign keys, schema version and all financial domain rules. Restoration first stages a private candidate and creates a pre-restore backup, then imports all data inside one SQLite transaction. Failed restoration does not replace the active book. Automatic backup filenames include the book identity and a local installation identifier. Retention applies to that pair. Legacy automatic snapshots and manual copies are preserved.
 
 The audit is read-only in the normal UI; it does not claim to resist direct manipulation by the owner of the computer.
 

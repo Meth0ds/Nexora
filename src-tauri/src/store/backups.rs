@@ -189,20 +189,41 @@ pub struct BackupTimings {
     pub verification_us: u128,
 }
 
-async fn prune_backups(destination: PathBuf, prefix: &'static str, retention: usize) {
+// A restored book keeps its identity, but two installations may then diverge.
+fn backup_writer(directory: &Path) -> Result<Uuid> {
+    let path = directory.join("backup-writer.json");
+    match std::fs::read(&path) {
+        Ok(bytes) => return serde_json::from_slice(&bytes).map_err(err),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(err(error)),
+    }
+    let id = Uuid::new_v4();
+    let mut file = tempfile::NamedTempFile::new_in(directory).map_err(err)?;
+    serde_json::to_writer(file.as_file_mut(), &id).map_err(err)?;
+    file.as_file().sync_all().map_err(err)?;
+    match file.persist_noclobber(&path) {
+        Ok(_) => Ok(id),
+        Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => {
+            serde_json::from_slice(&std::fs::read(path).map_err(err)?).map_err(err)
+        }
+        Err(error) => Err(err(error)),
+    }
+}
+
+async fn prune_backups(destination: PathBuf, prefix: String, retention: usize, latest: PathBuf) {
     // Deletion is best effort and never targets user-created manual snapshots.
     let _ = tokio::task::spawn_blocking(move || {
         if let Ok(directory) = std::fs::read_dir(destination) {
             let mut paths: Vec<_> = directory
                 .filter_map(|p| p.ok())
                 .filter(|p| {
-                    p.file_name().to_string_lossy().starts_with(prefix)
+                    p.file_name().to_string_lossy().starts_with(&prefix)
                         && p.path()
                             .extension()
                             .is_some_and(|x| x == "sqlite" || x == "nexora")
                 })
                 .collect();
-            paths.sort_by_key(|p| p.file_name());
+            paths.sort_by_key(|p| (p.path() == latest, p.file_name()));
             let remove = paths.len().saturating_sub(retention);
             for path in paths.into_iter().take(remove) {
                 let _ = std::fs::remove_file(path.path());
@@ -363,7 +384,7 @@ impl Store {
             .await
             .map_err(err)?;
         file.sync_all().await.map_err(err)?;
-        prune_backups(destination, "nexora-internal-", 30).await;
+        prune_backups(destination, "nexora-internal-".into(), 30, path.clone()).await;
         Ok(path)
     }
     pub async fn record_startup_recovery(&mut self) -> Result<()> {
@@ -406,6 +427,14 @@ impl Store {
         self.backup_error = None;
         self.persist_backup_status();
     }
+    async fn book_identity(conn: &mut SqliteConnection) -> Result<Uuid> {
+        let bytes: Vec<u8> = sqlx::query_scalar("SELECT identity FROM book_identity WHERE id=1")
+            .fetch_one(conn)
+            .await
+            .map_err(err)?;
+        Uuid::from_slice(&bytes).map_err(err)
+    }
+
     pub async fn backup(&mut self, destination: PathBuf, automatic: bool) -> Result<BackupInfo> {
         self.backup_measured(destination, automatic)
             .await
@@ -423,13 +452,21 @@ impl Store {
             .ok_or("Configura el libro antes de crear una copia.")?;
         tokio::fs::create_dir_all(&destination).await.map_err(err)?;
         let prefix = if automatic {
-            "nexora-auto"
+            format!(
+                "nexora-libro-{}-auto-{}-",
+                Self::book_identity(&mut self.conn).await?,
+                backup_writer(&self.data_dir)?
+            )
         } else {
-            "nexora-manual"
+            "nexora-manual-".to_owned()
+        };
+        let timestamp = if automatic {
+            Utc::now().format("%Y%m%d-%H%M%S%f").to_string()
+        } else {
+            Local::now().format("%Y%m%d-%H%M%S").to_string()
         };
         let path = destination.join(format!(
-            "{prefix}-{}-{}.{}",
-            Local::now().format("%Y%m%d-%H%M%S"),
+            "{prefix}{timestamp}-{}.{}",
             Uuid::new_v4(),
             if self.protection.is_some() {
                 "nexora"
@@ -480,7 +517,7 @@ impl Store {
         if automatic {
             let day = Local::now().format("%Y-%m-%d").to_string();
             self.auto_day = Some(day.clone());
-            prune_backups(destination, "nexora-auto-", s.retention).await;
+            prune_backups(destination, prefix, s.retention, path.clone()).await;
         }
         self.persist_backup_status();
         Ok((
@@ -603,6 +640,7 @@ impl Store {
             .fetch_one(&mut conn)
             .await
             .map_err(err)?;
+        Self::book_identity(&mut conn).await?;
         let settings: Settings = serde_json::from_str(&value).map_err(err)?;
         validate_settings(&settings)?;
         // Validate complete domain data, not just the SQLite file structure.
@@ -674,6 +712,7 @@ impl Store {
             "settings",
             "audit_events",
             "report_profiles",
+            "book_identity",
         ] {
             sqlx::query(&format!("DELETE FROM main.{table}"))
                 .execute(&mut transaction.conn)
@@ -688,6 +727,7 @@ impl Store {
             "entry_allocations",
             "audit_events",
             "report_profiles",
+            "book_identity",
         ] {
             sqlx::query(&format!(
                 "INSERT INTO main.{table} SELECT * FROM recovery.{table}"
@@ -797,8 +837,13 @@ mod tests {
         )
         .unwrap();
         std::fs::write(
-            migrations.path().join("0002_example.sql"),
-            "CREATE TABLE test_only (id INTEGER); PRAGMA user_version = 2;",
+            migrations.path().join("0002_book_identity.sql"),
+            include_str!("../../migrations/0002_book_identity.sql"),
+        )
+        .unwrap();
+        std::fs::write(
+            migrations.path().join("0003_example.sql"),
+            "CREATE TABLE test_only (id INTEGER); PRAGMA user_version = 3;",
         )
         .unwrap();
         let newer = Migrator::new(migrations.path()).await.unwrap();
@@ -869,7 +914,13 @@ mod tests {
         }
         let manual = directory.path().join("nexora-manual-000.sqlite");
         std::fs::write(&manual, b"manual").unwrap();
-        prune_backups(directory.path().to_owned(), "nexora-internal-", 30).await;
+        prune_backups(
+            directory.path().to_owned(),
+            "nexora-internal-".into(),
+            30,
+            directory.path().join("nexora-internal-034.sqlite"),
+        )
+        .await;
         assert!(manual.is_file());
         assert!(!directory.path().join("nexora-internal-004.sqlite").exists());
         assert!(directory.path().join("nexora-internal-005.sqlite").exists());

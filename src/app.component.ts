@@ -257,7 +257,7 @@ export class AppComponent {
     void this.store.navigate(
       key.startsWith("box:")
         ? {
-            boxes: this.store.query().boxes.filter((id) => id !== key.slice(4)),
+            boxes: this.store.requestedQuery().boxes.filter((id) => id !== key.slice(4)),
           }
         : { [key]: key === "include_voided" ? false : "" },
     );

@@ -19,7 +19,14 @@ import { MatAutocompleteTrigger } from "@angular/material/autocomplete";
 import { firstValueFrom, Subscription } from "rxjs";
 import { UI, Icon, ErrorMessage } from "./ui";
 import { ConfirmComponent } from "./confirm.component";
-import { BookService, errorText, SavedRefreshError } from "./book.service";
+import {
+  BookService,
+  emptyQuery,
+  errorText,
+  hasMovementFilters,
+  SavedRefreshError,
+} from "./book.service";
+import { api } from "./api";
 import { UpdaterService } from "./updater.service";
 import { kindLabels, sign } from "./domain";
 import {
@@ -33,7 +40,7 @@ import {
   MAX_BOOK_DATE,
   MAX_AMOUNT_CENTS,
 } from "./money";
-import type { Entry, EntryDraft, Kind } from "./types";
+import type { Entry, EntryDraft, EntryView, Kind } from "./types";
 
 export interface EntryData {
   kind: Kind;
@@ -52,7 +59,6 @@ export interface EntryData {
   styleUrl: "./entry.component.scss",
   template: ` <header class="panel-header">
       <div>
-        <p class="eyebrow">FONDO GENERAL</p>
         <h2 id="entry-title">
           {{
             data.initial
@@ -64,6 +70,13 @@ export interface EntryData {
                   : "Nueva entrada"
           }}
         </h2>
+        <div class="direction-note" [class.out]="outgoing()">
+          <nx-icon [name]="outgoing() ? 'up' : 'down'" /><span>{{
+            outgoing()
+              ? "Sale efectivo del fondo general"
+              : "Entra efectivo al fondo general"
+          }}</span>
+        </div>
       </div>
       <button
         mat-icon-button
@@ -79,7 +92,7 @@ export interface EntryData {
       <mat-progress-bar mode="indeterminate" />
     }
     <ng-template #conceptField>
-      <mat-form-field appearance="outline"
+      <mat-form-field appearance="outline" subscriptSizing="dynamic"
         ><mat-label>Concepto</mat-label
         ><input
           matInput
@@ -104,13 +117,6 @@ export interface EntryData {
     </ng-template>
     <form [formGroup]="form" (ngSubmit)="save(false)" class="entry-form">
       <div class="panel-scroll">
-        <div class="direction-note" [class.out]="outgoing()">
-          <nx-icon [name]="outgoing() ? 'up' : 'down'" /><span>{{
-            outgoing()
-              ? "Sale efectivo del fondo general"
-              : "Entra efectivo al fondo general"
-          }}</span>
-        </div>
         @if (data.initial) {
           <p class="editing-reference">
             Corrigiendo: {{ data.initial.concept }}
@@ -122,14 +128,16 @@ export interface EntryData {
             <strong>{{ dateLabel(form.controls.date.value) }}</strong>
           </p>
         }
-        <nx-error
-          [message]="error()"
-          [heading]="
-            committed()
-              ? 'El movimiento ya está guardado'
-              : 'No se ha guardado el movimiento'
-          "
-        />
+        @if (error()) {
+          <nx-error
+            [message]="error()"
+            [heading]="
+              committed()
+                ? 'El movimiento ya está guardado'
+                : 'No se ha guardado el movimiento'
+            "
+          />
+        }
         @if (committed()) {
           <button
             mat-stroked-button
@@ -154,7 +162,7 @@ export interface EntryData {
             @if (form.controls.date.errors) {
               <mat-error>{{ form.controls.date.getError("field") }}</mat-error>
             }</mat-form-field
-          ><mat-form-field appearance="outline"
+          ><mat-form-field appearance="outline" subscriptSizing="dynamic"
             ><mat-label>Clase</mat-label
             ><mat-select formControlName="kind">
               @for (k of kinds(); track k) {
@@ -272,6 +280,8 @@ export interface EntryData {
         }
         <mat-expansion-panel
           class="additional-options"
+          (opened)="positionsExpanded = true; loadPositions()"
+          (closed)="positionsExpanded = false"
           [expanded]="
             !!data.initial?.notes ||
             !!data.initial?.category ||
@@ -282,7 +292,7 @@ export interface EntryData {
             ><mat-panel-title
               >Categoría, notas y posición</mat-panel-title
             ></mat-expansion-panel-header
-          ><mat-form-field appearance="outline"
+          ><mat-form-field appearance="outline" subscriptSizing="dynamic"
             ><mat-label>Categoría</mat-label
             ><input
               matInput
@@ -293,7 +303,7 @@ export interface EntryData {
             @for (c of matchingCategories(); track c) {
               <mat-option [value]="c">{{ c }}</mat-option>
             }</mat-autocomplete
-          ><mat-form-field appearance="outline"
+          ><mat-form-field appearance="outline" subscriptSizing="dynamic"
             ><mat-label>Observaciones</mat-label
             ><textarea
               matInput
@@ -302,8 +312,17 @@ export interface EntryData {
               maxlength="5000"
             ></textarea>
           </mat-form-field>
+          @if (positionsLoading()) {
+            <p class="help" role="status">Cargando movimientos del día…</p>
+          }
+          @if (positionError()) {
+            <p class="field-error" role="alert">{{ positionError() }}</p>
+            <button mat-button type="button" (click)="loadPositions()">
+              Reintentar
+            </button>
+          }
           @if (sameDay().length > 200) {
-            <mat-form-field appearance="outline"
+            <mat-form-field appearance="outline" subscriptSizing="dynamic"
               ><mat-label>Buscar posición por concepto u orden</mat-label
               ><input matInput [formControl]="positionSearch"
             /></mat-form-field>
@@ -311,7 +330,7 @@ export interface EntryData {
               Busca un movimiento para colocarlo antes o después.
             </p>
           }
-          <mat-form-field appearance="outline"
+          <mat-form-field appearance="outline" subscriptSizing="dynamic"
             ><mat-label>Posición</mat-label
             ><mat-select formControlName="position"
               ><mat-option value="">{{
@@ -431,20 +450,22 @@ export class EntryComponent implements OnDestroy {
   constructor() {
     this.sub.add(
       this.ref.afterOpened().subscribe(() => {
-        // Opening animations must not steal focus after the user has started
-        // typing into another field (including a fast keyboard-driven entry).
-        if (
-          this.dialogs.openDialogs.at(-1) !== this.ref ||
-          document.activeElement?.closest(".entry-form")
-        )
-          return;
-        document
-          .querySelector<HTMLInputElement>(
-            this.collection()
-              ? ".entry-form .box-choices input"
-              : ".entry-form input[data-concept]",
+        requestAnimationFrame(() => {
+          // Opening animations must not steal focus after the user has started
+          // typing into another field (including a fast keyboard-driven entry).
+          if (
+            this.dialogs.openDialogs.at(-1) !== this.ref ||
+            document.activeElement?.closest(".entry-panel")
           )
-          ?.focus();
+            return;
+          document
+            .querySelector<HTMLInputElement>(
+              this.collection()
+                ? ".entry-form .box-choices input"
+                : ".entry-form input[data-concept]",
+            )
+            ?.focus();
+        });
       }),
     );
     this.sub.add(this.ref.backdropClick().subscribe(() => void this.close()));
@@ -462,12 +483,15 @@ export class EntryComponent implements OnDestroy {
       }),
     );
     this.sub.add(
-      this.form.controls.date.valueChanges.subscribe(() =>
-        this.form.controls.position.setValue(""),
-      ),
+      this.form.controls.date.valueChanges.subscribe(() => {
+        this.form.controls.position.setValue("");
+        this.positionSearch.setValue("");
+        void this.loadPositions();
+      }),
     );
   }
   ngOnDestroy() {
+    ++this.positionRequest;
     this.sub.unsubscribe();
   }
   matchingConcepts = () =>
@@ -515,15 +539,46 @@ export class EntryComponent implements OnDestroy {
           .map((id) => this.boxName(id))
           .join(" + ")
       : "";
-  sameDay = () =>
-    this.store
-      .book()!
-      .entries.filter(
-        (e) =>
-          e.date === this.form.controls.date.value &&
-          !e.voided &&
-          e.id !== this.data.initial?.id,
-      );
+  positionsExpanded = false;
+  readonly sameDay = signal<EntryView[]>([]);
+  readonly positionsLoading = signal(false);
+  readonly positionError = signal("");
+  private positionRequest = 0;
+
+  async loadPositions() {
+    const request = ++this.positionRequest;
+    const date = this.form.controls.date.value;
+    this.sameDay.set([]);
+    this.positionError.set("");
+    this.positionsLoading.set(false);
+    if (!this.positionsExpanded || !isBookDate(date)) return;
+    const current = this.store.book();
+    if (!current) return;
+    const q = current.query;
+    const completeDay =
+      !hasMovementFilters(q) &&
+      (!q.from || q.from <= date) &&
+      (!q.to || date <= q.to);
+    try {
+      this.positionsLoading.set(!completeDay);
+      const source = completeDay
+        ? current
+        : await api.book({ ...emptyQuery(), from: date, to: date });
+      if (request === this.positionRequest) {
+        this.sameDay.set(
+          source.entries.filter(
+            (e) =>
+              e.date === date && !e.voided && e.id !== this.data.initial?.id,
+          ),
+        );
+      }
+    } catch (error) {
+      if (request === this.positionRequest)
+        this.positionError.set(errorText(error));
+    } finally {
+      if (request === this.positionRequest) this.positionsLoading.set(false);
+    }
+  }
   positionOptions() {
     const entries = this.sameDay();
     if (entries.length <= 200) return entries;
@@ -542,9 +597,17 @@ export class EntryComponent implements OnDestroy {
     return matches;
   }
   toggleBox(id: string) {
-    this.boxes.update((ids) =>
-      ids.includes(id) ? ids.filter((i) => i !== id) : [...ids, id],
-    );
+    const previous = this.boxes();
+    const next = previous.includes(id)
+      ? previous.filter((box) => box !== id)
+      : [...previous, id];
+    if (this.split() && previous.length === 1 && next.length === 2) {
+      this.setAmount(previous[0], this.form.controls.amount.value);
+    }
+    if (this.split() && previous.length === 2 && next.length === 1) {
+      this.form.controls.amount.setValue(this.amounts()[next[0]] ?? "");
+    }
+    this.boxes.set(next);
     this.dirty = true;
     this.boxError.set(false);
     this.allocationTotalError.set("");
@@ -759,6 +822,7 @@ export class EntryComponent implements OnDestroy {
           position: "",
         });
         this.amounts.set({});
+        void this.loadPositions();
         this.form.markAsPristine();
         setTimeout(
           () =>

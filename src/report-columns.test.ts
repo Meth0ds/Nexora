@@ -357,3 +357,48 @@ it("CSV y XLSX conservan orden, notas Unicode, ceros, ajustes y anulados", async
   expect(raw.getCell("M3").value).toBe(0);
   expect(raw.getCell("N3").value).toBe("Anulado");
 });
+
+it.each([false, true])(
+  "Excel respeta desglose=%s en las dos hojas de movimientos",
+  async (breakdown) => {
+    const book = preview(emptyQuery());
+    book.entries = [
+      {
+        id: "venta",
+        date: "2026-11-01",
+        kind: "collection",
+        concept: "Venta",
+        position: 1,
+        cents: "10000",
+        balance_cents: "10000",
+        query_cents: "10000",
+        boxes: ["1", "2"],
+        allocations: [
+          { box_id: "1", cents: "3000" },
+          { box_id: "2", cents: "7000" },
+        ],
+        allocated: true,
+        voided: false,
+        pending: false,
+        version: 1,
+        created_at: "",
+        updated_at: "",
+        category: "",
+        notes: "",
+      },
+    ];
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(
+      (await generateXlsx(book, { ...options, breakdown })) as never,
+    );
+    const expected = breakdown
+      ? "Caja 1: 30,00 € + Caja 2: 70,00 €"
+      : "Caja 1 + Caja 2";
+    expect(workbook.getWorksheet("Movimientos")!.getCell("G2").value).toBe(
+      expected,
+    );
+    expect(workbook.getWorksheet("Informe")!.getCell("C6").value).toBe(
+      expected,
+    );
+  },
+);
