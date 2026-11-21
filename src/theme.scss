@@ -1,4 +1,5 @@
 @use "@angular/material" as mat;
+@use "./theme-colors" as nexora;
 .boot-panel {
   @include mat.progress-bar-overrides(
     (
@@ -8,96 +9,23 @@
   );
 }
 @font-face {
-  font-family: Inter;
-  src: url("/fonts/inter-latin-400-normal.woff") format("woff");
-  font-weight: 400;
-  font-display: swap;
-}
-@font-face {
-  font-family: Inter;
-  src: url("/fonts/inter-latin-500-normal.woff") format("woff");
-  font-weight: 500;
-  font-display: swap;
-}
-@font-face {
-  font-family: Inter;
-  src: url("/fonts/inter-latin-600-normal.woff") format("woff");
-  font-weight: 600;
-  font-display: swap;
-}
-@font-face {
-  font-family: Inter;
-  src: url("/fonts/inter-latin-700-normal.woff") format("woff");
-  font-weight: 700;
+  font-family: Roboto;
+  src: url("/fonts/roboto-latin-wght-normal.woff2") format("woff2");
+  font-weight: 100 900;
   font-display: swap;
 }
 html {
   @include mat.theme(
     (
       color: (
-        primary: mat.$cyan-palette,
-        tertiary: mat.$azure-palette,
+        primary: nexora.$primary-palette,
+        tertiary: nexora.$tertiary-palette,
       ),
-      typography: Inter,
+      typography: Roboto,
       density: 0,
     )
   );
-  @include mat.theme-overrides(
-    (
-      primary: var(--navy),
-      on-primary: #ffffff,
-      primary-container: #d8f3ef,
-      on-primary-container: #143e3b,
-      secondary: #42686a,
-      secondary-container: #def3ef,
-      on-secondary-container: #133d3b,
-      surface: #ffffff,
-      on-surface: var(--text),
-      on-surface-variant: var(--muted),
-      outline: #84959e,
-      outline-variant: var(--line),
-      surface-container: #f0f5f7,
-      surface-container-low: #f7f9fa,
-      surface-container-high: #eaf0f3,
-      error: var(--negative),
-    )
-  );
-  @include mat.button-overrides(
-    (
-      filled-container-height: 44px,
-      outlined-container-height: 44px,
-      text-container-height: 40px,
-      filled-container-shape: 8px,
-      outlined-container-shape: 8px,
-    )
-  );
-  @include mat.icon-button-overrides(
-    (
-      icon-size: 20px,
-      state-layer-size: 40px,
-    )
-  );
-  @include mat.form-field-overrides(
-    (
-      container-height: 52px,
-      container-vertical-padding: 14px,
-      outlined-container-shape: 8px,
-    )
-  );
-  @include mat.dialog-overrides(
-    (
-      container-shape: 16px,
-    )
-  );
-  @include mat.expansion-overrides(
-    (
-      container-shape: 12px,
-      container-elevation-shadow: none,
-      header-text-size: 14px,
-    )
-  );
 }
-
 .view-switch {
   @include mat.button-toggle-overrides(
     (

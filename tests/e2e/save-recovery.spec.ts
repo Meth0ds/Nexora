@@ -131,3 +131,34 @@ test("una escritura confirmada con lectura fallida nunca se repite al recuperar 
   ).toHaveCount(1);
   expect(writes).toBe(1);
 });
+
+test("registra diez salidas seguidas con teclado y conserva fecha, foco y saldo", async ({page, isolatedBridge}) => {
+  await page.route("**/bridge/**", async route => {
+    const command = new URL(route.request().url()).pathname.split("/").at(-1);
+    const response = await route.fetch({url: isolatedBridge + "/" + command});
+    await route.fulfill({response});
+  });
+  await page.goto("/");
+  await page.getByLabel("Nombre del negocio").fill("Caja de prueba");
+  await page.getByRole("button", {name: "Continuar"}).press("Enter");
+  await page.getByRole("button", {name: "Continuar"}).press("Enter");
+  await page.getByLabel("Efectivo inicial (€)").fill("100");
+  await page.getByRole("button", {name: "Continuar"}).press("Enter");
+  await page.getByRole("button", {name: "Abrir mi libro"}).press("Enter");
+  await page.getByRole("button", {name: "Salida", exact: true}).press("Enter");
+  const editor = page.getByRole("dialog", {name: "Nueva salida"});
+  const amount = editor.getByLabel("Importe", {exact: true});
+  for (let i = 1; i <= 10; i++) {
+    await expect(editor.getByLabel("Fecha", {exact: true})).toHaveValue(today());
+    await amount.fill("1,25");
+    await editor.getByRole("combobox", {name: "Concepto", exact: true}).fill("Salida diaria " + i);
+    await editor.getByRole("button", {name: i === 10 ? "Guardar" : "Guardar y añadir otra", exact: true}).press("Enter");
+    if (i < 10) {
+      await expect(amount).toHaveValue("");
+      await expect(amount).toBeFocused();
+    }
+  }
+  await expect(editor).toHaveCount(0);
+  await expect(page.locator(".movement-row")).toHaveCount(10);
+  await expect(page.getByTestId("closing-balance")).toHaveText("87,50 €");
+});

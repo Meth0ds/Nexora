@@ -61,7 +61,7 @@ export class LedgerComponent {
   viewport = viewChild.required<ElementRef<HTMLElement>>("viewport");
   narrow = toSignal(
     inject(BreakpointObserver)
-      .observe("(width < 1000px)")
+      .observe("(width < 1100px)")
       .pipe(map((state) => state.matches)),
     { initialValue: false },
   );

@@ -56,7 +56,7 @@ export class Icon {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [MatButtonModule],
   styles: [
-    ":host{display:block}.error-description{font-size:13px;margin:0;line-height:1.5}.technical-error{margin-top:6px;font-size:12px}.technical-error summary{cursor:pointer;color:#70352f;padding:4px 0}.technical-error pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:160px;overflow:auto;font:12px/1.6 Inter, sans-serif;background:white;border:1px solid #ead4d1;padding:12px;border-radius:6px}",
+    ":host{display:block}.error-description{font-size:13px;margin:0;line-height:1.5}.technical-error{margin-top:6px;font-size:12px}.technical-error summary{cursor:pointer;color:#70352f;padding:4px 0}.technical-error pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:160px;overflow:auto;font:12px/1.6 Roboto, sans-serif;background:white;border:1px solid #ead4d1;padding:12px;border-radius:6px}",
   ],
   template: `@if (message()) {
     <div class="error-message" role="alert">

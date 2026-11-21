@@ -49,7 +49,7 @@
   block-size: auto;
   flex-shrink: 0;
   padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-control);
+  border-radius: var(--mat-sys-corner-full);
   text-align: start;
   white-space: normal;
   line-height: 1.35;
@@ -58,8 +58,7 @@
 .settings-nav > button.active {
   background: var(--selected);
   color: var(--teal);
-  font-weight: 700;
-  box-shadow: inset 3px 0 var(--teal);
+  font-weight: 600;
 }
 
 .nav-label {
@@ -353,5 +352,33 @@
 
   .has-draft .nav-label::after {
     border: 2px solid ButtonText;
+  }
+}
+
+.back-to-settings nx-icon { transform: rotate(180deg); }
+.back-to-settings {
+  display: none;
+}
+@media (max-width: 599px) {
+  .settings-nav {
+    display: none;
+  }
+  .show-index .settings-body {
+    display: none;
+  }
+  .show-index .settings-nav {
+    display: flex;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    max-block-size: none;
+    border: 0;
+    padding: 12px;
+  }
+  .show-index .settings-nav button {
+    min-block-size: 48px;
+  }
+  .back-to-settings {
+    display: inline-flex;
+    margin-block-end: var(--space-3);
   }
 }

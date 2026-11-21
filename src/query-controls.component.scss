@@ -2,7 +2,19 @@
 :host {
   display: block;
   flex-shrink: 0;
-  border-top: 1px solid var(--line);
+}
+.period-summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  padding: 4px 12px;
+  background: var(--mat-sys-surface-container-low);
+  border-bottom: 1px solid var(--line);
+}
+@media (max-width: 599px) {
+  .period-summary {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .query-toolbar {
   display: flex;
@@ -16,6 +28,9 @@
       container-vertical-padding: 10px,
     )
   );
+}
+.period-control {
+  min-width: 0;
 }
 .month-navigation {
   display: flex;
@@ -33,8 +48,7 @@
 .search-form {
   flex: 1;
   min-width: 180px;
-  max-width: 440px;
-  margin-left: auto;
+  max-width: 540px;
 }
 .search-form mat-form-field {
   width: 100%;
@@ -55,13 +69,9 @@
   font-variant-numeric: tabular-nums;
 }
 .effective-period {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  min-height: 20px;
-  padding: 0 20px 4px;
+  display: grid;
+  text-align: center;
+  padding-block-start: var(--space-1);
   color: var(--muted);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
@@ -116,16 +126,10 @@
   .search-form {
     min-width: 160px;
   }
-  .effective-period {
-    padding-inline: var(--space-4);
-  }
 }
 @media (max-width: 700px) {
   .query-toolbar {
     flex-wrap: wrap;
-  }
-  .month-navigation {
-    flex: 1 0 100%;
   }
   .search-form {
     min-width: 120px;
@@ -153,9 +157,6 @@
   .filter-fields {
     grid-template-columns: 1fr;
   }
-  .effective-period {
-    align-items: flex-start;
-  }
   .automatic-hint {
     display: block;
     margin: 8px 0 0;
@@ -170,8 +171,5 @@
   .month-navigation .period-field {
     width: 210px;
     flex-basis: 210px;
-  }
-  .effective-period {
-    min-height: 0;
   }
 }

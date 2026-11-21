@@ -1,11 +1,12 @@
-import { ChangeDetectionStrategy, Component, input } from "@angular/core";
+import { ChangeDetectionStrategy, Component, input, signal } from "@angular/core";
 import type { Book } from "./types";
 import { money, debitMoney, isNegative } from "./money";
+import { MatButtonModule } from "@angular/material/button";
 import { Icon } from "./ui";
 @Component({
   selector: "nx-financial-summary",
   standalone: true,
-  imports: [Icon],
+  imports: [Icon, MatButtonModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `<section class="summary" aria-label="Resumen del periodo">
     <div class="closing">
@@ -16,7 +17,11 @@ import { Icon } from "./ui";
         >{{ money(totals().closing_cents) }}</strong
       >
     </div>
-    <dl class="breakdown">
+    <button mat-button class="breakdown-toggle" aria-controls="period-breakdown"
+      [attr.aria-expanded]="expanded()" (click)="expanded.set(!expanded())">
+      {{ expanded() ? "Ocultar desglose" : "Ver desglose" }}
+    </button>
+    <dl id="period-breakdown" class="breakdown" [class.expanded]="expanded()">
       <div>
         <dt>Saldo inicial</dt>
         <dd>{{ money(totals().opening_cents) }}</dd>
@@ -40,6 +45,7 @@ import { Icon } from "./ui";
   styleUrl: "./financial-summary.component.scss",
 })
 export class FinancialSummaryComponent {
+  expanded = signal(false);
   totals = input.required<Book["totals"]>();
   money = money;
   debitMoney = debitMoney;

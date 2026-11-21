@@ -145,18 +145,15 @@ test("permite exportar la instantánea aunque falle el motor PDF", async ({
     .click();
   const dialog = page.getByRole("dialog");
   await expect(
-    dialog.getByRole("button", { name: "Exportar datos", exact: true }),
+    dialog.getByRole("button", { name: "Exportar CSV", exact: true }),
   ).toBeEnabled();
   await expect(
     dialog.getByRole("button", { name: "Guardar PDF", exact: true }),
   ).toBeDisabled();
   await expect(dialog.getByRole("alert")).toContainText("vista previa PDF");
   const downloaded = page.waitForEvent("download");
-  await dialog
-    .getByRole("button", { name: "Exportar datos", exact: true })
-    .click();
   await page
-    .getByRole("menuitem", { name: "Exportar CSV", exact: true })
+    .getByRole("button", { name: "Exportar CSV", exact: true })
     .click();
   const path = testInfo.outputPath("sin-pdf.csv");
   await (await downloaded).saveAs(path);

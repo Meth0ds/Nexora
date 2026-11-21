@@ -180,9 +180,7 @@ export interface EntryData {
             }
           </fieldset>
         }
-        @if (!collection()) {
-          <ng-container [ngTemplateOutlet]="conceptField" />
-        }
+
         @if (grouped()) {
           <mat-button-toggle-group
             aria-label="Distribución de la recaudación"
@@ -259,9 +257,7 @@ export interface EntryData {
             }
           </mat-form-field>
         }
-        @if (collection()) {
-          <ng-container [ngTemplateOutlet]="conceptField" />
-        }
+        <ng-container [ngTemplateOutlet]="conceptField" />
         @if (grouped() && !split()) {
           <p class="pending-note">
             Se suma una sola vez al fondo. La distribución entre cajas quedará
@@ -284,7 +280,7 @@ export interface EntryData {
           "
           ><mat-expansion-panel-header
             ><mat-panel-title
-              >Opciones adicionales</mat-panel-title
+              >Categoría, notas y posición</mat-panel-title
             ></mat-expansion-panel-header
           ><mat-form-field appearance="outline"
             ><mat-label>Categoría</mat-label

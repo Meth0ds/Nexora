@@ -160,6 +160,7 @@ test("cifra desde Ajustes y bloquea el libro sin mostrar datos ni aceptar evento
   await expect(
     settings.getByText("/tmp/otra carpeta/copia.nexora", { exact: true }),
   ).toBeVisible();
+  await settings.getByRole("button", { name: "Volver a Ajustes" }).click();
   await settings
     .getByRole("button", { name: "Seguridad", exact: true })
     .click();

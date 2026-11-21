@@ -96,20 +96,14 @@ test("configuración, recaudación agrupada, gasto, informe y recuperación", as
   await page.getByRole("button", { name: "Guardar PDF", exact: true }).click();
   const download = await downloadPromise;
   await download.saveAs(testInfo.outputPath("informe.pdf"));
-  await page
-    .getByRole("button", { name: "Exportar datos", exact: true })
-    .click();
   const csvPromise = page.waitForEvent("download");
   await page
-    .getByRole("menuitem", { name: "Exportar CSV", exact: true })
+    .getByRole("button", { name: "Exportar CSV", exact: true })
     .click();
   await (await csvPromise).saveAs(testInfo.outputPath("informe.csv"));
-  await page
-    .getByRole("button", { name: "Exportar datos", exact: true })
-    .click();
   const excelPromise = page.waitForEvent("download");
   await page
-    .getByRole("menuitem", { name: "Exportar Excel", exact: true })
+    .getByRole("button", { name: "Exportar Excel", exact: true })
     .click();
   const excelPath = testInfo.outputPath("informe.xlsx");
   await (await excelPromise).saveAs(excelPath);
@@ -323,7 +317,7 @@ test("Ver movimiento enfoca la inserción exacta y Ajustes recupera una lectura 
   await page.getByRole("button", { name: "Ajustes", exact: true }).click();
   const settings = page.getByRole("dialog");
   await settings.getByLabel("Nombre del negocio").fill("Nombre actualizado");
-  await settings.getByRole("button", { name: /Guardar ajustes/ }).click();
+  await settings.getByRole("button", { name: /Guardar negocio y apertura/ }).click();
   await expect(settings.getByRole("alert")).toContainText(
     "El cambio se ha guardado",
   );
@@ -544,7 +538,7 @@ test("interfaz legible con escalado, diálogo adaptable y preferencias persisten
   page,
 }, testInfo) => {
   await page.goto("/");
-  for (const scale of [1, 1.25, 1.5]) {
+  for (const scale of [1, 1.25, 1.5, 2]) {
     await page.setViewportSize({
       width: Math.round(1440 / scale),
       height: Math.round(940 / scale),
@@ -793,7 +787,7 @@ test("formulario adaptable, selección revisable y ajustes sin cambios reales", 
     exact: true,
   });
   await expect(review.locator(".selection-row")).toHaveCount(2);
-  await review.getByRole("checkbox").first().uncheck();
+  await review.getByRole("checkbox").first().press("Space");
   await expect(review.locator(".selection-row")).toHaveCount(1);
   await review.getByRole("button", { name: "Volver al libro" }).click();
   await expect(page.locator(".selection-info")).toContainText("1 seleccionado");
@@ -810,7 +804,7 @@ test("formulario adaptable, selección revisable y ajustes sin cambios reales", 
   );
   await business.fill("  " + original + "  ");
   await settings
-    .getByRole("button", { name: "Guardar ajustes", exact: true })
+    .getByRole("button", { name: "Guardar negocio y apertura", exact: true })
     .click();
   await expect(settings.locator(".success")).toContainText("Ajustes guardados");
   await expect(business).toHaveValue(original);

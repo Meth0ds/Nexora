@@ -9,7 +9,7 @@ body {
   margin: 0;
   background: var(--page);
   color: var(--text);
-  font-family: Inter, system-ui, sans-serif;
+  font-family: Roboto, system-ui, sans-serif;
   font-size: 14px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
@@ -34,24 +34,15 @@ p {
   margin-top: 0;
 }
 h1 {
-  font-size: 24px;
-  line-height: 1.25;
-  letter-spacing: -0.6px;
-  font-weight: 600;
+  font: var(--mat-sys-headline-small);
   margin-bottom: 0;
 }
 h2 {
-  font-size: 20px;
-  line-height: 1.35;
-  letter-spacing: -0.4px;
-  font-weight: 600;
+  font: var(--mat-sys-title-large);
   margin-bottom: 0;
 }
 h3 {
-  font-size: 16px;
-  line-height: 1.4;
-  letter-spacing: -0.2px;
-  font-weight: 600;
+  font: var(--mat-sys-title-medium);
   margin-bottom: var(--space-3);
 }
 p {
@@ -266,7 +257,7 @@ kbd {
   border-radius: 4px;
   padding: 1px 5px;
   font:
-    12px/1.5 Inter,
+    12px/1.5 Roboto,
     sans-serif;
   background: var(--surface);
 }
@@ -281,9 +272,8 @@ kbd {
   min-inline-size: 0;
   padding: clamp(20px, 4vw, 32px);
   border: 1px solid var(--line);
-  border-radius: var(--radius-dialog);
-  background: var(--surface);
-  box-shadow: 0 8px 24px #082f490a;
+  border-radius: var(--mat-sys-corner-extra-large);
+  background: var(--mat-sys-surface-container-low);
 }
 .boot-brand {
   display: flex;
@@ -358,7 +348,7 @@ kbd {
   display: table;
   table-layout: fixed;
   font:
-    14px/1.5 Inter,
+    14px/1.5 Roboto,
     sans-serif;
   border-radius: var(--radius-control);
   overflow: hidden;

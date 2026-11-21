@@ -228,7 +228,11 @@ test("el intervalo conserva la consulta aplicada mientras una fecha está fuera 
     return route.fulfill({ json: preview(requested) });
   });
   await page.goto("/");
-  await page.getByRole("combobox", { name: "Periodo", exact: true }).click();
+  const period = page.getByRole("combobox", { name: "Periodo", exact: true });
+  const appliedRange = (await page.locator("#applied-period").innerText()).trim();
+  await expect(period).toHaveAccessibleDescription(appliedRange);
+  await expect(page.getByText(appliedRange, { exact: true })).toHaveCount(1);
+  await period.click();
   await page.getByRole("option", { name: "Intervalo", exact: true }).click();
   const from = page.getByLabel("Desde", { exact: true });
   const to = page.getByLabel("Hasta", { exact: true });
@@ -237,8 +241,10 @@ test("el intervalo conserva la consulta aplicada mientras una fecha está fuera 
     "Elige fechas entre 1900 y 9999.",
   );
   expect(reads).not.toContain("1899-12-31");
+  await expect(period).toHaveAccessibleDescription(appliedRange);
   await from.fill("1900-01-01");
   await expect.poll(() => reads.includes("1900-01-01")).toBe(true);
+  await expect(period).toHaveAccessibleDescription(/1900/);
   await expect(to).not.toHaveAccessibleDescription(
     "Elige fechas entre 1900 y 9999.",
   );
@@ -263,9 +269,10 @@ test("Ajustes muestra la validación de apertura junto al campo y no escribe dat
     .getByRole("button", { name: "Ajustes", exact: true })
     .press("Enter");
   const dialog = page.getByRole("dialog", { name: "Ajustes" });
+  await dialog.getByRole("button", {name: "Negocio y apertura"}).click();
   const amount = dialog.getByLabel("Efectivo inicial (€)");
   await amount.fill("inválido");
-  await dialog.getByRole("button", { name: "Guardar ajustes" }).click();
+  await dialog.getByRole("button", { name: "Guardar negocio y apertura" }).click();
   await expect(amount).toBeFocused();
   await expect(amount).toHaveAttribute("aria-invalid", "true");
   await expect(dialog.locator("mat-error")).toBeVisible();
@@ -505,10 +512,9 @@ test("cancelar o terminar CSV conserva las opciones capturadas y procesa la últ
   await page.goto("/");
   await page.getByRole("button", { name: "Preparar informe" }).click();
   const dialog = page.getByRole("dialog");
-  const data = dialog.getByRole("button", { name: "Exportar datos" });
+  const data = dialog.getByRole("button", { name: "Exportar CSV" });
   async function startCsv() {
     await data.click();
-    await page.getByRole("menuitem", { name: "Exportar CSV" }).click();
     await expect(
       dialog.getByRole("button", { name: "Cancelar exportación" }),
     ).toBeVisible();
@@ -525,6 +531,8 @@ test("cancelar o terminar CSV conserva las opciones capturadas y procesa la últ
   for (const label of ["Resumen diario", "Resumen mensual"]) {
     await kind.click();
     await page.getByRole("option", { name: label, exact: true }).click();
+    await expect(page.getByRole("listbox", { includeHidden: true })).toHaveCount(0);
+    await expect(kind).toHaveText(label);
     await dialog.locator("form").dispatchEvent("submit");
   }
   expect(snapshots).toEqual(["detailed"]);
@@ -652,7 +660,7 @@ test("Ajustes guarda por sección y aplica la densidad sin escribir en el libro"
   await expect(
     dialog.getByText("Copia de seguridad creada y comprobada."),
   ).toBeVisible();
-  await dialog.getByRole("button", { name: "Guardar configuración" }).click();
+  await dialog.getByRole("button", { name: "Guardar ajustes de copias" }).click();
   await expect(dialog.getByText("Ajustes guardados.")).toBeVisible();
   expect(writes).toEqual([
     {

@@ -17,7 +17,7 @@
   inline-size: 100%;
   padding: clamp(16px, 6vw, 38px);
   border: 1px solid var(--mat-sys-outline-variant);
-  border-radius: 24px;
+  border-radius: var(--mat-sys-corner-extra-large);
   background: var(--mat-sys-surface-container-lowest);
   color: var(--mat-sys-on-surface);
   overflow-wrap: anywhere;
@@ -39,8 +39,7 @@
   background: var(--mat-sys-primary-container);
 }
 h1 {
-  font-size: clamp(1.35rem, 4vw, 1.8rem);
-  line-height: 1.2;
+  font: var(--mat-sys-headline-small);
 }
 p {
   color: var(--mat-sys-on-surface-variant);

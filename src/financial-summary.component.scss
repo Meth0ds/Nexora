@@ -8,19 +8,15 @@
   grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
   align-items: center;
   gap: var(--space-4);
-  min-height: 72px;
-  padding: 10px 20px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-bottom: 0;
-  border-radius: 12px 12px 0 0;
+  min-height: 52px;
+  padding: 4px 12px;
 }
 
 .closing {
   display: grid;
   gap: 3px;
+  min-width: 0;
   padding-inline-start: var(--space-3);
-  border-inline-start: 3px solid var(--brand);
 }
 
 .breakdown {
@@ -110,5 +106,29 @@ dd {
 @media (forced-colors: active) {
   .closing strong {
     color: CanvasText;
+  }
+}
+
+.breakdown-toggle {
+  display: none;
+}
+@media (max-width: 850px) {
+  .summary {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding-inline: 0;
+  }
+  .closing {
+    grid-template-columns: 1fr;
+    padding: 0;
+  }
+  .breakdown-toggle {
+    display: inline-flex;
+  }
+  .breakdown {
+    display: none;
+    grid-column: 1 / -1;
+  }
+  .breakdown.expanded {
+    display: grid;
   }
 }

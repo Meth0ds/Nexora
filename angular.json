@@ -24,6 +24,16 @@
                 "input": "public"
               },
               {
+                "glob": "roboto-latin-wght-normal.woff2",
+                "input": "node_modules/@fontsource-variable/roboto/files",
+                "output": "fonts"
+              },
+              {
+                "glob": "LICENSE",
+                "input": "node_modules/@fontsource-variable/roboto",
+                "output": "licenses/roboto"
+              },
+              {
                 "glob": "inter-latin-*-normal.woff",
                 "input": "node_modules/@fontsource/inter/files",
                 "output": "fonts"

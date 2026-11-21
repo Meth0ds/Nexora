@@ -66,6 +66,7 @@ export class SettingsComponent {
   dialogs = inject(MatDialog);
   private readonly data = inject<SettingsDialogData | null>(MAT_DIALOG_DATA);
   readonly tab = signal<SettingsSection>(this.data?.section ?? "general");
+  readonly showIndex = signal(!this.data?.section);
   readonly recentCopy = signal<BackupInfo | null>(null);
   error = signal("");
   message = signal("");
@@ -134,10 +135,12 @@ export class SettingsComponent {
   }
 
   selectSection(section: SettingsSection) {
-    if (this.tab() === section) return;
-    this.tab.set(section);
-    this.error.set("");
-    this.message.set("");
+    this.showIndex.set(false);
+    if (this.tab() !== section) {
+      this.tab.set(section);
+      this.error.set("");
+      this.message.set("");
+    }
     afterNextRender(
       () => {
         const panel =
@@ -149,6 +152,11 @@ export class SettingsComponent {
       },
       { injector: this.injector },
     );
+  }
+
+  backToIndex() {
+    this.showIndex.set(true);
+    afterNextRender(() => this.host.nativeElement.querySelector<HTMLElement>(".settings-nav .active")?.focus(), { injector: this.injector });
   }
 
   phaseLabels: Record<string, string> = {

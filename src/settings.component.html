@@ -21,7 +21,7 @@
     <nx-icon name="close" />
   </button>
 </header>
-<div class="settings-layout">
+<div class="settings-layout" [class.show-index]="showIndex()">
   <nav class="settings-nav" aria-label="Secciones de ajustes">
     @for (t of tabs; track t[0]) {
       <button
@@ -44,6 +44,9 @@
     }
   </nav>
   <section class="settings-body" aria-labelledby="settings-section-title">
+    <button mat-button type="button" class="back-to-settings" [disabled]="busy() || updater.locked()" (click)="backToIndex()">
+      <nx-icon name="chevron" /> Volver a Ajustes
+    </button>
     <h3 id="settings-section-title" tabindex="-1">{{ sectionTitle() }}</h3>
     <nx-error [message]="error()" />
     @if (store.refreshRequired()) {
@@ -128,7 +131,7 @@
               type="submit"
               [disabled]="busy() || updater.locked() || store.refreshRequired()"
             >
-              Guardar ajustes
+              Guardar negocio y apertura
             </button>
           </div>
         </form>
@@ -286,7 +289,7 @@
                 type="submit"
                 [disabled]="busy() || store.refreshRequired()"
               >
-                Guardar configuración
+                Guardar ajustes de copias
               </button>
             </div>
           </form>

@@ -173,7 +173,7 @@ test("libro extenso: jornadas, legibilidad, foco y selección en ventanas adapta
   await page
     .locator(".movement-row")
     .first()
-    .getByRole("button", { name: /Editar/ })
+    .locator(".concept-button")
     .focus();
   await page.screenshot({ path: info.outputPath("alto-contraste.png") });
   await page.emulateMedia({ forcedColors: "none" });
@@ -195,14 +195,18 @@ test("libro extenso: jornadas, legibilidad, foco y selección en ventanas adapta
 
   await page.setViewportSize({ width: 390, height: 600 });
   const ledger = page.locator(".ledger-scroll");
-  await expect(page.locator(".ledger-scroll-hint")).toBeVisible();
-  await ledger.evaluate(
-    (element) => (element.scrollLeft = element.scrollWidth),
-  );
-  await expect(
-    page.getByRole("columnheader", { name: "Saldo" }),
-  ).toBeInViewport();
-  await ledger.evaluate((element) => (element.scrollLeft = 0));
+  for (const width of [390, 320]) {
+    await page.setViewportSize({width, height: 600});
+    expect(await ledger.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    const first = page.locator(".movement-row").first();
+    await expect(first.locator(".mobile-source")).toBeVisible();
+    await expect(first.locator(".balance")).toBeVisible();
+    await first.scrollIntoViewIfNeeded();
+    await page.screenshot({path: info.outputPath("jornada-" + width + ".png")});
+    await page.getByRole("button", { name: "Ver desglose" }).click();
+    await expect(page.locator("#period-breakdown")).toBeVisible();
+    await page.getByRole("button", { name: "Ocultar desglose" }).click();
+  }
 
   await page.setViewportSize({ width: 800, height: 600 });
   await expect(

@@ -7,8 +7,9 @@ import {
   untracked,
 } from "@angular/core";
 import { FormControl, FormGroup } from "@angular/forms";
+import { BreakpointObserver } from "@angular/cdk/layout";
 import { MatSelect } from "@angular/material/select";
-import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
+import { takeUntilDestroyed, toSignal } from "@angular/core/rxjs-interop";
 import { debounceTime } from "rxjs";
 import { BookService, errorText } from "./book.service";
 import { UI, Icon } from "./ui";
@@ -36,40 +37,56 @@ import type { Kind } from "./types";
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [...UI, Icon],
   styleUrl: "./query-controls.component.scss",
-  template: ` <div class="query-toolbar">
-      <div class="month-navigation">
-        <button
-          mat-icon-button
-          aria-label="Mes anterior"
-          matTooltip="Mes anterior"
-          [disabled]="!canStepMonth(-1)"
-          (click)="step(-1)"
-        >
-          <nx-icon name="chevron" class="back-chevron" /></button
-        ><mat-form-field
-          subscriptSizing="dynamic"
-          appearance="outline"
-          class="period-field"
-          ><mat-label>Periodo</mat-label
-          ><mat-select
-            [value]="period()"
-            (selectionChange)="choosePeriod($event.value, $event.source)"
+  template: ` <div class="period-summary">
+      <div class="period-control">
+        <div class="month-navigation">
+          <button
+            mat-icon-button
+            aria-label="Mes anterior"
+            matTooltip="Mes anterior"
+            [disabled]="!canStepMonth(-1)"
+            (click)="step(-1)"
           >
-            <mat-select-trigger>{{ periodLabel() }}</mat-select-trigger>
-            @for (p of presets; track p[0]) {
-              <mat-option [value]="p[0]">{{ p[1] }}</mat-option>
-            }
-          </mat-select></mat-form-field
-        ><button
-          mat-icon-button
-          aria-label="Mes siguiente"
-          matTooltip="Mes siguiente"
-          [disabled]="!canStepMonth(1)"
-          (click)="step(1)"
-        >
-          <nx-icon name="chevron" />
-        </button>
+            <nx-icon name="chevron" class="back-chevron" /></button
+          ><mat-form-field
+            subscriptSizing="dynamic"
+            appearance="outline"
+            class="period-field"
+            ><mat-label>Periodo</mat-label
+            ><mat-select
+              aria-describedby="applied-period"
+              [value]="period()"
+              (selectionChange)="choosePeriod($event.value, $event.source)"
+            >
+              <mat-select-trigger>{{ periodLabel() }}</mat-select-trigger>
+              @for (p of presets; track p[0]) {
+                <mat-option [value]="p[0]">{{ p[1] }}</mat-option>
+              }
+            </mat-select></mat-form-field
+          ><button
+            mat-icon-button
+            aria-label="Mes siguiente"
+            matTooltip="Mes siguiente"
+            [disabled]="!canStepMonth(1)"
+            (click)="step(1)"
+          >
+            <nx-icon name="chevron" />
+          </button>
+        </div>
+        <div class="effective-period">
+          <span id="applied-period">
+            {{ store.query().from ? dateLabel(store.query().from) : "Inicio del libro" }}
+            —
+            {{ store.query().to ? dateLabel(store.query().to) : "Último movimiento" }}
+          </span>
+          @if (store.loading()) {
+            <span role="status">Actualizando consulta…</span>
+          }
+        </div>
       </div>
+      <ng-content select="nx-financial-summary" />
+    </div>
+    <div class="query-toolbar">
       <form
         class="search-form"
         (submit)="$event.preventDefault(); applyFilters()"
@@ -111,7 +128,7 @@ import type { Kind } from "./types";
     @if (period() === "specific" || period() === "range") {
       <div class="period-details">
         <span class="sr-only"
-          >Editando un periodo. Las fechas aplicadas figuran debajo.</span
+          >Editando un periodo. El selector de periodo indica las fechas aplicadas.</span
         >
         @if (period() === "specific") {
           <mat-form-field subscriptSizing="dynamic" appearance="outline"
@@ -210,23 +227,7 @@ import type { Kind } from "./types";
           >Los filtros se aplican automáticamente.</span
         >
       </div>
-    }
-    <div class="effective-period">
-      <span
-        >{{
-          store.query().from
-            ? dateLabel(store.query().from)
-            : "Inicio del libro"
-        }}
-        —
-        {{
-          store.query().to ? dateLabel(store.query().to) : "Último movimiento"
-        }}</span
-      >
-      @if (store.loading()) {
-        <span role="status">Actualizando consulta…</span>
-      }
-    </div>`,
+    }`,
 })
 export class QueryControlsComponent {
   store = inject(BookService);
@@ -260,12 +261,13 @@ export class QueryControlsComponent {
     min: new FormControl("", { nonNullable: true }),
     max: new FormControl("", { nonNullable: true }),
   });
+  private readonly smallWindow = toSignal(inject(BreakpointObserver).observe("(max-width: 599px)"));
   periodLabel() {
     const q = this.store.query();
     const applied = inferPeriod(q);
     if (["month", "previous", "specific"].includes(applied) && q.from)
       return new Intl.DateTimeFormat("es-ES", {
-        month: "long",
+        month: this.smallWindow()?.matches ? "short" : "long",
         year: "numeric",
       }).format(new Date(q.from + "T12:00:00"));
     return this.presets.find((p) => p[0] === applied)?.[1] ?? "Periodo";

@@ -8,8 +8,13 @@
         <h1 class="boot-title">Nexora</h1>
       </div>
       @if (security.error() && !security.state()) {
-        <nx-error heading="No se ha podido comprobar la protección del libro" [message]="security.error()" />
-        <button mat-flat-button type="button" (click)="security.connect()">Volver a intentar</button>
+        <nx-error
+          heading="No se ha podido comprobar la protección del libro"
+          [message]="security.error()"
+        />
+        <button mat-flat-button type="button" (click)="security.connect()">
+          Volver a intentar
+        </button>
       } @else if (store.error()) {
         <nx-error
           heading="No se ha podido abrir el libro"
@@ -24,7 +29,12 @@
           >
             Volver a intentar
           </button>
-          <button mat-button type="button" [disabled]="restoringBook()" (click)="recover()">
+          <button
+            mat-button
+            type="button"
+            [disabled]="restoringBook()"
+            (click)="recover()"
+          >
             Recuperar libro
           </button>
         </div>
@@ -66,13 +76,19 @@
           updater.status().phase === "available" ||
           updater.status().phase === "downloaded"
         ) {
-          <button mat-button (click)="settings()">
-            Actualización disponible
+          <button mat-button (click)="settings('app')" aria-label="Actualización disponible">
+            <span class="update-wide">Actualización disponible</span><span class="update-short">Actualizar</span>
           </button>
         }
         @if (security.state()?.protected) {
-          <button mat-icon-button type="button" aria-label="Bloquear libro" matTooltip="Bloquear libro"
-            [disabled]="updater.locked()" (click)="lockBook()">
+          <button
+            mat-icon-button
+            type="button"
+            aria-label="Bloquear libro"
+            matTooltip="Bloquear libro"
+            [disabled]="updater.locked()"
+            (click)="lockBook()"
+          >
             <nx-icon name="lock" />
           </button>
         }
@@ -115,7 +131,7 @@
           >
             <nx-icon name="plus" /> Entrada</button
           ><button
-            mat-stroked-button
+            matButton="tonal"
             (click)="openEntry('expense')"
             [disabled]="
               updater.locked() || store.saving() || store.refreshRequired()
@@ -123,7 +139,7 @@
           >
             <nx-icon name="minus" /> Salida</button
           ><button
-            mat-stroked-button
+            mat-button
             class="report-action"
             (click)="reports()"
             aria-label="Preparar informe"
@@ -150,12 +166,16 @@
               Historial del libro
             </button>
             @if (security.state()?.protected) {
-              <button mat-menu-item type="button" [disabled]="updater.locked()" (click)="lockBook()">
+              <button
+                mat-menu-item
+                type="button"
+                [disabled]="updater.locked()"
+                (click)="lockBook()"
+              >
                 <nx-icon name="lock" /> Bloquear libro
               </button>
             }
-          </mat-menu
-          >
+          </mat-menu>
         </div>
       </section>
       @if (previewOnly) {
@@ -210,11 +230,12 @@
           </button>
         </div>
       </nx-error>
-      <nx-financial-summary [totals]="store.book()!.totals" />
       <section class="ledger-surface">
-        <nx-query-controls
-          ><button
+        <nx-query-controls>
+          <nx-financial-summary [totals]="store.book()!.totals" />
+          <button
             mat-icon-button
+            class="view-options"
             [matMenuTriggerFor]="viewMenu"
             aria-label="Opciones de visualización"
             matTooltip="Opciones de visualización"
@@ -242,15 +263,19 @@
         >
         @if (store.filtered()) {
           <div class="active-filters">
-            @for (chip of chips(); track chip.key) {
-              <button
-                class="filter-chip"
-                (click)="removeChip(chip.key)"
-                [attr.aria-label]="'Quitar filtro ' + chip.label"
-              >
-                {{ chip.label }}<nx-icon name="close" />
-              </button>
-            }
+            <mat-chip-set aria-label="Filtros activos">
+              @for (chip of chips(); track chip.key) {
+                <mat-chip (removed)="removeChip(chip.key)">
+                  {{ chip.label }}
+                  <button
+                    matChipRemove
+                    [attr.aria-label]="'Quitar filtro ' + chip.label"
+                  >
+                    <nx-icon name="close" />
+                  </button>
+                </mat-chip>
+              }
+            </mat-chip-set>
             <button mat-button (click)="clearFilters()">Limpiar filtros</button>
           </div>
           <div class="query-summary">
@@ -425,19 +450,6 @@
               Ir al último movimiento <nx-icon name="chevron" />
             </button>
           }
-          <span
-            >{{
-              store.query().from
-                ? dateLabel(store.query().from)
-                : "Inicio del libro"
-            }}
-            —
-            {{
-              store.query().to
-                ? dateLabel(store.query().to)
-                : "Último movimiento"
-            }}</span
-          >
         </footer>
       </section>
     </main>

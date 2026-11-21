@@ -42,7 +42,7 @@ test("estilos Material y paneles diferidos funcionan en producción con CSP y no
       radius: getComputedStyle(e).borderRadius,
       height: parseFloat(getComputedStyle(e).height),
     }));
-  expect(styles.radius).toBe("8px");
+  expect(parseFloat(styles.radius)).toBeGreaterThanOrEqual(styles.height / 2);
   expect(styles.height).toBe(44);
   await expect(dialog.getByLabel("Importe", { exact: true })).toBeVisible();
   await dialog.getByRole("button", { name: "Cancelar", exact: true }).click();
@@ -167,6 +167,7 @@ test("Ajustes deja espacio entre los campos y sus etiquetas flotantes", async ({
         return boxes.slice(1).map((box, i) => box.top - boxes[i].bottom);
       });
       for (const gap of gaps) expect(gap).toBeGreaterThanOrEqual(11);
+      if (width < 600) await settings.getByRole("button", {name: "Volver a Ajustes"}).click();
     }
   }
 });
@@ -274,10 +275,7 @@ test("el worker genera PDF y Excel extensos con la política de producción", as
     page.getByRole("button", { name: "Imprimir", exact: true }),
   ).toBeEnabled();
   await page
-    .getByRole("button", { name: "Exportar datos", exact: true })
-    .click();
-  await page
-    .getByRole("menuitem", { name: "Exportar Excel", exact: true })
+    .getByRole("button", { name: "Exportar Excel", exact: true })
     .click();
   await expect.poll(() => exportedBytes.length).toBeGreaterThan(0);
   const { default: ExcelJS } = await import("exceljs");
@@ -298,7 +296,7 @@ test("el worker genera PDF y Excel extensos con la política de producción", as
   );
   await expect(page.getByTitle("Vista previa del informe PDF")).toHaveCount(0);
   await expect(
-    page.getByRole("button", { name: "Exportar datos" }),
+    page.getByRole("button", { name: "Exportar CSV" }),
   ).toBeDisabled();
   await expect(
     page.getByRole("button", { name: "Guardar PDF" }),

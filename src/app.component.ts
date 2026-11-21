@@ -15,6 +15,7 @@ import {
 } from "@angular/core";
 import { LedgerComponent } from "./ledger.component";
 import { QueryControlsComponent } from "./query-controls.component";
+import { MatChipsModule } from "@angular/material/chips";
 import { MatDialog } from "@angular/material/dialog";
 import { MatSnackBar } from "@angular/material/snack-bar";
 import { firstValueFrom } from "rxjs";
@@ -45,6 +46,7 @@ import { movementShortcut } from "./platform";
     ErrorMessage,
     SetupComponent,
     SecurityLockComponent,
+    MatChipsModule,
     FinancialSummaryComponent,
     QueryControlsComponent,
     LedgerComponent,
@@ -79,7 +81,6 @@ export class AppComponent {
         .length ?? 0),
   );
   money = money;
-  dateLabel = dateLabel;
   previewOnly = previewOnly;
   summary = signal(false);
   collapsed = signal(new Set<string>());
@@ -455,7 +456,7 @@ export class AppComponent {
       this.retryingBookError.set("");
     }
   }
-  async settings(section: "general" | "backups" = "general") {
+  async settings(section?: "general" | "backups" | "app") {
     if (!this.store.book()?.settings || this.dialogs.openDialogs.length) return;
     try {
       const session = currentBookSession();
@@ -463,7 +464,7 @@ export class AppComponent {
       if (this.dialogs.openDialogs.length || this.protectedScreen() || session !== currentBookSession()) return;
       this.dialogs.open(SettingsComponent, {
         ariaLabelledBy: "settings-title",
-        autoFocus: "#settings-section-title",
+        autoFocus: !section && window.matchMedia("(max-width: 599px)").matches ? ".settings-nav button" : "#settings-section-title",
         data: { section, setDensity: (value: string) => this.setDensity(value) },
         panelClass: "settings-overlay",
         width: "960px",

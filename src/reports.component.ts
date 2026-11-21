@@ -209,30 +209,31 @@ import type { ReportKind, ReportOptions } from "./report-model";
     </div>
     <div class="report-actions" role="group" aria-label="Acciones del informe">
       <button
-        mat-stroked-button
+        mat-button class="print-action"
         [disabled]="!report()?.blob || busy() || exporting() || changed()"
         (click)="print()"
       >
         <nx-icon name="print" /> Imprimir</button
       ><button
-        mat-stroked-button
+        mat-flat-button
         [disabled]="!report()?.blob || busy() || exporting() || changed()"
         (click)="exportFile('pdf')"
       >
         Guardar PDF</button
-      ><button
-        mat-button
+      ><button matButton="tonal"
         [disabled]="!report() || busy() || exporting() || changed()"
-        [matMenuTriggerFor]="exportMenu"
-      >
-        Exportar datos</button
-      ><mat-menu #exportMenu="matMenu"
-        ><button mat-menu-item (click)="exportFile('xlsx')">
-          Exportar Excel</button
-        ><button mat-menu-item (click)="exportFile('csv')">
-          Exportar CSV
-        </button></mat-menu
-      >
+        (click)="exportFile('xlsx')">Exportar Excel</button>
+      <button mat-button class="csv-action"
+        [disabled]="!report() || busy() || exporting() || changed()"
+        (click)="exportFile('csv')">Exportar CSV</button>
+      <button mat-icon-button class="more-exports" [matMenuTriggerFor]="exportsMenu"
+        aria-label="Más acciones del informe" matTooltip="Más acciones del informe">
+        <nx-icon name="more" />
+      </button>
+      <mat-menu #exportsMenu="matMenu">
+        <button mat-menu-item [disabled]="!report()?.blob || busy() || exporting() || changed()" (click)="print()">Imprimir</button>
+        <button mat-menu-item [disabled]="!report() || busy() || exporting() || changed()" (click)="exportFile('csv')">Exportar CSV</button>
+      </mat-menu>
       @if (canCancelExport()) {
         <button mat-button type="button" (click)="cancelExport()">
           Cancelar exportación
