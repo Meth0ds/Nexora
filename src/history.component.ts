@@ -12,7 +12,8 @@ import {
 import { MAT_DIALOG_DATA, MatDialogRef } from "@angular/material/dialog";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { UI, ErrorMessage, Icon } from "./ui";
-import { api } from "./api";
+import { api, desktop } from "./api";
+import { SecurityHistoryComponent } from "./security-history.component";
 import { BookService, errorText, SavedRefreshError } from "./book.service";
 import { kindLabels } from "./domain";
 import { dateLabel, isBookDate, money } from "./money";
@@ -24,6 +25,7 @@ import {
   eventTitle,
   historyActions,
   historyChanges,
+  historyDateBoundary,
   recoveryOptions,
 } from "./history-model";
 import type {
@@ -61,17 +63,9 @@ const emptyPage = (): HistoryPage => ({
   current: null,
 });
 
-function localBoundary(day: string, nextDay = false) {
-  const [year, month, date] = day.split("-").map(Number);
-  const boundary = new Date(0);
-  boundary.setFullYear(year, month - 1, date + (nextDay ? 1 : 0));
-  boundary.setHours(0, 0, 0, 0);
-  return boundary.toISOString();
-}
-
 @Component({
   standalone: true,
-  imports: [...UI, ErrorMessage, Icon],
+  imports: [...UI, ErrorMessage, Icon, SecurityHistoryComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrl: "./history.component.scss",
   templateUrl: "./history.component.html",
@@ -84,6 +78,8 @@ export class HistoryComponent {
   private readonly destroy = inject(DestroyRef);
   private readonly store = inject(BookService);
   readonly scope = signal(this.data.id);
+  readonly desktop = desktop;
+  readonly tab = signal<"book" | "security">("book");
   readonly filters = signal<Filters>(emptyFilters());
   readonly page = signal<HistoryPage>(emptyPage());
   readonly applied = signal<HistoryQuery | null>(null);
@@ -137,6 +133,11 @@ export class HistoryComponent {
     const source = this.recovery()?.historical;
     return current && source ? recoveryOptions(current, source) : [];
   });
+  readonly selectedFields = computed(() =>
+    this.options()
+      .filter(({ key }) => this.fields().includes(key))
+      .map(({ key }) => key),
+  );
   readonly validation = computed(() => {
     if (this.invalidDates().size)
       return "Completa las fechas para aplicar el intervalo.";
@@ -250,10 +251,10 @@ export class HistoryComponent {
       entry_id: id,
       before: null,
       text: filters.text.trim(),
-      from: filters.from ? localBoundary(filters.from) : null,
+      from: filters.from ? historyDateBoundary(filters.from) : null,
       until:
         filters.to && filters.to !== "9999-12-31"
-          ? localBoundary(filters.to, true)
+          ? historyDateBoundary(filters.to, true)
           : null,
       actions:
         filters.action === null
@@ -502,12 +503,13 @@ export class HistoryComponent {
 
   private selection(): HistoryRecoverySelection | null {
     const source = this.recovery();
-    if (!source?.item.entry_id || !this.fields().length) return null;
+    const fields = this.selectedFields();
+    if (!source?.item.entry_id || !fields.length) return null;
     return {
       entry_id: source.item.entry_id,
       event_id: source.item.id,
       side: source.side,
-      fields: this.fields(),
+      fields,
     };
   }
 
@@ -550,7 +552,10 @@ export class HistoryComponent {
         this.recoveryError.set(errorText(error));
         const field = this.fieldError()?.field;
         if (field) this.focus(`#audit-field-${field} input`);
-        if (this.applied()) await this.load(this.query(), true);
+        if (this.applied()) {
+          await this.load(this.query(), true);
+          this.fields.set(this.selectedFields());
+        }
       }
     } finally {
       this.busy.set(false);

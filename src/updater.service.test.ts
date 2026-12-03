@@ -29,6 +29,7 @@ beforeEach(() => {
         : null,
   );
   mocks.check.mockResolvedValue(available());
+  mocks.close.mockResolvedValue(undefined);
 });
 
 describe("proceso de actualización", () => {
@@ -51,6 +52,9 @@ describe("proceso de actualización", () => {
     await service.download();
     expect(service.status().phase).toBe("downloaded");
     expect(service.status().received).toBe(100);
+    expect(mocks.download).toHaveBeenCalledWith(expect.any(Function), {
+      timeout: 1_200_000,
+    });
     expect(mocks.install).not.toHaveBeenCalled();
     await service.install();
     expect(service.status().phase).toBe("installing");
@@ -177,5 +181,38 @@ describe("proceso de actualización", () => {
     expect(service.status().error).toContain("Internet");
     await service.check();
     expect(service.status().phase).toBe("current");
+  });
+
+  it.each([
+    "the platform `darwin-aarch64` was not found in the response `platforms` object",
+    'None of the fallback platforms `["darwin-aarch64-app", "darwin-aarch64"]` were found in the response `platforms` object',
+  ])(
+    "informa de la ausencia de paquete y permite volver a comprobar",
+    async (failure) => {
+      mocks.check.mockRejectedValueOnce(failure);
+      const service = new UpdaterService();
+      await service.check();
+      expect(service.status()).toMatchObject({
+        phase: "unavailable",
+        error: "",
+      });
+      expect(service.status().checkedAt).not.toBe("");
+      expect(service.locked()).toBe(false);
+      expect(mocks.call).toHaveBeenCalledWith("update_event", {
+        event: "platform_unavailable",
+        detail: "",
+      });
+      await service.check();
+      expect(service.status().phase).toBe("available");
+    },
+  );
+
+  it("busca otra versión aunque el recurso anterior ya esté cerrado", async () => {
+    mocks.close.mockRejectedValueOnce(new Error("bad resource id"));
+    const service = new UpdaterService();
+    await service.check();
+    await service.check();
+    expect(mocks.check).toHaveBeenCalledTimes(2);
+    expect(service.status().phase).toBe("available");
   });
 });

@@ -1,5 +1,5 @@
 @if (protectedScreen()) {
-  <nx-book-lock [restoring]="restoringBook()" (restore)="recover()" />
+  <nx-book-lock [restoring]="restoringBook()" (restore)="recover()" (restoreRecent)="recoverRecent()" />
 } @else if (!store.book()) {
   <main class="boot-screen">
     <div class="boot-panel">
@@ -37,6 +37,9 @@
           >
             Recuperar libro
           </button>
+          @if (desktop) {
+            <button mat-button type="button" [disabled]="restoringBook()" (click)="recoverRecent()">Copias recientes</button>
+          }
         </div>
       } @else {
         <p class="boot-status" role="status" tabindex="-1">
@@ -132,7 +135,7 @@
             mat-flat-button
             (click)="openEntry('collection')"
             [disabled]="
-              updater.locked() || store.saving() || store.refreshRequired()
+              updater.locked() || store.saving() || store.refreshRequired() || store.backupBlocked()
             "
           >
             <nx-icon name="plus" /> Entrada</button
@@ -140,7 +143,7 @@
             matButton="tonal"
             (click)="openEntry('expense')"
             [disabled]="
-              updater.locked() || store.saving() || store.refreshRequired()
+              updater.locked() || store.saving() || store.refreshRequired() || store.backupBlocked()
             "
           >
             <nx-icon name="minus" /> Salida</button
@@ -163,7 +166,7 @@
             ><button
               mat-menu-item
               [disabled]="
-                updater.locked() || store.saving() || store.refreshRequired()
+                updater.locked() || store.saving() || store.refreshRequired() || store.backupBlocked()
               "
               (click)="openEntry('adjustment_positive')"
             >
@@ -198,6 +201,14 @@
           <button error-actions mat-button (click)="settings('backups')">
             Revisar copias
           </button>
+        </nx-error>
+      }
+      @if (store.book()!.backup_health; as health) {
+        <nx-error class="book-alert"
+          [heading]="health.blocked ? 'Último cambio guardado · Copia pendiente' : 'Copia de seguridad pendiente'"
+          [message]="store.backupRetryError() || (health.blocked ? 'Los nuevos cambios están en pausa hasta que haya una copia verificada del libro actual.' : health.local_error || health.external_error || '')">
+          <button error-actions mat-button type="button" [disabled]="store.backupRepairing() || store.saving()" (click)="store.retryBackup()">Reintentar copia</button>
+          <button error-actions mat-button type="button" (click)="settings('backups')">Revisar copias</button>
         </nx-error>
       }
       @if (store.book()!.backup_status_warning; as warning) {

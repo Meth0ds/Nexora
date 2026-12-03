@@ -27,7 +27,7 @@ import { EntryComponent, EntryData } from "./entry.component";
 import { ConfirmComponent } from "./confirm.component";
 import { kindLabels } from "./domain";
 import { dateLabel, money, today } from "./money";
-import type { Entry, EntryView, Kind } from "./types";
+import type { BackupHealth, Entry, EntryView, Kind } from "./types";
 import { call, currentBookSession, desktop, previewOnly } from "./api";
 import { BookSecurity } from "./book-security.service";
 import { SecurityLockComponent } from "./security-lock.component";
@@ -170,6 +170,13 @@ export class AppComponent {
     if (desktop) {
       this.nativeEvent("nexora:settings", () => void this.settings());
       this.nativeEvent("nexora:about", () => void this.about());
+      void listen<[string, BackupHealth]>("nexora:backup-status", ({ payload }) => {
+        if (payload[0] === currentBookSession())
+          this.zone.run(() => this.store.applyBackupHealth(payload[1]));
+      }).then((stop) => {
+        if (this.destroy.destroyed) stop();
+        else this.destroy.onDestroy(stop);
+      }).catch(() => {});
       void listen<string>("nexora:security-error", ({ payload }) => {
         this.zone.run(() => this.snack.open(payload, "Cerrar"));
       }).then((stop) => {
@@ -288,6 +295,7 @@ export class AppComponent {
     if (
       this.updater.locked() ||
       this.store.saving() ||
+      this.store.backupBlocked() ||
       this.store.refreshRequired()
     )
       return;
@@ -555,7 +563,14 @@ export class AppComponent {
   }
 
   readonly restoringBook = signal(false);
-  async recover() {
+  readonly desktop = desktop;
+  async recoverRecent() {
+    if (!desktop || this.restoringBook()) return;
+    const { chooseRecentBackup } = await import("./recent-backups.component");
+    const path = await chooseRecentBackup(this.dialogs);
+    if (path) await this.recover(path);
+  }
+  async recover(recentPath?: string) {
     if (this.restoringBook()) return;
     this.restoringBook.set(true);
     let copy;
@@ -564,12 +579,15 @@ export class AppComponent {
         throw Error(
           "Abre la aplicación de escritorio para recuperar el libro.",
         );
-      const { open } = await import("@tauri-apps/plugin-dialog");
-      const path = await open({
-        multiple: false,
-        title: "Seleccionar copia de recuperación",
-        filters: [{ name: "Copia de Nexora", extensions: ["sqlite", "nexora"] }],
-      });
+      let path: string | null | string[] | undefined = recentPath;
+      if (!path) {
+        const { open } = await import("@tauri-apps/plugin-dialog");
+        path = await open({
+          multiple: false,
+          title: "Seleccionar copia de recuperación",
+          filters: [{ name: "Copia de Nexora", extensions: ["sqlite", "nexora"] }],
+        });
+      }
       if (typeof path !== "string") return;
       copy = await inspectBackup(this.dialogs, path);
       if (!copy) return;

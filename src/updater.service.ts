@@ -7,7 +7,7 @@ type Stage = "check" | "download" | "backup" | "install";
 type Recovery = "check" | "download" | "install";
 type Progress = { received: number; total: number };
 type State =
-  | { phase: "idle" | "checking" | "current" }
+  | { phase: "idle" | "checking" | "current" | "unavailable" }
   | { phase: "available"; update: Update }
   | { phase: "downloading"; update: Update; progress: Progress }
   | { phase: "downloaded"; update: Update; progress: Progress }
@@ -27,6 +27,14 @@ type State =
     };
 
 export type UpdatePhase = State["phase"];
+const DOWNLOAD_TIMEOUT = 20 * 60 * 1000;
+
+function platformPackageUnavailable(error: unknown): boolean {
+  // The updater serializes TargetNotFound and TargetsNotFound as strings.
+  return /^(the platform `[\w-]+` was not found|None of the fallback platforms `[^\r\n]+` were found) in the response `platforms` object$/i.test(
+    String(error).replace(/^Error: /, ""),
+  );
+}
 
 function describeFailure(
   stage: Stage,
@@ -142,10 +150,9 @@ export class UpdaterService {
         throw new Error(
           "El canal de actualizaciones no está disponible en esta vista. Abre Nexora en la aplicación de escritorio.",
         );
-      if (this.update) {
-        await this.update.close();
-        this.update = null;
-      }
+      const previous = this.update;
+      this.update = null;
+      if (previous) await previous.close().catch(() => {});
       const { check } = await import("@tauri-apps/plugin-updater");
       this.update = await check({ timeout: 10000 });
       this.checkedAt.set(new Date().toISOString());
@@ -156,7 +163,13 @@ export class UpdaterService {
       );
       this.log(this.update ? "available" : "current", this.update?.version);
     } catch (error) {
-      this.fail("check", error);
+      if (platformPackageUnavailable(error)) {
+        this.checkedAt.set(new Date().toISOString());
+        this.state.set({ phase: "unavailable" });
+        this.log("platform_unavailable");
+      } else {
+        this.fail("check", error);
+      }
     } finally {
       this.running = false;
     }
@@ -190,7 +203,7 @@ export class UpdaterService {
             progress: { ...progress },
           });
         },
-        { timeout: 120000 },
+        { timeout: DOWNLOAD_TIMEOUT },
       );
       this.state.set({ phase: "downloaded", update, progress });
       this.log("download_verified", update.version);

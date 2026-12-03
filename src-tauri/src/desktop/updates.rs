@@ -96,6 +96,7 @@ pub async fn update_event(state: State<'_, AppState>, event: String, detail: Str
         "checking",
         "available",
         "current",
+        "platform_unavailable",
         "check_failed",
         "download_started",
         "download_verified",

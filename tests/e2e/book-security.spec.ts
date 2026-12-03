@@ -18,6 +18,136 @@ const book = preview({
   show_empty: false,
 });
 
+test("muestra la hora exacta de Seguridad y permite reintentar la copia de un guardado confirmado", async ({
+  page,
+}) => {
+  await page.addInitScript((fixture) => {
+    let active = {
+      revision: "saved-revision",
+      local_at: null as string | null,
+      external_at: null,
+      local_current: false,
+      external_current: false,
+      blocked: true,
+      local_error: "No se pudo escribir la copia local.",
+      external_error: "Destino desconectado.",
+    };
+    const attempt = {
+      id: 21,
+      occurred_at: "2026-12-03T08:20:30.456Z",
+      method: "rescue_key",
+      outcome: "rejected",
+      operation: "recover_password",
+      code: "BAD_CREDENTIAL",
+    };
+    Object.assign(window, {
+      isTauri: true,
+      __TAURI_INTERNALS__: {
+        transformCallback: () => 1,
+        invoke: async (command: string, args: Record<string, unknown> = {}) => {
+          switch (command) {
+            case "plugin:event|listen":
+              return 1;
+            case "plugin:event|unlisten":
+            case "plugin:resources|close":
+              return;
+            case "plugin:app|version":
+              return "1.5.11";
+            case "update_configured":
+              return false;
+            case "security_status":
+              return {
+                phase: "unlocked",
+                protected: true,
+                session: "test",
+                revision: 1,
+                operation: null,
+                step: null,
+                cancellable: false,
+                message: null,
+                errorCode: null,
+                notice: null,
+                metadataAvailable: true,
+              };
+            case "get_book":
+              return { ...fixture, backup_health: active };
+            case "history":
+              return { items: [], next_before: null, current: null };
+            case "security_history": {
+              const { method } = args.query as { method: string | null };
+              return {
+                items: method === "password" ? [] : [attempt],
+                next_before: null,
+                missed: false,
+              };
+            }
+            case "retry_book_backup":
+              active = {
+                ...active,
+                local_at: attempt.occurred_at,
+                local_current: true,
+                blocked: false,
+                local_error: "",
+              };
+              return active;
+            case "recent_book_backups":
+              return [
+                {
+                  path: "C:\\Copias\\reciente.nexora",
+                  created_at: attempt.occurred_at,
+                  encrypted: true,
+                },
+              ];
+            default:
+              throw new Error("Comando de prueba desconocido: " + command);
+          }
+        },
+      },
+      __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },
+    });
+  }, book);
+  await page.goto("http://127.0.0.1:1422");
+  await expect(
+    page.getByText("Último cambio guardado · Copia pendiente"),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Entrada", exact: true }),
+  ).toBeDisabled();
+  await page
+    .getByRole("button", { name: "Reintentar copia", exact: true })
+    .click();
+  await expect(
+    page.getByRole("button", { name: "Entrada", exact: true }),
+  ).toBeEnabled();
+  await page.getByRole("button", { name: "Más acciones del libro" }).click();
+  await page.getByRole("menuitem", { name: "Historial del libro" }).click();
+  const history = page.getByRole("dialog", { name: "Historial del libro" });
+  await history.getByRole("radio", { name: "Seguridad" }).click();
+  await expect(
+    history.getByText("Credencial incorrecta", { exact: true }).last(),
+  ).toBeVisible();
+  await history.getByText("Detalles", { exact: true }).click();
+  await expect(
+    history.getByText("2026-12-03T08:20:30.456Z", { exact: true }),
+  ).toBeVisible();
+  await history
+    .getByRole("combobox", { name: "Método" })
+    .selectOption("password");
+  await expect(
+    history.getByText(
+      "No hay intentos fallidos registrados para esta consulta.",
+    ),
+  ).toBeVisible();
+  await history.getByRole("button", { name: "Cerrar" }).click();
+  await page.getByRole("button", { name: "Revisar copias" }).click();
+  await page.getByRole("button", { name: "Ver copias recientes" }).click();
+  const copies = page.getByRole("dialog", {
+    name: "Copias recientes del equipo",
+  });
+  await expect(copies.getByText("Cifrada")).toBeVisible();
+  await expect(copies.getByRole("button", { name: "Comprobar" })).toBeEnabled();
+});
+
 for (const setup of ["encrypted", "plain"] as const) {
   test(`primera apertura en Windows con opción ${setup}`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 780 });

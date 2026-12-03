@@ -1,7 +1,7 @@
 import { Injectable, computed, signal } from "@angular/core";
 import { api } from "./api";
 import { monthRange } from "./money";
-import type { Action, Book, EntryView, Query } from "./types";
+import type { Action, BackupHealth, Book, EntryView, Query } from "./types";
 import { errorText, writeCommitted } from "./ipc-error";
 export { errorText } from "./ipc-error";
 
@@ -49,6 +49,11 @@ export class BookService {
   readonly loading = signal(false);
   readonly saving = signal(false);
   readonly refreshRequired = signal(false);
+  readonly backupRepairing = signal(false);
+  readonly backupRetryError = signal("");
+  readonly backupBlocked = computed(
+    () => this.book()?.backup_health?.blocked ?? false,
+  );
   readonly error = signal("");
   readonly selected = signal(new Set<string>());
   readonly highlighted = signal("");
@@ -80,6 +85,8 @@ export class BookService {
     this.loading.set(false);
     this.saving.set(false);
     this.refreshRequired.set(false);
+    this.backupRepairing.set(false);
+    this.backupRetryError.set("");
     this.error.set("");
     this.selected.set(new Set());
     this.highlighted.set("");
@@ -159,7 +166,8 @@ export class BookService {
     try {
       const requested = this.query();
       const book = await api.mutateAndRead(action, requested);
-      if (session !== this.sessionRevision) throw new Error("La sesión del libro ha cambiado.");
+      if (session !== this.sessionRevision)
+        throw new Error("La sesión del libro ha cambiado.");
       ++this.revision;
       this.loading.set(false);
       this.book.set(book);
@@ -189,6 +197,33 @@ export class BookService {
     const saved = new SavedRefreshError();
     this.error.set(saved.message);
     return saved;
+  }
+  applyBackupHealth(health: BackupHealth) {
+    this.book.update((book) =>
+      book?.backup_health?.revision === health.revision
+        ? { ...book, backup_health: health }
+        : book,
+    );
+    if (!health.blocked && health.local_current && health.external_current)
+      this.backupRetryError.set("");
+  }
+  async retryBackup() {
+    if (this.backupRepairing()) return;
+    const session = this.sessionRevision;
+    this.backupRepairing.set(true);
+    this.backupRetryError.set("");
+    try {
+      const health = await api.retryBackup();
+      if (session !== this.sessionRevision) return;
+      if (health) this.applyBackupHealth(health);
+      if (health?.revision !== this.book()?.backup_health?.revision)
+        await this.refresh();
+    } catch (error) {
+      if (session === this.sessionRevision)
+        this.backupRetryError.set(errorText(error));
+    } finally {
+      if (session === this.sessionRevision) this.backupRepairing.set(false);
+    }
   }
   clearFilters() {
     return this.navigate({

@@ -231,7 +231,7 @@ impl Store {
     }
 
     #[cfg(any(feature = "desktop", test))]
-    async fn verify_generation(&mut self) -> Result<()> {
+    pub(crate) async fn verify_generation(&mut self) -> Result<()> {
         if self.protection.is_some() {
             verify_cipher(&mut self.conn).await?;
         }
@@ -287,6 +287,7 @@ impl Store {
             let publication = generation.publish(directory);
             if publication.is_ok() {
                 store.reset_backup_after_restore();
+                store.enable_durable_backups().await;
             }
             let closed = store.close().await;
             publication?;
@@ -318,13 +319,20 @@ impl Store {
         candidate.export_to(&path, Some(&key)).await?;
         let (mut store, _) =
             Self::open_generation(directory.to_path_buf(), Some(generation), Some(key)).await?;
-        store
-            .set_restored_backup_dir(directory.join("backups").to_string_lossy().into())
-            .await?;
-        store
-            .record_startup_recovery(candidate.audit_source())
-            .await?;
-        store.verify_generation().await?;
+        let prepared = async {
+            store
+                .set_restored_backup_dir(directory.join("backups").to_string_lossy().into())
+                .await?;
+            store
+                .record_startup_recovery(candidate.audit_source())
+                .await?;
+            store.verify_generation().await
+        }
+        .await;
+        if let Err(error) = prepared {
+            let _ = store.close().await;
+            return Err(error);
+        }
         Ok(store)
     }
 }

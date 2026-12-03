@@ -36,13 +36,21 @@ Elige tipo de informe, papel, orientación y estilo. La vista previa se actualiz
 
 ## Copias y restauración
 
-En **Ajustes → Copias de seguridad** puedes crear una copia manual, cambiar la carpeta y comprobar la última copia. Nexora crea una copia automática antes del primer cambio de cada día. Si falla, el cambio no se guarda: corrige la carpeta desde Ajustes y vuelve a intentarlo.
+En **Ajustes → Copias de seguridad** puedes revisar la última copia local y la última copia en la carpeta configurada. Nexora verifica una copia local después de cada cambio del libro. Conserva las 30 copias más recientes y, cuando existen, conserva también la última de cada uno de los últimos siete días. Mientras Nexora está abierto, envía la versión local más reciente a la carpeta configurada tras unos 30 segundos sin cambios. Si sigues trabajando, inicia el envío aproximadamente cada dos minutos.
+
+Si aparece **Último cambio guardado · Copia pendiente**, el movimiento ya está en el libro. Usa **Reintentar copia**, elige una carpeta accesible o crea una copia manual. Cuando exista una copia verificada de ese cambio, Nexora permitirá registrar movimientos otra vez.
 
 Para restaurar, elige una copia y revisa negocio, fecha y movimientos. La confirmación sustituye el contenido actual; antes se guarda una copia de recuperación en la carpeta de datos del programa. Una copia corrupta o incompatible se rechaza.
 
-## Atajos
-
 Si un problema del libro impide abrir Nexora, el programa ofrecerá seleccionar una copia antes del inicio. La copia se comprobará y los archivos anteriores se conservarán en la carpeta de recuperación.
+
+Las copias cifradas se abren con la contraseña o la clave de emergencia que estaba vigente al crearlas. La copia local y el libro comparten equipo. Usa una carpeta en otra unidad para protegerte si falla el disco.
+
+## Historial de seguridad
+
+En **Historial del libro → Seguridad** puedes consultar la hora exacta y el resultado de los intentos fallidos y aplazados. Puedes filtrar por fechas, método y resultado. El historial se guarda en este equipo, se conserva al restaurar una copia del libro y mantiene hasta 10.000 intentos de los últimos 180 días. Las contraseñas y las claves de emergencia quedan fuera del registro.
+
+## Atajos
 
 | Atajo    | Acción                    |
 | -------- | ------------------------- |

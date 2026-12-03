@@ -8,7 +8,20 @@
   }}
 </h2>
 <mat-dialog-content class="audit-content">
-  @if (recovery(); as source) {
+  @if (desktop && !scope() && !recovery()) {
+    <mat-button-toggle-group
+      class="audit-tabs"
+      aria-label="Apartado del historial"
+      [value]="tab()"
+      (change)="tab.set($event.value)"
+    >
+      <mat-button-toggle value="book">Cambios del libro</mat-button-toggle>
+      <mat-button-toggle value="security">Seguridad</mat-button-toggle>
+    </mat-button-toggle-group>
+  }
+  @if (tab() === "security") {
+    <nx-security-history />
+  } @else if (recovery(); as source) {
     <div class="audit-recovery">
       <p class="audit-description">
         Elige los datos que quieres recuperar de esta versión del
@@ -411,7 +424,9 @@
   }
 </mat-dialog-content>
 <mat-dialog-actions align="end" class="audit-footer">
-  @if (recovery()) {
+  @if (tab() === "security") {
+    <button mat-button mat-dialog-close>Cerrar</button>
+  } @else if (recovery()) {
     @if (committed()) {
       <button
         mat-flat-button
@@ -452,7 +467,8 @@
         <button
           mat-flat-button
           type="button"
-          [disabled]="busy() || !fields().length"
+          disabledInteractive
+          [disabled]="busy() || !selectedFields().length"
           (click)="preview()"
         >
           Revisar recuperación

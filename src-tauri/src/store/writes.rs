@@ -10,9 +10,16 @@ use uuid::Uuid;
 impl Store {
     pub async fn mutate(&mut self, action: Action) -> Result<String> {
         // Changing backup destination must remain possible when the old disk is unavailable.
+        let preferences_only = matches!(action, Action::SaveReportPreferences { .. });
         if let Action::SaveSettings { settings } = &action {
             validate_settings(settings)?;
             if let Some(old) = self.settings().await? {
+                let repair = old.business == settings.business
+                    && old.opening_date == settings.opening_date
+                    && old.opening_cents == settings.opening_cents
+                    && (old.backup_dir != settings.backup_dir
+                        || old.retention != settings.retention);
+                self.check_backup_barrier(repair)?;
                 // Only accounting-relevant changes need a fresh snapshot. Preferences
                 // such as check_updates must remain editable when the backup disk is offline.
                 if old.business != settings.business
@@ -22,19 +29,27 @@ impl Store {
                     || old.retention != settings.retention
                 {
                     prepare_backup_directory(Path::new(&settings.backup_dir)).await?;
-                    self.recovery_backup().await?;
+                    if !repair || !self.backup_health().is_some_and(|health| health.blocked) {
+                        self.recovery_backup().await?;
+                    }
                 }
             }
-        } else if !matches!(&action, Action::SaveReportPreferences { .. }) {
-            self.auto_backup().await?;
+        } else if !preferences_only {
+            self.check_backup_barrier(false)?;
+            if self.durability.is_none() {
+                self.auto_backup().await?;
+            }
         }
-        let validates_balance = !matches!(action, Action::SaveReportPreferences { .. });
         let mut transaction = StoreTransaction::begin(self).await?;
         let id = transaction.apply(action).await?;
-        if validates_balance {
+        if !preferences_only {
             transaction.validate_running_balance().await?;
+            transaction.stamp_backup_revision().await?;
         }
         transaction.commit().await?;
+        if !preferences_only {
+            self.protect_current_revision().await;
+        }
         Ok(id)
     }
 
@@ -313,7 +328,7 @@ impl Store {
                 .map_err(err)?;
         }
         if before_id.is_some() || after_id.is_some() {
-            self.reorder(&entry.id, &entry.date, before_id, after_id)
+            self.reorder(&entry.id, &entry.date, before_id, after_id, false)
                 .await?;
         }
         let saved = self
@@ -395,7 +410,8 @@ impl Store {
                     .into(),
             );
         }
-        self.reorder(&id, &old.date, before_id, after_id).await?;
+        self.reorder(&id, &old.date, before_id, after_id, true)
+            .await?;
         Ok(id)
     }
     async fn reorder(
@@ -404,6 +420,7 @@ impl Store {
         date: &str,
         before_id: Option<String>,
         after_id: Option<String>,
+        audit_moved_entry: bool,
     ) -> Result<()> {
         if before_id.is_some() && after_id.is_some() {
             return Err("Elige una sola posición de destino.".into());
@@ -440,6 +457,11 @@ impl Store {
                 // la versión que conserva la acción de deshacer.
                 let delta = if e.voided { 0 } else { 1 };
                 sqlx::query("UPDATE journal_entries SET position=?,version=version+?,updated_at=? WHERE id=?").bind(pos).bind(delta).bind(&changed_at).bind(&e.id).execute(&mut self.conn).await.map_err(err)?;
+                // A save already records the movement at its final position.
+                // Only its neighbours need separate order events in that case.
+                if e.id == id && !audit_moved_entry {
+                    continue;
+                }
                 let mut updated = e.clone();
                 updated.position = pos;
                 updated.version += delta;

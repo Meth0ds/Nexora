@@ -1,3 +1,4 @@
+use super::security_audit::{Method, SecurityAudit, DELAYED};
 use super::AppState;
 use crate::{
     domain::{CashBox, Result, Settings},
@@ -60,6 +61,7 @@ pub(super) struct Security {
     cancelled: AtomicBool,
     attempt: Mutex<Option<(u32, Instant)>>,
     pending_code: Mutex<Option<PendingCode>>,
+    pub(super) audit: SecurityAudit,
 }
 
 impl Security {
@@ -96,6 +98,7 @@ impl Security {
             cancelled: AtomicBool::new(false),
             attempt: Mutex::new(None),
             pending_code: Mutex::new(None),
+            audit: SecurityAudit::default(),
         }
     }
 
@@ -259,9 +262,7 @@ impl Security {
             .unwrap()
             .is_some_and(|(_, until)| Instant::now() < until)
         {
-            return Err(
-                "NEXORA_BAD_CREDENTIAL:Espera unos segundos antes de volver a intentarlo.".into(),
-            );
+            return Err(DELAYED.into());
         }
         Ok(())
     }
@@ -313,9 +314,22 @@ pub async fn security_new_code(
     change: ProtectionAction,
     current: Option<String>,
 ) -> CommandResult<String> {
-    prepare_code(&state, change, current.map(Zeroizing::new))
-        .await
-        .map_err(CommandError::from)
+    let at = chrono::Utc::now();
+    let result = prepare_code(&state, change, current.map(Zeroizing::new)).await;
+    if change == ProtectionAction::RecoverPassword {
+        state
+            .security
+            .audit
+            .record(
+                &state.data_dir,
+                at,
+                Method::RescueKey,
+                "recover_password",
+                &result,
+            )
+            .await;
+    }
+    result.map_err(CommandError::from)
 }
 
 async fn prepare_code(
@@ -378,6 +392,7 @@ pub async fn security_unlock(
     credential: String,
 ) -> CommandResult<()> {
     let credential = Zeroizing::new(credential);
+    let at = chrono::Utc::now();
     let result = async {
         let _transition = state
             .security
@@ -413,12 +428,13 @@ pub async fn security_unlock(
             state.security.result_of_credential(&key);
             let key = key?;
             state.security.step(&app, "opening");
-            let (store, _) =
+            let (mut store, _) =
                 Store::open_generation(state.data_dir.clone(), Some(&generation), Some(key))
                     .await
                     .map_err(security::storage_error)?;
             generation.cleanup(&state.data_dir)?;
             Generation::finish_pending(&state.data_dir)?;
+            store.enable_durable_backups().await;
             *state.store.lock().await = Some(store);
             Ok(())
         }
@@ -426,6 +442,7 @@ pub async fn security_unlock(
         let phase = if result.is_ok() {
             Phase::Unlocked
         } else if previous == Phase::Recovery
+            || state.security.snapshot().step == Some("opening")
             || result
                 .as_ref()
                 .err()
@@ -439,6 +456,11 @@ pub async fn security_unlock(
         result
     }
     .await;
+    state
+        .security
+        .audit
+        .record(&state.data_dir, at, Method::Password, "unlock", &result)
+        .await;
     result.map_err(CommandError::from)
 }
 
@@ -629,6 +651,7 @@ async fn apply_security_change(
     let recovery = request.recovery.map(Zeroizing::new);
     let confirmation = request.confirmation.map(Zeroizing::new);
     let change = request.change;
+    let at = chrono::Utc::now();
     let result = async {
         let _transition = state
             .security
@@ -721,6 +744,9 @@ async fn apply_security_change(
             let ready = async {
                 if let Some((_, action)) = initialization {
                     candidate.initialize_protected_candidate(action).await?;
+                } else if candidate.settings().await?.is_some() {
+                    candidate.stamp_backup_revision().await?;
+                    candidate.verify_generation().await?;
                 }
                 state.writable()?;
                 state.security.publishing(&app)
@@ -741,6 +767,7 @@ async fn apply_security_change(
             }
             published = Some(generation.envelope.is_some());
             *state.security.pending_code.lock().unwrap() = None;
+            candidate.enable_durable_backups().await;
             let previous_store = slot.replace(candidate);
             if let Some(previous_store) = previous_store {
                 let _ = previous_store.close().await;
@@ -789,6 +816,19 @@ async fn apply_security_change(
         result
     }
     .await;
+    if change == ProtectionAction::RecoverPassword {
+        state
+            .security
+            .audit
+            .record(
+                &state.data_dir,
+                at,
+                Method::RescueKey,
+                "recover_password",
+                &result,
+            )
+            .await;
+    }
     result.map_err(CommandError::from)
 }
 
@@ -820,6 +860,7 @@ mod tests {
             updating: AtomicBool::new(false),
             first_query_logged: AtomicBool::new(false),
             restore_candidate: tokio::sync::Mutex::new(None),
+            backup_mirror: tokio::sync::Mutex::new(()),
         };
 
         let recover = ProtectionAction::RecoverPassword;
@@ -890,6 +931,7 @@ mod tests {
             updating: AtomicBool::new(false),
             first_query_logged: AtomicBool::new(false),
             restore_candidate: tokio::sync::Mutex::new(None),
+            backup_mirror: tokio::sync::Mutex::new(()),
         };
         let recover = ProtectionAction::RecoverPassword;
         let replacement = prepare_code(&state, recover, Some(current_code.clone()))

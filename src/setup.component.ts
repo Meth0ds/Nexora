@@ -160,8 +160,8 @@ import {
               <nx-icon name="folder" /> Elegir carpeta
             </button>
             <p class="help">
-              Se conservarán las últimas 30 copias automáticas. Podrás cambiarlo
-              en Ajustes.
+              Se conservarán las últimas 30 copias en esta carpeta. Podrás
+              cambiarlo en Ajustes.
             </p>
           }
           @case (5) {
@@ -378,7 +378,7 @@ export class SetupComponent {
     "Este nombre aparecerá en el libro y los informes.",
     "Indican de dónde viene la recaudación.",
     "Indica el efectivo que ya hay en el fondo general.",
-    "Una copia automática antes del primer cambio de cada día.",
+    "Nexora protege cada cambio con una copia local y envía otra a la carpeta que elijas.",
   ];
   boxes = [1, 2, 3, 10, 11].map((n) => ({
     id: String(n),

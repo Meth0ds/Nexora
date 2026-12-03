@@ -225,16 +225,29 @@
           <div class="settings-summary backup-status">
             <nx-icon name="shield" />
             <div>
-              <strong>Última copia</strong>
-              <p>
-                {{
-                  store.book()!.last_backup
-                    ? date(store.book()!.last_backup!)
-                    : "Se creará antes del siguiente cambio."
-                }}
-              </p>
+              @if (store.book()!.backup_health; as health) {
+                <strong>Copia local</strong>
+                <p>{{ health.local_at ? date(health.local_at) : "Pendiente" }} @if (health.local_current) { · Incluye el último cambio }</p>
+                <strong>Copia en la carpeta configurada</strong>
+                <p>{{ health.external_at ? date(health.external_at) : "Pendiente" }} @if (health.external_current) { · Incluye el último cambio }</p>
+                @if (health.blocked) { <p role="status">Último cambio guardado. Se necesita una copia reciente para seguir registrando.</p> }
+              } @else {
+                <strong>Última copia</strong>
+                <p>{{ store.book()!.last_backup ? date(store.book()!.last_backup!) : "Pendiente" }}</p>
+              }
             </div>
           </div>
+          @if (store.book()!.backup_health; as health) {
+            <nx-error heading="Copia local" [message]="health.local_error || ''" />
+            <nx-error heading="Copia en la carpeta configurada" [message]="health.external_error || ''" />
+            <nx-error heading="No se ha podido reintentar la copia" [message]="store.backupRetryError()" />
+            <div class="action-row">
+              <button mat-stroked-button type="button" [disabled]="store.backupRepairing() || busy() || store.saving()" (click)="store.retryBackup()">
+                {{ store.backupRepairing() ? "Comprobando copia…" : "Reintentar copia" }}
+              </button>
+              <button mat-button type="button" [disabled]="busy()" (click)="pickRecentRestore()">Ver copias recientes</button>
+            </div>
+          }
           @if (store.book()!.backup_error) {
             <nx-error
               heading="No se ha podido crear la copia automática"
@@ -527,6 +540,9 @@
               }
               @if (updater.status().notes) {
                 <p class="release-notes">{{ updater.status().notes }}</p>
+              }
+              @if (updater.status().phase === "unavailable") {
+                <p>La última publicación no incluye un paquete compatible. Puedes seguir usando la versión instalada.</p>
               }
               @if (updater.status().phase === "downloading") {
                 <mat-progress-bar

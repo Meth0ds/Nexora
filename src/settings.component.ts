@@ -164,6 +164,7 @@ export class SettingsComponent {
     idle: "Actualizaciones de Nexora",
     checking: "Buscando actualizaciones…",
     current: "Nexora está al día",
+    unavailable: "No hay una actualización para este equipo",
     available: "Hay una nueva versión disponible",
     downloading: "Descargando actualización…",
     downloaded: "Actualización verificada y lista",
@@ -554,6 +555,14 @@ export class SettingsComponent {
     } catch (e) {
       this.error.set(errorText(e));
     }
+  }
+  async pickRecentRestore() {
+    if (this.busy() || this.updater.locked()) return;
+    const { chooseRecentBackup } = await import("./recent-backups.component");
+    const path = await chooseRecentBackup(this.dialogs);
+    if (!path || this.destroyRef.destroyed) return;
+    this.restorePath.setValue(path);
+    await this.inspect();
   }
   async inspect() {
     if (this.busy() || this.updater.locked() || this.destroyRef.destroyed)

@@ -95,6 +95,7 @@ export interface Book {
   last_backup: string | null;
   backup_error: string | null;
   backup_status_warning?: string;
+  backup_health?: BackupHealth;
   categories: string[];
   concepts: string[];
   query: Query;
@@ -127,6 +128,42 @@ export interface Audit {
     restored_from?: number;
     restored_side?: HistorySide;
   } | null;
+}
+export interface BackupHealth {
+  revision: string | null;
+  local_at: string | null;
+  external_at: string | null;
+  local_current: boolean;
+  external_current: boolean;
+  blocked: boolean;
+  local_error: string | null;
+  external_error: string | null;
+}
+export interface RecentBackup {
+  path: string;
+  created_at: string;
+  encrypted: boolean;
+}
+export type SecurityMethod = "password" | "rescue_key";
+export type SecurityOutcome = "rejected" | "delayed" | "open_failed";
+export interface SecurityHistoryQuery {
+  method: SecurityMethod | null;
+  outcome: SecurityOutcome | null;
+  from: string | null;
+  until: string | null;
+  before: number | null;
+}
+export interface SecurityHistoryPage {
+  items: {
+    id: number;
+    occurred_at: string;
+    method: SecurityMethod;
+    outcome: SecurityOutcome;
+    operation: string;
+    code: string;
+  }[];
+  next_before: number | null;
+  missed: boolean;
 }
 export interface HistoryItem extends Audit {
   affected_count: number;

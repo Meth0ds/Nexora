@@ -2,6 +2,7 @@ mod backups;
 mod book;
 mod documents;
 mod protection;
+mod security_audit;
 mod updates;
 
 use super::{
@@ -20,6 +21,7 @@ pub struct AppState {
     updating: AtomicBool,
     first_query_logged: AtomicBool,
     restore_candidate: Mutex<Option<PreparedRestore>>,
+    backup_mirror: Mutex<()>,
 }
 impl AppState {
     fn writable(&self) -> Result<()> {
@@ -52,7 +54,7 @@ impl AppState {
             return Err(security::LOCKED.into());
         }
         if slot.is_none() {
-            let (opened, timings) =
+            let (mut opened, timings) =
                 Store::open_measured(self.data_dir.clone())
                     .await
                     .map_err(|error| {
@@ -77,6 +79,7 @@ impl AppState {
                 generation.cleanup(&self.data_dir)?;
                 security::Generation::finish_pending(&self.data_dir)?;
             }
+            opened.enable_durable_backups().await;
             *slot = Some(opened);
         }
         Ok(tokio::sync::MutexGuard::map(slot, |slot| {
@@ -153,7 +156,9 @@ pub fn run() {
                 updating: AtomicBool::new(false),
                 first_query_logged: AtomicBool::new(false),
                 restore_candidate: Mutex::new(None),
+                backup_mirror: Mutex::new(()),
             });
+            tauri::async_runtime::spawn(backups::monitor_backups(app.handle().clone()));
             #[cfg(target_os = "macos")]
             {
                 install_macos_menu(app)?;
@@ -211,6 +216,7 @@ pub fn run() {
             protection::security_change,
             protection::security_initialize_book,
             protection::security_cancel,
+            security_audit::security_history,
             backups::discard_backup_preview,
             book::get_book,
             book::mutate,
@@ -228,6 +234,8 @@ pub fn run() {
             backups::inspect_backup,
             backups::restore_backup,
             backups::default_backup_dir,
+            backups::retry_book_backup,
+            backups::recent_book_backups,
             book::report_snapshot,
             documents::write_export,
             documents::write_export_binary,

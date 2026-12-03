@@ -92,8 +92,9 @@ impl PreparedRestore {
                 import_plain_backup(source, &snapshot, key).await?;
             } else {
                 let mut conn = Store::open_backup(source).await?;
-                copy_sqlite(&mut conn, &snapshot).await?;
-                conn.close().await.map_err(err)?;
+                let copied = copy_sqlite(&mut conn, &snapshot).await;
+                let closed = conn.close().await.map_err(err);
+                copied.and(closed)?;
             }
             destination_key.cloned()
         };
@@ -128,8 +129,9 @@ impl PreparedRestore {
     pub(crate) async fn export_to(&self, path: &Path, key: Option<&Key>) -> Result<()> {
         let mut source =
             open_connection(&self.snapshot(), self.key.as_ref(), false, false, false).await?;
-        export_database(&mut source, path, key).await?;
-        source.close().await.map_err(err)
+        let exported = export_database(&mut source, path, key).await;
+        let closed = source.close().await.map_err(err);
+        exported.and(closed)
     }
 
     pub fn preview(&self) -> RestorePreview {
@@ -198,7 +200,7 @@ pub struct BackupTimings {
 }
 
 // A restored book keeps its identity, but two installations may then diverge.
-fn backup_writer(directory: &Path) -> Result<Uuid> {
+pub(super) fn backup_writer(directory: &Path) -> Result<Uuid> {
     let path = directory.join("backup-writer.json");
     match std::fs::read(&path) {
         Ok(bytes) => return serde_json::from_slice(&bytes).map_err(err),
@@ -218,7 +220,12 @@ fn backup_writer(directory: &Path) -> Result<Uuid> {
     }
 }
 
-async fn prune_backups(destination: PathBuf, prefix: String, retention: usize, latest: PathBuf) {
+pub(super) async fn prune_backups(
+    destination: PathBuf,
+    prefix: String,
+    retention: usize,
+    latest: PathBuf,
+) {
     // Deletion is best effort and never targets user-created manual snapshots.
     let _ = tokio::task::spawn_blocking(move || {
         if let Ok(directory) = std::fs::read_dir(destination) {
@@ -398,8 +405,12 @@ impl Store {
         Ok(path)
     }
     pub async fn record_startup_recovery(&mut self, source: String) -> Result<()> {
-        self.audit(None, "recuperación al iniciar", None, Some(source))
-            .await
+        let mut transaction = StoreTransaction::begin(self).await?;
+        transaction
+            .audit(None, "recuperación al iniciar", None, Some(source))
+            .await?;
+        transaction.stamp_backup_revision().await?;
+        transaction.commit().await
     }
     pub(super) async fn auto_backup(&mut self) -> Result<()> {
         if self.auto_day.as_deref() == Some(&Local::now().format("%Y-%m-%d").to_string()) {
@@ -437,7 +448,7 @@ impl Store {
         self.backup_error = None;
         self.persist_backup_status();
     }
-    async fn book_identity(conn: &mut SqliteConnection) -> Result<Uuid> {
+    pub(super) async fn book_identity(conn: &mut SqliteConnection) -> Result<Uuid> {
         let bytes: Vec<u8> = sqlx::query_scalar("SELECT identity FROM book_identity WHERE id=1")
             .fetch_one(conn)
             .await
@@ -484,9 +495,29 @@ impl Store {
                 "sqlite"
             }
         ));
+        let (info, timings) = self.verified_snapshot(&path).await?;
+        self.last_backup = Some(info.created_at.clone());
+        if automatic || destination == Path::new(&s.backup_dir) {
+            self.backup_error = None;
+        }
+        if automatic {
+            let day = Local::now().format("%Y-%m-%d").to_string();
+            self.auto_day = Some(day.clone());
+            prune_backups(destination, prefix, s.retention, path.clone()).await;
+        }
+        self.persist_backup_status();
+        Ok((info, timings))
+    }
+
+    pub(super) async fn verified_snapshot(
+        &mut self,
+        path: &Path,
+    ) -> Result<(BackupInfo, BackupTimings)> {
+        let parent = path.parent().ok_or("Elige una carpeta para la copia.")?;
+        tokio::fs::create_dir_all(parent).await.map_err(err)?;
         let stage = tempfile::Builder::new()
             .prefix(".nexora-backup-")
-            .tempdir_in(&destination)
+            .tempdir_in(parent)
             .map_err(err)?;
         let temporary = stage.path().join("snapshot.sqlite");
         let snapshot_started = std::time::Instant::now();
@@ -511,25 +542,15 @@ impl Store {
             .await
             .map_err(err)?;
         if let Some(protection) = &self.protection {
-            let output = path.clone();
+            let output = path.to_path_buf();
             let envelope = protection.envelope.clone();
             tokio::task::spawn_blocking(move || security::pack_backup(stage, &output, &envelope))
                 .await
                 .map_err(err)??;
         } else {
-            tokio::fs::rename(&temporary, &path).await.map_err(err)?;
+            tokio::fs::rename(&temporary, path).await.map_err(err)?;
         }
         info.path = path.to_string_lossy().into();
-        self.last_backup = Some(info.created_at.clone());
-        if automatic || destination == Path::new(&s.backup_dir) {
-            self.backup_error = None;
-        }
-        if automatic {
-            let day = Local::now().format("%Y-%m-%d").to_string();
-            self.auto_day = Some(day.clone());
-            prune_backups(destination, prefix, s.retention, path.clone()).await;
-        }
-        self.persist_backup_status();
         Ok((
             info,
             BackupTimings {
@@ -647,6 +668,7 @@ impl Store {
             backup_error: None,
             backup_status_warning: None,
             auto_day: None,
+            durability: None,
         };
         let result: Result<BackupInfo> = async {
             if !sqlx::query("PRAGMA foreign_key_check")
@@ -699,8 +721,8 @@ impl Store {
             .filter(|path| !path.trim().is_empty())
             .unwrap_or_else(|| self.data_dir.join("backups").to_string_lossy().into());
         self.recovery_backup().await?;
-        // The attachment belongs to a connection used only for this restore.
-        // Dropping it also releases the attachment after errors or cancellation.
+        // Use a dedicated connection for the attachment so the live book
+        // never retains a lock on the checked copy.
         let mut restore = Self {
             conn: open_connection(
                 &self.book_path,
@@ -717,9 +739,28 @@ impl Store {
             backup_error: self.backup_error.clone(),
             backup_status_warning: self.backup_status_warning.clone(),
             auto_day: self.auto_day.clone(),
+            durability: None,
         };
-        attach(&mut restore.conn, &path, "recovery", candidate.key.as_ref()).await?;
-        let mut transaction = StoreTransaction::begin(&mut restore).await?;
+        let restored = restore
+            .apply_prepared_restore(&path, candidate, local_backup_dir)
+            .await;
+        // SQLite releases its worker asynchronously on drop. Wait for it before
+        // the candidate's temporary directory is deleted, including on failure.
+        let _ = restore.close().await;
+        restored?;
+        self.reset_backup_after_restore();
+        self.protect_current_revision().await;
+        Ok(())
+    }
+
+    async fn apply_prepared_restore(
+        &mut self,
+        path: &Path,
+        candidate: &PreparedRestore,
+        local_backup_dir: String,
+    ) -> Result<()> {
+        attach(&mut self.conn, path, "recovery", candidate.key.as_ref()).await?;
+        let mut transaction = StoreTransaction::begin(self).await?;
         for table in [
             "entry_allocations",
             "entry_box_members",
@@ -758,9 +799,8 @@ impl Store {
         transaction
             .audit(None, "restauración", None, Some(candidate.audit_source()))
             .await?;
-        transaction.commit().await?;
-        self.reset_backup_after_restore();
-        Ok(())
+        transaction.stamp_backup_revision().await?;
+        transaction.commit().await
     }
 }
 
@@ -855,8 +895,13 @@ mod tests {
         )
         .unwrap();
         std::fs::write(
-            migrations.path().join("0004_example.sql"),
-            "CREATE TABLE test_only (id INTEGER); PRAGMA user_version = 4;",
+            migrations.path().join("0004_backup_revision.sql"),
+            include_str!("../../migrations/0004_backup_revision.sql"),
+        )
+        .unwrap();
+        std::fs::write(
+            migrations.path().join("0005_example.sql"),
+            "CREATE TABLE test_only (id INTEGER); PRAGMA user_version = 5;",
         )
         .unwrap();
         let newer = Migrator::new(migrations.path()).await.unwrap();

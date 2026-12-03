@@ -3,6 +3,14 @@ import { dateLabel, money } from "./money";
 import { reportLabels, type ReportKind } from "./report-model";
 import type { Audit, Entry, HistoryField, HistorySide, Kind } from "./types";
 
+export function historyDateBoundary(day: string, nextDay = false) {
+  const [year, month, date] = day.split("-").map(Number);
+  const boundary = new Date(0);
+  boundary.setFullYear(year, month - 1, date + (nextDay ? 1 : 0));
+  boundary.setHours(0, 0, 0, 0);
+  return boundary.toISOString();
+}
+
 export const historyActions = [
   { label: "Creación", actions: ["creación"] },
   { label: "Edición", actions: ["edición"] },

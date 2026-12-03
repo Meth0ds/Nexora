@@ -1,4 +1,5 @@
 mod backups;
+mod durability;
 mod history;
 mod protection;
 use crate::security::{self, Generation, Key};
@@ -7,6 +8,7 @@ mod writes;
 
 use backups::BackupStatus;
 pub use backups::{BackupInfo, BackupTimings, PreparedRestore, RestorePreview};
+pub use durability::{BackupHealth, RecentBackup};
 
 use crate::domain::*;
 use chrono::Utc;
@@ -108,6 +110,7 @@ pub struct Store {
     pub backup_error: Option<String>,
     backup_status_warning: Option<String>,
     auto_day: Option<String>,
+    durability: Option<durability::Durability>,
 }
 /// SQLx queues a rollback on drop, including when an async operation is cancelled.
 struct StoreTransaction<'a> {
@@ -199,7 +202,16 @@ impl Store {
             (path, protection)
         } else {
             Self::resume_startup_recovery(&data_dir)?;
-            (data_dir.join(BOOK_FILES[0]), None)
+            let path = data_dir.join(BOOK_FILES[0]);
+            let missing_or_empty = match std::fs::metadata(&path) {
+                Ok(metadata) => metadata.len() == 0,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => true,
+                Err(error) => return Err(security::io_error(error)),
+            };
+            if missing_or_empty && Self::has_backup_recovery_evidence(&data_dir) {
+                return Err("NEXORA_INVALID_DATA:Falta el archivo del libro o está vacío. Elige una copia reciente para recuperarlo.".into());
+            }
+            (path, None)
         };
         let mut conn = protection::open_connection(
             &book_path,
@@ -289,6 +301,7 @@ impl Store {
             auto_day: previous.auto_day,
             backup_error: previous.backup_error,
             backup_status_warning: None,
+            durability: None,
         };
         let local_backup_marker = store.data_dir.join("restore-local-backup.json");
         if local_backup_marker.is_file() {
@@ -502,6 +515,7 @@ impl Store {
             Some(prior),
         )?;
         view.backup_status_warning = self.backup_status_warning.clone();
+        view.backup_health = self.backup_health();
         view.categories = sqlx::query_scalar(
             "SELECT DISTINCT category FROM journal_entries WHERE category<>'' ORDER BY category",
         )

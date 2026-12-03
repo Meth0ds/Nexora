@@ -1,15 +1,16 @@
 use super::{
     protection::{unlock_key, Phase},
+    security_audit::Method,
     AppState,
 };
 use crate::{
     domain::Result,
     security::{self, Generation},
-    store::{BackupInfo, PreparedRestore, RestorePreview, Store},
+    store::{BackupHealth, BackupInfo, PreparedRestore, RecentBackup, RestorePreview, Store},
     CommandError, CommandResult,
 };
 use std::path::PathBuf;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -21,6 +22,14 @@ pub async fn recover_book(
     credential: Option<String>,
     recovery: Option<bool>,
 ) -> CommandResult<()> {
+    let method = credential.as_ref().map(|_| {
+        if recovery.unwrap_or(false) {
+            Method::RescueKey
+        } else {
+            Method::Password
+        }
+    });
+    let at = chrono::Utc::now();
     let credential = credential.map(Zeroizing::new);
     let result: Result<_> = async {
         let _exclusive = state.security.exclusive.try_lock().map_err(|_| security::BUSY)?;
@@ -52,6 +61,9 @@ pub async fn recover_book(
                 drop(pending);
                 let (envelope, key) = current.or_else(|| candidate.backup_protection())
                     .ok_or("NEXORA_CREDENTIAL_REQUIRED:Para recuperar un libro con metadatos dañados, selecciona una copia cifrada.")?;
+                let directory = state.data_dir.clone();
+                tokio::task::spawn_blocking(move || Generation::preserve_recovery_source(&directory))
+                    .await.map_err(|error| error.to_string())??;
                 let next = Generation::new(Some(envelope));
                 next.record_pending(&state.data_dir)?;
                 staged = Some(next.clone());
@@ -66,7 +78,10 @@ pub async fn recover_book(
                 }
                 published = true;
                 state.security.set_metadata_available(&app, true);
-                if publish.is_ok() { store.reset_backup_after_restore(); }
+                if publish.is_ok() {
+                    store.reset_backup_after_restore();
+                    store.enable_durable_backups().await;
+                }
                 let closed = store.close().await;
                 publish?;
                 closed
@@ -89,17 +104,31 @@ pub async fn recover_book(
             if store.validate_book().await.is_ok() {
                 return Err("El libro ya está abierto. Utiliza Restaurar copia desde Ajustes.".into());
             }
-            let candidate = PreparedRestore::take(&mut prepared, &token)?;
-            return store.restore_prepared(&candidate).await;
         }
         let candidate = PreparedRestore::take(&mut prepared, &token)?;
         drop(prepared);
+        if let Some(store) = slot.as_mut() {
+            if store.restore_prepared(&candidate).await.is_ok() {
+                return Ok(());
+            }
+            if let Some(store) = slot.take() { store.close().await?; }
+        }
         if generation.is_some() {
+            let directory = state.data_dir.clone();
+            tokio::task::spawn_blocking(move || Generation::preserve_recovery_source(&directory))
+                .await.map_err(|error| error.to_string())??;
             Store::replace_plain_generation(&state.data_dir, &candidate).await
         } else {
             Store::recover_startup(&state.data_dir, candidate).await
         }
     }.await;
+    if let Some(method) = method {
+        state
+            .security
+            .audit
+            .record(&state.data_dir, at, method, "recover_book", &result)
+            .await;
+    }
     result.map_err(CommandError::from)
 }
 
@@ -109,10 +138,12 @@ pub async fn create_backup(
     directory: String,
     session: Option<Uuid>,
 ) -> CommandResult<BackupInfo> {
-    let result = async {
+    let result: Result<BackupInfo> = async {
         let mut store = state.store_for(session).await?;
         state.writable()?;
-        store.backup(PathBuf::from(directory), false).await
+        let info = store.backup(PathBuf::from(directory), false).await?;
+        store.record_manual_backup(&info).await;
+        Ok(info)
     }
     .await;
     result.map_err(CommandError::from)
@@ -126,6 +157,14 @@ pub async fn inspect_backup(
     credential: Option<String>,
     recovery: Option<bool>,
 ) -> CommandResult<RestorePreview> {
+    let method = credential.as_ref().map(|_| {
+        if recovery.unwrap_or(false) {
+            Method::RescueKey
+        } else {
+            Method::Password
+        }
+    });
+    let at = chrono::Utc::now();
     let credential = credential.map(|secret| (Zeroizing::new(secret), recovery.unwrap_or(false)));
     let result: Result<_> = async {
         let _exclusive = state
@@ -165,6 +204,13 @@ pub async fn inspect_backup(
         Ok(preview)
     }
     .await;
+    if let Some(method) = method {
+        state
+            .security
+            .audit
+            .record(&state.data_dir, at, method, "open_backup", &result)
+            .await;
+    }
     result.map_err(CommandError::from)
 }
 
@@ -197,4 +243,121 @@ pub async fn restore_backup(
 #[tauri::command]
 pub async fn default_backup_dir(state: State<'_, AppState>) -> Result<String> {
     Ok(state.data_dir.join("backups").to_string_lossy().into())
+}
+
+#[tauri::command]
+pub(super) async fn retry_book_backup(
+    state: State<'_, AppState>,
+    session: Option<Uuid>,
+) -> CommandResult<Option<BackupHealth>> {
+    let result: Result<_> = async {
+        let mirror = state.backup_mirror.try_lock();
+        let (health, job) = {
+            let mut store = state.store_for(session).await?;
+            state.writable()?;
+            store.protect_current_revision().await;
+            let job = if mirror.is_ok() {
+                store.mirror_job(true).await
+            } else {
+                None
+            };
+            (store.backup_health(), job)
+        };
+        if let Some(job) = job {
+            let completed = job.execute().await;
+            let mut store = state.store_for(session).await?;
+            store.complete_mirror(completed);
+            return Ok(store.backup_health());
+        }
+        Ok(health)
+    }
+    .await;
+    result.map_err(CommandError::from)
+}
+
+#[tauri::command]
+pub(super) async fn recent_book_backups(
+    state: State<'_, AppState>,
+    session: Option<Uuid>,
+) -> CommandResult<Vec<RecentBackup>> {
+    let result: Result<_> = async {
+        let admitted = if state.security.recovery_allowed() && session.is_none() {
+            None
+        } else {
+            Some(state.security.admit_webview(session)?)
+        };
+        let directory = state.data_dir.clone();
+        let copies = tokio::task::spawn_blocking(move || Store::recent_backups(&directory))
+            .await
+            .map_err(|error| error.to_string())?;
+        match admitted {
+            Some(admitted) if state.security.admit_webview(session)? != admitted => {
+                return Err(security::LOCKED.into())
+            }
+            None if !state.security.recovery_allowed() => return Err(security::LOCKED.into()),
+            _ => {}
+        }
+        Ok(copies)
+    }
+    .await;
+    result.map_err(CommandError::from)
+}
+
+pub(super) async fn monitor_backups(app: AppHandle) {
+    use std::time::{Duration, Instant};
+    let mut timer = tokio::time::interval(Duration::from_secs(2));
+    timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut last_status = None;
+    let mut next_retry = Instant::now() + Duration::from_secs(30);
+    loop {
+        timer.tick().await;
+        let state = app.state::<AppState>();
+        let Ok(session) = state.security.admit() else {
+            last_status = None;
+            continue;
+        };
+        let mirror = state.backup_mirror.try_lock();
+        let job = {
+            let Ok(mut slot) = state.store.try_lock() else {
+                continue;
+            };
+            let Some(store) = slot.as_mut() else { continue };
+            if state.security.admit().ok() != Some(session) {
+                continue;
+            }
+            if Instant::now() >= next_retry && state.writable().is_ok() {
+                if store
+                    .backup_health()
+                    .is_some_and(|health| health.blocked || health.local_error.is_some())
+                {
+                    store.protect_current_revision().await;
+                }
+                next_retry = Instant::now() + Duration::from_secs(30);
+            }
+            let status = store.backup_health().map(|health| (session, health));
+            if last_status != status {
+                if let Some(status) = &status {
+                    let _ = app.emit("nexora:backup-status", status);
+                }
+                last_status = status;
+            }
+            if state.writable().is_err() {
+                continue;
+            }
+            if mirror.is_ok() {
+                store.mirror_job(false).await
+            } else {
+                None
+            }
+        };
+        if let Some(job) = job {
+            let completed = job.execute().await;
+            let mut slot = state.store.lock().await;
+            if state.security.admit().ok() == Some(session) {
+                if let Some(store) = slot.as_mut() {
+                    store.complete_mirror(completed);
+                }
+            }
+        }
+    }
 }

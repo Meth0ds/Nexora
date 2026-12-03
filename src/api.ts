@@ -4,13 +4,17 @@ import type {
   Action,
   Audit,
   BackupInfo,
+  BackupHealth,
   Book,
   HistoryPage,
   HistoryQuery,
   HistoryRecoveryPreview,
   HistoryRecoverySelection,
   Query,
+  RecentBackup,
   RestorePreview,
+  SecurityHistoryPage,
+  SecurityHistoryQuery,
 } from "./types";
 import { environment } from "./environment";
 import { IpcError } from "./ipc-error";
@@ -26,6 +30,7 @@ const guardedCommands = new Set([
   "get_book", "mutate", "mutate_and_get_book", "history", "report_preferences",
   "report_snapshot", "create_backup", "inspect_backup", "restore_backup",
   "history_order", "preview_history_recovery",
+  "security_history", "recent_book_backups", "retry_book_backup",
 ]);
 export const previewOnly = !desktop && !bridge;
 export async function call<T>(
@@ -84,6 +89,10 @@ export const api = {
     call<Book>("mutate_and_get_book", { action, query }),
   history: (query: HistoryQuery) => call<HistoryPage>("history", { query }),
   historyOrder: (operation: string) => call<Audit[]>("history_order", { operation }),
+  securityHistory: (query: SecurityHistoryQuery) =>
+    call<SecurityHistoryPage>("security_history", { query }),
+  recentBackups: () => call<RecentBackup[]>("recent_book_backups"),
+  retryBackup: () => call<BackupHealth | null>("retry_book_backup"),
   previewHistoryRecovery: (selection: HistoryRecoverySelection) =>
     call<HistoryRecoveryPreview>("preview_history_recovery", { selection }),
   backup: (directory: string) =>

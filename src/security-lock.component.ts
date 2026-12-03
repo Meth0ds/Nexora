@@ -73,6 +73,9 @@ import { errorText } from "./ipc-error";
               >
                 Restaurar desde una copia
               </button>
+              <button mat-button type="button" [disabled]="working() || restoring()" (click)="restoreRecent.emit()">
+                Copias recientes
+              </button>
             } @else {
               <button mat-button [disabled]="working()" (click)="useRecovery()">
                 Usar clave de emergencia
@@ -103,6 +106,7 @@ export class SecurityLockComponent {
   readonly error = signal("");
   readonly busy = signal(false);
   readonly restore = output<void>();
+  readonly restoreRecent = output<void>();
   readonly restoring = input(false);
   readonly recovery = computed(
     () => this.security.state()?.phase === "recovery",

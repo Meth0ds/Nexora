@@ -14,6 +14,7 @@ impl From<String> for CommandError {
         for (prefix, code, committed) in [
             ("NEXORA_WRITE_COMMITTED:", "WRITE_COMMITTED", true),
             ("NEXORA_CONFLICT:", "CONFLICT", false),
+            ("NEXORA_BACKUP_PENDING:", "BACKUP_PENDING", false),
             ("NEXORA_INVALID_DATA:", "INVALID_DATA", false),
             ("NEXORA_UPDATE_IN_PROGRESS:", "UPDATE_IN_PROGRESS", false),
             ("NEXORA_BOOK_LOCKED:", "BOOK_LOCKED", false),

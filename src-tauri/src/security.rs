@@ -477,6 +477,48 @@ impl Generation {
         directory.join(format!("book-{}.sqlite", self.id))
     }
 
+    // At startup a corrupt database may be impossible to export through
+    // SQLite. Preserve its raw files and metadata before replacing it.
+    #[cfg(feature = "desktop")]
+    pub(crate) fn preserve_recovery_source(directory: &Path) -> Result<()> {
+        let recovery = directory.join("recovery");
+        fs::create_dir_all(&recovery).map_err(io_error)?;
+        let stage = tempfile::Builder::new()
+            .prefix("libro-original-")
+            .tempdir_in(&recovery)
+            .map_err(io_error)?;
+        for item in fs::read_dir(directory).map_err(io_error)? {
+            let item = item.map_err(io_error)?;
+            let filename = item.file_name();
+            let Some(name) = filename.to_str() else {
+                continue;
+            };
+            let generation = name
+                .strip_prefix("book-")
+                .and_then(|name| name.split_once(".sqlite"))
+                .is_some_and(|(id, suffix)| {
+                    Uuid::parse_str(id).is_ok()
+                        && ["", "-wal", "-shm", "-journal"].contains(&suffix)
+                });
+            if name != ACTIVE && !LEGACY_FILES.contains(&name) && !generation {
+                continue;
+            }
+            if !item.file_type().map_err(io_error)?.is_file() {
+                return Err(DAMAGED.into());
+            }
+            let destination = stage.path().join(filename);
+            fs::copy(item.path(), &destination).map_err(io_error)?;
+            let file = File::options()
+                .write(true)
+                .open(destination)
+                .map_err(io_error)?;
+            sync_file_durable(&file).map_err(io_error)?;
+        }
+        sync_directory(stage.path()).map_err(io_error)?;
+        let _ = stage.keep();
+        sync_directory(&recovery).map_err(io_error)
+    }
+
     #[cfg(any(feature = "desktop", test))]
     fn check_published_image(&self, directory: &Path) -> Result<()> {
         let mut file = File::open(self.path(directory)).map_err(io_error)?;
@@ -584,7 +626,7 @@ fn decode_metadata<T: serde::de::DeserializeOwned>(bytes: &[u8], versions: &[u8]
     serde_json::from_value(value).map_err(|_| DAMAGED.into())
 }
 
-fn sync_file_durable(file: &File) -> io::Result<()> {
+pub(crate) fn sync_file_durable(file: &File) -> io::Result<()> {
     #[cfg(target_os = "macos")]
     {
         use std::os::fd::AsRawFd;
@@ -604,11 +646,11 @@ fn sync_file_durable(file: &File) -> io::Result<()> {
 }
 
 #[cfg(unix)]
-fn sync_directory(directory: &Path) -> io::Result<()> {
+pub(crate) fn sync_directory(directory: &Path) -> io::Result<()> {
     File::open(directory)?.sync_all()
 }
 #[cfg(not(unix))]
-fn sync_directory(_: &Path) -> io::Result<()> {
+pub(crate) fn sync_directory(_: &Path) -> io::Result<()> {
     Ok(())
 }
 
@@ -712,6 +754,39 @@ pub(crate) fn pack_backup(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(feature = "desktop")]
+    fn recovery_preserves_the_original_database_wal_and_metadata() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        let generation = Generation::new(None);
+        let filename = generation.path(root).file_name().unwrap().to_os_string();
+        let wal = format!("{}-wal", filename.to_string_lossy());
+        fs::write(root.join(&filename), b"base original danada").unwrap();
+        fs::write(root.join(&wal), b"cambios recientes").unwrap();
+        fs::write(root.join(ACTIVE), b"metadatos originales").unwrap();
+        Generation::preserve_recovery_source(root).unwrap();
+        let preserved = fs::read_dir(root.join("recovery"))
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        assert_eq!(
+            fs::read(preserved.join(&filename)).unwrap(),
+            b"base original danada"
+        );
+        assert_eq!(
+            fs::read(preserved.join(&wal)).unwrap(),
+            b"cambios recientes"
+        );
+        assert_eq!(
+            fs::read(preserved.join(ACTIVE)).unwrap(),
+            b"metadatos originales"
+        );
+        assert!(root.join(filename).is_file());
+    }
 
     #[test]
     fn password_formats_accept_canonical_input_and_keep_legacy_exact_bytes() {

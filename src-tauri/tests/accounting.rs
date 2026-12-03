@@ -1822,6 +1822,35 @@ async fn failed_restore_keeps_the_live_connection_free_of_restore_attachments() 
         .await
         .unwrap();
     assert!(attached.iter().all(|(_, name, _)| name != "recovery"));
+    let staging = std::fs::read_dir(&store.data_dir).unwrap();
+    assert!(staging.flatten().all(|item| !item
+        .file_name()
+        .to_string_lossy()
+        .starts_with(".nexora-restore-")));
+}
+
+#[tokio::test]
+async fn inserting_at_a_position_never_records_the_new_movement_before_its_creation() {
+    let (_directory, mut store) = setup().await;
+    let neighbour = save(&mut store, entry("2026-11-03", Kind::Expense, "200")).await;
+    let inserted = store
+        .mutate(Action::SaveEntry {
+            entry: entry("2026-11-03", Kind::Expense, "300"),
+            before_id: Some(neighbour.clone()),
+            after_id: None,
+        })
+        .await
+        .unwrap();
+
+    let history = store.history(Some(inserted)).await.unwrap();
+    assert_eq!(history.len(), 1);
+    assert_eq!(history[0].action, "creación");
+    let created: Entry = serde_json::from_str(history[0].after_json.as_deref().unwrap()).unwrap();
+    assert_eq!(created.position, 1);
+    let adjacent = store.history(Some(neighbour)).await.unwrap();
+    assert_eq!(adjacent[0].action, "orden");
+    let moved: Entry = serde_json::from_str(adjacent[0].after_json.as_deref().unwrap()).unwrap();
+    assert_eq!(moved.position, 2);
 }
 
 #[tokio::test]
@@ -2317,6 +2346,7 @@ async fn a_version_one_book_and_its_backups_upgrade_without_altering_the_source_
     .unwrap();
     sqlx::raw_sql(
         "DROP TABLE book_identity;
+        DROP TABLE backup_revision;
         DROP INDEX audit_operation; DROP INDEX audit_primary_entry; DROP INDEX audit_action;
         ALTER TABLE audit_events DROP COLUMN operation_id;
         ALTER TABLE audit_events DROP COLUMN primary_entry_id;

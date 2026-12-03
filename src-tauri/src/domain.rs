@@ -147,6 +147,8 @@ pub struct BookView {
     pub backup_error: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backup_status_warning: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub backup_health: Option<crate::store::BackupHealth>,
     pub categories: Vec<String>,
     pub concepts: Vec<String>,
     pub query: Query,
@@ -729,6 +731,7 @@ pub fn build_view_seeded(
         last_backup,
         backup_error,
         backup_status_warning: None,
+        backup_health: None,
         categories,
         concepts,
         query: q,
