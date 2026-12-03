@@ -2,6 +2,84 @@ import { expect, test } from "@playwright/test";
 import { preview } from "../../src/preview";
 import type { Query } from "../../src/types";
 
+test("el concepto es obligatorio en entradas manuales y ajustes, y automático en recaudaciones", async ({
+  page,
+}) => {
+  let writes = 0;
+  await page.route("**/bridge/get_book", (route) =>
+    route.fulfill({ json: preview(route.request().postDataJSON().query) }),
+  );
+  await page.route("**/bridge/mutate_and_get_book", (route) => {
+    writes++;
+    return route.fulfill({
+      json: preview(route.request().postDataJSON().query),
+    });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Entrada", exact: true }).click();
+  const editor = page.getByRole("dialog", { name: "Nueva entrada" });
+  const concept = editor.getByRole("combobox", {
+    name: "Concepto",
+    exact: true,
+  });
+  const kind = editor.getByRole("combobox", { name: "Clase", exact: true });
+  const save = editor.getByRole("button", { name: "Guardar", exact: true });
+  await expect(concept).not.toHaveAttribute("aria-required", "true");
+  await concept.fill("Aportación pendiente");
+  await kind.click();
+  await page.getByRole("option", { name: "Otra entrada", exact: true }).click();
+  await expect(concept).toHaveAttribute("aria-required", "true");
+  await expect(concept).toHaveValue("Aportación pendiente");
+  const amount = editor.getByLabel("Importe", { exact: true });
+  await amount.fill("5,00");
+  await concept.fill("   ");
+  await save.click();
+  await expect(
+    editor.getByText("Escribe un concepto para este movimiento."),
+  ).toBeVisible();
+  await expect(concept).toBeFocused();
+  await expect(amount).toHaveValue("5,00");
+  expect(writes).toBe(0);
+  await concept.fill("  Aportación confirmada  ");
+  const manual = page.waitForRequest("**/bridge/mutate_and_get_book");
+  await save.click();
+  expect((await manual).postDataJSON().action.entry).toMatchObject({
+    kind: "other_income",
+    concept: "Aportación confirmada",
+  });
+  await expect(editor).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Entrada", exact: true }).click();
+  await editor.getByRole("checkbox", { name: "Caja 1", exact: true }).check();
+  await editor.getByRole("checkbox", { name: "Caja 2", exact: true }).check();
+  await editor.getByLabel("Importe Caja 1").fill("3");
+  await editor.getByLabel("Importe Caja 2").fill("2");
+  const collection = page.waitForRequest("**/bridge/mutate_and_get_book");
+  await save.click();
+  expect((await collection).postDataJSON().action.entry).toMatchObject({
+    kind: "collection",
+    concept: "Caja 1 + Caja 2",
+  });
+  await expect(editor).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Más acciones del libro" }).click();
+  await page.getByRole("menuitem", { name: "Ajustar el fondo" }).click();
+  const adjustment = page.getByRole("dialog", { name: "Ajustar el fondo" });
+  const adjustmentConcept = adjustment.getByRole("combobox", {
+    name: "Concepto",
+  });
+  await expect(adjustmentConcept).toHaveAttribute("aria-required", "true");
+  await adjustment.getByLabel("Importe", { exact: true }).fill("1,00");
+  await adjustment
+    .getByRole("button", { name: "Guardar", exact: true })
+    .click();
+  await expect(adjustmentConcept).toBeFocused();
+  await expect(
+    adjustment.getByText("Escribe un concepto para este movimiento."),
+  ).toBeVisible();
+  expect(writes).toBe(2);
+});
+
 test("al reducir un reparto conserva el importe de la caja y permite situarlo en un día fuera de la vista", async ({
   page,
 }) => {

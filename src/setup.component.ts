@@ -2,15 +2,24 @@ import {
   afterNextRender,
   ChangeDetectionStrategy,
   Component,
+  computed,
+  DestroyRef,
   ElementRef,
   inject,
   Injector,
   signal,
 } from "@angular/core";
 import { FormControl, FormGroup, Validators } from "@angular/forms";
+import { MatRadioModule } from "@angular/material/radio";
 import { UI, Icon, ErrorMessage } from "./ui";
 import { BookService, errorText } from "./book.service";
-import { api, call, chooseDirectory } from "./api";
+import { api, call, chooseDirectory, currentBookSession, desktop } from "./api";
+import { BookSecurity } from "./book-security.service";
+import { writeCommitted } from "./ipc-error";
+import {
+  newPasswordIssue,
+  SecurityCredentialComponent,
+} from "./security-credential.component";
 import {
   parseMoney,
   today,
@@ -22,7 +31,13 @@ import {
 @Component({
   selector: "nx-setup",
   standalone: true,
-  imports: [...UI, Icon, ErrorMessage],
+  imports: [
+    ...UI,
+    Icon,
+    ErrorMessage,
+    MatRadioModule,
+    SecurityCredentialComponent,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrl: "./setup.component.scss",
   template: ` <main class="setup-shell">
@@ -40,7 +55,7 @@ import {
     <section class="setup-content">
       <img src="/logo-setup.png" alt="Nexora" class="setup-logo" />
       <div class="step-track" role="list" aria-label="Progreso de apertura">
-        @for (n of [1, 2, 3, 4]; track n) {
+        @for (n of steps; track n) {
           <span
             role="listitem"
             [class.active]="n <= step()"
@@ -49,10 +64,19 @@ import {
           >
         }
       </div>
-      <p class="eyebrow">Paso {{ step() }} de 4</p>
-      <h2 id="setup-start-title" tabindex="-1">{{ titles[step() - 1] }}</h2>
-      <p class="muted">{{ descriptions[step() - 1] }}</p>
+      <p class="eyebrow">Paso {{ step() }} de {{ lastStep }}</p>
+      <h2 id="setup-start-title" tabindex="-1">{{ title() }}</h2>
+      @if (step() <= 4) {
+        <p class="muted">{{ descriptions[step() - 1] }}</p>
+      }
       <nx-error [message]="error()" />
+      @if (busy()) {
+        <p class="muted" role="status">{{ operation() }}</p>
+        <mat-progress-bar
+          mode="indeterminate"
+          [attr.aria-label]="operation()"
+        />
+      }
       <form [formGroup]="form" (ngSubmit)="next()">
         @switch (step()) {
           @case (1) {
@@ -118,11 +142,21 @@ import {
           @case (4) {
             <mat-form-field appearance="outline" subscriptSizing="dynamic"
               ><mat-label>Carpeta de copias</mat-label
-              ><input matInput formControlName="directory" required />
+              ><input
+                matInput
+                formControlName="directory"
+                [readonly]="busy()"
+                required
+              />
               <mat-error
                 >Indica dónde guardar tus copias.</mat-error
               > </mat-form-field
-            ><button mat-stroked-button type="button" (click)="choose()">
+            ><button
+              mat-stroked-button
+              type="button"
+              [disabled]="busy()"
+              (click)="choose()"
+            >
               <nx-icon name="folder" /> Elegir carpeta
             </button>
             <p class="help">
@@ -130,8 +164,109 @@ import {
               en Ajustes.
             </p>
           }
+          @case (5) {
+            @if (!initialized()) {
+              <div class="setup-protection">
+                @switch (protectionStage()) {
+                  @case ("choice") {
+                    <p class="muted">
+                      El cifrado protege el libro y las copias nuevas cuando
+                      están cerrados. Al abrir Nexora, tendrás que desbloquear
+                      el libro con tu contraseña.
+                    </p>
+                    <mat-radio-group
+                      class="protection-options"
+                      aria-label="Protección del libro"
+                      [value]="protection()"
+                      [disabled]="busy()"
+                      (change)="protection.set($event.value)"
+                    >
+                      <mat-radio-button value="encrypted">
+                        <strong>Cifrar con contraseña</strong>
+                        <span
+                          >Recomendado si el equipo es compartido. Recibirás una
+                          clave de emergencia por si olvidas la
+                          contraseña.</span
+                        >
+                      </mat-radio-button>
+                      <mat-radio-button value="plain">
+                        <strong>Continuar sin cifrar</strong>
+                        <span
+                          >Podrás activar el cifrado más adelante desde
+                          Ajustes.</span
+                        >
+                      </mat-radio-button>
+                    </mat-radio-group>
+                  }
+                  @case ("password") {
+                    <p class="muted">
+                      Usa al menos 15 caracteres. Una frase larga que recuerdes
+                      bien puede servir de contraseña.
+                    </p>
+                    <nx-security-credential
+                      label="Contraseña del libro"
+                      autocomplete="new-password"
+                      fieldName="new-password"
+                      [busy]="busy()"
+                      [(value)]="password"
+                    />
+                    <nx-security-credential
+                      label="Repite la contraseña"
+                      autocomplete="new-password"
+                      fieldName="confirm-password"
+                      [busy]="busy()"
+                      [(value)]="repeated"
+                    />
+                  }
+                  @case ("recovery") {
+                    <p class="muted">
+                      Guarda esta clave en un gestor de contraseñas o en papel.
+                      Si pierdes la contraseña y la clave, perderás el acceso al
+                      libro y a sus copias cifradas.
+                    </p>
+                    <code
+                      class="setup-recovery-code"
+                      aria-label="Clave de emergencia"
+                      >{{ recovery() }}</code
+                    >
+                    <div class="setup-recovery-actions">
+                      <button
+                        mat-stroked-button
+                        type="button"
+                        (click)="copyRecovery()"
+                        [disabled]="busy()"
+                      >
+                        Copiar clave
+                      </button>
+                      <button
+                        mat-button
+                        type="button"
+                        (click)="generateRecovery()"
+                        [disabled]="busy()"
+                      >
+                        Generar otra clave
+                      </button>
+                    </div>
+                    <p class="help" role="status">{{ copyStatus() }}</p>
+                    <nx-security-credential
+                      label="Introduce la clave que has guardado"
+                      autocomplete="off"
+                      fieldName="recovery-confirmation"
+                      [busy]="busy()"
+                      [(value)]="confirmation"
+                    />
+                  }
+                }
+              </div>
+            }
+          }
         }
-        @if (step() === 4) {
+        @if (
+          step() === lastStep &&
+          (!desktop ||
+            protection() === "plain" ||
+            protectionStage() === "recovery")
+        ) {
           <section class="setup-review" aria-label="Resumen de apertura">
             <h3>Tu libro empezará así</h3>
             <dl>
@@ -143,6 +278,16 @@ import {
               <dd>{{ form.controls.amount.value }} €</dd>
               <dt>Cajas</dt>
               <dd>{{ chosenBoxes() }}</dd>
+              @if (desktop) {
+                <dt>Protección</dt>
+                <dd>
+                  {{
+                    protection() === "encrypted"
+                      ? "Cifrado con contraseña"
+                      : "Sin cifrar"
+                  }}
+                </dd>
+              }
             </dl>
           </section>
         }
@@ -151,19 +296,15 @@ import {
             mat-button
             type="button"
             [disabled]="step() === 1 || busy() || initialized()"
-            (click)="goToStep(step() - 1)"
+            (click)="back()"
           >
             Atrás</button
-          ><button mat-flat-button [disabled]="busy()">
-            {{
-              busy()
-                ? "Preparando tu libro…"
-                : initialized()
-                  ? "Actualizar libro"
-                  : step() === 4
-                    ? "Abrir mi libro"
-                    : "Continuar"
-            }}<nx-icon name="chevron" />
+          ><button
+            mat-flat-button
+            type="submit"
+            [disabled]="busy() || needsProtectionInput()"
+          >
+            {{ actionLabel() }}<nx-icon name="chevron" />
           </button>
         </div>
       </form>
@@ -173,6 +314,11 @@ import {
 export class SetupComponent {
   private host = inject<ElementRef<HTMLElement>>(ElementRef);
   private injector = inject(Injector);
+  private readonly destroy = inject(DestroyRef);
+  private readonly security = inject(BookSecurity);
+  readonly desktop = desktop;
+  readonly steps = desktop ? [1, 2, 3, 4, 5] : [1, 2, 3, 4];
+  readonly lastStep = this.steps.length;
   store = inject(BookService);
   dateLabel = dateLabel;
   readonly minDate = MIN_BOOK_DATE;
@@ -184,8 +330,44 @@ export class SetupComponent {
       .join(" · ");
   step = signal(1);
   error = signal("");
-  busy = signal(false);
+  readonly operation = signal("");
+  readonly busy = computed(() => !!this.operation());
   initialized = signal(false);
+  readonly protection = signal<"encrypted" | "plain" | null>(null);
+  readonly protectionStage = signal<"choice" | "password" | "recovery">(
+    "choice",
+  );
+  readonly password = signal("");
+  readonly repeated = signal("");
+  readonly recovery = signal("");
+  readonly confirmation = signal("");
+  readonly copyStatus = signal("");
+  readonly title = computed(() => {
+    if (this.step() < 5) return this.titles[this.step() - 1];
+    if (this.initialized()) return "Tu libro está listo";
+    switch (this.protectionStage()) {
+      case "choice":
+        return "Protege tu libro";
+      case "password":
+        return "Elige una contraseña";
+      case "recovery":
+        return "Guarda tu clave de emergencia";
+    }
+  });
+  readonly needsProtectionInput = computed(() => {
+    if (this.step() !== 5 || this.initialized()) return false;
+    if (this.protectionStage() === "choice") return this.protection() === null;
+    return this.protectionStage() === "recovery" && !this.confirmation().trim();
+  });
+  readonly actionLabel = computed(() => {
+    if (this.initialized()) return "Actualizar libro";
+    if (this.step() < this.lastStep) return "Continuar";
+    if (!this.desktop) return "Abrir mi libro";
+    if (this.protection() === "plain") return "Abrir libro sin cifrar";
+    return this.protectionStage() === "recovery"
+      ? "Crear libro cifrado"
+      : "Continuar";
+  });
   titles = [
     "Empecemos por tu negocio",
     "Tus cajas de venta",
@@ -214,12 +396,73 @@ export class SetupComponent {
     directory: new FormControl("", { nonNullable: true }),
   });
   constructor() {
+    this.destroy.onDestroy(() => this.clearCredentials());
     call<string>("default_backup_dir")
       .then((d) => {
         if (!this.form.controls.directory.dirty)
           this.form.controls.directory.setValue(d);
       })
       .catch((e) => this.error.set(errorText(e)));
+  }
+  private clearRecovery() {
+    this.recovery.set("");
+    this.confirmation.set("");
+    this.copyStatus.set("");
+  }
+  private clearCredentials() {
+    this.password.set("");
+    this.repeated.set("");
+    this.clearRecovery();
+  }
+  back() {
+    if (this.step() !== 5 || this.protectionStage() === "choice") {
+      this.goToStep(this.step() - 1);
+      return;
+    }
+    this.error.set("");
+    if (this.protectionStage() === "recovery") {
+      this.clearRecovery();
+      this.protectionStage.set("password");
+    } else {
+      this.clearCredentials();
+      this.protectionStage.set("choice");
+    }
+    this.focusAfterRender("#setup-start-title");
+  }
+
+  async generateRecovery() {
+    if (this.busy()) return;
+    this.error.set("");
+    this.operation.set("Generando la clave de emergencia…");
+    try {
+      const code = await call<string>("security_new_code", {
+        change: "enable",
+        current: null,
+      });
+      if (this.destroy.destroyed) return;
+      this.clearRecovery();
+      this.recovery.set(code);
+      this.protectionStage.set("recovery");
+      this.focusAfterRender("#setup-start-title");
+    } catch (error) {
+      if (!this.destroy.destroyed) this.error.set(errorText(error));
+    } finally {
+      this.operation.set("");
+    }
+  }
+
+  async copyRecovery() {
+    const code = this.recovery();
+    try {
+      await navigator.clipboard.writeText(code);
+      if (!this.destroy.destroyed && this.recovery() === code)
+        this.copyStatus.set("Clave copiada. Pégala en un lugar seguro.");
+    } catch {
+      if (!this.destroy.destroyed && this.recovery() === code)
+        this.copyStatus.set(
+          "Selecciona la clave para copiarla o anótala en papel.",
+        );
+    }
   }
   async choose() {
     try {
@@ -253,16 +496,27 @@ export class SetupComponent {
     control.markAsTouched();
     this.focusAfterRender(`[formControlName="${name}"]`);
   }
+  private async openCreatedBook() {
+    const encrypted = this.protection() === "encrypted";
+    if (encrypted) await this.security.sync();
+    if (this.destroy.destroyed) return;
+    const opened = encrypted
+      ? this.security.state()?.phase === "unlocked" &&
+        (await this.store.refresh()) === "applied"
+      : await this.store.load();
+    if (!opened && !this.destroy.destroyed)
+      throw Error(
+        "El libro ya está configurado. Reintenta actualizar la vista.",
+      );
+  }
+
   async next() {
     if (this.busy()) return;
     this.error.set("");
     try {
       if (this.initialized()) {
-        this.busy.set(true);
-        if (!(await this.store.load()))
-          throw Error(
-            "El libro ya está configurado. Reintenta actualizar la vista.",
-          );
+        this.operation.set("Abriendo tu libro…");
+        await this.openCreatedBook();
         return;
       }
       const v = this.form.getRawValue();
@@ -291,37 +545,79 @@ export class SetupComponent {
           return;
         }
       }
-      if (this.step() < 4) {
-        this.goToStep(this.step() + 1);
-        return;
-      }
-      if (!v.directory.trim()) {
+      if (this.step() === 4 && !v.directory.trim()) {
         this.invalidField("directory", "Indica dónde guardar tus copias.");
         return;
       }
-      this.busy.set(true);
-      await api.mutate({
-        type: "initialize",
-        settings: {
-          business: v.business.trim(),
-          opening_date: v.date,
-          opening_cents: parseMoney(v.amount, true),
-          backup_dir: v.directory,
-          retention: 30,
-          check_updates: true,
-        },
-        boxes: this.boxes,
-        confirm_zero: v.zero,
-      });
+      if (this.step() < this.lastStep) {
+        this.goToStep(this.step() + 1);
+        return;
+      }
+      if (this.needsProtectionInput()) return;
+      const encrypted = this.protection() === "encrypted";
+      if (encrypted && this.protectionStage() !== "recovery") {
+        if (this.protectionStage() === "choice") {
+          this.protectionStage.set("password");
+          this.focusAfterRender("#setup-start-title");
+        } else {
+          const issue = newPasswordIssue(this.password(), this.repeated());
+          if (issue) {
+            this.error.set(issue.message);
+            this.focusAfterRender(`input[name="${issue.field}"]`);
+          } else {
+            await this.generateRecovery();
+          }
+        }
+        return;
+      }
+      const settings = {
+        business: v.business.trim(),
+        opening_date: v.date,
+        opening_cents: parseMoney(v.amount, true),
+        backup_dir: v.directory,
+        retention: 30,
+        check_updates: true,
+      };
+      this.operation.set(
+        encrypted ? "Creando el libro cifrado…" : "Preparando tu libro…",
+      );
+      if (encrypted) {
+        const session = currentBookSession();
+        if (!session)
+          throw Error("No se pudo comprobar la sesión. Vuelve a intentarlo.");
+        await this.security.run("security_initialize_book", {
+          session,
+          request: {
+            settings,
+            boxes: this.boxes,
+            confirmZero: v.zero,
+            password: this.password(),
+            recovery: this.recovery(),
+            confirmation: this.confirmation(),
+          },
+        });
+      } else {
+        await api.mutate({
+          type: "initialize",
+          settings,
+          boxes: this.boxes,
+          confirm_zero: v.zero,
+        });
+      }
+      if (this.destroy.destroyed) return;
       this.initialized.set(true);
-      if (!(await this.store.load()))
-        throw Error(
-          "El libro ya está configurado. Reintenta actualizar la vista.",
-        );
+      this.clearCredentials();
+      await this.openCreatedBook();
     } catch (e) {
-      this.error.set(errorText(e));
+      if (!this.destroy.destroyed) {
+        if (writeCommitted(e)) {
+          this.initialized.set(true);
+          this.clearCredentials();
+        }
+        this.error.set(errorText(e));
+      }
     } finally {
-      this.busy.set(false);
+      this.operation.set("");
     }
   }
 }

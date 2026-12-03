@@ -53,7 +53,13 @@
     </div>
   </main>
 } @else if (!store.book()!.settings) {
-  <nx-setup />
+  @defer (on immediate) {
+    <nx-setup />
+  } @placeholder {
+    <main class="boot-screen">
+      <p class="boot-status" role="status">Abriendo el asistente de apertura…</p>
+    </main>
+  }
 } @else {
   <a class="skip-link" href="#main-book">Ir al libro</a>
   <div class="app-shell" [class.compact]="store.density() === 'compact'">

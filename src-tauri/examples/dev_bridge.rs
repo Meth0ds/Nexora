@@ -49,9 +49,20 @@ async fn handle(
             "default_backup_dir" => Ok(json!(store.data_dir.join("backups").to_string_lossy())),
             "history" => Ok(json!(
                 store
-                    .history_page(
-                        args.get("id").and_then(Value::as_str).map(str::to_string),
-                        args.get("before").and_then(Value::as_i64)
+                    .query_history(
+                        serde_json::from_value(parse("query")?).map_err(|e| e.to_string())?
+                    )
+                    .await?
+            )),
+            "history_order" => Ok(json!(
+                store
+                    .history_order(args["operation"].as_str().ok_or("Falta la operación")?)
+                    .await?
+            )),
+            "preview_history_recovery" => Ok(json!(
+                store
+                    .preview_history_recovery(
+                        serde_json::from_value(parse("selection")?).map_err(|e| e.to_string())?
                     )
                     .await?
             )),

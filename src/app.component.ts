@@ -27,7 +27,7 @@ import { EntryComponent, EntryData } from "./entry.component";
 import { ConfirmComponent } from "./confirm.component";
 import { kindLabels } from "./domain";
 import { dateLabel, money, today } from "./money";
-import type { EntryView, Kind } from "./types";
+import type { Entry, EntryView, Kind } from "./types";
 import { call, currentBookSession, desktop, previewOnly } from "./api";
 import { BookSecurity } from "./book-security.service";
 import { SecurityLockComponent } from "./security-lock.component";
@@ -253,6 +253,24 @@ export class AppComponent {
       if (target) ledger?.focusMovement(target, { jump: true });
     });
   }
+  private async revealFromHistory(entry: Entry) {
+    const alreadyVisible = this.store.book()?.entries.some(({ id }) => id === entry.id);
+    if (!alreadyVisible) {
+      const applied = await this.store.navigate({
+        from: entry.date,
+        to: entry.date,
+        text: "",
+        boxes: [],
+        kind: "",
+        category: "",
+        min_cents: "",
+        max_cents: "",
+        include_voided: entry.voided,
+      });
+      if (!applied) return;
+    }
+    this.revealMovement(entry.date, entry.id);
+  }
   removeChip(key: string) {
     void this.store.navigate(
       key.startsWith("box:")
@@ -465,7 +483,11 @@ export class AppComponent {
       this.dialogs.open(SettingsComponent, {
         ariaLabelledBy: "settings-title",
         autoFocus: !section && window.matchMedia("(max-width: 599px)").matches ? ".settings-nav button" : "#settings-section-title",
-        data: { section, setDensity: (value: string) => this.setDensity(value) },
+        data: {
+          section,
+          setDensity: (value: string) => this.setDensity(value),
+          revealHistoryEntry: (entry: Entry) => this.revealFromHistory(entry),
+        },
         panelClass: "settings-overlay",
         width: "960px",
         maxWidth: "calc(100vw - var(--settings-inset, 32px))",
@@ -491,10 +513,14 @@ export class AppComponent {
       const { HistoryComponent } = await import("./history.component");
       if (this.dialogs.openDialogs.length || this.protectedScreen() || session !== currentBookSession()) return;
       const ref = this.dialogs.open(HistoryComponent, {
-        data: { id },
-        width: "800px",
-        maxWidth: "calc(100vw - 32px)",
-        maxHeight: "90dvh",
+        data: { id, reveal: (entry: Entry) => this.revealFromHistory(entry) },
+        ariaLabelledBy: "history-title",
+        autoFocus: "#history-title",
+        width: id ? "760px" : "980px",
+        maxWidth: "calc(100vw - 24px)",
+        height: "min(760px, calc(100dvh - 24px))",
+        maxHeight: "calc(100dvh - 24px)",
+        disableClose: true,
         restoreFocus: false,
       });
       ref.afterClosed().subscribe(() => {

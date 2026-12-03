@@ -1,4 +1,5 @@
 mod backups;
+mod history;
 mod protection;
 use crate::security::{self, Generation, Key};
 pub(crate) use protection::Protection;
@@ -55,6 +56,9 @@ pub enum Action {
         version: i64,
         before_id: Option<String>,
         after_id: Option<String>,
+    },
+    RecoverHistory {
+        request: HistoryRecoveryRequest,
     },
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -549,8 +553,8 @@ impl Store {
         before: Option<String>,
         after: Option<String>,
     ) -> Result<()> {
-        sqlx::query("INSERT INTO audit_events(entry_id,occurred_at,action,before_json,after_json) VALUES(?,?,?,?,?)").bind(entry_id).bind(now()).bind(action).bind(before).bind(after).execute(&mut self.conn).await.map_err(err)?;
-        Ok(())
+        self.write_audit(entry_id, action, before, after, None, None)
+            .await
     }
     pub async fn history(&mut self, id: Option<String>) -> Result<Vec<Audit>> {
         self.history_page(id, None).await
@@ -562,17 +566,7 @@ impl Store {
     ) -> Result<Vec<Audit>> {
         let rows = sqlx::query("SELECT * FROM audit_events WHERE (?1 IS NULL OR entry_id=?1) AND (?2 IS NULL OR id<?2) ORDER BY id DESC LIMIT 100")
             .bind(&id).bind(before).fetch_all(&mut self.conn).await.map_err(err)?;
-        Ok(rows
-            .iter()
-            .map(|r| Audit {
-                id: r.get("id"),
-                entry_id: r.get("entry_id"),
-                occurred_at: r.get("occurred_at"),
-                action: r.get("action"),
-                before_json: r.get("before_json"),
-                after_json: r.get("after_json"),
-            })
-            .collect())
+        Ok(rows.iter().map(Audit::from_row).collect())
     }
     pub async fn report(
         &mut self,

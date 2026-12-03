@@ -1,8 +1,8 @@
 use super::AppState;
 use crate::{
-    domain::Result,
+    domain::{CashBox, Result, Settings},
     security::{self, Envelope, Generation, Key},
-    store::Store,
+    store::{Action, Store},
     CommandError, CommandResult,
 };
 use serde::{Deserialize, Serialize};
@@ -249,7 +249,7 @@ impl Security {
         }) {
             return Ok(());
         }
-        Err("La clave de emergencia caducó. Vuelve al paso anterior y genera otra.".into())
+        Err("La clave de emergencia caducó. Genera otra para continuar.".into())
     }
 
     pub(super) fn check_delay(&self) -> Result<()> {
@@ -569,11 +569,60 @@ pub struct ChangeRequest {
     confirmation: Option<String>,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProtectedSetupRequest {
+    settings: Settings,
+    boxes: Vec<CashBox>,
+    confirm_zero: bool,
+    password: String,
+    recovery: String,
+    confirmation: String,
+}
+
+#[tauri::command]
+pub async fn security_initialize_book(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    session: Uuid,
+    request: ProtectedSetupRequest,
+) -> CommandResult<()> {
+    apply_security_change(
+        app,
+        state,
+        ChangeRequest {
+            change: ProtectionAction::Enable,
+            current: None,
+            password: Some(request.password),
+            recovery: Some(request.recovery),
+            confirmation: Some(request.confirmation),
+        },
+        Some((
+            session,
+            Action::Initialize {
+                settings: request.settings,
+                boxes: request.boxes,
+                confirm_zero: request.confirm_zero,
+            },
+        )),
+    )
+    .await
+}
+
 #[tauri::command]
 pub async fn security_change(
     app: AppHandle,
     state: State<'_, AppState>,
     request: ChangeRequest,
+) -> CommandResult<()> {
+    apply_security_change(app, state, request, None).await
+}
+
+async fn apply_security_change(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    request: ChangeRequest,
+    initialization: Option<(Uuid, Action)>,
 ) -> CommandResult<()> {
     let current = request.current.map(Zeroizing::new);
     let password = request.password.map(Zeroizing::new);
@@ -589,6 +638,9 @@ pub async fn security_change(
         state.writable()?;
         if state.security.closing.load(Ordering::SeqCst) {
             return Err(security::LOCKED.into());
+        }
+        if let Some((session, _)) = &initialization {
+            state.security.admit_webview(Some(*session))?;
         }
         if change == ProtectionAction::Enable {
             // The normal initializer handles new, migrated and legacy books.
@@ -632,6 +684,9 @@ pub async fn security_change(
             } else {
                 slot.as_mut().ok_or(security::LOCKED)?
             };
+            if initialization.is_some() && source.settings().await?.is_some() {
+                return Err("El libro ya está configurado.".into());
+            }
             let (envelope, key) = if change == ProtectionAction::Disable {
                 (None, None)
             } else {
@@ -659,18 +714,29 @@ pub async fn security_change(
             generation.record_pending(&state.data_dir)?;
             staged = Some(generation.clone());
             state.security.step(&app, "converting");
-            let candidate = source
+            let mut candidate = source
                 .stage_generation(&generation, key)
                 .await
                 .map_err(security::storage_error)?;
-            state.writable()?;
-            state.security.publishing(&app)?;
+            let ready = async {
+                if let Some((_, action)) = initialization {
+                    candidate.initialize_protected_candidate(action).await?;
+                }
+                state.writable()?;
+                state.security.publishing(&app)
+            }
+            .await;
+            if let Err(error) = ready {
+                let _ = candidate.close().await;
+                return Err(error);
+            }
             let publish = generation.publish(&state.data_dir);
             if publish
                 .as_ref()
                 .err()
                 .is_some_and(|e| !e.starts_with("NEXORA_WRITE_COMMITTED:"))
             {
+                let _ = candidate.close().await;
                 return publish;
             }
             published = Some(generation.envelope.is_some());

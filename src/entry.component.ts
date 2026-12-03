@@ -5,10 +5,11 @@ import {
   signal,
   OnDestroy,
   HostListener,
+  viewChild,
   viewChildren,
 } from "@angular/core";
 import { NgTemplateOutlet } from "@angular/common";
-import { FormControl, FormGroup } from "@angular/forms";
+import { FormControl, FormGroup, FormGroupDirective } from "@angular/forms";
 import {
   MAT_DIALOG_DATA,
   MatDialog,
@@ -98,16 +99,19 @@ export interface EntryData {
           matInput
           data-concept
           [formControl]="form.controls.concept"
+          [required]="!collection()"
           maxlength="500"
           [matAutocomplete]="conceptSuggestions"
           [placeholder]="suggested() || '¿A qué corresponde?'"
         /><mat-hint>{{
           suggested()
             ? "Si lo dejas vacío, se utilizará «" + suggested() + "»."
-            : "Un nombre que te ayude a reconocerlo después."
+            : collection()
+              ? "Puedes dejarlo vacío para usar el nombre de las cajas."
+              : "Indica el motivo del movimiento."
         }}</mat-hint>
-        @if (form.controls.concept.errors) {
-          <mat-error>{{ form.controls.concept.getError("field") }}</mat-error>
+        @if (form.controls.concept.hasError("required")) {
+          <mat-error>Escribe un concepto para este movimiento.</mat-error>
         }</mat-form-field
       ><mat-autocomplete #conceptSuggestions="matAutocomplete">
         @for (c of matchingConcepts(); track c) {
@@ -375,6 +379,7 @@ export class EntryComponent implements OnDestroy {
   data = inject<EntryData>(MAT_DIALOG_DATA);
   ref = inject(MatDialogRef<EntryComponent>);
   dialogs = inject(MatDialog);
+  private formDirective = viewChild.required(FormGroupDirective);
   suggestions = viewChildren(MatAutocompleteTrigger);
   store = inject(BookService);
   snack = inject(MatSnackBar);
@@ -739,9 +744,7 @@ export class EntryComponent implements OnDestroy {
       }
       const concept = v.concept.trim() || this.suggested();
       if (!concept) {
-        this.form.controls.concept.setErrors({
-          field: "Escribe un concepto que identifique el movimiento.",
-        });
+        this.form.controls.concept.setErrors({ required: true });
         this.form.controls.concept.markAsTouched();
         return;
       }
@@ -814,16 +817,20 @@ export class EntryComponent implements OnDestroy {
       this.form.markAsPristine();
       if (again) {
         this.data.restoreReading?.();
-        this.form.patchValue({
-          amount: "",
-          concept: "",
-          category: "",
-          notes: "",
-          position: "",
-        });
+        this.formDirective().resetForm(
+          {
+            date: v.date,
+            kind: v.kind,
+            amount: "",
+            concept: "",
+            category: "",
+            notes: "",
+            position: "",
+          },
+          { emitEvent: false },
+        );
         this.amounts.set({});
         void this.loadPositions();
-        this.form.markAsPristine();
         setTimeout(
           () =>
             document
@@ -847,8 +854,9 @@ export class EntryComponent implements OnDestroy {
         this.allocationTotalError()
       ) {
         requestAnimationFrame(() => {
+          // Material omits aria-invalid on an empty required input.
           const invalid = document.querySelector<HTMLElement>(
-            '.entry-form [aria-invalid="true"]',
+            '.entry-form :is([aria-invalid="true"], [data-concept].ng-invalid.ng-touched)',
           );
           const boxes = document.querySelector<HTMLElement>(
             ".entry-form .box-choices input",

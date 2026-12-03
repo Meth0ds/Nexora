@@ -1,0 +1,488 @@
+<h2 mat-dialog-title id="history-title" tabindex="-1">
+  {{
+    recovery()
+      ? "Recuperar valores"
+      : scope()
+        ? "Historial del movimiento"
+        : "Historial del libro"
+  }}
+</h2>
+<mat-dialog-content class="audit-content">
+  @if (recovery(); as source) {
+    <div class="audit-recovery">
+      <p class="audit-description">
+        Elige los datos que quieres recuperar de esta versión del
+        {{ day(source.item.occurred_at) }} a las
+        {{ time(source.item.occurred_at) }}. Los demás datos conservarán su
+        valor actual.
+      </p>
+      @if (committed()) {
+        <p role="status" class="audit-context">
+          Los valores ya se han guardado. Actualiza el libro para ver el
+          resultado.
+        </p>
+      } @else if (review()) {
+        <section class="audit-preview" aria-labelledby="audit-preview-title">
+          <h3 id="audit-preview-title" tabindex="-1">
+            Así quedará el movimiento
+          </h3>
+          @for (change of comparison(); track change.key) {
+            <dl class="audit-comparison">
+              <dt>{{ change.label }}</dt>
+              <dd>
+                <span><small>Valor actual</small>{{ change.before }}</span
+                ><span><small>Valor recuperado</small>{{ change.after }}</span>
+              </dd>
+            </dl>
+          }
+          @if (review()!.delta_cents !== "0") {
+            <p class="audit-context">
+              Cambio neto en el fondo
+              <strong>{{ money(review()!.delta_cents) }}</strong>
+            </p>
+          }
+          @if (review()!.current.date !== review()!.proposed.date) {
+            <p class="audit-description">
+              El movimiento quedará al final de la fecha contable recuperada. Se
+              recalcularán los saldos afectados.
+            </p>
+          }
+        </section>
+      } @else {
+        <fieldset class="audit-fields">
+          <legend>Datos que quieres recuperar</legend>
+          @for (option of options(); track option.key) {
+            <mat-checkbox
+              [id]="'audit-field-' + option.key"
+              [checked]="fields().includes(option.key)"
+              (change)="selectField(option.key, $event.checked)"
+              [disabled]="busy()"
+              [aria-describedby]="
+                fieldError()?.field === option.key
+                  ? 'audit-recovery-field-error'
+                  : ''
+              "
+            >
+              {{ option.label }}
+            </mat-checkbox>
+            @if (fieldError(); as problem) {
+              @if (problem.field === option.key) {
+                <p
+                  class="audit-field-error"
+                  id="audit-recovery-field-error"
+                  role="alert"
+                >
+                  {{ problem.message }}
+                </p>
+              }
+            }
+          } @empty {
+            <p class="audit-description">
+              Los datos de esta versión ya coinciden con el movimiento actual.
+            </p>
+          }
+        </fieldset>
+      }
+      <nx-error
+        heading="No se ha podido completar la recuperación"
+        [message]="fieldError() ? '' : recoveryError()"
+      />
+      @if (busy()) {
+        <mat-progress-bar
+          mode="indeterminate"
+          aria-label="Procesando la recuperación"
+        />
+      }
+    </div>
+  } @else {
+    @if (scope()) {
+      @if (!data.id) {
+        <button
+          mat-button
+          type="button"
+          class="audit-back"
+          (click)="returnToHistory()"
+        >
+          Volver al historial del libro
+        </button>
+      }
+      @if (page().current; as current) {
+        <section class="audit-context" aria-label="Movimiento actual">
+          <div>
+            <strong>{{ current.concept || labels[current.kind] }}</strong>
+            <div class="audit-description">
+              Fecha contable {{ dateLabel(current.date) }} ·
+              {{ labels[current.kind] }}
+              @if (current.voided) {
+                · Anulado
+              }
+            </div>
+          </div>
+          <span class="audit-amount">{{ money(current.cents) }}</span>
+          @if (data.reveal) {
+            <button mat-stroked-button type="button" (click)="revealCurrent()">
+              Ver en el libro
+            </button>
+          }
+        </section>
+      } @else if (applied()) {
+        <p class="audit-description">
+          El movimiento no está disponible en el libro actual.
+        </p>
+      }
+    } @else {
+      <section class="audit-filters" aria-label="Filtros del historial">
+        <mat-form-field
+          appearance="outline"
+          subscriptSizing="dynamic"
+          class="audit-search"
+        >
+          <mat-label>Buscar por concepto</mat-label>
+          <input
+            #search
+            matInput
+            id="audit-search"
+            maxlength="200"
+            [value]="filters().text"
+            (input)="changeFilter('text', search.value)"
+          />
+        </mat-form-field>
+        <mat-form-field
+          appearance="outline"
+          subscriptSizing="dynamic"
+          class="audit-action-filter"
+        >
+          <mat-label>Tipo de cambio</mat-label>
+          <mat-select
+            [value]="filters().action"
+            (selectionChange)="changeFilter('action', $event.value ?? null)"
+          >
+            <mat-option [value]="null">Todos</mat-option>
+            @for (action of actions; track action.label; let index = $index) {
+              <mat-option [value]="index">{{ action.label }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Cambios desde</mat-label>
+          <input
+            #from
+            matInput
+            type="date"
+            [value]="filters().from"
+            (input)="changeDate('from', from)"
+            [attr.aria-describedby]="validation() ? 'audit-date-error' : null"
+          />
+        </mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Cambios hasta</mat-label>
+          <input
+            #to
+            matInput
+            type="date"
+            [value]="filters().to"
+            (input)="changeDate('to', to)"
+            [attr.aria-describedby]="validation() ? 'audit-date-error' : null"
+          />
+        </mat-form-field>
+        @if (
+          filters().text ||
+          filters().from ||
+          filters().to ||
+          filters().action !== null ||
+          validation()
+        ) {
+          <button mat-button type="button" (click)="clearFilters()">
+            Limpiar filtros
+          </button>
+        }
+        @if (validation()) {
+          <p class="audit-field-error" role="status" id="audit-date-error">
+            {{ validation() }}
+          </p>
+        }
+      </section>
+    }
+
+    @if (notice()) {
+      <p class="audit-notice" role="status">{{ notice() }}</p>
+    }
+    @if (error() && applied() && failedPage()?.before === null) {
+      <p class="audit-description">
+        No se han aplicado los nuevos filtros. Sigues viendo la consulta
+        anterior.
+      </p>
+    }
+    <nx-error
+      heading="No se ha podido consultar el historial"
+      [message]="error()"
+    />
+    <div class="audit-loading">
+      @if (loading()) {
+        <mat-progress-bar
+          mode="indeterminate"
+          aria-label="Cargando historial"
+        />
+      }
+    </div>
+    <section aria-label="Cambios registrados">
+      @for (model of models(); track model.item.id) {
+        @let item = model.item;
+        @if (model.separator) {
+          <h3 class="audit-day">{{ model.day }}</h3>
+        }
+        <article
+          class="audit-event"
+          [class.restore-event]="
+            item.action === 'restauración' ||
+            item.action === 'recuperación al iniciar'
+          "
+        >
+          <button
+            type="button"
+            class="audit-event-summary"
+            [attr.aria-expanded]="expanded().has(item.id)"
+            [attr.aria-controls]="'audit-detail-' + item.id"
+            (click)="toggle(item, model.group)"
+          >
+            <nx-icon name="chevron" />
+            <span class="audit-event-text">
+              <strong>{{ model.title }}</strong>
+              @if (model.description.concept) {
+                <span class="audit-concept">{{
+                  model.description.concept
+                }}</span>
+              }
+              @if (model.summary) {
+                <span class="audit-event-delta">{{ model.summary }}</span>
+              }
+              @if (model.group) {
+                <span class="audit-description"
+                  >{{ item.affected_count }} movimientos afectados</span
+                >
+              }
+            </span>
+            <span class="audit-event-time">
+              <time [attr.datetime]="item.occurred_at"
+                ><span class="sr-only">Hora del cambio: </span
+                >{{ time(item.occurred_at) }}</time
+              >
+              @if (model.description.date) {
+                <span
+                  >Fecha contable {{ dateLabel(model.description.date) }}</span
+                >
+              }
+            </span>
+          </button>
+          <div
+            [id]="'audit-detail-' + item.id"
+            [hidden]="!expanded().has(item.id)"
+            class="audit-detail"
+          >
+            @if (expanded().has(item.id)) {
+              @if (model.group && item.operation_id; as operation) {
+                @if (orderState().get(operation) === "loading") {
+                  <p role="status" class="audit-description">
+                    Cargando posiciones…
+                  </p>
+                } @else if (orderState().get(operation) === "error") {
+                  <p role="alert">
+                    No se han podido consultar las posiciones del cambio.
+                  </p>
+                  <button
+                    mat-button
+                    type="button"
+                    (click)="loadOrder(operation)"
+                  >
+                    Reintentar posiciones
+                  </button>
+                } @else {
+                  <ul class="audit-order">
+                    @for (
+                      event of ordered().get(operation) ?? [];
+                      track event.id
+                    ) {
+                      @for (change of changes(event); track change.key) {
+                        @if (change.key === "position") {
+                          <li>
+                            <span>{{ description(event) }}</span
+                            ><span
+                              >{{ change.before }} → {{ change.after }}</span
+                            >
+                          </li>
+                        }
+                      }
+                    }
+                  </ul>
+                }
+              } @else {
+                @for (change of model.changes; track change.key) {
+                  <dl class="audit-comparison">
+                    <dt>{{ change.label }}</dt>
+                    <dd>
+                      <span><small>Antes</small>{{ change.before }}</span
+                      ><span><small>Después</small>{{ change.after }}</span>
+                    </dd>
+                  </dl>
+                }
+              }
+              @if (model.renamedLegacy) {
+                <p class="audit-description">
+                  Este evento antiguo muestra los nombres actuales de las cajas
+                  cuando están disponibles.
+                </p>
+              }
+              @if (item.context?.restored_from) {
+                <p class="audit-description">
+                  Origen de la recuperación · versión
+                  {{
+                    item.context.restored_side === "before"
+                      ? "anterior"
+                      : "posterior"
+                  }}
+                  al cambio n.º {{ item.context.restored_from }}.
+                </p>
+              }
+              @if (
+                item.action === "restauración" ||
+                item.action === "recuperación al iniciar"
+              ) {
+                <p class="audit-description">
+                  Desde este punto el libro utiliza el historial de la copia
+                  recuperada.
+                </p>
+              }
+              @if (item.entry_id && !scope()) {
+                <button
+                  mat-button
+                  type="button"
+                  [id]="'audit-movement-' + item.id"
+                  (click)="openMovement(item)"
+                >
+                  Historial del movimiento
+                </button>
+              }
+              @if (
+                scope() &&
+                (canRecover(item, "before") || canRecover(item, "after"))
+              ) {
+                <div class="audit-version-actions">
+                  @if (canRecover(item, "before")) {
+                    <button
+                      mat-stroked-button
+                      type="button"
+                      [id]="'audit-restore-' + item.id + '-before'"
+                      (click)="chooseVersion(item, 'before')"
+                    >
+                      Recuperar valores anteriores
+                    </button>
+                  }
+                  @if (canRecover(item, "after")) {
+                    <button
+                      mat-stroked-button
+                      type="button"
+                      [id]="'audit-restore-' + item.id + '-after'"
+                      (click)="chooseVersion(item, 'after')"
+                    >
+                      Recuperar valores posteriores
+                    </button>
+                  }
+                </div>
+              }
+            }
+          </div>
+        </article>
+      } @empty {
+        @if (!loading() && !error()) {
+          <p class="audit-empty">
+            {{
+              scope() ||
+              (!applied()?.text &&
+                !applied()?.actions?.length &&
+                !applied()?.from &&
+                !applied()?.until)
+                ? "Todavía no hay cambios que mostrar."
+                : "No hay cambios que coincidan con los filtros."
+            }}
+          </p>
+        }
+      }
+    </section>
+  }
+</mat-dialog-content>
+<mat-dialog-actions align="end" class="audit-footer">
+  @if (recovery()) {
+    @if (committed()) {
+      <button
+        mat-flat-button
+        type="button"
+        id="audit-refresh"
+        [disabled]="busy()"
+        (click)="refreshBook()"
+      >
+        Actualizar libro
+      </button>
+    } @else {
+      <button
+        mat-button
+        type="button"
+        [disabled]="busy()"
+        (click)="leaveRecovery()"
+      >
+        Volver al historial
+      </button>
+      @if (review()) {
+        <button
+          mat-stroked-button
+          type="button"
+          [disabled]="busy()"
+          (click)="changeFields()"
+        >
+          Cambiar campos
+        </button>
+        <button
+          mat-flat-button
+          type="button"
+          [disabled]="busy()"
+          (click)="confirm()"
+        >
+          Confirmar recuperación
+        </button>
+      } @else {
+        <button
+          mat-flat-button
+          type="button"
+          [disabled]="busy() || !fields().length"
+          (click)="preview()"
+        >
+          Revisar recuperación
+        </button>
+      }
+    }
+  } @else {
+    @if (page().next_before !== null || error() || paged()) {
+      <button
+        mat-stroked-button
+        type="button"
+        disabledInteractive
+        [disabled]="
+          pendingFilter() ||
+          loading() ||
+          (page().next_before === null && !error())
+        "
+        (click)="error() ? retry() : loadEarlier()"
+      >
+        {{
+          loading() || pendingFilter()
+            ? "Cargando cambios…"
+            : error()
+              ? "Reintentar historial"
+              : page().next_before !== null
+                ? "Ver cambios anteriores"
+                : "No hay más cambios"
+        }}
+      </button>
+    }
+    <button mat-button mat-dialog-close>Cerrar</button>
+  }
+</mat-dialog-actions>

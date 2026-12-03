@@ -18,7 +18,10 @@ import {
 } from "./book-security.service";
 import { errorCode, errorText } from "./ipc-error";
 import { ErrorMessage, Icon, UI } from "./ui";
-import { SecurityCredentialComponent } from "./security-credential.component";
+import {
+  newPasswordIssue,
+  SecurityCredentialComponent,
+} from "./security-credential.component";
 
 const labels: Record<ProtectionChange, string> = {
   enable: "Cifrar el libro",
@@ -227,19 +230,11 @@ export class SecurityChangeComponent {
   async next(event: Event) {
     event.preventDefault();
     if (this.busy()) return;
-    const normalized = this.password().normalize("NFC");
-    if (
-      this.asksPassword &&
-      ([...normalized].length < 15 ||
-        new TextEncoder().encode(normalized).length > 1024)
-    ) {
-      this.error.set(
-        "Elige una contraseña de al menos 15 caracteres y hasta 1024 bytes.",
-      );
-      return;
-    }
-    if (this.asksPassword && normalized !== this.repeated().normalize("NFC")) {
-      this.error.set("Las contraseñas no coinciden.");
+    const issue = this.asksPassword
+      ? newPasswordIssue(this.password(), this.repeated())
+      : null;
+    if (issue) {
+      this.error.set(issue.message);
       return;
     }
     if (this.change === "disable") {

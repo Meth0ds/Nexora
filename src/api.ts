@@ -5,6 +5,10 @@ import type {
   Audit,
   BackupInfo,
   Book,
+  HistoryPage,
+  HistoryQuery,
+  HistoryRecoveryPreview,
+  HistoryRecoverySelection,
   Query,
   RestorePreview,
 } from "./types";
@@ -21,6 +25,7 @@ export function setBookSession(session: string | null) { bookSession = session; 
 const guardedCommands = new Set([
   "get_book", "mutate", "mutate_and_get_book", "history", "report_preferences",
   "report_snapshot", "create_backup", "inspect_backup", "restore_backup",
+  "history_order", "preview_history_recovery",
 ]);
 export const previewOnly = !desktop && !bridge;
 export async function call<T>(
@@ -77,8 +82,10 @@ export const api = {
   mutate: (action: Action) => call<string>("mutate", { action }),
   mutateAndRead: (action: Action, query: Query) =>
     call<Book>("mutate_and_get_book", { action, query }),
-  history: (id: string | null, before: number | null = null) =>
-    call<Audit[]>("history", { id, before }),
+  history: (query: HistoryQuery) => call<HistoryPage>("history", { query }),
+  historyOrder: (operation: string) => call<Audit[]>("history_order", { operation }),
+  previewHistoryRecovery: (selection: HistoryRecoverySelection) =>
+    call<HistoryRecoveryPreview>("preview_history_recovery", { selection }),
   backup: (directory: string) =>
     call<BackupInfo>("create_backup", { directory }),
   inspect: (path: string, credential?: string, recovery?: boolean) =>

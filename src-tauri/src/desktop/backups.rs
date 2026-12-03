@@ -90,18 +90,15 @@ pub async fn recover_book(
                 return Err("El libro ya está abierto. Utiliza Restaurar copia desde Ajustes.".into());
             }
             let candidate = PreparedRestore::take(&mut prepared, &token)?;
-            store.restore_prepared(&candidate).await?;
-            return store.record_startup_recovery().await;
+            return store.restore_prepared(&candidate).await;
         }
         let candidate = PreparedRestore::take(&mut prepared, &token)?;
         drop(prepared);
         if generation.is_some() {
-            return Store::replace_plain_generation(&state.data_dir, &candidate).await;
+            Store::replace_plain_generation(&state.data_dir, &candidate).await
         } else {
-            Store::recover_startup(&state.data_dir, candidate).await?;
+            Store::recover_startup(&state.data_dir, candidate).await
         }
-        drop(slot);
-        state.store().await?.record_startup_recovery().await
     }.await;
     result.map_err(CommandError::from)
 }

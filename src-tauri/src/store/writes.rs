@@ -84,6 +84,21 @@ impl Store {
                 before_id,
                 after_id,
             } => self.move_entry(id, version, before_id, after_id).await,
+            Action::RecoverHistory { request } => {
+                let prepared = self
+                    .preview_history_recovery(request.selection.clone())
+                    .await?;
+                if prepared.preview != request.preview {
+                    return Err(super::history::STALE_HISTORY.into());
+                }
+                self.save_entry_with_history(
+                    prepared.proposed,
+                    None,
+                    None,
+                    Some((request.selection.event_id, request.selection.side)),
+                )
+                .await
+            }
         }
     }
 
@@ -219,9 +234,20 @@ impl Store {
 
     async fn save_entry(
         &mut self,
+        entry: Entry,
+        before_id: Option<String>,
+        after_id: Option<String>,
+    ) -> Result<String> {
+        self.save_entry_with_history(entry, before_id, after_id, None)
+            .await
+    }
+
+    async fn save_entry_with_history(
+        &mut self,
         mut entry: Entry,
         before_id: Option<String>,
         after_id: Option<String>,
+        recovery: Option<(i64, HistorySide)>,
     ) -> Result<String> {
         let settings = self
             .settings()
@@ -296,15 +322,17 @@ impl Store {
             .into_iter()
             .find(|e| e.id == entry.id)
             .ok_or("No se encuentra el movimiento guardado.")?;
-        self.audit(
-            Some(&entry.id),
-            if old.is_some() {
+        self.audit_movement(
+            old,
+            &saved,
+            if recovery.is_some() {
+                "recuperación de valores"
+            } else if old.is_some() {
                 "edición"
             } else {
                 "creación"
             },
-            old.map(serde_json::to_string).transpose().map_err(err)?,
-            Some(serde_json::to_string(&saved).map_err(err)?),
+            recovery,
         )
         .await?;
         Ok(entry.id)
@@ -335,15 +363,15 @@ impl Store {
         updated.voided = voided;
         updated.version += 1;
         updated.updated_at = now();
-        self.audit(
-            Some(&id),
+        self.audit_movement(
+            Some(old),
+            &updated,
             if voided {
                 "anulación"
             } else {
                 "recuperación"
             },
-            Some(serde_json::to_string(old).map_err(err)?),
-            Some(serde_json::to_string(&updated).map_err(err)?),
+            None,
         )
         .await?;
         Ok(id)
@@ -403,22 +431,26 @@ impl Store {
             day.len()
         };
         day.insert(at, entry.clone());
+        let operation = Uuid::new_v4().to_string();
+        let changed_at = now();
         for (index, e) in day.iter().enumerate() {
             let pos = index as i64 + 1;
             if pos != e.position {
                 // Una fila anulada solo puede recuperarse; reordenar no debe invalidar
                 // la versión que conserva la acción de deshacer.
                 let delta = if e.voided { 0 } else { 1 };
-                sqlx::query("UPDATE journal_entries SET position=?,version=version+?,updated_at=? WHERE id=?").bind(pos).bind(delta).bind(now()).bind(&e.id).execute(&mut self.conn).await.map_err(err)?;
+                sqlx::query("UPDATE journal_entries SET position=?,version=version+?,updated_at=? WHERE id=?").bind(pos).bind(delta).bind(&changed_at).bind(&e.id).execute(&mut self.conn).await.map_err(err)?;
                 let mut updated = e.clone();
                 updated.position = pos;
                 updated.version += delta;
-                updated.updated_at = now();
-                self.audit(
+                updated.updated_at.clone_from(&changed_at);
+                self.write_audit(
                     Some(&e.id),
                     "orden",
                     Some(serde_json::to_string(e).map_err(err)?),
                     Some(serde_json::to_string(&updated).map_err(err)?),
+                    Some((&operation, id, &changed_at)),
+                    None,
                 )
                 .await?;
             }

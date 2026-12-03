@@ -27,7 +27,7 @@ import {
   MIN_BOOK_DATE,
   MAX_BOOK_DATE,
 } from "./money";
-import type { BackupInfo, RestorePreview, CashBox, Settings } from "./types";
+import type { BackupInfo, RestorePreview, CashBox, Entry, Settings } from "./types";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { isMacPlatform } from "./platform";
 import { BookSecurity, ProtectionChange } from "./book-security.service";
@@ -38,6 +38,7 @@ type SaveSection = "general" | "backups" | "app";
 interface SettingsDialogData {
   section?: SettingsSection;
   setDensity: (value: string) => void;
+  revealHistoryEntry?: (entry: Entry) => void;
 }
 
 function acceptSavedValue<T>(control: FormControl<T>, submitted: T, saved: T) {
@@ -193,7 +194,7 @@ export class SettingsComponent {
         .afterClosed(),
     );
   }
-  async close() {
+  async close(afterClose?: () => void) {
     if (this.busy() || this.updater.locked()) return;
     if (
       this.hasChanges() &&
@@ -204,6 +205,7 @@ export class SettingsComponent {
       ))
     )
       return;
+    if (afterClose) this.ref.afterClosed().subscribe(afterClose);
     this.ref.close();
   }
   originalBoxes = this.boxes().map((b) => ({ ...b }));
@@ -617,9 +619,19 @@ export class SettingsComponent {
   async history() {
     const { HistoryComponent } = await import("./history.component");
     this.dialogs.open(HistoryComponent, {
-      data: { id: null },
-      width: "760px",
-      maxHeight: "90dvh",
+      data: {
+        id: null,
+        reveal: this.data?.revealHistoryEntry
+          ? (entry: Entry) => this.close(() => this.data?.revealHistoryEntry?.(entry))
+          : undefined,
+      },
+      ariaLabelledBy: "history-title",
+      autoFocus: "#history-title",
+      width: "980px",
+      maxWidth: "calc(100vw - 24px)",
+      height: "min(760px, calc(100dvh - 24px))",
+      maxHeight: "calc(100dvh - 24px)",
+      disableClose: true,
     });
   }
   date = (v: string) => new Date(v).toLocaleString("es-ES");

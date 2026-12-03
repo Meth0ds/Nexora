@@ -1,6 +1,4 @@
-use super::err;
-#[cfg(any(feature = "desktop", test))]
-use super::Store;
+use super::{err, Store};
 #[cfg(any(feature = "desktop", test))]
 use crate::security::Generation;
 use crate::{
@@ -197,17 +195,17 @@ pub(super) async fn snapshot_to(
         .map_err(err)?
 }
 
-#[cfg(any(feature = "desktop", test))]
 impl Store {
+    pub(crate) async fn close(self) -> Result<()> {
+        self.conn.close().await.map_err(err)
+    }
+
     #[cfg(feature = "desktop")]
     pub(crate) fn protection(&self) -> Option<&Protection> {
         self.protection.as_ref()
     }
 
-    pub(crate) async fn close(self) -> Result<()> {
-        self.conn.close().await.map_err(err)
-    }
-
+    #[cfg(any(feature = "desktop", test))]
     pub(crate) async fn stage_generation(
         &self,
         generation: &Generation,
@@ -225,10 +223,14 @@ impl Store {
         source.close().await.map_err(err)?;
         let (mut store, _) =
             Self::open_generation(self.data_dir.clone(), Some(generation), key).await?;
-        store.verify_generation().await?;
+        if let Err(error) = store.verify_generation().await {
+            let _ = store.close().await;
+            return Err(error);
+        }
         Ok(store)
     }
 
+    #[cfg(any(feature = "desktop", test))]
     async fn verify_generation(&mut self) -> Result<()> {
         if self.protection.is_some() {
             verify_cipher(&mut self.conn).await?;
@@ -250,6 +252,18 @@ impl Store {
         Ok(())
     }
 
+    #[cfg(any(feature = "desktop", test))]
+    pub(crate) async fn initialize_protected_candidate(
+        &mut self,
+        action: super::Action,
+    ) -> Result<()> {
+        if self.protection.is_none() || !matches!(&action, super::Action::Initialize { .. }) {
+            return Err(security::DAMAGED.into());
+        }
+        self.mutate(action).await?;
+        self.verify_generation().await
+    }
+
     #[cfg(feature = "desktop")]
     pub(crate) async fn replace_plain_generation(
         directory: &Path,
@@ -266,7 +280,9 @@ impl Store {
             store
                 .set_restored_backup_dir(directory.join("backups").to_string_lossy().into())
                 .await?;
-            store.record_startup_recovery().await?;
+            store
+                .record_startup_recovery(candidate.audit_source())
+                .await?;
             store.verify_generation().await?;
             let publication = generation.publish(directory);
             if publication.is_ok() {
@@ -291,6 +307,7 @@ impl Store {
             .map_err(|_| security::COMMITTED_CLEANUP.into())
     }
 
+    #[cfg(any(feature = "desktop", test))]
     pub(crate) async fn stage_recovery(
         directory: &Path,
         candidate: &super::PreparedRestore,
@@ -304,7 +321,9 @@ impl Store {
         store
             .set_restored_backup_dir(directory.join("backups").to_string_lossy().into())
             .await?;
-        store.record_startup_recovery().await?;
+        store
+            .record_startup_recovery(candidate.audit_source())
+            .await?;
         store.verify_generation().await?;
         Ok(store)
     }
@@ -314,7 +333,7 @@ impl Store {
 mod tests {
     use super::*;
     use crate::{
-        domain::{default_boxes, Settings},
+        domain::{default_boxes, CashBox, Settings},
         store::{Action, PreparedRestore},
     };
     use std::{fs, path::PathBuf};
@@ -354,6 +373,90 @@ mod tests {
             "{}",
             path.display()
         );
+    }
+
+    #[tokio::test]
+    async fn initializes_only_the_encrypted_candidate_and_resumes_interrupted_publication() {
+        let temp = tempfile::tempdir().unwrap();
+        let data = temp.path().join("libro");
+        let backups = temp.path().join("copias");
+        let action = Action::Initialize {
+            settings: Settings {
+                business: MARKER.into(),
+                opening_date: "2026-10-01".into(),
+                opening_cents: "100".into(),
+                backup_dir: backups.to_string_lossy().into(),
+                retention: 2,
+                check_updates: false,
+            },
+            boxes: default_boxes(),
+            confirm_zero: false,
+        };
+        let mut original = Store::open(data.clone()).await.unwrap();
+        let code = security::recovery_code().unwrap();
+        let (envelope, key) = Envelope::new(PASSWORD, &code).unwrap();
+        let interrupted = Generation::new(Some(envelope.clone()));
+        interrupted.record_pending(&data).unwrap();
+        let mut staged = original
+            .stage_generation(&interrupted, Some(key.clone()))
+            .await
+            .unwrap();
+        staged
+            .initialize_protected_candidate(action.clone())
+            .await
+            .unwrap();
+        encrypted(&interrupted.path(&data));
+        assert!(original.settings().await.unwrap().is_none());
+        staged.close().await.unwrap();
+        Generation::resume(&data, None).unwrap();
+        assert!(!interrupted.path(&data).exists());
+        assert!(original.settings().await.unwrap().is_none());
+
+        let generation = Generation::new(Some(envelope.clone()));
+        generation.record_pending(&data).unwrap();
+        let mut staged = original
+            .stage_generation(&generation, Some(key.clone()))
+            .await
+            .unwrap();
+        staged.initialize_protected_candidate(action).await.unwrap();
+        generation.publish(&data).unwrap();
+        staged.close().await.unwrap();
+        original.close().await.unwrap();
+
+        let active = Generation::load(&data).unwrap().unwrap();
+        Generation::resume(&data, Some(&active)).unwrap();
+        assert_eq!(
+            Store::open(data.clone()).await.err().unwrap(),
+            security::LOCKED
+        );
+        assert_eq!(envelope.unlock(&code, true).unwrap(), key);
+        let password_key = envelope.unlock(PASSWORD, false).unwrap();
+        let (mut reopened, _) = Store::open_generation(data, Some(&active), Some(password_key))
+            .await
+            .unwrap();
+        assert_eq!(reopened.settings().await.unwrap().unwrap().business, MARKER);
+        assert_eq!(reopened.boxes().await.unwrap().len(), 5);
+        reopened
+            .mutate(Action::SaveBox {
+                cash_box: CashBox {
+                    id: String::new(),
+                    name: "Otra caja".into(),
+                    active: true,
+                },
+            })
+            .await
+            .unwrap();
+        let first = fs::read_dir(backups)
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        assert_eq!(
+            first.extension().and_then(|extension| extension.to_str()),
+            Some("nexora")
+        );
+        encrypted(&first);
     }
 
     #[tokio::test]
@@ -502,9 +605,15 @@ mod tests {
         destination.restore_prepared(&old_plain).await.unwrap();
         encrypted(&rotated.path(&data));
         let recovered = Generation::new(Some(new_envelope));
-        let recovered_store = Store::stage_recovery(&data, &candidate, &recovered, new_key)
+        let mut recovered_store = Store::stage_recovery(&data, &candidate, &recovered, new_key)
             .await
             .unwrap();
+        let restored = &recovered_store.history(None).await.unwrap()[0];
+        assert_eq!(restored.action, "recuperación al iniciar");
+        let origin: serde_json::Value =
+            serde_json::from_str(restored.after_json.as_deref().unwrap()).unwrap();
+        assert!(origin["source"].as_str().unwrap().ends_with(".nexora"));
+        assert!(origin["copy_created_at"].is_string());
         recovered_store.close().await.unwrap();
         recovered.discard(&data).unwrap();
 

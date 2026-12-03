@@ -121,6 +121,42 @@ export interface Audit {
   action: string;
   before_json: string | null;
   after_json: string | null;
+  operation_id?: string | null;
+  context?: {
+    boxes?: Record<string, string>;
+    restored_from?: number;
+    restored_side?: HistorySide;
+  } | null;
+}
+export interface HistoryItem extends Audit {
+  affected_count: number;
+}
+export interface HistoryPage {
+  items: HistoryItem[];
+  next_before: number | null;
+  current: Entry | null;
+}
+export interface HistoryQuery {
+  entry_id: string | null;
+  before: number | null;
+  text: string;
+  from: string | null;
+  until: string | null;
+  actions: string[];
+}
+export type HistorySide = "before" | "after";
+export type HistoryField = "date" | "concept" | "amount" | "cash" | "category" | "notes";
+export interface HistoryRecoverySelection {
+  entry_id: string;
+  event_id: number;
+  side: HistorySide;
+  fields: HistoryField[];
+}
+export interface HistoryRecoveryPreview {
+  preview: string;
+  current: Entry;
+  proposed: Entry;
+  delta_cents: string;
 }
 export interface BackupInfo {
   path: string;
@@ -149,6 +185,10 @@ export type Action =
       after_id: string | null;
     }
   | { type: "void_entry"; id: string; version: number; voided: boolean }
+  | {
+      type: "recover_history";
+      request: { selection: HistoryRecoverySelection; preview: string };
+    }
   | {
       type: "move_entry";
       id: string;

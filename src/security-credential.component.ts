@@ -7,6 +7,27 @@ import {
 } from "@angular/core";
 import { UI } from "./ui";
 
+export function newPasswordIssue(password: string, repeated: string) {
+  const normalized = password.normalize("NFC");
+  if (
+    [...normalized].length < 15 ||
+    new TextEncoder().encode(normalized).length > 1024
+  ) {
+    return {
+      field: "new-password",
+      message:
+        "Elige una contraseña de al menos 15 caracteres y hasta 1024 bytes.",
+    };
+  }
+  if (normalized !== repeated.normalize("NFC")) {
+    return {
+      field: "confirm-password",
+      message: "Las contraseñas no coinciden.",
+    };
+  }
+  return null;
+}
+
 @Component({
   selector: "nx-security-credential",
   imports: UI,
@@ -19,13 +40,13 @@ import { UI } from "./ui";
         matInput
         [type]="shown() ? 'text' : 'password'"
         [attr.autocomplete]="autocomplete()"
-        [attr.name]="fieldName()"
+        [name]="fieldName()"
         spellcheck="false"
         autocapitalize="none"
         autocorrect="off"
         [attr.maxlength]="autocomplete() === 'off' ? 160 : 4096"
         [value]="value()"
-        [readOnly]="busy()"
+        [readonly]="busy()"
         (input)="value.set($any($event.target).value)"
         required
       />
@@ -34,7 +55,9 @@ import { UI } from "./ui";
         matSuffix
         type="button"
         [attr.aria-label]="
-          (shown() ? 'Ocultar ' : 'Mostrar ') + label().toLocaleLowerCase()
+          (shown() ? 'Ocultar contenido de «' : 'Mostrar contenido de «') +
+          label() +
+          '»'
         "
         [attr.aria-pressed]="shown()"
         (click)="shown.set(!shown())"

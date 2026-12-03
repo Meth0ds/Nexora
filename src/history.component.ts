@@ -1,218 +1,611 @@
 import {
-  Component,
+  afterNextRender,
   ChangeDetectionStrategy,
+  Component,
+  computed,
+  DestroyRef,
+  ElementRef,
   inject,
+  Injector,
   signal,
 } from "@angular/core";
-import { MAT_DIALOG_DATA } from "@angular/material/dialog";
-import { UI, ErrorMessage } from "./ui";
+import { MAT_DIALOG_DATA, MatDialogRef } from "@angular/material/dialog";
+import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
+import { UI, ErrorMessage, Icon } from "./ui";
 import { api } from "./api";
-import { BookService, errorText } from "./book.service";
+import { BookService, errorText, SavedRefreshError } from "./book.service";
 import { kindLabels } from "./domain";
-import { dateLabel, money } from "./money";
-import type { Audit, Kind } from "./types";
-import { reportLabels, type ReportKind } from "./report-model";
+import { dateLabel, isBookDate, money } from "./money";
+import {
+  changeDay,
+  changeTime,
+  entrySnapshot,
+  eventDescription,
+  eventTitle,
+  historyActions,
+  historyChanges,
+  recoveryOptions,
+} from "./history-model";
+import type {
+  Audit,
+  Entry,
+  HistoryField,
+  HistoryPage,
+  HistoryQuery,
+  HistoryRecoveryPreview,
+  HistoryRecoverySelection,
+  HistorySide,
+} from "./types";
+
+export interface HistoryDialogData {
+  id: string | null;
+  reveal?: (entry: Entry) => void;
+}
+
+interface Filters {
+  text: string;
+  from: string;
+  to: string;
+  action: number | null;
+}
+
+const emptyFilters = (): Filters => ({
+  text: "",
+  from: "",
+  to: "",
+  action: null,
+});
+const emptyPage = (): HistoryPage => ({
+  items: [],
+  next_before: null,
+  current: null,
+});
+
+function localBoundary(day: string, nextDay = false) {
+  const [year, month, date] = day.split("-").map(Number);
+  const boundary = new Date(0);
+  boundary.setFullYear(year, month - 1, date + (nextDay ? 1 : 0));
+  boundary.setHours(0, 0, 0, 0);
+  return boundary.toISOString();
+}
+
 @Component({
   standalone: true,
-  imports: [...UI, ErrorMessage],
+  imports: [...UI, ErrorMessage, Icon],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrl: "./history.component.scss",
-  template: `<h2 mat-dialog-title>
-      {{ data.id ? "Historial del movimiento" : "Historial del libro" }}
-    </h2>
-    <mat-dialog-content
-      ><p class="muted">
-        Los cambios se conservan aunque corrijas fechas anteriores.
-      </p>
-      <nx-error [message]="error()" />
-      @if (loading()) {
-        <mat-progress-bar
-          mode="indeterminate"
-          aria-label="Cargando historial"
-        />
-      }
-      @for (item of items(); track item.id) {
-        <article class="history-item">
-          <div>
-            <strong>{{ actionLabel(item.action) }}</strong
-            ><time [attr.datetime]="item.occurred_at"
-              ><span class="sr-only">Fecha del cambio: </span
-              >{{ date(item.occurred_at) }}</time
-            >
-          </div>
-          @for (change of changes(item); track change.key) {
-            <dl class="history-change">
-              <dt>{{ change.label }}</dt>
-              <dd>
-                <span class="before"
-                  ><small>Antes</small>{{ change.before }}</span
-                >
-                <span class="after"
-                  ><small>Después</small>{{ change.after }}</span
-                >
-              </dd>
-            </dl>
-          } @empty {
-            <p class="help">Operación registrada en el libro.</p>
-          }
-        </article>
-      } @empty {
-        @if (!loading() && !error()) {
-          <p>No hay cambios que mostrar.</p>
-        }
-      }
-    </mat-dialog-content>
-    <mat-dialog-actions align="end">
-      @if (hasMore() || error() || historyActionUsed()) {
-        <button
-          mat-stroked-button
-          disabledInteractive
-          [disabled]="loading() || (!hasMore() && !error())"
-          (click)="loadEarlier()"
-        >
-          {{
-            loading()
-              ? "Cargando cambios…"
-              : error()
-                ? "Reintentar historial"
-                : hasMore()
-                  ? "Ver cambios anteriores"
-                  : "No hay más cambios"
-          }}
-        </button>
-      }
-      <button mat-button mat-dialog-close>Cerrar</button>
-    </mat-dialog-actions>`,
+  templateUrl: "./history.component.html",
 })
 export class HistoryComponent {
-  data = inject<{ id: string | null }>(MAT_DIALOG_DATA);
-  store = inject(BookService);
-  items = signal<Audit[]>([]);
-  error = signal("");
-  loading = signal(false);
-  hasMore = signal(false);
-  historyActionUsed = signal(false);
-  labels: Record<string, string> = {
-    date: "Fecha contable",
-    position: "Orden",
-    kind: "Clase",
-    concept: "Concepto",
-    cents: "Importe",
-    category: "Categoría",
-    notes: "Observaciones",
-    boxes: "Cajas",
-    allocations: "Desglose",
-    voided: "Anulado",
-    business: "Negocio",
-    opening_date: "Fecha de apertura",
-    opening_cents: "Efectivo inicial",
-    backup_dir: "Carpeta de copias",
-    retention: "Copias conservadas",
-    check_updates: "Buscar actualizaciones",
-    name: "Nombre de caja",
-    active: "Activa",
-    source: "Archivo de copia",
-    paper: "Papel",
-    landscape: "Orientación horizontal",
-    corporate: "Estilo corporativo (preferencia antigua)",
-    breakdown: "Mostrar desglose por caja",
+  readonly data = inject<HistoryDialogData>(MAT_DIALOG_DATA);
+  private readonly ref = inject(MatDialogRef<HistoryComponent>);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
+  private readonly destroy = inject(DestroyRef);
+  private readonly store = inject(BookService);
+  readonly scope = signal(this.data.id);
+  readonly filters = signal<Filters>(emptyFilters());
+  readonly page = signal<HistoryPage>(emptyPage());
+  readonly applied = signal<HistoryQuery | null>(null);
+  readonly loading = signal(false);
+  readonly pendingFilter = signal(false);
+  readonly error = signal("");
+  readonly failedPage = signal<HistoryQuery | null>(null);
+  readonly expanded = signal(new Set<number>());
+  readonly ordered = signal(new Map<string, Audit[]>());
+  readonly orderState = signal(new Map<string, "loading" | "error">());
+  readonly notice = signal("");
+  readonly recovery = signal<{
+    item: Audit;
+    side: HistorySide;
+    historical: Entry;
+  } | null>(null);
+  readonly fields = signal<HistoryField[]>([]);
+  readonly review = signal<HistoryRecoveryPreview | null>(null);
+  readonly recoveryError = signal("");
+  readonly fieldError = computed(() => {
+    const error = this.recoveryError();
+    const [label, ...message] = error.split(":");
+    const fields: Record<string, HistoryField> = {
+      fecha: "date",
+      concepto: "concept",
+      importe: "amount",
+      cajas: "cash",
+      desglose: "cash",
+      observaciones: "notes",
+      categoría: "category",
+    };
+    const field =
+      fields[label] === "amount" && !this.fields().includes("amount")
+        ? "cash"
+        : fields[label];
+    return message.length && this.fields().includes(field)
+      ? { field, message: message.join(":").trim() }
+      : null;
+  });
+  readonly busy = signal(false);
+  readonly committed = signal(false);
+  readonly paged = signal(false);
+  readonly labels = kindLabels;
+  readonly actions = historyActions;
+  readonly dateLabel = dateLabel;
+  readonly money = money;
+  readonly time = changeTime;
+  readonly day = changeDay;
+  readonly options = computed(() => {
+    const current = this.page().current;
+    const source = this.recovery()?.historical;
+    return current && source ? recoveryOptions(current, source) : [];
+  });
+  readonly validation = computed(() => {
+    if (this.invalidDates().size)
+      return "Completa las fechas para aplicar el intervalo.";
+    const { from, to } = this.filters();
+    if ((from && !isBookDate(from)) || (to && !isBookDate(to)))
+      return "Introduce fechas válidas para consultar el historial.";
+    return from && to && from > to
+      ? "La fecha final debe ser igual o posterior a la inicial."
+      : "";
+  });
+  readonly models = computed(() =>
+    this.page().items.map((item, index, items) => {
+      const changes = this.changes(item);
+      const day = changeDay(item.occurred_at);
+      const description = eventDescription(item);
+      const important = changes.find(
+        (change) => change.key === "date" || change.key === "cents",
+      );
+      const edited =
+        item.action === "edición" || item.action === "recuperación de valores";
+      return {
+        item,
+        changes,
+        day,
+        description,
+        title: eventTitle(item, changes),
+        separator:
+          index === 0 || changeDay(items[index - 1].occurred_at) !== day,
+        summary:
+          edited && important
+            ? `${important.label}: ${important.before} → ${important.after}`
+            : edited && changes.length
+              ? changes.map(({ label }) => label).join(" · ")
+              : "",
+        group:
+          this.scope() === null &&
+          !!item.operation_id &&
+          item.affected_count > 1,
+        renamedLegacy:
+          !item.context?.boxes &&
+          changes.some(
+            ({ key, before, after }) =>
+              (key === "boxes" || key === "allocations") &&
+              (before !== "—" || after !== "—"),
+          ),
+      };
+    }),
+  );
+  readonly comparison = computed(() => {
+    const comparison = this.review();
+    if (!comparison) return [];
+    return this.changes({
+      id: 0,
+      entry_id: comparison.current.id,
+      occurred_at: "",
+      action: "edición",
+      before_json: JSON.stringify(comparison.current),
+      after_json: JSON.stringify(comparison.proposed),
+    });
+  });
+  private queryRevision = 0;
+  private readonly invalidDates = signal(new Set<"from" | "to">());
+  private timer?: ReturnType<typeof setTimeout>;
+  private checkpoint?: {
+    page: HistoryPage;
+    applied: HistoryQuery | null;
+    expanded: Set<number>;
+    scroll: number;
+    focus: string;
+    paged: boolean;
+    failed: HistoryQuery | null;
+    error: string;
   };
+  private recoveryFocus = "";
+  private recoveryScroll = 0;
+
   constructor() {
-    void this.load();
+    this.ref
+      .keydownEvents()
+      .pipe(takeUntilDestroyed())
+      .subscribe((event) => {
+        if (event.key !== "Escape" || event.defaultPrevented || this.busy())
+          return;
+        event.preventDefault();
+        if (this.recovery() && !this.committed()) this.leaveRecovery();
+        else this.ref.close();
+      });
+    this.destroy.onDestroy(() => {
+      clearTimeout(this.timer);
+      this.queryRevision++;
+    });
+    void this.load(this.query());
   }
+
+  changes(item: Audit) {
+    const boxes = this.store.book()?.boxes ?? [];
+    return historyChanges(
+      item,
+      (id) => boxes.find((box) => box.id === id)?.name ?? id,
+    );
+  }
+
+  description(item: Audit) {
+    return eventDescription(item).concept || "Movimiento";
+  }
+
+  private query(): HistoryQuery {
+    const id = this.scope();
+    const filters = id ? emptyFilters() : this.filters();
+    return {
+      entry_id: id,
+      before: null,
+      text: filters.text.trim(),
+      from: filters.from ? localBoundary(filters.from) : null,
+      until:
+        filters.to && filters.to !== "9999-12-31"
+          ? localBoundary(filters.to, true)
+          : null,
+      actions:
+        filters.action === null
+          ? []
+          : [...historyActions[filters.action].actions],
+    };
+  }
+
+  changeFilter<K extends keyof Filters>(key: K, value: Filters[K]) {
+    if (this.filters()[key] === value) return;
+    this.filters.update((filters) => ({ ...filters, [key]: value }));
+    this.queueFilter();
+  }
+
+  changeDate(key: "from" | "to", input: HTMLInputElement) {
+    this.invalidDates.update((dates) => {
+      const next = new Set(dates);
+      if (input.validity.badInput) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+    this.filters.update((filters) => ({ ...filters, [key]: input.value }));
+    this.queueFilter();
+  }
+
+  clearFilters() {
+    this.invalidDates.set(new Set());
+    this.filters.set(emptyFilters());
+    this.queueFilter();
+    this.focus("#audit-search");
+  }
+
+  private queueFilter() {
+    this.cancelRead();
+    this.error.set("");
+    this.failedPage.set(null);
+    if (this.validation()) return;
+    this.pendingFilter.set(true);
+    this.timer = setTimeout(() => {
+      this.pendingFilter.set(false);
+      void this.load(this.query());
+    }, 300);
+  }
+
+  private cancelRead() {
+    clearTimeout(this.timer);
+    this.pendingFilter.set(false);
+    this.queryRevision++;
+    this.loading.set(false);
+  }
+
   loadEarlier() {
-    if (this.loading() || (!this.hasMore() && !this.error())) return;
-    this.historyActionUsed.set(true);
-    void this.load();
+    const page = this.page();
+    const applied = this.applied();
+    if (
+      this.loading() ||
+      this.pendingFilter() ||
+      !applied ||
+      page.next_before === null
+    )
+      return;
+    this.paged.set(true);
+    void this.load({ ...applied, before: page.next_before });
   }
-  private async load() {
-    if (this.loading()) return;
+
+  retry() {
+    const failed = this.failedPage();
+    if (failed && !this.loading()) void this.load(failed);
+  }
+
+  private async load(query: HistoryQuery, preserveScroll = false) {
+    const revision = ++this.queryRevision;
     this.loading.set(true);
     this.error.set("");
+    this.failedPage.set(null);
     try {
-      const page = await api.history(
-        this.data.id,
-        this.items().at(-1)?.id ?? null,
-      );
-      this.items.update((items) => [...items, ...page]);
-      this.hasMore.set(page.length === 100);
+      const page = await api.history(query);
+      if (revision !== this.queryRevision) return;
+      if (query.before === null) {
+        if (preserveScroll && this.scope() === null) {
+          const previousCount = this.page().items.length;
+          while (
+            page.next_before !== null &&
+            page.items.length < previousCount
+          ) {
+            const older = await api.history({
+              ...query,
+              before: page.next_before,
+            });
+            if (revision !== this.queryRevision) return;
+            page.items.push(...older.items);
+            page.next_before = older.next_before;
+          }
+        } else if (!preserveScroll) {
+          this.expanded.set(new Set());
+          this.paged.set(false);
+          this.scroll(0);
+        }
+        this.applied.set(query);
+      } else {
+        page.items = [...this.page().items, ...page.items];
+      }
+      this.page.set(page);
     } catch (error) {
+      if (revision !== this.queryRevision) return;
+      this.failedPage.set(query);
       this.error.set(errorText(error));
     } finally {
-      this.loading.set(false);
+      if (revision === this.queryRevision) this.loading.set(false);
     }
   }
-  date = (v: string) => new Date(v).toLocaleString("es-ES");
-  actions: Record<string, string> = {
-    creación: "Movimiento creado",
-    edición: "Movimiento editado",
-    anulación: "Movimiento anulado",
-    recuperación: "Movimiento recuperado",
-    orden: "Orden modificado",
-    ajustes: "Ajustes modificados",
-    apertura: "Apertura del libro",
-    caja: "Caja modificada",
-    restauración: "Copia restaurada",
-    "preferencias de informe": "Preferencias de informe",
-    "recuperación al iniciar": "Recuperación al iniciar",
-  };
-  actionLabel = (v: string) => this.actions[v] ?? v;
-  display(key: string, value: unknown): string {
-    if (value === null || value === undefined || value === "") return "—";
-    if (typeof value === "boolean") return value ? "Sí" : "No";
-    if (key === "date" || key === "opening_date")
-      return dateLabel(String(value));
-    if (key === "cents" || key === "opening_cents") return money(String(value));
-    if (key === "kind") return kindLabels[value as Kind] ?? String(value);
-    if (key === "boxes" && Array.isArray(value))
-      return value
-        .map(
-          (id) => this.store.book()?.boxes.find((b) => b.id === id)?.name ?? id,
-        )
-        .join(" + ");
-    if (key === "allocations" && Array.isArray(value))
-      return (
-        value
-          .map(
-            (a) =>
-              `${this.store.book()?.boxes.find((b) => b.id === a.box_id)?.name ?? a.box_id}: ${money(a.cents)}`,
-          )
-          .join(" · ") || "Sin desglose"
-      );
-    return String(value);
+
+  openMovement(item: Audit) {
+    if (!item.entry_id) return;
+    this.checkpoint = {
+      page: this.page(),
+      applied: this.applied(),
+      expanded: this.expanded(),
+      scroll: this.content()?.scrollTop ?? 0,
+      focus: `#audit-movement-${item.id}`,
+      paged: this.paged(),
+      failed: this.failedPage(),
+      error: this.error(),
+    };
+    this.cancelRead();
+    this.scope.set(item.entry_id);
+    this.page.set(emptyPage());
+    this.expanded.set(new Set());
+    this.applied.set(null);
+    this.paged.set(false);
+    this.notice.set("");
+    this.focus("#history-title");
+    void this.load(this.query());
   }
-  changes(item: Audit) {
-    let before: Record<string, unknown>, after: Record<string, unknown>;
+
+  returnToHistory() {
+    const checkpoint = this.checkpoint;
+    if (!checkpoint) return;
+    this.cancelRead();
+    this.scope.set(null);
+    this.checkpoint = undefined;
+    this.page.set(checkpoint.page);
+    this.applied.set(checkpoint.applied);
+    this.expanded.set(checkpoint.expanded);
+    this.paged.set(checkpoint.paged);
+    this.failedPage.set(checkpoint.failed);
+    this.error.set(checkpoint.error);
+    this.focus(checkpoint.focus, checkpoint.scroll);
+    if (!this.validation()) {
+      const requested = this.query();
+      if (
+        !checkpoint.failed &&
+        JSON.stringify(requested) !== JSON.stringify(checkpoint.applied)
+      )
+        void this.load(requested);
+      else if (this.notice() && checkpoint.applied)
+        void this.load(checkpoint.applied, true);
+    }
+  }
+
+  revealCurrent() {
+    const current = this.page().current;
+    if (current && this.data.reveal) {
+      this.ref.afterClosed().subscribe(() => this.data.reveal?.(current));
+      this.ref.close();
+    }
+  }
+
+  toggle(item: Audit, group: boolean) {
+    const expanded = new Set(this.expanded());
+    if (expanded.delete(item.id)) {
+      this.expanded.set(expanded);
+      return;
+    }
+    expanded.add(item.id);
+    this.expanded.set(expanded);
+    if (group && item.operation_id && !this.ordered().has(item.operation_id))
+      void this.loadOrder(item.operation_id);
+  }
+
+  async loadOrder(operation: string) {
+    if (this.orderState().get(operation) === "loading") return;
+    this.orderState.update((states) =>
+      new Map(states).set(operation, "loading"),
+    );
     try {
-      before = JSON.parse(item.before_json ?? "{}") ?? {};
-      after = JSON.parse(item.after_json ?? "{}") ?? {};
+      const events = await api.historyOrder(operation);
+      if (this.destroy.destroyed) return;
+      this.ordered.update((orders) => new Map(orders).set(operation, events));
+      this.orderState.update((states) => {
+        const next = new Map(states);
+        next.delete(operation);
+        return next;
+      });
     } catch {
-      return [
-        {
-          key: "invalid",
-          label: "Detalle del evento",
-          before: "—",
-          after: "El detalle de este evento no se puede interpretar.",
-        },
-      ];
+      if (!this.destroy.destroyed)
+        this.orderState.update((states) =>
+          new Map(states).set(operation, "error"),
+        );
     }
-    const preferences = item.action === "preferencias de informe";
-    const display = (key: string, value: unknown) =>
-      preferences && key === "kind"
-        ? (reportLabels[value as ReportKind] ?? String(value ?? "—"))
-        : this.display(key, value);
-    return Object.keys(this.labels)
-      .filter((k) => JSON.stringify(before[k]) !== JSON.stringify(after[k]))
-      .map((key) => ({
-        key,
-        label:
-          preferences && key === "kind"
-            ? "Tipo de informe"
-            : preferences && key === "notes"
-              ? "Mostrar observaciones"
-              : this.labels[key],
-        before: display(key, before[key]),
-        after: display(key, after[key]),
-      }));
+  }
+
+  canRecover(item: Audit, side: HistorySide) {
+    return (
+      !!this.page().current &&
+      !this.page().current?.voided &&
+      ["creación", "edición", "recuperación de valores"].includes(
+        item.action,
+      ) &&
+      !!entrySnapshot(item, side)
+    );
+  }
+
+  chooseVersion(item: Audit, side: HistorySide) {
+    const historical = entrySnapshot(item, side);
+    if (!historical || !this.canRecover(item, side)) return;
+    this.recoveryScroll = this.content()?.scrollTop ?? 0;
+    this.recoveryFocus = `#audit-restore-${item.id}-${side}`;
+    this.recovery.set({ item, side, historical });
+    this.fields.set([]);
+    this.review.set(null);
+    this.recoveryError.set("");
+    this.focus("#history-title", 0);
+  }
+
+  leaveRecovery() {
+    if (this.busy() || this.committed()) return;
+    this.recovery.set(null);
+    this.review.set(null);
+    this.recoveryError.set("");
+    this.focus(this.recoveryFocus, this.recoveryScroll);
+  }
+
+  selectField(field: HistoryField, checked: boolean) {
+    this.fields.update((fields) =>
+      checked ? [...fields, field] : fields.filter((key) => key !== field),
+    );
+    this.review.set(null);
+    this.recoveryError.set("");
+  }
+
+  changeFields() {
+    this.review.set(null);
+    this.focus(".audit-fields input");
+  }
+
+  private selection(): HistoryRecoverySelection | null {
+    const source = this.recovery();
+    if (!source?.item.entry_id || !this.fields().length) return null;
+    return {
+      entry_id: source.item.entry_id,
+      event_id: source.item.id,
+      side: source.side,
+      fields: this.fields(),
+    };
+  }
+
+  async preview() {
+    const selection = this.selection();
+    if (!selection || this.busy()) return;
+    this.busy.set(true);
+    this.recoveryError.set("");
+    try {
+      this.review.set(await api.previewHistoryRecovery(selection));
+      this.focus("#audit-preview-title");
+    } catch (error) {
+      this.recoveryError.set(errorText(error));
+      const field = this.fieldError()?.field;
+      if (field) this.focus(`#audit-field-${field} input`);
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  async confirm() {
+    const selection = this.selection();
+    const preview = this.review()?.preview;
+    if (!selection || !preview || this.busy() || this.committed()) return;
+    this.busy.set(true);
+    this.recoveryError.set("");
+    try {
+      await this.store.mutate({
+        type: "recover_history",
+        request: { selection, preview },
+      });
+      if (!this.destroy.destroyed) await this.recovered(selection.entry_id);
+    } catch (error) {
+      if (this.destroy.destroyed) return;
+      if (error instanceof SavedRefreshError) {
+        this.committed.set(true);
+        this.focus("#audit-refresh");
+      } else {
+        this.review.set(null);
+        this.recoveryError.set(errorText(error));
+        const field = this.fieldError()?.field;
+        if (field) this.focus(`#audit-field-${field} input`);
+        if (this.applied()) await this.load(this.query(), true);
+      }
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  async refreshBook() {
+    const id = this.scope();
+    if (!id || !this.committed() || this.busy()) return;
+    this.busy.set(true);
+    this.recoveryError.set("");
+    try {
+      if ((await this.store.refresh()) === "applied") await this.recovered(id);
+      else
+        this.recoveryError.set(
+          "No se ha podido actualizar el libro. Vuelve a intentarlo.",
+        );
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  private async recovered(id: string) {
+    this.committed.set(false);
+    this.recovery.set(null);
+    this.review.set(null);
+    this.fields.set([]);
+    this.store.highlight(id);
+    this.notice.set(
+      "Valores recuperados. El cambio está registrado en el historial.",
+    );
+    await this.load(this.query());
+    this.focus("#history-title", 0);
+  }
+
+  private content() {
+    return this.host.nativeElement.querySelector<HTMLElement>(".audit-content");
+  }
+
+  private scroll(top: number) {
+    const content = this.content();
+    if (content) content.scrollTop = top;
+  }
+
+  private focus(selector: string, top?: number) {
+    if (this.destroy.destroyed) return;
+    afterNextRender(
+      () => {
+        if (top !== undefined) this.scroll(top);
+        const target =
+          this.host.nativeElement.querySelector<HTMLElement>(selector) ??
+          this.host.nativeElement.querySelector<HTMLElement>("#history-title");
+        target?.focus({ preventScroll: top !== undefined });
+      },
+      { injector: this.injector },
+    );
   }
 }

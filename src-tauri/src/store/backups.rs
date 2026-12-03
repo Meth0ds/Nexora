@@ -125,7 +125,6 @@ impl PreparedRestore {
         Some((self.envelope.clone()?, self.key.clone()?))
     }
 
-    #[cfg(any(feature = "desktop", test))]
     pub(crate) async fn export_to(&self, path: &Path, key: Option<&Key>) -> Result<()> {
         let mut source =
             open_connection(&self.snapshot(), self.key.as_ref(), false, false, false).await?;
@@ -139,6 +138,15 @@ impl PreparedRestore {
             token: self.token.clone(),
             encrypted: self.encrypted,
         }
+    }
+
+    pub(crate) fn audit_source(&self) -> String {
+        let name = Path::new(&self.info.path).file_name().unwrap_or_default();
+        serde_json::json!({
+            "source": name.to_string_lossy(),
+            "copy_created_at": self.info.created_at,
+        })
+        .to_string()
     }
 
     pub fn take(candidate: &mut Option<Self>, token: &str) -> Result<Self> {
@@ -235,26 +243,28 @@ async fn prune_backups(destination: PathBuf, prefix: String, retention: usize, l
 
 impl Store {
     pub async fn recover_unopened(data_dir: &Path, source: &Path) -> Result<()> {
-        let candidate = PreparedRestore::new(data_dir, source).await?;
-        let data_dir = data_dir.to_owned();
-        tokio::task::spawn_blocking(move || Self::recover_prepared(&data_dir, &candidate))
-            .await
-            .map_err(err)?
+        Self::recover_startup(data_dir, PreparedRestore::new(data_dir, source).await?).await
     }
 
-    #[cfg(feature = "desktop")]
     pub(crate) async fn recover_startup(
         data_dir: &Path,
         mut candidate: PreparedRestore,
     ) -> Result<()> {
-        if candidate.key.is_some() {
-            let ordinary = candidate.directory.path().join("recovered.sqlite");
-            candidate.export_to(&ordinary, None).await?;
-            tokio::fs::rename(&ordinary, candidate.directory.path().join("legacy.sqlite"))
-                .await
-                .map_err(security::io_error)?;
-            candidate.key = None;
-        }
+        let stage = tempfile::tempdir_in(candidate.directory.path()).map_err(security::io_error)?;
+        let staged_book = stage.path().join("nexora.sqlite");
+        candidate.export_to(&staged_book, None).await?;
+        let mut store = Store::open(stage.path().to_path_buf()).await?;
+        store
+            .record_startup_recovery(candidate.audit_source())
+            .await?;
+        store.close().await?;
+        tokio::fs::rename(
+            staged_book,
+            candidate.directory.path().join("legacy.sqlite"),
+        )
+        .await
+        .map_err(security::io_error)?;
+        candidate.key = None;
         let directory = data_dir.to_path_buf();
         tokio::task::spawn_blocking(move || Self::recover_prepared(&directory, &candidate))
             .await
@@ -387,8 +397,8 @@ impl Store {
         prune_backups(destination, "nexora-internal-".into(), 30, path.clone()).await;
         Ok(path)
     }
-    pub async fn record_startup_recovery(&mut self) -> Result<()> {
-        self.audit(None, "recuperación al iniciar", None, None)
+    pub async fn record_startup_recovery(&mut self, source: String) -> Result<()> {
+        self.audit(None, "recuperación al iniciar", None, Some(source))
             .await
     }
     pub(super) async fn auto_backup(&mut self) -> Result<()> {
@@ -627,23 +637,7 @@ impl Store {
         Ok(applied.len() < known.len())
     }
 
-    async fn inspect_copy_data(path: &Path, mut conn: SqliteConnection) -> Result<BackupInfo> {
-        if !sqlx::query("PRAGMA foreign_key_check")
-            .fetch_all(&mut conn)
-            .await
-            .map_err(err)?
-            .is_empty()
-        {
-            return Err("La copia contiene referencias inválidas.".into());
-        }
-        let value: String = sqlx::query_scalar("SELECT value FROM settings WHERE id=1")
-            .fetch_one(&mut conn)
-            .await
-            .map_err(err)?;
-        Self::book_identity(&mut conn).await?;
-        let settings: Settings = serde_json::from_str(&value).map_err(err)?;
-        validate_settings(&settings)?;
-        // Validate complete domain data, not just the SQLite file structure.
+    async fn inspect_copy_data(path: &Path, conn: SqliteConnection) -> Result<BackupInfo> {
         let mut probe = Self {
             conn,
             protection: None,
@@ -654,19 +648,41 @@ impl Store {
             backup_status_warning: None,
             auto_day: None,
         };
-        let entries = probe.entries().await?;
-        let boxes = probe.boxes().await?;
-        validate_boxes(&boxes)?;
-        probe.report_preferences().await?;
-        validate_book_entries(&settings, &boxes, &entries)?;
-        let count = entries.len() as i64;
-        Ok(BackupInfo {
-            path: path.to_string_lossy().into(),
-            created_at: Self::backup_date(path)?,
-            business: settings.business,
-            entries: count,
-            opening_date: settings.opening_date,
-        })
+        let result: Result<BackupInfo> = async {
+            if !sqlx::query("PRAGMA foreign_key_check")
+                .fetch_all(&mut probe.conn)
+                .await
+                .map_err(err)?
+                .is_empty()
+            {
+                return Err("La copia contiene referencias inválidas.".into());
+            }
+            let settings = probe
+                .settings()
+                .await?
+                .ok_or("La copia no contiene ajustes.")?;
+            Self::book_identity(&mut probe.conn).await?;
+            validate_settings(&settings)?;
+            // Validate complete domain data, not just the SQLite file structure.
+            let entries = probe.entries().await?;
+            let boxes = probe.boxes().await?;
+            validate_boxes(&boxes)?;
+            probe.report_preferences().await?;
+            validate_book_entries(&settings, &boxes, &entries)?;
+            Ok(BackupInfo {
+                path: path.to_string_lossy().into(),
+                created_at: Self::backup_date(path)?,
+                business: settings.business,
+                entries: entries.len() as i64,
+                opening_date: settings.opening_date,
+            })
+        }
+        .await;
+        // Windows cannot rename the verified file while SQLite still holds it.
+        let close = probe.close().await;
+        let info = result?;
+        close?;
+        Ok(info)
     }
     pub async fn restore(&mut self, path: PathBuf) -> Result<()> {
         let candidate = PreparedRestore::new(&self.data_dir, &path).await?;
@@ -739,16 +755,8 @@ impl Store {
         transaction
             .set_restored_backup_dir(local_backup_dir)
             .await?;
-        let source = Path::new(&candidate.info.path)
-            .file_name()
-            .unwrap_or_default();
         transaction
-            .audit(
-                None,
-                "restauración",
-                None,
-                Some(serde_json::json!({"source":source.to_string_lossy()}).to_string()),
-            )
+            .audit(None, "restauración", None, Some(candidate.audit_source()))
             .await?;
         transaction.commit().await?;
         self.reset_backup_after_restore();
@@ -842,8 +850,13 @@ mod tests {
         )
         .unwrap();
         std::fs::write(
-            migrations.path().join("0003_example.sql"),
-            "CREATE TABLE test_only (id INTEGER); PRAGMA user_version = 3;",
+            migrations.path().join("0003_audit_context.sql"),
+            include_str!("../../migrations/0003_audit_context.sql"),
+        )
+        .unwrap();
+        std::fs::write(
+            migrations.path().join("0004_example.sql"),
+            "CREATE TABLE test_only (id INTEGER); PRAGMA user_version = 4;",
         )
         .unwrap();
         let newer = Migrator::new(migrations.path()).await.unwrap();

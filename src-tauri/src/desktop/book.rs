@@ -1,6 +1,9 @@
 use super::AppState;
 use crate::{
-    domain::{Audit, BookView, Query, Result},
+    domain::{
+        Audit, BookView, HistoryPage, HistoryQuery, HistoryRecoveryPreview,
+        HistoryRecoverySelection, Query, Result,
+    },
     store::{Action, ReportKind, ReportPreferences},
     CommandError, CommandResult,
 };
@@ -73,14 +76,41 @@ pub async fn mutate_and_get_book(
 pub async fn history(
     state: State<'_, AppState>,
     session: Option<Uuid>,
-    id: Option<String>,
-    before: Option<i64>,
+    query: HistoryQuery,
+) -> CommandResult<HistoryPage> {
+    let result: Result<_> =
+        async { state.store_for(session).await?.query_history(query).await }.await;
+    result.map_err(CommandError::from)
+}
+
+#[tauri::command]
+pub async fn history_order(
+    state: State<'_, AppState>,
+    session: Option<Uuid>,
+    operation: String,
 ) -> CommandResult<Vec<Audit>> {
-    let result: Result<_> = async {
+    let result = async {
         state
             .store_for(session)
             .await?
-            .history_page(id, before)
+            .history_order(&operation)
+            .await
+    }
+    .await;
+    result.map_err(CommandError::from)
+}
+
+#[tauri::command]
+pub async fn preview_history_recovery(
+    state: State<'_, AppState>,
+    session: Option<Uuid>,
+    selection: HistoryRecoverySelection,
+) -> CommandResult<HistoryRecoveryPreview> {
+    let result = async {
+        state
+            .store_for(session)
+            .await?
+            .preview_history_recovery(selection)
             .await
     }
     .await;

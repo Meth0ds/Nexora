@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { test as base, expect } from "@playwright/test";
 import { monthRange, today } from "../../src/money";
+import type { Entry } from "../../src/types";
 
 const test = base.extend<{ isolatedBridge: string }>({
   isolatedBridge: async ({}, use, info) => {
@@ -26,6 +27,79 @@ const test = base.extend<{ isolatedBridge: string }>({
       await use(url);
     } finally { child.kill(); }
   }
+});
+
+test("el historial encuentra el concepto anterior y recupera solo el importe tras una lectura fallida", async ({
+  page, request, isolatedBridge,
+}) => {
+  const command = async (name: string, data: unknown) => {
+    const response = await request.post(`${isolatedBridge}/${name}`, { data });
+    expect(response.ok(), await response.text()).toBe(true);
+    return response.json();
+  };
+  const date = today();
+  const backupDir = await command("default_backup_dir", {});
+  await command("mutate", { action: {
+    type: "initialize",
+    settings: { business: "Historial de prueba", opening_date: date, opening_cents: "10000", backup_dir: backupDir, retention: 2, check_updates: false },
+    boxes: [1, 2, 3, 10, 11].map((number) => ({
+      id: String(number), name: "Caja " + number, active: true,
+    })),
+    confirm_zero: false,
+  } });
+  const save = (entry: Entry) => command("mutate", {
+    action: { type: "save_entry", entry, before_id: null, after_id: null },
+  });
+  const entry: Entry = {
+    id: "", date, kind: "expense", concept: "Comisión inicial", cents: "1000",
+    category: "", notes: "", boxes: [], allocations: [], allocated: false,
+    version: 0, voided: false, position: 0, created_at: "", updated_at: "",
+  };
+  const id = await save(entry);
+  await save({ ...entry, id, version: 1, concept: "Comisión revisada", cents: "2500", notes: "Conservar la nota" });
+  let writes = 0;
+  await page.route("**/bridge/**", async (route) => {
+    const command = new URL(route.request().url()).pathname.split("/").at(-1);
+    const response = await route.fetch({ url: isolatedBridge + "/" + command });
+    if (command === "mutate_and_get_book" && response.ok()) {
+      writes++;
+      await route.fulfill({ status: 400, json: { error: { code: "WRITE_COMMITTED", message: "Fallo temporal de lectura", committed: true } } });
+    } else await route.fulfill({ response });
+  });
+  await page.setViewportSize({ width: 390, height: 620 });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Más acciones del libro" }).press("Enter");
+  await page.getByRole("menuitem", { name: "Historial del libro" }).press("Enter");
+  const dialog = page.getByRole("dialog");
+  const search = dialog.getByLabel("Buscar por concepto");
+  await search.fill("comision inicial");
+  await dialog.getByRole("combobox", { name: "Tipo de cambio" }).click();
+  await page.getByRole("option", { name: "Edición", exact: true }).click();
+  await expect(dialog.locator("article")).toHaveCount(1);
+  await dialog.getByRole("button", { name: /Movimiento editado/ }).press("Enter");
+  await dialog.getByRole("button", { name: "Historial del movimiento" }).press("Enter");
+  await expect(dialog.getByRole("heading", { name: "Historial del movimiento" })).toBeFocused();
+  await dialog.getByRole("button", { name: /Movimiento editado/ }).press("Enter");
+  await dialog.getByRole("button", { name: "Recuperar valores anteriores" }).press("Enter");
+  await dialog.getByRole("checkbox", { name: "Importe", exact: true }).press("Space");
+  await dialog.getByRole("button", { name: "Revisar recuperación" }).press("Enter");
+  await expect(dialog.getByRole("heading", { name: "Así quedará el movimiento" })).toBeFocused();
+  await expect(dialog.getByText("15,00 €", { exact: true })).toBeVisible();
+  await dialog.getByRole("button", { name: "Confirmar recuperación" }).press("Enter");
+  const refresh = dialog.getByRole("button", { name: "Actualizar libro" });
+  await expect(refresh).toBeFocused();
+  await refresh.press("Enter");
+  await expect(dialog.getByText("Valores recuperados. El cambio está registrado en el historial.")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: /Valores recuperados/ })).toBeVisible();
+  expect(writes).toBe(1);
+  const history = await command("history", { query: { entry_id: id } });
+  expect(history.current).toMatchObject({ cents: "1000", concept: "Comisión revisada", notes: "Conservar la nota" });
+  await dialog.getByRole("button", { name: "Volver al historial del libro" }).press("Enter");
+  await expect(search).toHaveValue("comision inicial");
+  await expect(dialog.getByRole("button", { name: "Historial del movimiento" })).toBeFocused();
+  await dialog.getByRole("button", { name: "Historial del movimiento" }).press("Enter");
+  await dialog.getByRole("button", { name: "Ver en el libro" }).press("Enter");
+  await expect(page.locator(`#entry-${id} .concept-button`)).toBeFocused();
 });
 
 test("una escritura confirmada con lectura fallida nunca se repite al recuperar la vista", async ({
@@ -141,24 +215,72 @@ test("registra diez salidas seguidas con teclado y conserva fecha, foco y saldo"
   await page.goto("/");
   await page.getByLabel("Nombre del negocio").fill("Caja de prueba");
   await page.getByRole("button", {name: "Continuar"}).press("Enter");
+  await expect(page.getByRole("heading", { name: "Tus cajas de venta" })).toBeFocused();
   await page.getByRole("button", {name: "Continuar"}).press("Enter");
   await page.getByLabel("Efectivo inicial (€)").fill("100");
   await page.getByRole("button", {name: "Continuar"}).press("Enter");
+  await expect(page.getByRole("heading", { name: "Protege tu información" })).toBeFocused();
   await page.getByRole("button", {name: "Abrir mi libro"}).press("Enter");
   await page.getByRole("button", {name: "Salida", exact: true}).press("Enter");
   const editor = page.getByRole("dialog", {name: "Nueva salida"});
   const amount = editor.getByLabel("Importe", {exact: true});
+  const concept = editor.getByRole("combobox", { name: "Concepto", exact: true });
+  const save = editor.getByRole("button", { name: "Guardar", exact: true });
+  const saveAnother = editor.getByRole("button", {
+    name: "Guardar y añadir otra",
+    exact: true,
+  });
+  const conceptError = editor.getByText(
+    "Escribe un concepto para este movimiento.",
+  );
+  await expect(concept).toHaveAttribute("aria-required", "true");
   for (let i = 1; i <= 10; i++) {
     await expect(editor.getByLabel("Fecha", {exact: true})).toHaveValue(today());
     await amount.fill("1,25");
-    await editor.getByRole("combobox", {name: "Concepto", exact: true}).fill("Salida diaria " + i);
-    await editor.getByRole("button", {name: i === 10 ? "Guardar" : "Guardar y añadir otra", exact: true}).press("Enter");
+    if (i <= 2) {
+      if (i === 2) {
+        await editor.getByRole("combobox", { name: "Clase", exact: true }).click();
+        await page.getByRole("option", { name: "Otra salida", exact: true }).click();
+        await concept.fill("   ");
+      }
+      await (i === 1 ? save : saveAnother).press("Enter");
+      await expect(conceptError).toBeVisible();
+      await expect(concept).toBeFocused();
+      await expect(amount).toHaveValue("1,25");
+    }
+    await concept.fill("Salida diaria " + i);
+    await (i === 10 ? save : saveAnother).press("Enter");
     if (i < 10) {
       await expect(amount).toHaveValue("");
       await expect(amount).toBeFocused();
+      await expect(concept).toHaveValue("");
+      await expect(conceptError).not.toBeVisible();
     }
   }
   await expect(editor).toHaveCount(0);
   await expect(page.locator(".movement-row")).toHaveCount(10);
+  await expect(page.getByTestId("closing-balance")).toHaveText("87,50 €");
+
+  await page
+    .getByRole("button", { name: "Salida diaria 10", exact: true })
+    .click();
+  const edit = page.getByRole("dialog", { name: "Editar movimiento" });
+  const editedConcept = edit.getByRole("combobox", {
+    name: "Concepto",
+    exact: true,
+  });
+  await expect(editedConcept).toHaveAttribute("aria-required", "true");
+  await editedConcept.fill("");
+  await edit.getByRole("button", { name: "Guardar", exact: true }).click();
+  await expect(
+    edit.getByText("Escribe un concepto para este movimiento."),
+  ).toBeVisible();
+  await expect(editedConcept).toBeFocused();
+  await editedConcept.fill("Salida corregida");
+  await edit.getByRole("button", { name: "Guardar", exact: true }).click();
+  await expect(edit).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Salida corregida", exact: true }),
+  ).toBeVisible();
   await expect(page.getByTestId("closing-balance")).toHaveText("87,50 €");
 });

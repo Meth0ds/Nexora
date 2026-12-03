@@ -308,6 +308,228 @@ async fn save(store: &mut Store, e: Entry) -> String {
         .await
         .unwrap()
 }
+
+#[tokio::test]
+async fn history_recovers_only_selected_values_and_refuses_a_stale_preview() {
+    let (_dir, mut store) = setup().await;
+    let mut original = entry("2026-11-03", Kind::Expense, "1000");
+    original.concept = "Comisión inicial".into();
+    let id = save(&mut store, original).await;
+    let mut changed = store.entries().await.unwrap().remove(0);
+    changed.cents = "2500".into();
+    changed.concept = "Comisión revisada".into();
+    changed.notes = "Conservar estas observaciones".into();
+    changed.date = "2026-11-05".into();
+    save(&mut store, changed).await;
+    let found = store
+        .query_history(HistoryQuery {
+            text: "COMISION INICIAL".into(),
+            actions: vec!["edición".into()],
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(found.items.len(), 1);
+    let edit = &found.items[0].event;
+    let change_time = chrono::DateTime::parse_from_rfc3339(&edit.occurred_at).unwrap();
+    let at_change = store
+        .query_history(HistoryQuery {
+            from: Some((change_time - chrono::Duration::seconds(1)).to_rfc3339()),
+            until: Some((change_time + chrono::Duration::seconds(1)).to_rfc3339()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert!(at_change.items.iter().any(|item| item.event.id == edit.id));
+    let before_change = store
+        .query_history(HistoryQuery {
+            until: Some((change_time - chrono::Duration::seconds(1)).to_rfc3339()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert!(!before_change
+        .items
+        .iter()
+        .any(|item| item.event.id == edit.id));
+    let selection = HistoryRecoverySelection {
+        entry_id: id.clone(),
+        event_id: edit.id,
+        side: HistorySide::Before,
+        fields: vec![HistoryField::Amount],
+    };
+    let stale = store
+        .preview_history_recovery(selection.clone())
+        .await
+        .unwrap();
+    assert_eq!(stale.delta_cents, "1500");
+    let mut current = store.entries().await.unwrap().remove(0);
+    current.category = "Servicios".into();
+    save(&mut store, current).await;
+    let request = Action::RecoverHistory {
+        request: HistoryRecoveryRequest {
+            selection: selection.clone(),
+            preview: stale.preview,
+        },
+    };
+    assert!(store
+        .mutate(request)
+        .await
+        .unwrap_err()
+        .starts_with("NEXORA_CONFLICT:"));
+    let review = store
+        .preview_history_recovery(selection.clone())
+        .await
+        .unwrap();
+    assert_eq!(review.proposed.notes, "Conservar estas observaciones");
+    assert_eq!(review.proposed.category, "Servicios");
+    let book = store
+        .mutate_and_view(
+            Action::RecoverHistory {
+                request: HistoryRecoveryRequest {
+                    selection,
+                    preview: review.preview,
+                },
+            },
+            Query::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(book.totals.closing_cents, "44000");
+    assert_eq!(book.entries[0].entry.concept, "Comisión revisada");
+    assert_eq!(book.entries[0].entry.date, "2026-11-05");
+    let history = store.history(Some(id)).await.unwrap();
+    assert_eq!(history[0].action, "recuperación de valores");
+    assert_eq!(
+        history[0].context.as_ref().unwrap().restored_from,
+        Some(edit.id)
+    );
+    let date = HistoryRecoverySelection {
+        entry_id: book.entries[0].entry.id.clone(),
+        event_id: edit.id,
+        side: HistorySide::Before,
+        fields: vec![HistoryField::Date],
+    };
+    let review = store.preview_history_recovery(date.clone()).await.unwrap();
+    assert_eq!(review.delta_cents, "0");
+    store
+        .mutate(Action::RecoverHistory {
+            request: HistoryRecoveryRequest {
+                selection: date,
+                preview: review.preview,
+            },
+        })
+        .await
+        .unwrap();
+    let book = store
+        .view(Query {
+            from: "2026-11-04".into(),
+            to: "2026-11-04".into(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(book.totals.opening_cents, "44000");
+}
+
+#[tokio::test]
+async fn history_collapses_reordering_paginates_and_keeps_historical_box_names() {
+    let (_dir, mut store) = setup().await;
+    let first = save(&mut store, collection("2026-11-03", "30000", true)).await;
+    let last = save(&mut store, entry("2026-11-03", Kind::Expense, "500")).await;
+    store
+        .mutate(Action::MoveEntry {
+            id: last.clone(),
+            version: 1,
+            before_id: Some(first.clone()),
+            after_id: None,
+        })
+        .await
+        .unwrap();
+    let order = store
+        .query_history(HistoryQuery {
+            actions: vec!["orden".into()],
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(order.items.len(), 1);
+    assert_eq!(
+        order.items[0].event.entry_id.as_deref(),
+        Some(last.as_str())
+    );
+    assert_eq!(order.items[0].affected_count, 2);
+    assert_eq!(
+        store
+            .history_order(order.items[0].event.operation_id.as_deref().unwrap())
+            .await
+            .unwrap()
+            .len(),
+        2
+    );
+    let initial = store.history(Some(first.clone())).await.unwrap();
+    assert_eq!(initial[0].action, "orden");
+    let creation = &initial[1];
+    store
+        .mutate(Action::SaveBox {
+            cash_box: CashBox {
+                id: "1".into(),
+                name: "Caja renombrada".into(),
+                active: true,
+            },
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        creation.context.as_ref().unwrap().boxes.as_ref().unwrap()["1"],
+        "Caja 1"
+    );
+    let mut updated = store
+        .entries()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|row| row.id == first)
+        .unwrap();
+    updated.cents = "35000".into();
+    updated.allocations[0].cents = "22500".into();
+    save(&mut store, updated).await;
+    let selection = HistoryRecoverySelection {
+        entry_id: first,
+        event_id: creation.id,
+        side: HistorySide::After,
+        fields: vec![HistoryField::Amount],
+    };
+    assert!(store
+        .preview_history_recovery(selection.clone())
+        .await
+        .unwrap_err()
+        .contains("desglose"));
+    let preview = store
+        .preview_history_recovery(HistoryRecoverySelection {
+            fields: vec![HistoryField::Cash],
+            ..selection
+        })
+        .await
+        .unwrap();
+    assert_eq!(preview.proposed.cents, "30000");
+    assert_eq!(preview.proposed.allocations[0].cents, "17500");
+    for _ in 0..50 {
+        save(&mut store, entry("2026-11-04", Kind::OtherIncome, "100")).await;
+    }
+    let page = store.query_history(HistoryQuery::default()).await.unwrap();
+    assert_eq!(page.items.len(), 50);
+    let older = store
+        .query_history(HistoryQuery {
+            before: page.next_before,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(older.items.len(), 6);
+    assert!(older.next_before.is_none());
+    assert!(older.items[0].event.id < page.items[49].event.id);
+}
 #[tokio::test]
 async fn grouped_and_individual_totals_are_exact() {
     let (_dir, mut store) = setup().await;
@@ -953,7 +1175,6 @@ async fn corrupted_book_can_be_recovered_before_startup() {
         .await
         .unwrap();
     let mut recovered = Store::open(damaged.clone()).await.unwrap();
-    recovered.record_startup_recovery().await.unwrap();
     assert_eq!(
         recovered
             .view(Query::default())
@@ -972,7 +1193,10 @@ async fn corrupted_book_can_be_recovered_before_startup() {
         .await
         .unwrap()
         .iter()
-        .any(|a| a.action == "recuperación al iniciar"));
+        .any(|a| a.action == "recuperación al iniciar"
+            && a.after_json
+                .as_deref()
+                .is_some_and(|json| json.contains("copy_created_at"))));
 }
 
 #[tokio::test]
@@ -2091,8 +2315,18 @@ async fn a_version_one_book_and_its_backups_upgrade_without_altering_the_source_
     )
     .await
     .unwrap();
-    sqlx::raw_sql("DROP TABLE book_identity; DELETE FROM _sqlx_migrations WHERE version=2; PRAGMA user_version=1;")
-        .execute(&mut legacy).await.unwrap();
+    sqlx::raw_sql(
+        "DROP TABLE book_identity;
+        DROP INDEX audit_operation; DROP INDEX audit_primary_entry; DROP INDEX audit_action;
+        ALTER TABLE audit_events DROP COLUMN operation_id;
+        ALTER TABLE audit_events DROP COLUMN primary_entry_id;
+        ALTER TABLE audit_events DROP COLUMN context_json;
+        DELETE FROM _sqlx_migrations WHERE version>1;
+        PRAGMA user_version=1;",
+    )
+    .execute(&mut legacy)
+    .await
+    .unwrap();
     legacy.close().await.unwrap();
     let original = std::fs::read(&path).unwrap();
     let migrated_dir = dir.path().join("v1");

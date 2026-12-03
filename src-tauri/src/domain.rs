@@ -166,6 +166,83 @@ pub struct Audit {
     pub action: String,
     pub before_json: Option<String>,
     pub after_json: Option<String>,
+    pub operation_id: Option<String>,
+    pub context: Option<AuditContext>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct AuditContext {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub boxes: Option<std::collections::BTreeMap<String, String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub restored_from: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub restored_side: Option<HistorySide>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HistorySide {
+    Before,
+    After,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HistoryField {
+    Date,
+    Concept,
+    Amount,
+    Cash,
+    Category,
+    Notes,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HistoryRecoverySelection {
+    pub entry_id: String,
+    pub event_id: i64,
+    pub side: HistorySide,
+    pub fields: Vec<HistoryField>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HistoryRecoveryRequest {
+    pub selection: HistoryRecoverySelection,
+    pub preview: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct HistoryRecoveryPreview {
+    pub preview: String,
+    pub current: Entry,
+    pub proposed: Entry,
+    pub delta_cents: String,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct HistoryQuery {
+    pub entry_id: Option<String>,
+    pub before: Option<i64>,
+    pub text: String,
+    pub from: Option<String>,
+    pub until: Option<String>,
+    pub actions: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct HistoryItem {
+    #[serde(flatten)]
+    pub event: Audit,
+    pub affected_count: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct HistoryPage {
+    pub items: Vec<HistoryItem>,
+    pub next_before: Option<i64>,
+    pub current: Option<Entry>,
 }
 
 pub fn amount(s: &str, zero_allowed: bool) -> Result<i64> {

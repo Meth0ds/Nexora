@@ -5,6 +5,7 @@ import type { ProtectionSnapshot } from "../../src/book-security.service";
 
 const password = "Una contraseña ficticia muy larga";
 const recovery = "1234-5678-9ABC-DABC";
+const replacementRecovery = "9876-5432-1ABC-DABC";
 const book = preview({
   ...monthRange(),
   text: "",
@@ -16,6 +17,242 @@ const book = preview({
   include_voided: false,
   show_empty: false,
 });
+
+for (const setup of ["encrypted", "plain"] as const) {
+  test(`primera apertura en Windows con opción ${setup}`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 780 });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.addInitScript(
+      ({ book, setup, password, recovery, replacementRecovery }) => {
+        const listeners = new Map<number, (event: unknown) => void>();
+        const events = new Map<number, string>();
+        let id = 0;
+        let settings: typeof book.settings = null;
+        let state: ProtectionSnapshot = {
+          phase: "plain",
+          protected: false,
+          revision: 0,
+          session: "plain",
+          operation: null,
+          step: null,
+          cancellable: false,
+          message: null,
+          errorCode: null,
+          notice: null,
+          metadataAvailable: true,
+        };
+        const probe = { readsBlocked: true, writes: 0, generated: 0 };
+        function openProtectedBook() {
+          state = {
+            ...state,
+            revision: 1,
+            phase: "unlocked",
+            protected: true,
+            session: "protected",
+          };
+          for (const [eventId, event] of events) {
+            if (event === "nexora:security")
+              listeners.get(eventId)?.({ event, id: eventId, payload: state });
+          }
+        }
+        Object.assign(window, {
+          isTauri: true,
+          __nexoraSetupProbe: probe,
+          __TAURI_INTERNALS__: {
+            transformCallback(callback: (event: unknown) => void) {
+              listeners.set(++id, callback);
+              return id;
+            },
+            async invoke(command: string, args: Record<string, unknown> = {}) {
+              switch (command) {
+                case "plugin:event|listen":
+                  events.set(Number(args.handler), String(args.event));
+                  return args.handler;
+                case "plugin:event|unlisten":
+                  events.delete(Number(args.eventId));
+                  return;
+                case "default_backup_dir":
+                  return "C:\\Copias";
+                case "security_status":
+                  return state;
+                case "get_book":
+                  if (args.session !== state.session)
+                    throw new Error("Sesión incorrecta");
+                  if (state.protected && probe.readsBlocked)
+                    throw new Error("Lectura temporalmente interrumpida");
+                  return { ...book, settings };
+                case "security_new_code":
+                  probe.generated++;
+                  return probe.generated === 1 ? recovery : replacementRecovery;
+                case "security_initialize_book": {
+                  if (
+                    setup !== "encrypted" ||
+                    args.session !== "plain" ||
+                    settings
+                  )
+                    throw new Error(
+                      "No se puede volver a inicializar el libro",
+                    );
+                  const request = args.request as {
+                    settings: typeof book.settings;
+                    password: string;
+                    recovery: string;
+                    confirmation: string;
+                  };
+                  const expectedCode =
+                    probe.generated === 1 ? recovery : replacementRecovery;
+                  if (
+                    request.password !== password ||
+                    request.recovery !== expectedCode ||
+                    request.confirmation !== expectedCode
+                  )
+                    throw new Error("La clave de emergencia no coincide.");
+                  settings = request.settings;
+                  probe.writes++;
+                  openProtectedBook();
+                  return;
+                }
+                case "mutate":
+                  if (setup !== "plain")
+                    throw new Error("Se intentó crear un libro sin cifrar");
+                  settings = (args.action as { settings: typeof book.settings })
+                    .settings;
+                  probe.writes++;
+                  return "settings";
+                case "update_configured":
+                  return false;
+                default:
+                  throw new Error("Comando de prueba desconocido: " + command);
+              }
+            },
+          },
+          __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },
+        });
+      },
+      { book, setup, password, recovery, replacementRecovery },
+    );
+    const probe = () =>
+      page.evaluate(
+        () =>
+          (
+            window as unknown as {
+              __nexoraSetupProbe: {
+                readsBlocked: boolean;
+                writes: number;
+                generated: number;
+              };
+            }
+          ).__nexoraSetupProbe,
+      );
+    await page.goto("http://127.0.0.1:1422");
+    const next = page.getByRole("button", { name: "Continuar", exact: true });
+    await page
+      .getByLabel("Nombre del negocio o del libro")
+      .fill("Libro de prueba");
+    await next.click();
+    await expect(
+      page.getByRole("heading", { name: "Tus cajas de venta" }),
+    ).toBeFocused();
+    await next.click();
+    await page.getByLabel("Efectivo inicial (€)").fill("25");
+    await next.click();
+    await expect(page.getByLabel("Carpeta de copias")).toHaveValue(
+      "C:\\Copias",
+    );
+    await next.click();
+    await expect(
+      page.getByRole("heading", { name: "Protege tu libro" }),
+    ).toBeFocused();
+    await expect(next).toBeDisabled();
+    const choice = page.getByRole("radio", {
+      name:
+        setup === "encrypted"
+          ? /Cifrar con contraseña/
+          : /Continuar sin cifrar/,
+    });
+    await choice.press("Space");
+    await expect(choice).toBeChecked();
+    if (setup === "plain") {
+      await page
+        .getByRole("button", { name: "Abrir libro sin cifrar" })
+        .click();
+      await expect(
+        page.getByRole("heading", { name: "Libro de caja" }),
+      ).toBeVisible();
+      expect(await probe()).toMatchObject({ writes: 1, generated: 0 });
+      return;
+    }
+    await expect(next).toBeEnabled();
+    await next.press("Enter");
+    await expect(
+      page.getByRole("heading", { name: "Elige una contraseña" }),
+    ).toBeFocused();
+    const passwordField = page.getByLabel("Contraseña del libro", {
+      exact: true,
+    });
+    const repeated = page.getByLabel("Repite la contraseña", { exact: true });
+    await passwordField.fill("muy corta");
+    await repeated.fill("muy corta");
+    await next.click();
+    await expect(passwordField).toBeFocused();
+    await expect(
+      page.getByText(/Elige una contraseña de al menos 15 caracteres/),
+    ).toBeVisible();
+    await passwordField.fill(password);
+    await repeated.fill("Otra contraseña ficticia");
+    await next.click();
+    await expect(repeated).toBeFocused();
+    await expect(page.getByText("Las contraseñas no coinciden.")).toBeVisible();
+    await repeated.fill(password);
+    await next.click();
+    await expect(
+      page.getByRole("heading", { name: "Guarda tu clave de emergencia" }),
+    ).toBeFocused();
+    await expect(
+      page.getByLabel("Clave de emergencia", { exact: true }),
+    ).toHaveText(recovery);
+    const create = page.getByRole("button", { name: "Crear libro cifrado" });
+    const confirmation = page.getByLabel(
+      "Introduce la clave que has guardado",
+      { exact: true },
+    );
+    await expect(create).toBeDisabled();
+    await confirmation.fill("clave equivocada");
+    await create.click();
+    await expect(
+      page.getByText("La clave de emergencia no coincide."),
+    ).toBeVisible();
+    expect(await probe()).toMatchObject({ writes: 0, generated: 1 });
+    await page.getByRole("button", { name: "Generar otra clave" }).click();
+    await expect(
+      page.getByLabel("Clave de emergencia", { exact: true }),
+    ).toHaveText(replacementRecovery);
+    await expect(create).toBeDisabled();
+    await confirmation.fill(recovery);
+    await create.click();
+    await expect(
+      page.getByText("La clave de emergencia no coincide."),
+    ).toBeVisible();
+    expect(await probe()).toMatchObject({ writes: 0, generated: 2 });
+    await confirmation.fill(replacementRecovery);
+    await create.click();
+    const refresh = page.getByRole("button", { name: "Actualizar libro" });
+    await expect(refresh).toBeEnabled();
+    await expect(
+      page.getByLabel("Clave de emergencia", { exact: true }),
+    ).toHaveCount(0);
+    await page.evaluate(() => {
+      (
+        window as unknown as { __nexoraSetupProbe: { readsBlocked: boolean } }
+      ).__nexoraSetupProbe.readsBlocked = false;
+    });
+    await refresh.click();
+    await expect(
+      page.getByRole("heading", { name: "Libro de caja" }),
+    ).toBeVisible();
+    expect(await probe()).toMatchObject({ writes: 1, generated: 2 });
+  });
+}
 
 test("cifra desde Ajustes y bloquea el libro sin mostrar datos ni aceptar eventos atrasados", async ({
   page,

@@ -9,15 +9,19 @@ vi.mock("./api", () => ({
   api: { mutate: mocks.mutate },
   call: mocks.call,
   chooseDirectory: vi.fn(),
+  currentBookSession: () => null,
+  desktop: false,
 }));
 import { SetupComponent } from "./setup.component";
 import { BookService } from "./book.service";
+import { BookSecurity } from "./book-security.service";
 it("reintenta solo la lectura tras una inicialización confirmada", async () => {
   const load = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
   mocks.mutate.mockResolvedValue("settings");
   const injector = Injector.create({
     providers: [
       { provide: BookService, useValue: { load } },
+      { provide: BookSecurity, useValue: {} },
       {
         provide: ElementRef,
         useValue: new ElementRef(document.createElement("nx-setup")),

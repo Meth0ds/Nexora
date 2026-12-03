@@ -346,13 +346,14 @@ test("la selección identifica registros anulados sin atribuirles efecto", async
 test("el historial conserva el foco tras paginar y al volver al menú del libro", async ({
   page,
 }) => {
-  const items = Array.from({ length: 101 }, (_, index) => ({
-    id: 101 - index,
+  const items = Array.from({ length: 51 }, (_, index) => ({
+    id: 51 - index,
     entry_id: null,
     occurred_at: "2026-11-10T12:00:00Z",
     action: "edición",
     before_json: null,
     after_json: null,
+    affected_count: 1,
   }));
   let release!: () => void;
   const pending = new Promise<void>((resolve) => {
@@ -362,10 +363,14 @@ test("el historial conserva el foco tras paginar y al volver al menú del libro"
     route.fulfill({ json: preview(query) }),
   );
   await page.route("**/bridge/history", async (route) => {
-    const { before } = route.request().postDataJSON();
+    const { before } = route.request().postDataJSON().query;
     if (before !== null) await pending;
     await route.fulfill({
-      json: before === null ? items.slice(0, 100) : items.slice(100),
+      json: {
+        items: before === null ? items.slice(0, 50) : items.slice(50),
+        next_before: before === null ? 2 : null,
+        current: null,
+      },
     });
   });
   await page.setViewportSize({ width: 320, height: 480 });
@@ -383,7 +388,7 @@ test("el historial conserva el foco tras paginar y al volver al menú del libro"
   await expect(busy).toBeFocused();
   await expect(busy).toBeDisabled();
   release();
-  await expect(dialog.locator("article")).toHaveCount(101);
+  await expect(dialog.locator("article")).toHaveCount(51);
   await expect(
     dialog.getByRole("button", { name: "No hay más cambios" }),
   ).toBeFocused();

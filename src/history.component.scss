@@ -1,76 +1,238 @@
-.history-item {
-  position: relative;
-  padding: 0 0 24px 20px;
-  margin: 16px 0 0 4px;
-  border-left: 2px solid var(--line);
-}
-.history-item:before {
-  content: "";
-  position: absolute;
-  left: -5px;
-  top: 6px;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--teal);
-}
-.history-item > div {
+:host {
   display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 4px 16px;
-  font-size: 14px;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  max-height: inherit;
 }
-.history-item time {
-  font-size: 12px;
+.audit-content {
+  flex: 1;
+  max-height: none;
+  min-height: 0;
+}
+.audit-filters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--space-3);
+}
+.audit-filters button {
+  justify-self: start;
+}
+.audit-description,
+.audit-event-time,
+.audit-comparison small {
   color: var(--muted);
+}
+.audit-field-error {
+  margin: 0;
+  grid-column: 1 / -1;
+  color: var(--mat-sys-error);
+}
+.audit-context,
+.audit-notice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-4);
+  margin: 0 0 var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-surface);
+  background: var(--surface-subtle);
+}
+.audit-context > div {
+  flex: 1 1 12rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.audit-amount,
+.audit-event-time,
+.audit-event-delta,
+.audit-order li > :last-child {
   font-variant-numeric: tabular-nums;
 }
-.history-change {
-  padding: 12px 16px;
-  margin: 12px 0 0;
-  background: var(--surface-subtle);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-control);
+.audit-amount {
+  font-size: 1.15rem;
+  font-weight: 600;
 }
-.history-change dt {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--muted);
+.audit-notice {
+  border-inline-start: 3px solid var(--teal);
+}
+.audit-back {
   margin-bottom: var(--space-2);
 }
-.history-change dd {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--space-4);
-  margin: 0;
-  font-size: 14px;
+.audit-loading {
+  min-height: 4px;
+  margin-block: var(--space-2);
 }
-.history-change dd > span {
+.audit-day {
+  margin: var(--space-4) 0 var(--space-2);
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+.audit-event {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-surface);
+  margin-bottom: var(--space-2);
+  background: var(--mat-sys-surface);
+}
+.restore-event {
+  border-inline-start: 3px solid var(--teal);
+}
+.audit-event-summary {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--space-2) var(--space-3);
+  width: 100%;
+  min-height: 44px;
+  padding: var(--space-3);
+  background: transparent;
+  color: inherit;
+  border: 0;
+  border-radius: calc(var(--radius-surface) - 1px);
+  text-align: start;
+  font: inherit;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+.audit-event-summary:hover,
+.audit-event-summary[aria-expanded="true"] {
+  background: var(--surface-subtle);
+}
+.audit-event-summary:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: -2px;
+}
+.audit-event-summary nx-icon {
+  align-self: start;
+  margin-top: 2px;
+}
+.audit-event-summary[aria-expanded="true"] nx-icon {
+  rotate: 90deg;
+}
+.audit-event-text,
+.audit-event-time {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.audit-event-text {
+  overflow-wrap: anywhere;
+}
+.audit-event-time {
+  justify-items: end;
+  font-size: 12px;
+}
+.audit-event-delta {
+  color: var(--muted);
+  font-size: 13px;
+}
+.audit-detail {
+  padding: var(--space-2) var(--space-3) var(--space-3);
+}
+.audit-comparison {
+  margin: 0 0 var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface-subtle);
+}
+.audit-comparison dt {
+  font-weight: 600;
+  margin-bottom: var(--space-1);
+}
+.audit-comparison dd {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+}
+.audit-comparison dd > span {
   min-width: 0;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
-.history-change small {
+.audit-comparison small {
   display: block;
   font-size: 12px;
+}
+.audit-version-actions,
+.audit-footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.audit-order {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.audit-order li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding-block: var(--space-2);
+  border-bottom: 1px solid var(--line);
+}
+.audit-order li > :first-child {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.audit-order li > :last-child {
+  white-space: nowrap;
+}
+.audit-fields {
+  display: grid;
+  justify-items: start;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-surface);
+  margin: var(--space-4) 0;
+  padding: var(--space-2) var(--space-3);
+}
+.audit-fields legend,
+.audit-preview h3 {
+  font-weight: 600;
+}
+.audit-empty {
+  padding-block: var(--space-3);
   color: var(--muted);
-  margin-bottom: var(--space-1);
 }
-.history-change .before {
-  color: var(--muted);
-}
-.history-change .after {
-  color: var(--text);
-  font-weight: 500;
-}
-@media (max-width: 500px) {
-  .history-change dd {
-    grid-template-columns: 1fr;
-    gap: var(--space-3);
+@media (max-width: 560px) {
+  .audit-search,
+  .audit-action-filter {
+    grid-column: 1 / -1;
   }
-  .history-item {
-    padding-left: var(--space-4);
+  .audit-event-summary {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .audit-event-time {
+    grid-column: 2;
+    justify-items: start;
+  }
+  .audit-comparison dd {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 390px) {
+  .audit-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .audit-event-summary {
+    transition: none;
+  }
+}
+@media (forced-colors: active) {
+  .audit-event-summary:focus-visible {
+    outline-color: Highlight;
+  }
+  .restore-event,
+  .audit-notice {
+    border-inline-start-color: Highlight;
   }
 }
