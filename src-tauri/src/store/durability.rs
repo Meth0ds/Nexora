@@ -3,6 +3,7 @@ use crate::domain::Result;
 use chrono::{DateTime, Duration, SecondsFormat, Utc};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::time::Instant;
 use std::{
     collections::HashSet,
     fs,
@@ -16,6 +17,7 @@ const RECENT: &str = "recent-backups";
 const LOCAL_PREFIX: &str = "nexora-local-";
 const LOCAL_COUNT: usize = 30;
 const DAILY_DAYS: i64 = 7;
+const MIRROR_CHECK_INTERVAL: std::time::Duration = std::time::Duration::from_secs(120);
 pub(super) const BACKUP_PAUSED: &str = "NEXORA_BACKUP_PENDING:El último cambio está guardado. Crea una copia reciente o corrige el destino antes de guardar más cambios.";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -55,6 +57,8 @@ pub(super) struct Durability {
     changed_at: Option<DateTime<Utc>>,
     pending_since: Option<DateTime<Utc>>,
     failed_at: Option<DateTime<Utc>>,
+    #[serde(skip)]
+    external_checked_at: Option<Instant>,
     local_error: Option<String>,
     external_error: Option<String>,
 }
@@ -87,6 +91,7 @@ impl Durability {
 // SQLite connection or the key and can run outside the store lock.
 pub(crate) struct MirrorJob {
     source: VerifiedCopy,
+    recheck: Option<VerifiedCopy>,
     destination: PathBuf,
     prefix: String,
     retention: usize,
@@ -94,7 +99,8 @@ pub(crate) struct MirrorJob {
 
 pub(crate) struct MirrorResult {
     revision: Uuid,
-    result: Result<VerifiedCopy>,
+    previous: Option<PathBuf>,
+    result: Result<(VerifiedCopy, Vec<PathBuf>)>,
 }
 
 fn file_hash(path: &Path) -> Result<String> {
@@ -202,8 +208,23 @@ fn trim_local(root: &Path, book: Uuid, newest: &Path) {
 impl MirrorJob {
     pub(crate) async fn execute(self) -> MirrorResult {
         let revision = self.source.revision;
+        let previous = self.recheck.as_ref().map(|copy| copy.path.clone());
         let result = tokio::task::spawn_blocking(move || {
+            if let Some(copy) = self.recheck {
+                if file_hash(&copy.path).is_ok_and(|hash| hash == copy.hash) {
+                    return Ok((copy, Vec::new()));
+                }
+            }
             fs::create_dir_all(&self.destination).map_err(err)?;
+            // Only consider files that existed before this publication. A later
+            // backup must remain safe even if deletion starts after a new write.
+            let mut expired = backups::backup_paths(&self.destination, &self.prefix);
+            expired.truncate(
+                expired
+                    .len()
+                    .saturating_add(1)
+                    .saturating_sub(self.retention),
+            );
             let extension = self
                 .source
                 .path
@@ -233,19 +254,16 @@ impl MirrorJob {
             if published.hash != self.source.hash {
                 return Err("La copia publicada no coincide con la copia local verificada.".into());
             }
-            Ok((published, self.destination, self.prefix, self.retention))
+            Ok((published, expired))
         })
         .await
         .map_err(err)
         .and_then(|result| result);
-        let result = match result {
-            Ok((copy, destination, prefix, retention)) => {
-                backups::prune_backups(destination, prefix, retention, copy.path.clone()).await;
-                Ok(copy)
-            }
-            Err(error) => Err(error),
-        };
-        MirrorResult { revision, result }
+        MirrorResult {
+            revision,
+            previous,
+            result,
+        }
     }
 }
 
@@ -256,6 +274,7 @@ impl Store {
             .and_then(|bytes| serde_json::from_slice::<Durability>(&bytes).ok())
             .is_some_and(|state| state.revision.is_some())
             || !local_files(data_dir).is_empty()
+            || backups::has_legacy_recovery_evidence(data_dir)
     }
 
     pub(crate) async fn stamp_backup_revision(&mut self) -> Result<Uuid> {
@@ -294,11 +313,30 @@ impl Store {
         self.protect_current_revision().await;
     }
 
+    #[cfg(any(feature = "desktop", test))]
+    pub(crate) async fn repair_backup(&mut self) {
+        if let Some(state) = &mut self.durability {
+            validate_receipt(&mut state.local, state.revision).await;
+        }
+        self.protect_current_revision().await;
+    }
+
+    #[cfg(feature = "desktop")]
+    pub(crate) fn backup_needs_repair(&self) -> bool {
+        self.durability.as_ref().is_some_and(|state| {
+            state.health().blocked
+                || state.local_error.is_some()
+                || state.local.as_ref().is_some_and(|copy| {
+                    Some(copy.revision) == state.revision && !copy.path.is_file()
+                })
+        })
+    }
+
     pub(crate) fn backup_health(&self) -> Option<BackupHealth> {
         self.durability.as_ref().map(Durability::health)
     }
 
-    pub(super) fn check_backup_barrier(&mut self, repair: bool) -> Result<()> {
+    pub(super) async fn check_backup_barrier(&mut self, repair: bool) -> Result<()> {
         if let Some(state) = &mut self.durability {
             if state.matches(state.local.as_ref())
                 && state
@@ -311,12 +349,9 @@ impl Store {
                     Some("La copia local más reciente ya no está disponible.".into());
             }
             if !state.matches(state.local.as_ref()) {
-                for copy in [&mut state.external, &mut state.manual] {
-                    if copy.as_ref().is_some_and(|item| {
-                        Some(item.revision) == state.revision && !item.path.is_file()
-                    }) {
-                        *copy = None;
-                    }
+                validate_receipt(&mut state.external, state.revision).await;
+                if !state.matches(state.external.as_ref()) {
+                    validate_receipt(&mut state.manual, state.revision).await;
                 }
             }
         }
@@ -342,15 +377,9 @@ impl Store {
         revision: Uuid,
     ) -> Result<VerifiedCopy> {
         self.verified_snapshot(&path).await?;
-        tokio::task::spawn_blocking(move || {
-            let parent = path
-                .parent()
-                .ok_or("No se encuentra la carpeta de la copia.")?;
-            crate::security::sync_directory(parent).map_err(err)?;
-            stored_copy(path, revision)
-        })
-        .await
-        .map_err(err)?
+        tokio::task::spawn_blocking(move || stored_copy(path, revision))
+            .await
+            .map_err(err)?
     }
 
     async fn external_prefix(&mut self) -> Result<String> {
@@ -424,6 +453,10 @@ impl Store {
             Err(local_error) => {
                 let state = self.durability.as_mut().expect("backup enabled");
                 state.local_error = Some(local_error);
+                validate_receipt(&mut state.external, state.revision).await;
+                if !state.matches(state.external.as_ref()) {
+                    validate_receipt(&mut state.manual, state.revision).await;
+                }
                 if !state.matches(state.external.as_ref()) && !state.matches(state.manual.as_ref())
                 {
                     let prefix = self.external_prefix().await?;
@@ -440,6 +473,7 @@ impl Store {
                             let latest = copy.path.clone();
                             state.external = Some(copy);
                             state.external_error = None;
+                            state.external_checked_at = Some(Instant::now());
                             state.pending_since = None;
                             backups::prune_backups(destination, prefix, settings.retention, latest)
                                 .await;
@@ -452,8 +486,8 @@ impl Store {
         Ok(())
     }
 
-    pub(crate) async fn record_manual_backup(&mut self, info: &backups::BackupInfo) {
-        if !self.backup_health().is_some_and(|health| health.blocked) {
+    pub(super) async fn record_manual_backup(&mut self, info: &backups::BackupInfo) {
+        if self.durability.is_none() {
             return;
         }
         if let Ok(Some(revision)) = self.backup_revision().await {
@@ -471,29 +505,42 @@ impl Store {
 
     pub(crate) async fn mirror_job(&mut self, force: bool) -> Option<MirrorJob> {
         let state = self.durability.as_ref()?;
-        if state.matches(state.external.as_ref()) || !state.matches(state.local.as_ref()) {
+        if !state.matches(state.local.as_ref()) {
             return None;
         }
-        let now = Utc::now();
-        let elapsed = |at| now.signed_duration_since(at);
+        let recheck = state
+            .external
+            .as_ref()
+            .filter(|copy| Some(copy.revision) == state.revision);
         if !force {
-            if state
-                .failed_at
-                .is_some_and(|failed| elapsed(failed) < Duration::seconds(30))
-            {
+            if state.failed_at.is_some_and(|failed| {
+                Utc::now().signed_duration_since(failed) < Duration::seconds(30)
+            }) {
                 return None;
             }
-            if elapsed(state.changed_at?) < Duration::seconds(30)
-                && elapsed(state.pending_since?) < Duration::minutes(2)
-            {
-                return None;
+            if recheck.is_some() {
+                if state
+                    .external_checked_at
+                    .is_some_and(|checked| checked.elapsed() < MIRROR_CHECK_INTERVAL)
+                {
+                    return None;
+                }
+            } else {
+                let elapsed = |at| Utc::now().signed_duration_since(at);
+                if elapsed(state.changed_at?) < Duration::seconds(30)
+                    && elapsed(state.pending_since?) < Duration::minutes(2)
+                {
+                    return None;
+                }
             }
         }
+        let recheck = recheck.cloned();
         let source = state.local.clone()?;
         let settings = self.settings().await.ok()??;
         let prefix = self.external_prefix().await.ok()?;
         Some(MirrorJob {
             source,
+            recheck,
             destination: settings.backup_dir.into(),
             prefix,
             retention: settings.retention,
@@ -504,19 +551,39 @@ impl Store {
         let Some(state) = &mut self.durability else {
             return;
         };
+        // A write or restore can finish while the destination is being copied.
+        let current_external = state
+            .external
+            .as_ref()
+            .filter(|copy| copy.revision == completed.revision)
+            .map(|copy| &copy.path);
+        if Some(completed.revision) != state.revision
+            || current_external != completed.previous.as_ref()
+        {
+            return;
+        }
         match completed.result {
-            Ok(copy) => {
+            Ok((copy, expired)) => {
                 state.failed_at = None;
                 state.external_error = None;
                 state.external = Some(copy);
-                if Some(completed.revision) == state.revision {
-                    state.pending_since = None;
-                } else {
-                    state.pending_since = state.changed_at;
+                state.external_checked_at = Some(Instant::now());
+                state.pending_since = None;
+                if !expired.is_empty() {
+                    tokio::task::spawn_blocking(move || {
+                        for path in expired {
+                            let _ = fs::remove_file(path);
+                        }
+                    });
                 }
             }
             Err(error) => {
-                state.failed_at = Some(Utc::now());
+                if state.matches(state.external.as_ref()) {
+                    state.external = None;
+                }
+                let now = Utc::now();
+                state.pending_since.get_or_insert(now);
+                state.failed_at = Some(now);
                 state.external_error = Some(error);
             }
         }
@@ -650,6 +717,159 @@ mod tests {
         assert_eq!(entries[0].cents, "125");
         assert!(restored.backup_health().unwrap().local_current);
         assert_eq!(Store::recent_backups(&data).len(), 3);
+    }
+
+    #[tokio::test]
+    async fn a_missing_legacy_book_is_detected_from_its_backup_status() {
+        let root = tempfile::tempdir().unwrap();
+        let data = root.path().join("libro");
+        let external = root.path().join("copias");
+        let mut store = Store::open(data.clone()).await.unwrap();
+        initialize(&mut store, &external).await;
+        store.mutate(movement("125")).await.unwrap();
+        store.backup(external, false).await.unwrap();
+        let book = store.book_path.clone();
+        store.close().await.unwrap();
+        fs::remove_file(&book).unwrap();
+
+        let Err(error) = Store::open(data.clone()).await else {
+            panic!("Debe ofrecer recuperación incluso antes de activar las copias continuas");
+        };
+        assert!(error.starts_with("NEXORA_INVALID_DATA:"));
+        assert!(!book.exists());
+    }
+
+    #[tokio::test]
+    async fn missing_settings_do_not_make_a_populated_book_look_new() {
+        let root = tempfile::tempdir().unwrap();
+        let data = root.path().join("libro");
+        let mut store = Store::open(data.clone()).await.unwrap();
+        initialize(&mut store, &root.path().join("copias")).await;
+        store.mutate(movement("125")).await.unwrap();
+        sqlx::query("DELETE FROM settings")
+            .execute(&mut store.conn)
+            .await
+            .unwrap();
+        store.close().await.unwrap();
+
+        let Err(error) = Store::open(data).await else {
+            panic!("Un libro con movimientos requiere recuperación si faltan sus ajustes");
+        };
+        assert!(error.starts_with("NEXORA_INVALID_DATA:"));
+    }
+
+    #[tokio::test]
+    async fn the_mirror_replaces_a_missing_or_modified_external_copy() {
+        let root = tempfile::tempdir().unwrap();
+        let data = root.path().join("libro");
+        let external = root.path().join("copias");
+        let mut store = Store::open(data.clone()).await.unwrap();
+        store.enable_durable_backups().await;
+        initialize(&mut store, &external).await;
+        let job = store.mirror_job(true).await.unwrap();
+        store.complete_mirror(job.execute().await);
+        assert!(store.mirror_job(false).await.is_none());
+        let local = store.durability.as_ref().unwrap().local.clone().unwrap();
+        let old = store.durability.as_ref().unwrap().external.clone().unwrap();
+        fs::remove_file(&old.path).unwrap();
+        store.close().await.unwrap();
+
+        let mut store = Store::open(data).await.unwrap();
+        store.enable_durable_backups().await;
+        let job = store.mirror_job(false).await.unwrap();
+        store.complete_mirror(job.execute().await);
+        for corrupt in [true, false] {
+            let copy = store.durability.as_ref().unwrap().external.clone().unwrap();
+            assert_ne!(copy.path, old.path);
+            assert_eq!(file_hash(&copy.path).unwrap(), local.hash);
+            if corrupt {
+                fs::write(&copy.path, "copia dañada").unwrap();
+                let job = store.mirror_job(true).await.unwrap();
+                store.complete_mirror(job.execute().await);
+            }
+        }
+        assert!(store.backup_health().unwrap().external_current);
+    }
+
+    #[tokio::test]
+    async fn a_delayed_mirror_cannot_prune_the_current_recovery_copy() {
+        let root = tempfile::tempdir().unwrap();
+        let data = root.path().join("libro");
+        let external = root.path().join("copias");
+        let mut store = Store::open(data.clone()).await.unwrap();
+        store.enable_durable_backups().await;
+        initialize(&mut store, &external).await;
+        let mut settings = store.settings().await.unwrap().unwrap();
+        settings.retention = 1;
+        store
+            .mutate(Action::SaveSettings { settings })
+            .await
+            .unwrap();
+        let old_job = store.mirror_job(true).await.unwrap();
+        store.mutate(movement("125")).await.unwrap();
+        let latest_job = store.mirror_job(true).await.unwrap();
+        store.complete_mirror(latest_job.execute().await);
+        let latest = store.durability.as_ref().unwrap().external.clone().unwrap();
+        assert!(store.backup_health().unwrap().external_current);
+
+        let completed = old_job.execute().await;
+        assert!(completed.result.is_ok());
+        store.complete_mirror(completed);
+        assert!(latest.path.is_file());
+        assert!(store.backup_health().unwrap().external_current);
+    }
+
+    #[tokio::test]
+    async fn only_an_intact_copy_can_replace_a_lost_local_snapshot() {
+        let root = tempfile::tempdir().unwrap();
+        let data = root.path().join("libro");
+        let external = root.path().join("copias");
+        let mut store = Store::open(data.clone()).await.unwrap();
+        store.enable_durable_backups().await;
+        initialize(&mut store, &external).await;
+        let job = store.mirror_job(true).await.unwrap();
+        store.complete_mirror(job.execute().await);
+        let state = store.durability.as_ref().unwrap();
+        fs::write(&state.external.as_ref().unwrap().path, b"incompleta").unwrap();
+        fs::remove_file(&state.local.as_ref().unwrap().path).unwrap();
+
+        let error = store.mutate(movement("125")).await.unwrap_err();
+        assert_eq!(error, BACKUP_PAUSED);
+        assert!(store.backup_health().unwrap().blocked);
+        assert!(store.entries().await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_existing_manual_copy_can_protect_the_current_revision() {
+        let root = tempfile::tempdir().unwrap();
+        let data = root.path().join("libro");
+        let external = root.path().join("copias");
+        let mut store = Store::open(data.clone()).await.unwrap();
+        store.enable_durable_backups().await;
+        initialize(&mut store, &external).await;
+        let manual = store.backup(external, false).await.unwrap();
+        assert!(Path::new(&manual.path).is_file());
+
+        let local = store.durability.as_ref().unwrap().local.as_ref().unwrap();
+        fs::remove_file(&local.path).unwrap();
+        store.check_backup_barrier(false).await.unwrap();
+        assert!(!store.backup_health().unwrap().blocked);
+    }
+
+    #[tokio::test]
+    async fn explicitly_retrying_rebuilds_corrupt_local_snapshots() {
+        let root = tempfile::tempdir().unwrap();
+        let data = root.path().join("libro");
+        let mut store = Store::open(data.clone()).await.unwrap();
+        store.enable_durable_backups().await;
+        initialize(&mut store, &root.path().join("copias")).await;
+        let local = store.durability.as_ref().unwrap().local.clone().unwrap();
+        fs::write(&local.path, b"incompleta").unwrap();
+        store.repair_backup().await;
+        let repaired = store.durability.as_ref().unwrap().local.clone().unwrap();
+        assert_eq!(local.revision, repaired.revision);
+        assert_ne!(local.path, repaired.path);
+        Store::inspect(&repaired.path).await.unwrap();
     }
 
     #[tokio::test]

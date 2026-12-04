@@ -524,6 +524,7 @@ export class EntryComponent implements OnDestroy {
   updaterLocked = () =>
     this.committed() ||
     this.store.refreshRequired() ||
+    this.store.backupBlocked() ||
     this.store.saving() ||
     this.updater.locked();
   kinds = (): Kind[] =>

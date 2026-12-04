@@ -18,4 +18,5 @@ export interface ReportOptions {
   breakdown: boolean;
   partial: boolean;
   scope: string;
+  boxIds?: string[];
 }

@@ -745,7 +745,7 @@ pub(crate) fn pack_backup(
         .and_then(|_| packed.write_all(&(metadata.len() as u32).to_le_bytes()))
         .and_then(|_| packed.write_all(&metadata))
         .and_then(|_| io::copy(&mut source, &mut packed))
-        .and_then(|_| packed.as_file().sync_all())
+        .and_then(|_| sync_file_durable(packed.as_file()))
         .map_err(io_error)?;
     move_file(packed.path(), destination)?;
     sync_directory(destination.parent().unwrap()).map_err(io_error)

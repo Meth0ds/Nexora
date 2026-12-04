@@ -58,10 +58,7 @@
         cdkDropList
         [cdkDropListData]="entries(day.date)"
         [cdkDropListDisabled]="
-          store.filtered() ||
-          store.saving() ||
-          store.refreshRequired() ||
-          updater.locked()
+          store.filtered() || writesBlocked()
         "
         [cdkDropListAutoScrollStep]="6"
         (cdkDropListDropped)="drop($event)"
@@ -137,11 +134,13 @@
                 Usar esta fecha para registrar</button
               ><button
                 mat-menu-item
+                [disabled]="writesBlocked()"
                 (click)="create.emit({ date: day.date, kind: 'collection' })"
               >
                 Añadir entrada</button
               ><button
                 mat-menu-item
+                [disabled]="writesBlocked()"
                 (click)="create.emit({ date: day.date, kind: 'expense' })"
               >
                 Añadir salida
@@ -188,9 +187,7 @@
                   cdkDragHandle
                   [disabled]="
                     store.filtered() ||
-                    store.saving() ||
-                    store.refreshRequired() ||
-                    updater.locked() ||
+                    writesBlocked() ||
                     e.voided
                   "
                   [attr.aria-label]="'Reordenar ' + e.concept"
@@ -209,7 +206,8 @@
                 <button
                   class="concept-button"
                   [title]="e.concept"
-                  (click)="edit.emit(e)"
+                  [attr.aria-disabled]="writesBlocked() || e.voided ? 'true' : null"
+                  (click)="!writesBlocked() && !e.voided && edit.emit(e)"
                 >
                   <span>{{ e.concept }}</span>
                 </button>
@@ -270,7 +268,7 @@
                 >
                   <nx-icon name="more" /></button
                 ><mat-menu #rowMenu="matMenu"
-                  ><button mat-menu-item (click)="edit.emit(e)">
+                  ><button mat-menu-item [disabled]="writesBlocked() || e.voided" (click)="edit.emit(e)">
                     Editar movimiento</button
                   ><button
                     mat-menu-item
@@ -286,11 +284,13 @@
                     Ver detalle</button
                   ><button
                     mat-menu-item
+                    [disabled]="writesBlocked()"
                     (click)="insert.emit({ date: e.date, beforeId: e.id })"
                   >
                     Insertar antes</button
                   ><button
                     mat-menu-item
+                    [disabled]="writesBlocked()"
                     (click)="insert.emit({ date: e.date, afterId: e.id })"
                   >
                     Insertar después
@@ -300,9 +300,7 @@
                     mat-menu-item
                     [disabled]="
                       store.filtered() ||
-                      store.saving() ||
-                      store.refreshRequired() ||
-                      updater.locked() ||
+                      writesBlocked() ||
                       rowStart(day.date) + i === 0 ||
                       e.voided
                     "
@@ -313,9 +311,7 @@
                     mat-menu-item
                     [disabled]="
                       store.filtered() ||
-                      store.saving() ||
-                      store.refreshRequired() ||
-                      updater.locked() ||
+                      writesBlocked() ||
                       rowStart(day.date) + i === entries(day.date).length - 1 ||
                       e.voided
                     "
@@ -332,7 +328,7 @@
                   <mat-divider />
                   <button
                     mat-menu-item
-                    [disabled]="store.saving() || updater.locked()"
+                    [disabled]="writesBlocked()"
                     (click)="voidEntry.emit(e)"
                   >
                     {{

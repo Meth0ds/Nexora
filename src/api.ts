@@ -117,21 +117,70 @@ export async function chooseDirectory(): Promise<string | null> {
   });
   return typeof value === "string" ? value : null;
 }
+async function exportPath(name: string, session: string | null) {
+  const { save } = await import("@tauri-apps/plugin-dialog");
+  const ext = name.split(".").at(-1)!;
+  const path = await save({
+    defaultPath: name,
+    filters: [{ name: ext.toUpperCase(), extensions: [ext] }],
+  });
+  if (path && session !== bookSession)
+    throw new IpcError({
+      code: "BOOK_LOCKED",
+      message: "Se cerró la sesión antes de guardar el documento.",
+    });
+  return path;
+}
+
+export async function savePdfWithPassword(
+  name: string,
+  bytes: Uint8Array,
+  password: string,
+  session: string | null,
+): Promise<boolean> {
+  if (!desktop) throw new Error("Abre Nexora en la aplicación de escritorio.");
+  if (!session || session !== bookSession)
+    throw new IpcError({
+      code: "BOOK_LOCKED",
+      message: "Vuelve a abrir el libro para guardar el PDF.",
+    });
+  const path = await exportPath(name, session);
+  if (!path) return false;
+
+  const credential = new TextEncoder().encode(password);
+  try {
+    if (credential.length < 1 || credential.length > 127)
+      throw new Error(
+        "La contraseña del PDF supera el tamaño permitido o está vacía.",
+      );
+    // Raw IPC holds the password length, UTF-8 bytes and the original PDF.
+    const payload = new Uint8Array(1 + credential.length + bytes.length);
+    payload[0] = credential.length;
+    payload.set(credential, 1);
+    payload.set(bytes, 1 + credential.length);
+    try {
+      await callBinary("write_encrypted_pdf", payload, {
+        "x-nexora-path": encodeURIComponent(path),
+        "x-nexora-session": session,
+      });
+    } finally {
+      payload.fill(0);
+    }
+    return true;
+  } finally {
+    credential.fill(0);
+  }
+}
+
 export async function saveFile(
   name: string,
   bytes: Uint8Array,
   session = bookSession,
 ): Promise<boolean> {
   if (desktop) {
-    const { save } = await import("@tauri-apps/plugin-dialog");
     const ext = name.split(".").at(-1)!;
-    const path = await save({
-      defaultPath: name,
-      filters: [{ name: ext.toUpperCase(), extensions: [ext] }],
-    });
+    const path = await exportPath(name, session);
     if (!path) return false;
-    if (session !== bookSession)
-      throw new IpcError({ code: "BOOK_LOCKED", message: "Se cerró la sesión antes de guardar el documento." });
     await callBinary("write_export_binary", bytes, {
       "x-nexora-path": encodeURIComponent(path),
       "x-nexora-format": ext,

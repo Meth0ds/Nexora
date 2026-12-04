@@ -239,6 +239,7 @@ pub fn run() {
             book::report_snapshot,
             documents::write_export,
             documents::write_export_binary,
+            documents::write_encrypted_pdf,
             documents::print_pdf,
             documents::print_pdf_binary,
             updates::update_configured

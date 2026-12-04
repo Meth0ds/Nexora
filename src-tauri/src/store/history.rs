@@ -28,7 +28,11 @@ impl Audit {
 // SQLite's lower() only handles ASCII. Include the Spanish letters used in
 // concepts and treat the query as literal text rather than a LIKE pattern.
 fn spanish_search_sql(expression: &str) -> String {
-    let mut result = expression.to_string();
+    // Match the composed and decomposed forms of Spanish text from any keyboard.
+    // Preserve ñ as its own letter while treating accents on vowels as optional.
+    let mut result = format!(
+        "replace(replace(replace(replace({expression},'N'||char(771),'ñ'),'n'||char(771),'ñ'),char(769),''),char(776),'')"
+    );
     for (letters, plain) in [
         ("Áá", "a"),
         ("Éé", "e"),
@@ -286,6 +290,7 @@ impl Store {
             .await?
             .ok_or("Primero configura el libro.")?;
         validate_entry(&proposed, &settings, &self.boxes().await?, Some(&current))?;
+        proposed.position = self.entry_position(&proposed.date, Some(&current)).await?;
         let signed = |entry: &Entry| -> Result<i128> {
             Ok(i128::from(amount(&entry.cents, false)?) * i128::from(entry.kind.sign()))
         };

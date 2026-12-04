@@ -1,6 +1,6 @@
 [package]
 name = "nexora"
-version = "1.5.12"
+version = "1.5.13"
 description = "Control de cajas y tesorería"
 authors = ["Nexora"]
 edition = "2021"
@@ -54,6 +54,7 @@ chrono = { version = "0.4", features = ["serde"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 base64 = "0.22"
 tempfile = "3"
+lopdf = { version = "=0.47.0", default-features = false }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 pdfium-render = { version = "0.8", optional = true }

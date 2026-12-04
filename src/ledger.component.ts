@@ -58,6 +58,12 @@ export class LedgerComponent {
   store = inject(BookService);
   updater = inject(UpdaterService);
   dialogs = inject(MatDialog);
+  readonly writesBlocked = computed(() =>
+    this.store.saving() ||
+    this.store.refreshRequired() ||
+    this.store.backupBlocked() ||
+    this.updater.locked()
+  );
   viewport = viewChild.required<ElementRef<HTMLElement>>("viewport");
   narrow = toSignal(
     inject(BreakpointObserver)
@@ -436,9 +442,7 @@ export class LedgerComponent {
   }
   move(entry: EntryView, delta: number) {
     if (
-      this.store.saving() ||
-      this.store.refreshRequired() ||
-      this.updater.locked() ||
+      this.writesBlocked() ||
       entry.voided
     )
       return;
@@ -455,9 +459,7 @@ export class LedgerComponent {
     if (
       event.previousIndex === event.currentIndex ||
       this.store.filtered() ||
-      this.store.saving() ||
-      this.store.refreshRequired() ||
-      this.updater.locked()
+      this.writesBlocked()
     )
       return;
     const entry = event.item.data as EntryView;

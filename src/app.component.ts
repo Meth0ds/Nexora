@@ -293,6 +293,7 @@ export class AppComponent {
     position?: { beforeId?: string; afterId?: string; date?: string },
   ) {
     if (
+      initial?.voided ||
       this.updater.locked() ||
       this.store.saving() ||
       this.store.backupBlocked() ||

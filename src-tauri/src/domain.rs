@@ -455,6 +455,7 @@ pub fn build_view_seeded(
     if min > max {
         return Err("importe: El mínimo supera al máximo.".into());
     }
+    let amount_filtered = !q.min_cents.is_empty() || !q.max_cents.is_empty();
     // Database reads are ordered already; standalone callers may supply unsorted rows.
     if !entries
         .windows(2)
@@ -560,8 +561,6 @@ pub fn build_view_seeded(
         if (e.voided && !q.include_voided)
             || (!q.kind.is_empty() && e.kind.as_str() != q.kind)
             || (!q.category.is_empty() && e.category != q.category)
-            || cents < min
-            || cents > max
             || (!search.is_empty()
                 && !format!("{} {} {} {}", e.concept, e.notes, e.category, names)
                     .to_lowercase()
@@ -587,6 +586,11 @@ pub fn build_view_seeded(
             } else if !e.boxes.iter().all(|b| selected_boxes.contains(b.as_str())) {
                 attributed = None;
             }
+        }
+        // A box query presents the amount attributed to its selected boxes.
+        // Undistributed amounts cannot satisfy an explicit numeric range.
+        if amount_filtered && attributed.is_none_or(|value| value < min || value > max) {
+            continue;
         }
         let pending = !e.allocated && e.kind == Kind::Collection;
         d.count += 1;

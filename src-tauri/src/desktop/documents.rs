@@ -91,6 +91,46 @@ pub async fn write_export_binary(
 }
 
 #[tauri::command]
+pub async fn write_encrypted_pdf(
+    state: State<'_, AppState>,
+    request: tauri::ipc::Request<'_>,
+) -> CommandResult<()> {
+    let result: Result<()> = async {
+        let session = session_header(&request).ok_or(crate::security::LOCKED)?;
+        state.security.admit_webview(Some(session))?;
+        let path = request
+            .headers()
+            .get("x-nexora-path")
+            .and_then(|value| value.to_str().ok())
+            .ok_or("Falta la ruta de exportación.")?;
+        let path = PathBuf::from(decode_path(path)?);
+        crate::exports::validate_export_format(&path, "pdf")?;
+        let tauri::ipc::InvokeBody::Raw(payload) = request.body() else {
+            return Err("Envía el PDF como contenido binario.".into());
+        };
+        let (password, pdf) = crate::exports::pdf::protected_pdf_request(payload)?;
+        let encrypted = tokio::task::spawn_blocking(move || {
+            crate::exports::pdf::encrypt_report(&pdf, &password)
+        })
+        .await
+        .map_err(|_| "No se ha podido cifrar este PDF.")??;
+
+        // Allow the book to lock during encryption. Publication and a
+        // successful session check share the security transition guard.
+        let _transition = state
+            .security
+            .exclusive
+            .try_lock()
+            .map_err(|_| crate::security::BUSY)?;
+        let _store = state.store_for(Some(session)).await?;
+        state.writable()?;
+        crate::exports::write_export_as(path, "pdf", encrypted).await
+    }
+    .await;
+    result.map_err(CommandError::from)
+}
+
+#[tauri::command]
 pub async fn print_pdf_binary(
     app: tauri::AppHandle,
     state: State<'_, AppState>,

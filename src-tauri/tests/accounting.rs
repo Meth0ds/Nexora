@@ -433,6 +433,123 @@ async fn history_recovers_only_selected_values_and_refuses_a_stale_preview() {
 }
 
 #[tokio::test]
+async fn recovering_a_date_reviews_the_actual_order_and_rejects_a_changed_destination() {
+    let (_dir, mut store) = setup().await;
+    let original_date = "2026-11-03";
+    let moved_date = "2026-11-05";
+    let id = save(&mut store, entry(original_date, Kind::Expense, "1000")).await;
+    for _ in 0..2 {
+        save(&mut store, entry(original_date, Kind::Expense, "100")).await;
+    }
+    let mut changed = store.entries().await.unwrap().remove(0);
+    changed.date = moved_date.into();
+    save(&mut store, changed).await;
+    let edit = store.history(Some(id.clone())).await.unwrap().remove(0);
+    let selection = HistoryRecoverySelection {
+        entry_id: id.clone(),
+        event_id: edit.id,
+        side: HistorySide::Before,
+        fields: vec![HistoryField::Date],
+    };
+    let review = store
+        .preview_history_recovery(selection.clone())
+        .await
+        .unwrap();
+    assert_eq!(review.proposed.position, 4);
+    save(&mut store, entry(original_date, Kind::Expense, "100")).await;
+    let result = store
+        .mutate(Action::RecoverHistory {
+            request: HistoryRecoveryRequest {
+                selection: selection.clone(),
+                preview: review.preview,
+            },
+        })
+        .await;
+    assert!(result.unwrap_err().starts_with("NEXORA_CONFLICT:"));
+    let fresh = store
+        .preview_history_recovery(selection.clone())
+        .await
+        .unwrap();
+    assert_eq!(fresh.proposed.position, 5);
+    store
+        .mutate(Action::RecoverHistory {
+            request: HistoryRecoveryRequest {
+                selection,
+                preview: fresh.preview,
+            },
+        })
+        .await
+        .unwrap();
+    let saved = store
+        .entries()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|row| row.id == id)
+        .unwrap();
+    assert_eq!(saved.date, original_date);
+    assert_eq!(saved.position, fresh.proposed.position);
+}
+
+#[tokio::test]
+async fn history_search_matches_composed_and_decomposed_spanish_text() {
+    let (_dir, mut store) = setup().await;
+    let mut payment = entry("2026-11-03", Kind::Expense, "1000");
+    payment.concept = "Comisio\u{301}n del nin\u{303}o y del pingu\u{308}ino".into();
+    let id = save(&mut store, payment).await;
+    let mut updated = store.entries().await.unwrap().remove(0);
+    updated.concept = "Cobro revisado".into();
+    save(&mut store, updated).await;
+    for text in [
+        "COMISIÓN DEL NIÑO Y DEL PINGÜINO",
+        "comision del niño y del pinguino",
+        "comisio\u{301}n del nin\u{303}o",
+        "del nin\u{303}o y del pingu\u{308}ino",
+    ] {
+        let page = store
+            .query_history(HistoryQuery {
+                text: text.into(),
+                actions: vec!["edición".into()],
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        assert_eq!(page.items.len(), 1, "{text}");
+        assert_eq!(page.items[0].event.entry_id.as_deref(), Some(id.as_str()));
+    }
+    let different = store
+        .query_history(HistoryQuery {
+            text: "comision del nino".into(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert!(different.items.is_empty());
+}
+
+#[tokio::test]
+async fn void_and_unvoid_history_matches_the_persisted_version() {
+    let (_dir, mut store) = setup().await;
+    let id = save(&mut store, entry("2026-11-03", Kind::Expense, "1000")).await;
+    for (version, voided) in [(1, true), (2, false)] {
+        store
+            .mutate(Action::VoidEntry {
+                id: id.clone(),
+                version,
+                voided,
+            })
+            .await
+            .unwrap();
+        let movement = store.entries().await.unwrap().remove(0);
+        let audit = store.history(Some(id.clone())).await.unwrap().remove(0);
+        let historical: Entry = serde_json::from_str(audit.after_json.as_deref().unwrap()).unwrap();
+        assert_eq!(historical.updated_at, movement.updated_at);
+        assert_eq!(historical.version, movement.version);
+        assert_eq!(historical.voided, movement.voided);
+    }
+}
+
+#[tokio::test]
 async fn history_collapses_reordering_paginates_and_keeps_historical_box_names() {
     let (_dir, mut store) = setup().await;
     let first = save(&mut store, collection("2026-11-03", "30000", true)).await;
@@ -560,6 +677,57 @@ async fn grouped_and_individual_totals_are_exact() {
     assert_eq!(report.totals.query_income_cents, "17500");
     assert_eq!(report.totals.closing_cents, "72600");
 }
+#[tokio::test]
+async fn box_and_amount_filters_use_the_attributed_amount_in_ledger_and_reports() {
+    let (_directory, mut store) = setup().await;
+    let attributed = save(&mut store, collection("2026-11-06", "30000", true)).await;
+    let pending = save(&mut store, collection("2026-11-06", "30000", false)).await;
+    for (boxes, min, max, expected, total) in [
+        (
+            vec!["1"],
+            "",
+            "",
+            vec![attributed.clone(), pending.clone()],
+            "17500",
+        ),
+        (
+            vec!["1"],
+            "17500",
+            "17500",
+            vec![attributed.clone()],
+            "17500",
+        ),
+        (vec!["1"], "20000", "", vec![], "0"),
+        (
+            vec!["1", "2"],
+            "30000",
+            "30000",
+            vec![attributed, pending],
+            "60000",
+        ),
+    ] {
+        let q = Query {
+            boxes: boxes.into_iter().map(str::to_owned).collect(),
+            min_cents: min.into(),
+            max_cents: max.into(),
+            ..Default::default()
+        };
+        for result in [
+            store.view(q.clone()).await.unwrap(),
+            store.report(q, None, "daily").await.unwrap(),
+        ] {
+            let ids: Vec<_> = result
+                .entries
+                .iter()
+                .map(|row| row.entry.id.clone())
+                .collect();
+            assert_eq!(ids, expected);
+            assert_eq!(result.totals.query_income_cents, total);
+            assert_eq!(result.totals.closing_cents, "105000");
+        }
+    }
+}
+
 #[tokio::test]
 async fn unknown_split_never_invents_revenue() {
     let (_dir, mut store) = setup().await;

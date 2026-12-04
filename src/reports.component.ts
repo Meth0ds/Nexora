@@ -17,9 +17,10 @@ import {
   reportLabels,
   PreparedReport,
 } from "./reports.service";
-import { api, call, currentBookSession } from "./api";
+import { api, call, currentBookSession, desktop } from "./api";
 import { BookSecurity } from "./book-security.service";
 import { ConfirmComponent } from "./confirm.component";
+import { PdfExportDialogComponent } from "./pdf-export-dialog.component";
 import { firstValueFrom } from "rxjs";
 import { dateLabel } from "./money";
 import type { ReportKind, ReportOptions } from "./report-model";
@@ -315,9 +316,12 @@ export class ReportsComponent implements OnDestroy {
     try {
       const p = await call<Partial<ReportOptions> | null>("report_preferences");
       if (p && !this.destroyed && this.form.pristine) {
-        const { paper, landscape, corporate, notes, breakdown } = p;
+        const { kind, paper, landscape, corporate, notes, breakdown } = p;
         this.form.patchValue(
           {
+            ...(this.initialScope === "query" && kind && this.kinds.includes(kind)
+              ? { kind }
+              : {}),
             ...(paper ? { paper } : {}),
             ...(landscape !== undefined ? { landscape } : {}),
             ...(corporate !== undefined ? { corporate } : {}),
@@ -382,6 +386,7 @@ export class ReportsComponent implements OnDestroy {
         notes: v.notes,
         breakdown: v.breakdown,
         scope: this.scopeText(),
+        ...(v.scope === "query" && q.boxes.length ? { boxIds: [...q.boxes] } : {}),
         partial:
           v.scope === "selection" ||
           hasMovementFilters(q) ||
@@ -453,19 +458,45 @@ export class ReportsComponent implements OnDestroy {
     this.errorTitle.set("No se ha guardado el archivo");
     this.error.set("");
     try {
-      if (this.security.state()?.protected && !(await this.confirmUnencryptedExport()))
+      const protectedBook = this.security.state()?.protected === true;
+      let pdfPassword: string | undefined;
+      if (type === "pdf" && desktop) {
+        const choice = await firstValueFrom(
+          this.dialogs
+            .open(PdfExportDialogComponent, {
+              data: { protected: protectedBook },
+              width: "500px",
+              maxWidth: "calc(100vw - 24px)",
+              ariaLabelledBy: "pdf-export-title",
+              autoFocus: "#pdf-primary",
+            })
+            .afterClosed(),
+        );
+        if (!choice) return;
+        if (choice.kind === "protected") pdfPassword = choice.password;
+      } else if (protectedBook && !(await this.confirmUnencryptedExport())) {
         return;
+      }
       if (this.destroyed || session !== currentBookSession()) return;
       this.canCancelExport.set(type !== "pdf");
       if (
         (await this.service.export(
-          r, type, controller.signal, () => this.canCancelExport.set(false), session,
+          r,
+          type,
+          controller.signal,
+          () => this.canCancelExport.set(false),
+          session,
+          pdfPassword,
         )) &&
         !this.destroyed
       )
-        this.snack.open(`Archivo ${type.toUpperCase()} guardado.`, "", {
-          duration: 3500,
-        });
+        this.snack.open(
+          pdfPassword === undefined
+            ? `Archivo ${type.toUpperCase()} guardado.`
+            : "PDF guardado con contraseña.",
+          "",
+          { duration: 3500 },
+        );
     } catch (e) {
       if (!controller?.signal.aborted && !this.destroyed)
         this.error.set(errorText(e));

@@ -261,7 +261,10 @@
   overflow: hidden;
   overflow-wrap: anywhere;
 }
-.concept-button:hover {
+.concept-button[aria-disabled="true"] {
+  cursor: default;
+}
+.concept-button:not([aria-disabled="true"]):hover {
   text-decoration: underline;
   text-underline-offset: 3px;
 }

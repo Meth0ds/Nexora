@@ -282,7 +282,7 @@
           <div class="active-filters">
             <mat-chip-set aria-label="Filtros activos">
               @for (chip of chips(); track chip.key) {
-                <mat-chip (removed)="removeChip(chip.key)">
+                <mat-chip [title]="chip.label" (removed)="removeChip(chip.key)">
                   {{ chip.label }}
                   <button
                     matChipRemove
@@ -419,16 +419,16 @@
                     : "Registra una entrada o una salida para empezar."
               }}
             </p>
-            @if (store.filtered()) {
-              <button mat-stroked-button (click)="clearFilters()">
-                Limpiar filtros
-              </button>
-            } @else if (store.book()!.concepts.length) {
+            @if (store.filtered() || store.book()!.concepts.length) {
               <button mat-stroked-button (click)="choosePeriod()">
                 Cambiar periodo
               </button>
             } @else {
-              <button mat-flat-button (click)="openEntry('collection')">
+              <button
+                mat-flat-button
+                [disabled]="updater.locked() || store.saving() || store.refreshRequired() || store.backupBlocked()"
+                (click)="openEntry('collection')"
+              >
                 Registrar entrada
               </button>
             }

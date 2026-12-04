@@ -102,6 +102,11 @@
   gap: 0 12px;
   margin-bottom: var(--space-3);
 }
+.filter-boxes mat-checkbox {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
 .filter-boxes legend {
   font-size: 13px;
 }

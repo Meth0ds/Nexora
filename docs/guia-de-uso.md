@@ -34,6 +34,8 @@ Selecciona días o movimientos y pulsa **Informes**. La selección se conserva s
 
 Elige tipo de informe, papel, orientación y estilo. La vista previa se actualiza automáticamente; imprimir y exportar permanecen desactivados hasta disponer del documento actualizado. La vista previa es el PDF que se guardará o imprimirá. Los informes parciales omiten el saldo acumulado y explican el alcance. Excel incluye una hoja del informe y otra con registros y cantidades exactas en céntimos. CSV usa punto y coma y codificación UTF-8.
 
+En la aplicación de escritorio, **Guardar PDF → Guardar con contraseña** protege el archivo con una contraseña propia. Usa de 15 a 127 caracteres, con letras de la A a la Z, números, espacios o símbolos como !, # y %. Así podrás abrir el PDF en lectores como Vista Previa de macOS. Si el libro está cifrado, Nexora destaca esa opción y pide confirmación para guardar el PDF sin contraseña. Los archivos Excel y CSV muestran un aviso cuando proceden de un libro cifrado. Guarda la contraseña del PDF con cuidado. La clave de emergencia del libro no lo abre.
+
 ## Copias y restauración
 
 En **Ajustes → Copias de seguridad** puedes revisar la última copia local y la última copia en la carpeta configurada. Nexora verifica una copia local después de cada cambio del libro. Conserva las 30 copias más recientes y, cuando existen, conserva también la última de cada uno de los últimos siete días. Mientras Nexora está abierto, envía la versión local más reciente a la carpeta configurada tras unos 30 segundos sin cambios. Si sigues trabajando, inicia el envío aproximadamente cada dos minutos.

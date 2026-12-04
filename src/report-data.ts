@@ -3,19 +3,23 @@ import { dateLabel, debitMoney, money } from "./money";
 import { kindLabels, sign } from "./domain";
 import { reportLabels, type ReportOptions } from "./report-model";
 
-export function provenance(book: Book, e: EntryView, breakdown = false) {
-  return e.boxes.length
-    ? e.boxes
-        .map((id) => {
-          const name = book.boxes.find((b) => b.id === id)?.name ?? id;
-          const allocation = e.allocations.find((a) => a.box_id === id);
-          return breakdown && allocation
-            ? `${name}: ${money(allocation.cents)}`
-            : name;
-        })
-        .join(" + ") + (e.pending ? " · Sin desglose" : "")
-    : "Fondo general";
+function provenance(book: Book, entry: EntryView, options: ReportOptions) {
+  const selected = options.boxIds;
+  const boxIds = selected?.length
+    ? entry.boxes.filter((id) => selected.includes(id))
+    : entry.boxes;
+  if (!boxIds.length) return "Fondo general";
+  return (
+    boxIds.map((id) => {
+      const name = book.boxes.find((box) => box.id === id)?.name ?? id;
+      const allocation = entry.allocations.find((value) => value.box_id === id);
+      return options.breakdown && allocation
+        ? `${name}: ${money(allocation.cents)}`
+        : name;
+    }).join(" + ") + (entry.pending ? " · Sin desglose" : "")
+  );
 }
+
 const reportColumns = {
   date: { label: "Fecha", xlsxWidth: 14 },
   month: { label: "Mes", xlsxWidth: 24 },
@@ -118,7 +122,7 @@ export function reportRows(
     book.entries.map((e) => [
       dateLabel(e.date, { day: "2-digit", month: "2-digit", year: "numeric" }),
       `${e.concept}\n${e.voided ? `Anulado (${money(e.cents)}) · ` : ""}${kindLabels[e.kind]}${e.category ? ` · ${e.category}` : ""}${o.notes && e.notes ? `\n${e.notes}` : ""}`,
-      provenance(book, e, o.breakdown),
+      provenance(book, e, o),
       !e.voided && sign(e.kind) < 0 ? debitMoney(e.query_cents) : "—",
       !e.voided && sign(e.kind) > 0 ? money(e.query_cents) : "—",
       ...(balance ? [money(e.balance_cents)] : []),
@@ -276,7 +280,7 @@ export async function generateXlsx(
       e.concept,
       e.cents,
       Number(e.cents) / 100,
-      provenance(book, e, options.breakdown),
+      provenance(book, e, options),
       e.category,
       options.notes ? e.notes : "",
       e.query_cents ?? "Pendiente",

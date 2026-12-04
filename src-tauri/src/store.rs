@@ -336,6 +336,19 @@ impl Store {
             validate_boxes(&boxes)?;
             let entries = self.entries().await?;
             validate_book_entries(&settings, &boxes, &entries)?;
+        } else {
+            let has_history: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM journal_entries)
+                    OR EXISTS(SELECT 1 FROM cash_boxes)
+                    OR EXISTS(SELECT 1 FROM audit_events)
+                    OR EXISTS(SELECT 1 FROM backup_revision)",
+            )
+            .fetch_one(&mut self.conn)
+            .await
+            .map_err(err)?;
+            if has_history {
+                return Err("NEXORA_INVALID_DATA:El libro contiene datos, pero faltan sus ajustes. Recupera una copia válida.".into());
+            }
         }
         Ok(())
     }

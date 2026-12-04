@@ -141,9 +141,7 @@ pub async fn create_backup(
     let result: Result<BackupInfo> = async {
         let mut store = state.store_for(session).await?;
         state.writable()?;
-        let info = store.backup(PathBuf::from(directory), false).await?;
-        store.record_manual_backup(&info).await;
-        Ok(info)
+        store.backup(PathBuf::from(directory), false).await
     }
     .await;
     result.map_err(CommandError::from)
@@ -255,7 +253,7 @@ pub(super) async fn retry_book_backup(
         let (health, job) = {
             let mut store = state.store_for(session).await?;
             state.writable()?;
-            store.protect_current_revision().await;
+            store.repair_backup().await;
             let job = if mirror.is_ok() {
                 store.mirror_job(true).await
             } else {
@@ -326,10 +324,7 @@ pub(super) async fn monitor_backups(app: AppHandle) {
                 continue;
             }
             if Instant::now() >= next_retry && state.writable().is_ok() {
-                if store
-                    .backup_health()
-                    .is_some_and(|health| health.blocked || health.local_error.is_some())
-                {
+                if store.backup_needs_repair() {
                     store.protect_current_revision().await;
                 }
                 next_retry = Instant::now() + Duration::from_secs(30);

@@ -1,5 +1,5 @@
 import { Injectable } from "@angular/core";
-import { api, callBinary, desktop, saveFile } from "./api";
+import { api, callBinary, desktop, saveFile, savePdfWithPassword } from "./api";
 import { today } from "./money";
 import type { Book, Query } from "./types";
 import type { ReportOptions } from "./report-model";
@@ -34,6 +34,7 @@ export class ReportsService {
     signal?: AbortSignal,
     onSaving?: () => void,
     session?: string | null,
+    pdfPassword?: string,
   ) {
     signal?.throwIfAborted();
     if (type === "pdf" && !report.blob)
@@ -52,6 +53,8 @@ export class ReportsService {
     signal?.throwIfAborted();
     onSaving?.();
     const filename = `Nexora-${report.options.kind}-${today()}.${type}`;
+    if (type === "pdf" && pdfPassword !== undefined)
+      return savePdfWithPassword(filename, bytes, pdfPassword, session ?? null);
     return session === undefined ? saveFile(filename, bytes) : saveFile(filename, bytes, session);
   }
   async print(report: PreparedReport, url: string, session?: string | null) {

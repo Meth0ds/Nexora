@@ -1,11 +1,22 @@
 //! Atomic document export, independently testable without a desktop runtime.
 use crate::domain::Result;
-use std::{future::Future, path::PathBuf};
+use std::{
+    future::Future,
+    path::{Path, PathBuf},
+};
+
+#[cfg(any(feature = "desktop", test))]
+pub(crate) mod pdf;
 
 pub async fn write_export_file(target: PathBuf, bytes: Vec<u8>) -> Result<()> {
     write_with(target, bytes, tokio::fs::write).await
 }
 pub async fn write_export_as(target: PathBuf, format: &str, bytes: Vec<u8>) -> Result<()> {
+    validate_export_format(&target, format)?;
+    write_export_file(target, bytes).await
+}
+
+pub(crate) fn validate_export_format(target: &Path, format: &str) -> Result<()> {
     if !matches!(format, "pdf" | "xlsx" | "csv")
         || !target
             .extension()
@@ -16,7 +27,7 @@ pub async fn write_export_as(target: PathBuf, format: &str, bytes: Vec<u8>) -> R
             "La extensión del archivo debe coincidir con el formato de exportación elegido.".into(),
         );
     }
-    write_export_file(target, bytes).await
+    Ok(())
 }
 
 async fn write_with<W, F>(target: PathBuf, bytes: Vec<u8>, writer: W) -> Result<()>

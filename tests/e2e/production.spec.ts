@@ -503,3 +503,104 @@ test("Nueva entrada alinea los campos y conserva el foco y las acciones en tama�
     });
   }
 });
+
+for (const protectedBook of [false, true]) {
+  test(`guardar PDF con contraseña desde un libro ${protectedBook ? "cifrado" : "sin cifrar"}`, async ({
+    page,
+  }) => {
+    const query = {
+      ...monthRange(),
+      text: "", boxes: [], kind: "", category: "", min_cents: "", max_cents: "",
+      include_voided: false, show_empty: false,
+    };
+    const writes: { command: string; valid?: boolean }[] = [];
+    await page.exposeFunction("recordPdfWrite", (value: { command: string; valid?: boolean }) => writes.push(value));
+    await page.addInitScript(
+      ({ book, security, password }) => {
+        Object.assign(window, {
+          isTauri: true,
+          __TAURI_INTERNALS__: {
+            transformCallback: () => 1,
+            invoke: async (command: string, args: Record<string, unknown> | Uint8Array) => {
+              if (command === "plugin:event|listen") return 1;
+              if (command === "security_status") return security;
+              if (command === "get_book") return { ...book, query: (args as Record<string, unknown>).query };
+              if (command === "report_snapshot") return book;
+              if (command === "report_preferences") return null;
+              if (command === "update_configured") return false;
+              if (command === "plugin:app|version") return "1.5.12";
+              if (command === "plugin:dialog|save") return "/tmp/Nexora-Fixture.pdf";
+              if (command === "write_export_binary" || command === "write_encrypted_pdf") {
+                const payload = args as Uint8Array;
+                const end = 1 + payload[0];
+                const decoder = new TextDecoder();
+                const valid =
+                  decoder.decode(payload.subarray(1, end)) === password &&
+                  decoder.decode(payload.subarray(end, end + 5)) === "%PDF-";
+                await (window as unknown as {
+                  recordPdfWrite: (value: { command: string; valid: boolean }) => Promise<void>;
+                }).recordPdfWrite({ command, valid });
+                return;
+              }
+              throw Error("Comando inesperado: " + command);
+            },
+          },
+        });
+      },
+      {
+        book: preview(query),
+        security: {
+          ...plainSecurity,
+          protected: protectedBook,
+          phase: protectedBook ? "unlocked" : "plain",
+        },
+        password: "Frase segura para Nexora 42",
+      },
+    );
+    await page.setViewportSize({ width: 390, height: 640 });
+    await page.goto("http://127.0.0.1:1422");
+    await page.getByRole("button", { name: "Preparar informe", exact: true }).click();
+    await page.getByRole("button", { name: "Guardar PDF", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Guardar PDF", exact: true });
+
+    if (protectedBook) {
+      await expect(dialog.getByRole("button", { name: "Guardar con contraseña" })).toBeFocused();
+      await dialog.getByRole("button", { name: "Guardar sin contraseña" }).click();
+      await expect(page.getByRole("dialog", { name: "Guardar PDF sin contraseña" }))
+        .toContainText("Cualquiera que obtenga este PDF");
+      expect(writes).toEqual([]);
+      await page.getByRole("button", { name: "Volver", exact: true }).click();
+    } else {
+      await expect(dialog.getByRole("button", { name: "Guardar sin contraseña" })).toBeFocused();
+    }
+
+    await dialog.getByRole("button", { name: "Guardar con contraseña" }).click();
+    const entry = page.getByRole("dialog", { name: "Contraseña del PDF" });
+    const password = entry.getByLabel("Contraseña del PDF", { exact: true });
+    const repeat = entry.getByLabel("Repite la contraseña", { exact: true });
+    await expect(password).toBeFocused();
+    await password.fill("Contraseña de prueba número 42");
+    await repeat.fill("Contraseña de prueba número 42");
+    await entry.getByRole("button", { name: "Guardar con contraseña" }).click();
+    await expect(entry.getByRole("alert")).toContainText("Usa letras sin tildes ni ñ");
+    await password.fill("Frase segura para Nexora 42");
+    await repeat.fill("Otra frase distinta");
+    await entry.getByRole("button", { name: "Guardar con contraseña" }).click();
+    await expect(entry.getByRole("alert")).toHaveText("Las contraseñas no coinciden.");
+    expect(writes).toEqual([]);
+    await repeat.fill("Frase segura para Nexora 42");
+    await repeat.press("Enter");
+    await expect.poll(() => writes).toEqual([{ command: "write_encrypted_pdf", valid: true }]);
+    await expect(page.getByText("PDF guardado con contraseña.")).toBeVisible();
+
+    await page.getByRole("button", { name: "Guardar PDF", exact: true }).click();
+    await dialog.getByRole("button", { name: "Guardar sin contraseña" }).click();
+    if (protectedBook) {
+      expect(writes).toHaveLength(1);
+      const confirmation = page.getByRole("dialog", { name: "Guardar PDF sin contraseña" });
+      await confirmation.getByRole("button", {name: "Guardar sin contraseña"}).click();
+    }
+    await expect.poll(() => writes.map((write) => write.command))
+      .toEqual(["write_encrypted_pdf", "write_export_binary"]);
+  });
+}

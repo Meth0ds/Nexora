@@ -19,7 +19,7 @@ impl Store {
                     && old.opening_cents == settings.opening_cents
                     && (old.backup_dir != settings.backup_dir
                         || old.retention != settings.retention);
-                self.check_backup_barrier(repair)?;
+                self.check_backup_barrier(repair).await?;
                 // Only accounting-relevant changes need a fresh snapshot. Preferences
                 // such as check_updates must remain editable when the backup disk is offline.
                 if old.business != settings.business
@@ -35,7 +35,7 @@ impl Store {
                 }
             }
         } else if !preferences_only {
-            self.check_backup_barrier(false)?;
+            self.check_backup_barrier(false).await?;
             if self.durability.is_none() {
                 self.auto_backup().await?;
             }
@@ -247,6 +247,17 @@ impl Store {
         Ok(cash_box.id)
     }
 
+    pub(super) async fn entry_position(&mut self, date: &str, old: Option<&Entry>) -> Result<i64> {
+        if let Some(entry) = old.filter(|entry| entry.date == date) {
+            return Ok(entry.position);
+        }
+        sqlx::query_scalar("SELECT COALESCE(MAX(position),0)+1 FROM journal_entries WHERE date=?")
+            .bind(date)
+            .fetch_one(&mut self.conn)
+            .await
+            .map_err(err)
+    }
+
     async fn save_entry(
         &mut self,
         entry: Entry,
@@ -292,17 +303,7 @@ impl Store {
         entry.created_at = old.map(|e| e.created_at.clone()).unwrap_or_else(now);
         entry.updated_at = now();
         entry.voided = false;
-        entry.position = if let Some(e) = old.filter(|e| e.date == entry.date) {
-            e.position
-        } else {
-            sqlx::query_scalar::<_, i64>(
-                "SELECT COALESCE(MAX(position),0)+1 FROM journal_entries WHERE date=?",
-            )
-            .bind(&entry.date)
-            .fetch_one(&mut self.conn)
-            .await
-            .map_err(err)?
-        };
+        entry.position = self.entry_position(&entry.date, old).await?;
         sqlx::query("INSERT INTO journal_entries(id,date,position,kind,concept,cents,category,notes,allocated,voided,version,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET date=excluded.date,position=excluded.position,kind=excluded.kind,concept=excluded.concept,cents=excluded.cents,category=excluded.category,notes=excluded.notes,allocated=excluded.allocated,version=excluded.version,updated_at=excluded.updated_at")
             .bind(&entry.id).bind(&entry.date).bind(entry.position).bind(entry.kind.as_str()).bind(&entry.concept).bind(amount(&entry.cents,false)?).bind(&entry.category).bind(&entry.notes).bind(entry.allocated).bind(false).bind(entry.version).bind(&entry.created_at).bind(&entry.updated_at).execute(&mut self.conn).await.map_err(err)?;
         sqlx::query("DELETE FROM entry_box_members WHERE entry_id=?")
@@ -365,11 +366,12 @@ impl Store {
         if old.voided == voided {
             return Err("El movimiento ya tiene ese estado.".into());
         }
+        let changed_at = now();
         sqlx::query(
             "UPDATE journal_entries SET voided=?,version=version+1,updated_at=? WHERE id=?",
         )
         .bind(voided)
-        .bind(now())
+        .bind(&changed_at)
         .bind(&id)
         .execute(&mut self.conn)
         .await
@@ -377,7 +379,7 @@ impl Store {
         let mut updated = old.clone();
         updated.voided = voided;
         updated.version += 1;
-        updated.updated_at = now();
+        updated.updated_at = changed_at;
         self.audit_movement(
             Some(old),
             &updated,

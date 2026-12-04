@@ -183,6 +183,32 @@ pub(super) struct BackupStatus {
     pub(super) backup_error: Option<String>,
 }
 
+pub(super) fn has_legacy_recovery_evidence(data_dir: &Path) -> bool {
+    let last_backup = std::fs::read(data_dir.join("backup-status.json"))
+        .ok()
+        .is_some_and(|bytes| {
+            serde_json::from_slice::<BackupStatus>(&bytes)
+                .is_ok_and(|status| status.last_backup.is_some())
+                || serde_json::from_slice::<(String, String)>(&bytes).is_ok()
+        });
+    last_backup
+        || std::fs::metadata(data_dir.join("nexora.sqlite-wal"))
+            .is_ok_and(|info| info.is_file() && info.len() > 32)
+}
+
+async fn sync_snapshot_file(path: &Path) -> Result<()> {
+    let path = path.to_owned();
+    tokio::task::spawn_blocking(move || {
+        let file = std::fs::OpenOptions::new()
+            .write(true)
+            .open(path)
+            .map_err(err)?;
+        security::sync_file_durable(&file).map_err(err)
+    })
+    .await
+    .map_err(err)?
+}
+
 pub(super) fn write_status<T: Serialize>(path: &Path, value: &T) -> Result<()> {
     use std::io::Write;
     let mut temporary = tempfile::NamedTempFile::new_in(path.parent().unwrap()).map_err(err)?;
@@ -220,6 +246,22 @@ pub(super) fn backup_writer(directory: &Path) -> Result<Uuid> {
     }
 }
 
+pub(super) fn backup_paths(destination: &Path, prefix: &str) -> Vec<PathBuf> {
+    let Ok(directory) = std::fs::read_dir(destination) else {
+        return Vec::new();
+    };
+    let mut paths: Vec<_> = directory
+        .filter_map(|entry| {
+            let path = entry.ok()?.path();
+            let name = path.file_name()?.to_str()?;
+            (name.starts_with(prefix) && matches!(path.extension()?.to_str()?, "sqlite" | "nexora"))
+                .then_some(path)
+        })
+        .collect();
+    paths.sort_unstable();
+    paths
+}
+
 pub(super) async fn prune_backups(
     destination: PathBuf,
     prefix: String,
@@ -228,21 +270,14 @@ pub(super) async fn prune_backups(
 ) {
     // Deletion is best effort and never targets user-created manual snapshots.
     let _ = tokio::task::spawn_blocking(move || {
-        if let Ok(directory) = std::fs::read_dir(destination) {
-            let mut paths: Vec<_> = directory
-                .filter_map(|p| p.ok())
-                .filter(|p| {
-                    p.file_name().to_string_lossy().starts_with(&prefix)
-                        && p.path()
-                            .extension()
-                            .is_some_and(|x| x == "sqlite" || x == "nexora")
-                })
-                .collect();
-            paths.sort_by_key(|p| (p.path() == latest, p.file_name()));
-            let remove = paths.len().saturating_sub(retention);
-            for path in paths.into_iter().take(remove) {
-                let _ = std::fs::remove_file(path.path());
-            }
+        let paths = backup_paths(&destination, &prefix);
+        let remove = paths.len().saturating_sub(retention);
+        for path in paths
+            .into_iter()
+            .filter(|path| *path != latest)
+            .take(remove)
+        {
+            let _ = std::fs::remove_file(path);
         }
     })
     .await;
@@ -395,12 +430,8 @@ impl Store {
             }
         ));
         snapshot_to(&mut self.conn, &path, self.protection.as_ref()).await?;
-        let file = tokio::fs::OpenOptions::new()
-            .write(true)
-            .open(&path)
-            .await
-            .map_err(err)?;
-        file.sync_all().await.map_err(err)?;
+        sync_snapshot_file(&path).await?;
+        security::sync_directory(&destination).map_err(err)?;
         prune_backups(destination, "nexora-internal-".into(), 30, path.clone()).await;
         Ok(path)
     }
@@ -504,6 +535,8 @@ impl Store {
             let day = Local::now().format("%Y-%m-%d").to_string();
             self.auto_day = Some(day.clone());
             prune_backups(destination, prefix, s.retention, path.clone()).await;
+        } else {
+            self.record_manual_backup(&info).await;
         }
         self.persist_backup_status();
         Ok((info, timings))
@@ -533,14 +566,6 @@ impl Store {
             Self::upgrade_and_inspect_copy(&temporary, &sqlx::migrate!("./migrations"), key)
                 .await?;
         let verification_us = verification_started.elapsed().as_micros();
-        tokio::fs::OpenOptions::new()
-            .write(true)
-            .open(&temporary)
-            .await
-            .map_err(err)?
-            .sync_all()
-            .await
-            .map_err(err)?;
         if let Some(protection) = &self.protection {
             let output = path.to_path_buf();
             let envelope = protection.envelope.clone();
@@ -548,7 +573,9 @@ impl Store {
                 .await
                 .map_err(err)??;
         } else {
+            sync_snapshot_file(&temporary).await?;
             tokio::fs::rename(&temporary, path).await.map_err(err)?;
+            security::sync_directory(parent).map_err(err)?;
         }
         info.path = path.to_string_lossy().into();
         Ok((

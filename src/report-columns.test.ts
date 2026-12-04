@@ -387,18 +387,28 @@ it.each([false, true])(
         notes: "",
       },
     ];
-    const workbook = new ExcelJS.Workbook();
-    await workbook.xlsx.load(
-      (await generateXlsx(book, { ...options, breakdown })) as never,
-    );
-    const expected = breakdown
-      ? "Caja 1: 30,00 € + Caja 2: 70,00 €"
-      : "Caja 1 + Caja 2";
-    expect(workbook.getWorksheet("Movimientos")!.getCell("G2").value).toBe(
-      expected,
-    );
-    expect(workbook.getWorksheet("Informe")!.getCell("C6").value).toBe(
-      expected,
-    );
+    for (const boxed of [false, true]) {
+      const current = {
+        ...options,
+        breakdown,
+        ...(boxed ? { partial: true, boxIds: ["1"] } : {}),
+      };
+      book.entries[0].query_cents = boxed ? "3000" : "10000";
+      const names = [breakdown ? "Caja 1: 30,00 €" : "Caja 1"];
+      if (!boxed) names.push(breakdown ? "Caja 2: 70,00 €" : "Caja 2");
+      const expected = names.join(" + ");
+      const workbook = new ExcelJS.Workbook();
+      await workbook.xlsx.load((await generateXlsx(book, current)) as never);
+      expect(workbook.getWorksheet("Movimientos")!.getCell("G2").value).toBe(
+        expected,
+      );
+      expect(workbook.getWorksheet("Informe")!.getCell("C6").value).toBe(
+        expected,
+      );
+      expect(reportRows(book, current).rows[0][2]).toBe(expected);
+      const csv = new TextDecoder().decode(generateCsv(book, current));
+      expect(csv).toContain(expected);
+      if (boxed) expect(csv).not.toContain("Caja 2");
+    }
   },
 );

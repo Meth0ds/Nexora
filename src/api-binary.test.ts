@@ -5,8 +5,16 @@ vi.mock("@tauri-apps/api/core", () => ({
   isTauri: () => true,
 }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ save: mocks.save }));
-import { callBinary, saveFile } from "./api";
-beforeEach(() => vi.resetAllMocks());
+import {
+  callBinary,
+  saveFile,
+  savePdfWithPassword,
+  setBookSession,
+} from "./api";
+beforeEach(() => {
+  vi.resetAllMocks();
+  setBookSession(null);
+});
 
 it("envía los bytes originales y codifica las rutas Unicode en cabeceras", async () => {
   const bytes = new Uint8Array([0, 127, 255]);
@@ -40,4 +48,50 @@ it("conserva código y mensaje de los errores del transporte binario", async () 
     message: "Destino bloqueado",
     committed: false,
   });
+});
+
+it("envía la contraseña del PDF en el cuerpo binario y limpia la copia del transporte", async () => {
+  const session = "sesión de prueba";
+  setBookSession(session);
+  mocks.save.mockResolvedValue("/copias/Informe Ñ.pdf");
+  const password = "Frase segura para Nexora 42";
+  const pdf = new TextEncoder().encode("%PDF-prueba");
+  let sent!: Uint8Array;
+  mocks.invoke.mockImplementation(
+    async (command, bytes: Uint8Array, { headers }) => {
+      sent = bytes;
+      expect(command).toBe("write_encrypted_pdf");
+      expect(headers).toEqual({
+        "x-nexora-path": encodeURIComponent("/copias/Informe Ñ.pdf"),
+        "x-nexora-session": session,
+      });
+      const length = bytes[0];
+      expect(new TextDecoder().decode(bytes.subarray(1, 1 + length))).toBe(
+        password,
+      );
+      expect(Array.from(bytes.subarray(1 + length))).toEqual(Array.from(pdf));
+    },
+  );
+  expect(await savePdfWithPassword("Informe.pdf", pdf, password, session)).toBe(
+    true,
+  );
+  expect(sent.every((byte) => byte === 0)).toBe(true);
+});
+
+it("cancelar o cerrar la sesión durante el diálogo no envía el PDF", async () => {
+  setBookSession("anterior");
+  mocks.save.mockResolvedValueOnce(null).mockImplementationOnce(async () => {
+    setBookSession("nueva");
+    return "/copias/Informe.pdf";
+  });
+  const save = () =>
+    savePdfWithPassword(
+      "Informe.pdf",
+      new Uint8Array([37]),
+      "contraseña de prueba",
+      "anterior",
+    );
+  expect(await save()).toBe(false);
+  await expect(save()).rejects.toMatchObject({ code: "BOOK_LOCKED" });
+  expect(mocks.invoke).not.toHaveBeenCalled();
 });

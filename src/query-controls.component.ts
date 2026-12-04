@@ -10,7 +10,7 @@ import { FormControl, FormGroup } from "@angular/forms";
 import { BreakpointObserver } from "@angular/cdk/layout";
 import { MatSelect } from "@angular/material/select";
 import { takeUntilDestroyed, toSignal } from "@angular/core/rxjs-interop";
-import { debounceTime } from "rxjs";
+import { debounceTime, map, merge } from "rxjs";
 import { BookService, errorText } from "./book.service";
 import { UI, Icon } from "./ui";
 import { kindLabels } from "./domain";
@@ -237,6 +237,8 @@ export class QueryControlsComponent {
   readonly minMonth = MIN_BOOK_DATE.slice(0, 7);
   readonly maxMonth = MAX_BOOK_DATE.slice(0, 7);
   period = signal<PeriodPreset>("month");
+  private editingPeriod = false;
+  private periodEditRevision = 0;
   month = signal(today().slice(0, 7));
   expanded = signal(false);
   rangeError = signal("");
@@ -291,7 +293,7 @@ export class QueryControlsComponent {
       const q = this.store.query();
       if (q !== this.store.requestedQuery()) return;
       untracked(() => {
-        if (!this.from.dirty && !this.to.dirty) {
+        if (!this.editingPeriod && !this.from.dirty && !this.to.dirty) {
           this.period.set(inferPeriod(q));
           this.month.set((q.from || today()).slice(0, 7));
           this.from.setValue(q.from, { emitEvent: false });
@@ -301,16 +303,23 @@ export class QueryControlsComponent {
       });
     });
     let navigation = this.store.navigation();
+    let periodNavigation = this.store.periodNavigation();
     effect(() => {
       const n = this.store.navigation();
+      const p = this.store.periodNavigation();
       if (n === navigation) return;
       navigation = n;
       untracked(() => {
         const q = this.store.requestedQuery();
-        this.rangeError.set("");
         this.syncFields(q);
         this.form.markAsPristine();
+        if (p === periodNavigation) return;
+        periodNavigation = p;
+        this.periodEditRevision++;
+        this.editingPeriod = false;
+        this.rangeError.set("");
         this.period.set(inferPeriod(q));
+        this.month.set((q.from || today()).slice(0, 7));
         this.from.setValue(q.from, { emitEvent: false });
         this.to.setValue(q.to, { emitEvent: false });
         this.from.markAsPristine();
@@ -320,16 +329,21 @@ export class QueryControlsComponent {
     this.form.valueChanges
       .pipe(debounceTime(300), takeUntilDestroyed())
       .subscribe(() => this.applyFilters());
-    this.from.valueChanges
-      .pipe(debounceTime(300), takeUntilDestroyed())
-      .subscribe(() => this.range());
-    this.to.valueChanges
-      .pipe(debounceTime(300), takeUntilDestroyed())
-      .subscribe(() => this.range());
+    merge(this.from.valueChanges, this.to.valueChanges)
+      .pipe(
+        map(() => this.periodEditRevision),
+        debounceTime(300),
+        takeUntilDestroyed(),
+      )
+      .subscribe((revision) => {
+        if (revision === this.periodEditRevision) this.range();
+      });
   }
   async choosePeriod(p: PeriodPreset, select: MatSelect) {
+    this.periodEditRevision++;
     this.rangeError.set("");
-    if (p === "specific" || p === "range") {
+    this.editingPeriod = p === "specific" || p === "range";
+    if (this.editingPeriod) {
       this.period.set(p);
       return;
     }
@@ -353,6 +367,9 @@ export class QueryControlsComponent {
   async step(delta: number) {
     const month = this.shiftedMonth(delta);
     if (!isBookDate(month + "-01")) return;
+    this.periodEditRevision++;
+    this.editingPeriod = false;
+    this.period.set(inferPeriod(this.store.query()));
     this.from.markAsPristine();
     this.to.markAsPristine();
     this.rangeError.set("");
@@ -384,6 +401,7 @@ export class QueryControlsComponent {
   }
   range() {
     if (this.period() !== "range") return;
+    this.editingPeriod = true;
     const from = this.from.value,
       to = this.to.value;
     if (!from || !to) {

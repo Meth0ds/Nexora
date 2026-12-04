@@ -197,3 +197,194 @@ test("quitar dos filtros con una lectura pendiente conserva ambas retiradas", as
     page.getByRole("button", { name: /Quitar filtro Caja/ }),
   ).toHaveCount(0);
 });
+
+test("una lectura de filtros pendiente no cierra el editor de intervalo", async ({
+  page,
+}) => {
+  let release!: () => void;
+  const gate = new Promise<void>((done) => {
+    release = done;
+  });
+  await page.route("**/bridge/get_book", async (route) => {
+    const { query } = route.request().postDataJSON();
+    if (query.text === "venta") await gate;
+    await route.fulfill({ json: preview(query) });
+  });
+  await page.goto("/");
+  const search = page.getByRole("textbox", { name: "Buscar movimientos" });
+  const pending = page.waitForRequest(
+    (request) =>
+      request.url().endsWith("/get_book") &&
+      request.postDataJSON().query.text === "venta",
+  );
+  await search.fill("venta");
+  await pending;
+  try {
+    await page.getByRole("combobox", { name: "Periodo", exact: true }).click();
+    await page.getByRole("option", { name: "Intervalo", exact: true }).click();
+    await expect(page.getByLabel("Desde", { exact: true })).toBeVisible();
+  } finally {
+    release();
+  }
+  await expect(
+    page.getByRole("button", { name: "Quitar filtro Búsqueda: venta" }),
+  ).toBeVisible();
+  await expect(page.getByLabel("Desde", { exact: true })).toBeVisible();
+  await page.getByLabel("Desde", { exact: true }).fill("1899-12-30");
+  await expect(page.getByText("Elige fechas entre 1900 y 9999.")).toBeVisible();
+  await page
+    .getByRole("button", { name: "Limpiar filtros", exact: true })
+    .click();
+  await expect(page.getByLabel("Desde", { exact: true })).toHaveValue(
+    "1899-12-30",
+  );
+  await expect(page.getByText("Elige fechas entre 1900 y 9999.")).toBeVisible();
+});
+
+test("los filtros largos conservan su botón de quitar en una ventana de 320 px", async ({
+  page,
+}, info) => {
+  const boxName = "Recaudacion".repeat(9);
+  await page.route("**/bridge/get_book", (route) => {
+    const book = preview(route.request().postDataJSON().query);
+    book.boxes[0].name = boxName;
+    return route.fulfill({ json: book });
+  });
+  await page.setViewportSize({ width: 320, height: 680 });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Filtros", exact: true }).click();
+  const box = page.getByRole("checkbox", { name: boxName, exact: true });
+  await expect(box).toBeVisible();
+  await box.check();
+  const remove = page.getByRole("button", { name: "Quitar filtro " + boxName });
+  await page.locator(".active-filters").scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath("filtro-largo.png") });
+  await expect(remove).toBeInViewport();
+  const bounds = (await remove.boundingBox())!;
+  expect(bounds.x).toBeGreaterThanOrEqual(0);
+  expect(bounds.x + bounds.width).toBeLessThanOrEqual(320);
+  expect(
+    await page
+      .locator(".filter-boxes")
+      .evaluate((el) => el.scrollWidth - el.clientWidth),
+  ).toBeLessThanOrEqual(1);
+  expect(
+    await page
+      .locator(".active-filters")
+      .evaluate((el) => el.scrollWidth - el.clientWidth),
+  ).toBeLessThanOrEqual(1);
+  await remove.press("Enter");
+  await expect(remove).toHaveCount(0);
+});
+
+test("un total grande de recaudación cabe en el formulario estrecho", async ({
+  page,
+}, info) => {
+  await page.route("**/bridge/get_book", (route) =>
+    route.fulfill({ json: preview(route.request().postDataJSON().query) }),
+  );
+  await page.setViewportSize({ width: 320, height: 680 });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Entrada", exact: true }).click();
+  const form = page.getByRole("dialog", { name: "Nueva entrada" });
+  await form.getByRole("checkbox", { name: "Caja 1", exact: true }).check();
+  await form.getByRole("checkbox", { name: "Caja 2", exact: true }).check();
+  await form
+    .getByLabel("Importe Caja 1", { exact: true })
+    .fill("45.000.000.000");
+  await form
+    .getByLabel("Importe Caja 2", { exact: true })
+    .fill("45.000.000.000");
+  const total = form.getByText("90.000.000.000,00 €", { exact: true });
+  await expect(total).toBeVisible();
+  await total.scrollIntoViewIfNeeded();
+  await form.screenshot({ path: info.outputPath("total-importe-grande.png") });
+  expect(
+    await form
+      .locator(".panel-scroll")
+      .evaluate((el) => el.scrollWidth - el.clientWidth),
+  ).toBeLessThanOrEqual(1);
+  const metrics = await total.evaluate((el) => ({
+    amountRight: el.getBoundingClientRect().right,
+    cardRight: el.parentElement!.getBoundingClientRect().right,
+  }));
+  expect(metrics.amountRight).toBeLessThan(metrics.cardRight);
+});
+
+test("una copia pendiente bloquea escribir desde el libro y permite consultar el detalle", async ({
+  page,
+}) => {
+  await page.route("**/bridge/get_book", (route) => {
+    const { query } = route.request().postDataJSON();
+    const book = preview(query);
+    book.backup_health = {
+      revision: "revision-pendiente",
+      local_at: null,
+      external_at: null,
+      local_current: false,
+      external_current: false,
+      blocked: true,
+      local_error: "Copia local pendiente",
+      external_error: null,
+    };
+    book.entries = [
+      {
+        id: "venta",
+        date: query.from,
+        kind: "other_income",
+        concept: "Venta registrada",
+        position: 1,
+        cents: "30000",
+        query_cents: "30000",
+        balance_cents: "30000",
+        boxes: [],
+        allocations: [],
+        allocated: false,
+        voided: false,
+        pending: false,
+        version: 1,
+        created_at: "",
+        updated_at: "",
+        category: "",
+        notes: "",
+      },
+    ];
+    book.days = [
+      {
+        date: query.from,
+        opening_cents: "0",
+        income_cents: "30000",
+        outgoing_cents: "0",
+        adjustment_cents: "0",
+        closing_cents: "30000",
+        count: 1,
+      },
+    ];
+    return route.fulfill({ json: book });
+  });
+  await page.goto("/");
+  await expect(
+    page.getByRole("button", { name: "Entrada", exact: true }),
+  ).toBeDisabled();
+  await expect(
+    page.getByRole("button", { name: "Venta registrada", exact: true }),
+  ).toBeDisabled();
+  await expect(
+    page.getByRole("button", { name: "Reordenar Venta registrada" }),
+  ).toBeDisabled();
+  await page.getByRole("button", { name: "Acciones Venta registrada" }).click();
+  for (const name of [
+    "Editar movimiento",
+    "Insertar antes",
+    "Anular movimiento",
+  ])
+    await expect(
+      page.getByRole("menuitem", { name, exact: true }),
+    ).toBeDisabled();
+  await page
+    .getByRole("menuitem", { name: "Ver detalle", exact: true })
+    .click();
+  await expect(
+    page.getByRole("dialog", { name: "Detalle del movimiento" }),
+  ).toBeVisible();
+});

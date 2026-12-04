@@ -138,6 +138,9 @@ test("permite exportar la instantánea aunque falle el motor PDF", async ({
   await page.route("**/bridge/report_snapshot", (route) =>
     route.fulfill({ json: book }),
   );
+  await page.route("**/bridge/report_preferences", (route) =>
+    route.fulfill({ json: null }),
+  );
   await context.route("**/fonts/*", (route) => route.abort());
   await page.goto("/");
   await page
@@ -161,4 +164,87 @@ test("permite exportar la instantánea aunque falle el motor PDF", async ({
   expect(csv).toContain(book.settings!.business);
   expect(csv).toContain("Consulta completa");
   expect(csv).toContain('"Debe";"Haber"');
+});
+
+test("una consulta reabre con el último tipo de informe guardado", async ({
+  page,
+}) => {
+  await page.route("**/bridge/get_book", (route) =>
+    route.fulfill({ json: preview(route.request().postDataJSON().query) }),
+  );
+  await page.route("**/bridge/report_preferences", (route) =>
+    route.fulfill({ json: { kind: "monthly", paper: "A4" } }),
+  );
+  await page.route("**/bridge/report_snapshot", (route) =>
+    route.fulfill({ json: preview(route.request().postDataJSON().query) }),
+  );
+  await page.goto("/");
+  const request = page.waitForRequest("**/bridge/report_snapshot");
+  await page
+    .getByRole("button", { name: "Preparar informe", exact: true })
+    .click();
+  const report = page.getByRole("dialog", { name: "Preparar informe" });
+  expect((await request).postDataJSON().reportKind).toBe("monthly");
+  await expect(
+    report.getByRole("combobox", { name: "Tipo de informe", exact: true }),
+  ).toHaveText("Resumen mensual");
+});
+
+test("una exportación por caja solo desglosa las cajas filtradas", async ({
+  page,
+}) => {
+  await page.route("**/bridge/get_book", (route) =>
+    route.fulfill({ json: preview(route.request().postDataJSON().query) }),
+  );
+  await page.route("**/bridge/report_preferences", (route) =>
+    route.fulfill({ json: { kind: "detailed", breakdown: true } }),
+  );
+  await page.route("**/bridge/report_snapshot", (route) => {
+    const { query } = route.request().postDataJSON();
+    expect(query.boxes).toEqual(["1"]);
+    const book = preview(query);
+    book.entries = [
+      {
+        id: "venta",
+        date: query.from,
+        kind: "collection",
+        concept: "Cierre de ventas",
+        position: 1,
+        cents: "30000",
+        query_cents: "17500",
+        balance_cents: "30000",
+        boxes: ["1", "2"],
+        allocations: [
+          { box_id: "1", cents: "17500" },
+          { box_id: "2", cents: "12500" },
+        ],
+        allocated: true,
+        voided: false,
+        pending: false,
+        version: 1,
+        created_at: "",
+        updated_at: "",
+        category: "",
+        notes: "",
+      },
+    ];
+    return route.fulfill({ json: book });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Filtros", exact: true }).click();
+  await page
+    .locator(".filter-boxes")
+    .getByText("Caja 1", { exact: true })
+    .click();
+  await expect(
+    page.getByRole("button", { name: "Quitar filtro Caja 1" }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "Preparar informe", exact: true })
+    .click();
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Exportar CSV", exact: true }).click();
+  const csv = await readFile((await (await download).path())!, "utf8");
+  expect(csv).toContain("Caja 1: 175,00 €");
+  expect(csv).not.toContain("Caja 2");
 });

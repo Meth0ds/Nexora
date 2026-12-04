@@ -46,6 +46,7 @@ export class BookService {
   readonly query = signal<Query>(emptyQuery());
   readonly requestedQuery = signal<Query>(emptyQuery());
   readonly navigation = signal(0);
+  readonly periodNavigation = signal(0);
   readonly loading = signal(false);
   readonly saving = signal(false);
   readonly refreshRequired = signal(false);
@@ -239,6 +240,8 @@ export class BookService {
   navigate(patch: Partial<Query>) {
     this.requestedQuery.set({ ...this.requestedQuery(), ...patch });
     this.navigation.update((n) => n + 1);
+    if (patch.from !== undefined || patch.to !== undefined)
+      this.periodNavigation.update((n) => n + 1);
     return this.load();
   }
   toggle(id: string) {
