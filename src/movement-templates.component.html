@@ -1,0 +1,307 @@
+<header class="panel-header">
+  <h2 id="movement-templates-title" tabindex="-1">
+    {{
+      editing()
+        ? editingExisting()
+          ? "Editar plantilla"
+          : "Nueva plantilla"
+        : data.direction
+          ? "Usar plantilla"
+          : "Plantillas de movimientos"
+    }}
+  </h2>
+  <button
+    mat-icon-button
+    aria-label="Cerrar ventana"
+    [disabled]="busy()"
+    (click)="close()"
+  >
+    <nx-icon name="close" />
+  </button>
+</header>
+@if (loading() || busy()) {
+  <mat-progress-bar mode="indeterminate" />
+}
+<mat-dialog-content>
+  @if (error()) {
+    <nx-error
+      [message]="error()"
+      [heading]="
+        committed()
+          ? 'El cambio ya está guardado'
+          : 'No se ha completado la operación'
+      "
+    />
+  }
+  @if (reloadRequired() || loadFailed()) {
+    <button
+      mat-stroked-button
+      [disabled]="loading() || busy()"
+      (click)="load()"
+    >
+      {{
+        editing() ? "Descartar cambios y actualizar lista" : "Actualizar lista"
+      }}
+    </button>
+  }
+  @if (editing()) {
+    <form id="movement-template-form" class="template-form" (ngSubmit)="save()">
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>Nombre de la plantilla</mat-label>
+        <input
+          matInput
+          data-template-name
+          required
+          maxlength="100"
+          name="name"
+          [ngModel]="draft().name"
+          (ngModelChange)="update({ name: $event })"
+        />
+      </mat-form-field>
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>Clase de movimiento</mat-label>
+        <mat-select
+          name="kind"
+          [ngModel]="draft().kind"
+          (ngModelChange)="update({ kind: $event })"
+        >
+          @for (kind of kinds; track kind) {
+            <mat-option [value]="kind">{{ labels[kind] }}</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>Concepto</mat-label>
+        <input
+          matInput
+          name="concept"
+          maxlength="500"
+          [required]="!collection()"
+          [ngModel]="draft().concept"
+          (ngModelChange)="update({ concept: $event })"
+        />
+        @if (collection()) {
+          <mat-hint
+            >Si lo dejas vacío, se usarán los nombres de las cajas.</mat-hint
+          >
+        }
+      </mat-form-field>
+      @if (collection()) {
+        <fieldset>
+          <legend>Cajas de la recaudación</legend>
+          <div class="box-options">
+            @for (box of boxOptions(); track box.id) {
+              <mat-checkbox
+                [checked]="draft().boxes.includes(box.id)"
+                (change)="toggleBox(box.id, $event.checked)"
+              >
+                {{ box.name }}{{ box.active ? "" : " · inactiva" }}
+              </mat-checkbox>
+            } @empty {
+              <p>
+                Activa una caja en Ajustes para crear una plantilla de
+                recaudación.
+              </p>
+            }
+          </div>
+        </fieldset>
+        @if (grouped()) {
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>Distribución</mat-label>
+            <mat-select
+              name="split"
+              [ngModel]="draft().split"
+              (ngModelChange)="update({ split: $event })"
+            >
+              <mat-option [value]="true">Por caja</mat-option>
+              <mat-option [value]="false">Sin desglose</mat-option>
+            </mat-select>
+          </mat-form-field>
+        }
+      }
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>Tipo de importe</mat-label>
+        <mat-select
+          name="fixed"
+          [ngModel]="fixed()"
+          (ngModelChange)="fixed.set($event)"
+        >
+          <mat-option [value]="false">Variable</mat-option>
+          <mat-option [value]="true">Fijo</mat-option>
+        </mat-select>
+        <mat-hint>{{
+          fixed() ? "Se rellena al usar la plantilla." : "Se introduce en cada movimiento."
+        }}</mat-hint>
+      </mat-form-field>
+      @if (perBox()) {
+        @for (box of boxOptions(); track box.id) {
+          @if (draft().boxes.includes(box.id)) {
+            <div>
+              <label class="field-caption" [for]="'template-amount-' + box.id">
+                Importe {{ box.name }}
+              </label>
+              <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                <input
+                  matInput
+                  [id]="'template-amount-' + box.id"
+                  inputmode="decimal"
+                  [name]="'amount-' + box.id"
+                  required
+                  [ngModel]="amounts()[box.id] || ''"
+                  (ngModelChange)="setAmount(box.id, $event)"
+                />
+                <span matTextSuffix>€</span>
+              </mat-form-field>
+            </div>
+          }
+        }
+        <p class="total">
+          Total <strong>{{ total() }}</strong>
+        </p>
+      } @else if (fixed()) {
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Importe</mat-label>
+          <input
+            matInput
+            inputmode="decimal"
+            name="amount"
+            required
+            [ngModel]="amount()"
+            (ngModelChange)="amount.set($event)"
+          />
+          <span matTextSuffix>€</span>
+        </mat-form-field>
+      }
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>Categoría</mat-label>
+        <input
+          matInput
+          maxlength="100"
+          name="category"
+          [ngModel]="draft().category"
+          (ngModelChange)="update({ category: $event })"
+        />
+      </mat-form-field>
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>Observaciones</mat-label>
+        <textarea
+          matInput
+          rows="3"
+          maxlength="5000"
+          name="notes"
+          [ngModel]="draft().notes"
+          (ngModelChange)="update({ notes: $event })"
+        ></textarea>
+      </mat-form-field>
+    </form>
+  } @else if (!loadFailed() && !committed()) {
+    <div class="filters">
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>Buscar plantillas</mat-label>
+        <input
+          matInput
+          [ngModel]="search()"
+          (ngModelChange)="search.set($event)"
+        />
+      </mat-form-field>
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>Filtrar por clase</mat-label>
+        <mat-select
+          [ngModel]="filterKind()"
+          (ngModelChange)="filterKind.set($event)"
+        >
+          <mat-option value="">Todas las clases</mat-option>
+          @for (kind of kinds; track kind) {
+            <mat-option [value]="kind">{{ labels[kind] }}</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+    </div>
+    @if (!loading()) {
+      <ul class="template-list">
+        @for (template of visible(); track template.id) {
+          <li>
+            <h3>{{ template.name }}</h3>
+            <p>
+              {{ labels[template.kind] }} ·
+              {{
+                template.fixed_cents
+                  ? money(template.fixed_cents)
+                  : "Importe variable"
+              }}
+            </p>
+            @if (template.concept) {
+              <p class="template-concept">{{ template.concept }}</p>
+            }
+            @if (needsBoxes(template)) {
+              <p class="field-error">
+                Contiene cajas inactivas. Revisa las cajas antes de usarla.
+              </p>
+            }
+            <div class="template-actions">
+              <button
+                matButton="tonal"
+                [disabled]="writesBlocked() || reloadRequired()"
+                (click)="use(template)"
+                [attr.aria-label]="'Usar ' + template.name"
+              >
+                Usar
+              </button>
+              @if (!data.direction) {
+                <button
+                  mat-button
+                  [disabled]="writesBlocked() || reloadRequired()"
+                  (click)="edit(template)"
+                  [attr.aria-label]="'Editar ' + template.name"
+                >
+                  Editar
+                </button>
+                <button
+                  mat-button
+                  [disabled]="writesBlocked() || reloadRequired()"
+                  (click)="remove(template)"
+                  [attr.aria-label]="'Eliminar ' + template.name"
+                >
+                  Eliminar
+                </button>
+              }
+            </div>
+          </li>
+        } @empty {
+          <li class="empty">
+            {{
+              search() || filterKind()
+                ? "No hay plantillas que coincidan con la búsqueda."
+                : "Todavía no hay plantillas para esta selección."
+            }}
+          </li>
+        }
+      </ul>
+    }
+  }
+</mat-dialog-content>
+<mat-dialog-actions align="end">
+  <button mat-button [disabled]="busy()" (click)="close()">
+    {{ editing() ? "Cancelar" : "Cerrar" }}
+  </button>
+  @if (editing()) {
+    <button
+      mat-flat-button
+      type="submit"
+      form="movement-template-form"
+      [disabled]="writesBlocked() || reloadRequired()"
+    >
+      Guardar plantilla
+    </button>
+  } @else if (!data.direction) {
+    <button
+      mat-flat-button
+      [disabled]="
+        writesBlocked() || reloadRequired() || loading() || loadFailed()
+      "
+      (click)="edit()"
+    >
+      Nueva plantilla
+    </button>
+  }
+</mat-dialog-actions>

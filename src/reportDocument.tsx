@@ -12,7 +12,7 @@ if (!("Buffer" in globalThis)) Object.assign(globalThis, { Buffer });
 const regular = "/fonts/inter-latin-400-normal.woff";
 const bold = "/fonts/inter-latin-600-normal.woff";
 import type { Book } from "./types";
-import { reportLabels, type ReportOptions } from "./report-model";
+import { reportLabels, reportOpeningCash, type ReportOptions } from "./report-model";
 import { reportRows } from "./report-data";
 export * from "./report-model";
 export * from "./report-data";
@@ -80,7 +80,7 @@ const styles = StyleSheet.create({
     borderTopColor: "#dddddd",
     paddingTop: 8,
   },
-  sub: { fontSize: 6.5, color: "#526572", marginTop: 3 },
+  openingNote: { fontSize: 7.5, color: "#526572", marginTop: 4, fontWeight: 400 },
   totals: {
     paddingVertical: 10,
     paddingHorizontal: 5,
@@ -128,6 +128,7 @@ export function ReportDocument({
 }) {
   const table = preparedTable ?? reportRows(book, { ...o, notes: false });
   const detailed = !["daily", "monthly", "boxes"].includes(o.kind);
+  const opening = reportOpeningCash(book, o);
   // React PDF repeatedly lays out the remainder of a wrapping Page. Bound
   // that work while allowing content, including notes, to wrap inside each batch.
   const batchSize = part ? 40 : 200;
@@ -174,12 +175,13 @@ export function ReportDocument({
                 </Text>
               ))}
             </View>
-            {start === 0 && !o.partial && o.kind === "detailed" && (
-              <View style={styles.opening}>
+            {start === 0 && !o.partial && (o.kind === "detailed" || opening) && (
+              <View style={styles.opening} wrap={false}>
                 <Text>
                   Saldo al inicio del periodo:{" "}
                   {money(book.totals.opening_cents)}
                 </Text>
+                {opening && <Text style={styles.openingNote}>{opening.description}</Text>}
               </View>
             )}
             {rows.length ? (
@@ -253,6 +255,10 @@ export function ReportDocument({
                       : "Totales del periodo"}
                   </Text>
                   {[
+                    ...(opening ? [
+                      ["Saldo al inicio del periodo", book.totals.opening_cents],
+                      ["Efectivo de apertura", opening.cents],
+                    ] : []),
                     ["Entradas", book.totals.query_income_cents],
                     ["Salidas", book.totals.query_outgoing_cents],
                     ["Ajustes", book.totals.query_adjustment_cents],

@@ -1,0 +1,116 @@
+<h2
+  class="dialog-heading"
+  id="movement-detail-title"
+  mat-dialog-title
+  tabindex="-1"
+>
+  Detalle del movimiento
+</h2>
+<mat-dialog-content class="detail-content">
+  <section class="detail-summary" aria-labelledby="detail-concept">
+    <h3 id="detail-concept">{{ entry.concept }}</h3>
+    @if (boxes.length) {
+      <p class="detail-kind">{{ kindLabel }}</p>
+    }
+    @if (entry.voided) {
+      <p class="detail-status">Movimiento anulado</p>
+    }
+    <dl class="detail-amounts">
+      <div>
+        <dt>Importe total</dt>
+        <dd
+          class="detail-total"
+          [class.debit]="sign(entry.kind) < 0"
+          [class.credit]="sign(entry.kind) > 0"
+        >
+          {{
+            sign(entry.kind) < 0 ? debitMoney(entry.cents) : money(entry.cents)
+          }}
+        </dd>
+      </div>
+      <div>
+        <dt>Saldo tras el movimiento</dt>
+        <dd [class.debit]="isNegative(entry.balance_cents)">
+          {{ money(entry.balance_cents) }}
+        </dd>
+      </div>
+      @if (entry.query_cents !== entry.cents) {
+        <div class="detail-query-amount">
+          <dt>Importe en la consulta</dt>
+          <dd>
+            {{
+              sign(entry.kind) < 0
+                ? debitMoney(entry.query_cents)
+                : money(entry.query_cents)
+            }}
+          </dd>
+        </div>
+      }
+    </dl>
+  </section>
+  <dl class="detail-facts">
+    <div>
+      <dt>Fecha contable</dt>
+      <dd>{{ dateLabel(entry.date) }}</dd>
+    </div>
+    <div>
+      <dt>Posición en la jornada</dt>
+      <dd>{{ entry.position }}</dd>
+    </div>
+    @if (entry.category) {
+      <div>
+        <dt>Categoría</dt>
+        <dd>{{ entry.category }}</dd>
+      </div>
+    }
+    @if (!boxes.length) {
+      <div>
+        <dt>Procedencia</dt>
+        <dd>{{ kindLabel }}</dd>
+      </div>
+    }
+  </dl>
+  @if (boxes.length) {
+    <section class="detail-section" aria-labelledby="detail-source">
+      <h3 id="detail-source">Procedencia</h3>
+      @if (!entry.allocated) {
+        <p class="detail-pending">Recaudación sin desglose</p>
+      }
+      <ul class="detail-boxes" role="list">
+        @for (box of boxes; track box.id) {
+          <li>
+            <span>{{ box.name }}</span>
+            @if (box.cents != null) {
+              <strong>{{ money(box.cents) }}</strong>
+            }
+          </li>
+        }
+      </ul>
+    </section>
+  }
+  <section class="detail-section" aria-labelledby="detail-notes">
+    <h3 id="detail-notes">Observaciones</h3>
+    <p class="detail-notes" [class.muted]="!entry.notes">
+      {{ entry.notes || "Sin observaciones" }}
+    </p>
+  </section>
+</mat-dialog-content>
+<mat-dialog-actions class="detail-actions" align="end">
+  <button mat-button mat-dialog-close>Volver al libro</button>
+  @if (!entry.voided) {
+    <button
+      matButton="tonal"
+      mat-dialog-close="duplicate"
+      [disabled]="writesBlocked()"
+    >
+      Duplicar movimiento
+    </button>
+    <button
+      mat-flat-button
+      mat-dialog-close="edit"
+      [disabled]="writesBlocked()"
+    >
+      Editar movimiento
+    </button>
+  }
+</mat-dialog-actions>

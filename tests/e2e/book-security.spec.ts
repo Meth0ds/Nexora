@@ -18,14 +18,14 @@ const book = preview({
   show_empty: false,
 });
 
-test("muestra la hora exacta de Seguridad y permite reintentar la copia de un guardado confirmado", async ({
+test("muestra la hora exacta de Seguridad y permite reintentar y comprobar copias", async ({
   page,
-}) => {
+}, info) => {
   await page.addInitScript((fixture) => {
     let active = {
       revision: "saved-revision",
       local_at: null as string | null,
-      external_at: null,
+      external_at: null as string | null,
       local_current: false,
       external_current: false,
       blocked: true,
@@ -40,6 +40,8 @@ test("muestra la hora exacta de Seguridad y permite reintentar la copia de un gu
       operation: "recover_password",
       code: "BAD_CREDENTIAL",
     };
+    const plainCopy = "/Volumes/Copias/Nexora-diciembre.sqlite";
+    let attemptsToRead = 0;
     Object.assign(window, {
       isTauri: true,
       __TAURI_INTERNALS__: {
@@ -74,9 +76,14 @@ test("muestra la hora exacta de Seguridad y permite reintentar la copia de un gu
             case "history":
               return { items: [], next_before: null, current: null };
             case "security_history": {
-              const { method } = args.query as { method: string | null };
+              const { method, outcome } = args.query as {
+                method: string | null;
+                outcome: string | null;
+              };
               return {
-                items: method === "password" ? [] : [attempt],
+                items:
+                  (method && method !== attempt.method) ||
+                  (outcome && outcome !== attempt.outcome) ? [] : [attempt],
                 next_before: null,
                 missed: false,
               };
@@ -85,9 +92,12 @@ test("muestra la hora exacta de Seguridad y permite reintentar la copia de un gu
               active = {
                 ...active,
                 local_at: attempt.occurred_at,
+                external_at: active.local_current ? attempt.occurred_at : null,
                 local_current: true,
+                external_current: active.local_current,
                 blocked: false,
                 local_error: "",
+                external_error: active.local_current ? "" : active.external_error,
               };
               return active;
             case "recent_book_backups":
@@ -97,7 +107,30 @@ test("muestra la hora exacta de Seguridad y permite reintentar la copia de un gu
                   created_at: attempt.occurred_at,
                   encrypted: true,
                 },
+                {
+                  path: plainCopy,
+                  created_at: attempt.occurred_at,
+                  encrypted: false,
+                },
               ];
+            case "inspect_backup":
+              if (args.path !== plainCopy)
+                throw { code: "CREDENTIAL_REQUIRED", message: "La copia está cifrada." };
+              if (++attemptsToRead === 1)
+                throw new Error("La carpeta de copias no está disponible.");
+              return {
+                path: plainCopy,
+                token: "verified-plain-copy",
+                business: "Libro de diciembre",
+                created_at: attempt.occurred_at,
+                entries: 24,
+                opening_date: "2026-10-01",
+                encrypted: false,
+              };
+            case "restore_backup":
+              throw new Error("No se pudo escribir la copia de recuperación.");
+            case "discard_backup_preview":
+              return;
             default:
               throw new Error("Comando de prueba desconocido: " + command);
           }
@@ -130,22 +163,212 @@ test("muestra la hora exacta de Seguridad y permite reintentar la copia de un gu
   await expect(
     history.getByText("2026-12-03T08:20:30.456Z", { exact: true }),
   ).toBeVisible();
-  await history
-    .getByRole("combobox", { name: "Método" })
-    .selectOption("password");
+  await page.setViewportSize({ width: 390, height: 630 });
+  const method = history.getByRole("combobox", { name: "Método" });
+  await method.press("Enter");
+  await expect(page.getByRole("listbox")).toBeVisible();
+  await expect(page.getByRole("option", { name: "Clave de emergencia" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("listbox")).toHaveCount(0);
+  await expect(history).toBeVisible();
+  await expect(method).toBeFocused();
+  await method.press("Enter");
+  await page.getByRole("option", { name: "Contraseña", exact: true }).click();
   await expect(
     history.getByText(
       "No hay intentos fallidos registrados para esta consulta.",
     ),
   ).toBeVisible();
+  await method.click();
+  await page.getByRole("option", { name: "Todos" }).click();
+  const outcome = history.getByRole("combobox", { name: "Resultado" });
+  await outcome.click();
+  await page.getByRole("option", { name: "Intento aplazado" }).click();
+  await expect(history.getByText("No hay intentos fallidos registrados para esta consulta.")).toBeVisible();
+  await outcome.click();
+  await page.getByRole("option", { name: "Todos" }).click();
+  await expect(history.getByText("Credencial incorrecta", { exact: true }).last()).toBeVisible();
   await history.getByRole("button", { name: "Cerrar" }).click();
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByRole("button", { name: "Revisar copias" }).click();
+  const settings = page.getByRole("dialog", { name: "Ajustes", exact: true });
+  const local = settings.locator(".backup-status-item").filter({ hasText: "Copia local" });
+  const external = settings.locator(".backup-status-item").filter({ hasText: "Copia en la carpeta configurada" });
+  await expect(local.getByText("Al día", { exact: true })).toBeVisible();
+  await expect(external.getByText("Requiere atención", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Ver copias recientes" }).click();
   const copies = page.getByRole("dialog", {
     name: "Copias recientes del equipo",
   });
   await expect(copies.getByText("Cifrada")).toBeVisible();
-  await expect(copies.getByRole("button", { name: "Comprobar" })).toBeEnabled();
+  await expect(copies.getByText("Sin cifrar", { exact: true })).toBeVisible();
+  await expect(copies.getByRole("button", { name: "Comprobar reciente.nexora" })).toBeEnabled();
+  await copies.screenshot({ path: info.outputPath("copias-recientes.png"), animations: "disabled" });
+  await copies.getByRole("button", { name: "Comprobar reciente.nexora" }).click();
+  const credential = page.getByRole("dialog", { name: "Copia cifrada", exact: true });
+  await expect(credential.getByText("reciente.nexora", { exact: true })).toBeVisible();
+  const backupPassword = credential.getByLabel("Contraseña", { exact: true });
+  const reveal = credential.getByRole("button", { name: "Mostrar contenido de «Contraseña»" });
+  await expect(reveal).toBeDisabled();
+  await backupPassword.fill("Contraseña de prueba");
+  await reveal.click();
+  await expect(backupPassword).toHaveAttribute("type", "text");
+  const recoveryMethod = credential.getByRole("checkbox", { name: "Usar clave de emergencia" });
+  await recoveryMethod.press("Space");
+  const backupKey = credential.getByLabel("Clave de emergencia", { exact: true });
+  await expect(recoveryMethod).toBeFocused();
+  await expect(backupKey).toHaveValue("");
+  await backupKey.fill("Clave de prueba");
+  await expect(backupKey).toHaveAttribute("type", "password");
+  await credential.screenshot({ path: info.outputPath("clave-de-copia.png"), animations: "disabled" });
+  await backupKey.press("Escape");
+  await expect(credential).toHaveCount(0);
+  await expect(settings).toBeVisible();
+  await settings.getByRole("button", { name: "Ver copias recientes" }).click();
+  await copies.getByRole("button", { name: "Comprobar Nexora-diciembre.sqlite" }).click();
+  const inspectionError = settings.locator("#backup-operation-error");
+  await expect(inspectionError).toContainText("Nexora-diciembre.sqlite");
+  await expect(inspectionError).toBeFocused();
+  await settings.getByRole("button", { name: "Comprobar de nuevo" }).press("Enter");
+  const verified = settings.getByRole("region", { name: "Copia comprobada" });
+  await expect(verified.getByRole("heading", { name: "Copia comprobada" })).toBeFocused();
+  await expect(verified).toContainText("Libro de diciembre");
+  await expect(verified).toContainText("Nexora-diciembre.sqlite");
+  await verified.screenshot({ path: info.outputPath("copia-comprobada.png"), animations: "disabled" });
+  const restoreCopy = verified.getByRole("button", { name: "Restaurar copia", exact: true });
+  await restoreCopy.press("Enter");
+  const confirm = page.getByRole("dialog", { name: "¿Restaurar esta copia?" });
+  await expect(confirm.getByText("Nexora-diciembre.sqlite", { exact: true })).toBeVisible();
+  await page.locator(".restore-card button").dispatchEvent("click");
+  await expect(confirm).toHaveCount(1, { timeout: 1000 });
+  await confirm.getByRole("button", { name: "Cancelar", exact: true }).click();
+  await expect(confirm).toHaveCount(0);
+  await expect(verified).toBeVisible();
+  await expect(restoreCopy).toBeFocused();
+  await restoreCopy.press("Enter");
+  await confirm.getByRole("button", { name: "Restaurar copia", exact: true }).click();
+  await expect(inspectionError).toContainText("No se ha podido restaurar Nexora-diciembre.sqlite");
+  await expect(inspectionError).toBeFocused();
+  await expect(verified).toHaveCount(0);
+  await settings.getByRole("button", { name: "Comprobar de nuevo" }).press("Enter");
+  await expect(verified.getByRole("heading", { name: "Copia comprobada" })).toBeFocused();
+  await settings.getByRole("button", { name: "Reintentar copia", exact: true }).press("Enter");
+  await expect(external.getByText("Al día", { exact: true })).toBeVisible();
+  await expect(settings.getByRole("button", { name: "Comprobar copias", exact: true })).toBeFocused();
+});
+
+test("guarda el bloqueo del equipo y cierra los ajustes cuando vence la sesión", async ({ page }) => {
+  await page.addInitScript((fixture) => {
+    const listeners = new Map<number, (event: unknown) => void>();
+    let securityListener = 0;
+    let locked = false;
+    let revision = 1;
+    let session = "protected-session";
+    let preference = { enabled: false, minutes: 5 };
+    let failSave = true;
+    const activity: unknown[] = [];
+    const state = () => ({
+      phase: locked ? "locked" : "unlocked",
+      protected: true, session: locked ? null : session, revision,
+      operation: null, step: null, cancellable: false, message: null,
+      errorCode: null, notice: null, metadataAvailable: true,
+      autoLock: preference, autoLockError: null, autoLocked: locked,
+    });
+    const publish = () => {
+      revision++;
+      listeners.get(securityListener)?.({ payload: state() });
+    };
+    Object.assign(window, {
+      isTauri: true,
+      expireIdleSession() {
+        locked = true;
+        publish();
+      },
+      lastIdleActivity: () => activity.at(-1),
+      __TAURI_INTERNALS__: {
+        transformCallback(callback: (event: unknown) => void) {
+          const id = listeners.size + 1;
+          listeners.set(id, callback);
+          return id;
+        },
+        async invoke(command: string, args: Record<string, unknown> = {}) {
+          switch (command) {
+            case "plugin:event|listen":
+              if (args.event === "nexora:security") securityListener = Number(args.handler);
+              return Number(args.handler);
+            case "plugin:event|unlisten":
+              return;
+            case "plugin:app|version": return "1.5.13";
+            case "update_configured": return false;
+            case "security_status": return state();
+            case "get_book": return fixture;
+            case "security_activity":
+              activity.push(args.session);
+              return;
+            case "security_set_auto_lock":
+              if (args.session !== session) throw new Error("Sesión incorrecta");
+              if (failSave) {
+                failSave = false;
+                throw { code: "SECURITY_IO", message: "No se pudo guardar el ajuste." };
+              }
+              preference = args.preference as typeof preference;
+              publish();
+              return;
+            case "security_unlock":
+              session = "renewed-session";
+              locked = false;
+              publish();
+              return;
+            default:
+              throw new Error("Comando de prueba desconocido: " + command);
+          }
+        },
+      },
+    });
+  }, book);
+  await page.setViewportSize({ width: 390, height: 640 });
+  await page.goto("http://127.0.0.1:1422");
+  const settings = page.getByRole("dialog", { name: "Ajustes" });
+  const openSecurity = async () => {
+    await page.getByRole("button", { name: "Ajustes", exact: true }).click();
+    await settings.getByRole("button", { name: "Seguridad", exact: true }).click();
+  };
+  await openSecurity();
+  const toggle = settings.getByRole("switch", { name: "Bloquear por inactividad" });
+  const minutes = settings.getByRole("spinbutton", { name: "Minutos de inactividad" });
+  const save = settings.getByRole("button", { name: "Guardar bloqueo automático" });
+  await expect(toggle).not.toBeChecked();
+  await toggle.press("Space");
+  await expect(minutes).toHaveValue("5");
+  await minutes.fill("1.5");
+  await save.click();
+  await expect(settings.getByText("Introduce un número entero entre 1 y 120.")).toBeVisible();
+  await expect(minutes).toBeFocused();
+  await minutes.fill("12");
+  await save.click();
+  await expect(settings.getByRole("alert")).toContainText("No se pudo guardar el ajuste.");
+  await expect(minutes).toHaveValue("12");
+  await save.click();
+  await expect(settings.getByText("Bloqueo automático guardado.")).toBeVisible();
+  await expect(save).toBeDisabled();
+  await page.keyboard.press("Tab");
+  await expect.poll(() => page.evaluate(() => (window as any).lastIdleActivity())).toBe("protected-session");
+  await page.evaluate(() => (window as any).expireIdleSession());
+  await expect(settings).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Libro de caja" })).toHaveCount(0);
+  await expect(page.getByText("El libro se ha bloqueado por inactividad.")).toBeVisible();
+  await page.getByLabel("Contraseña del libro", { exact: true }).fill("Contraseña de prueba");
+  await page.getByRole("button", { name: "Desbloquear libro", exact: true }).click();
+  await openSecurity();
+  await expect(toggle).toBeChecked();
+  await expect(minutes).toHaveValue("12");
+  await expect.poll(() => page.evaluate(() => (window as any).lastIdleActivity())).toBe("renewed-session");
+  await toggle.click();
+  await expect(minutes).toHaveCount(0);
+  await save.click();
+  await expect(save).toBeDisabled();
+  await toggle.click();
+  await expect(minutes).toHaveValue("12");
 });
 
 for (const setup of ["encrypted", "plain"] as const) {
@@ -170,6 +393,9 @@ for (const setup of ["encrypted", "plain"] as const) {
           errorCode: null,
           notice: null,
           metadataAvailable: true,
+          autoLock: { enabled: false, minutes: 5 },
+          autoLockError: null,
+          autoLocked: false,
         };
         const probe = { readsBlocked: true, writes: 0, generated: 0 };
         function openProtectedBook() {
@@ -407,6 +633,9 @@ test("cifra desde Ajustes y bloquea el libro sin mostrar datos ni aceptar evento
         errorCode: null,
         notice: null,
         metadataAvailable: true,
+        autoLock: { enabled: false, minutes: 5 },
+        autoLockError: null,
+        autoLocked: false,
       };
       function emit(payload: ProtectionSnapshot) {
         for (const [id, event] of events)
@@ -536,15 +765,16 @@ test("cifra desde Ajustes y bloquea el libro sin mostrar datos ni aceptar evento
     .click();
 
   const dialog = page.getByRole("dialog", { name: "Cifrar el libro" });
-  await dialog.getByLabel("Nueva contraseña", { exact: true }).fill(password);
-  await dialog
-    .getByLabel("Repite la contraseña", { exact: true })
-    .fill("Una contraseña que no coincide");
+  const newPassword = dialog.getByLabel("Nueva contraseña", { exact: true });
+  const repeatedPassword = dialog.getByLabel("Repite la contraseña", { exact: true });
+  await newPassword.fill(password);
+  await repeatedPassword.fill("Una contraseña que no coincide");
+  await expect(newPassword).toHaveValue(password);
+  await expect(repeatedPassword).toHaveValue("Una contraseña que no coincide");
   await dialog.getByRole("button", { name: "Continuar" }).click();
   await expect(dialog.getByText("Las contraseñas no coinciden.")).toBeVisible();
-  await dialog
-    .getByLabel("Repite la contraseña", { exact: true })
-    .fill(password.normalize("NFD"));
+  await expect(repeatedPassword).toBeFocused();
+  await repeatedPassword.fill(password.normalize("NFD"));
   await dialog.getByRole("button", { name: "Continuar" }).click();
   await expect(dialog.getByText(recovery, { exact: true })).toBeVisible();
   await dialog
@@ -555,7 +785,7 @@ test("cifra desde Ajustes y bloquea el libro sin mostrar datos ni aceptar evento
     .click();
   await expect(
     settings.getByText("Cifrado activado", { exact: true }),
-  ).toBeVisible();
+  ).toBeFocused();
   await expect(dialog).toHaveCount(0);
   await settings
     .getByRole("button", { name: "Renovar clave de emergencia", exact: true })
@@ -574,8 +804,11 @@ test("cifra desde Ajustes y bloquea el libro sin mostrar datos ni aceptar evento
   await renewal.getByLabel("Contraseña actual", { exact: true }).fill(password);
   await renewal.getByRole("button", { name: "Continuar" }).click();
   await expect(renewal.locator(".recovery-code")).toHaveText(recovery);
-  await renewal.getByRole("button", { name: "Cancelar", exact: true }).click();
+  await renewal
+    .getByLabel("Introduce la clave que has guardado", { exact: true })
+    .press("Escape");
   await expect(renewal).toHaveCount(0);
+  await expect(settings.getByRole("button", { name: "Renovar clave de emergencia", exact: true })).toBeFocused();
   await settings.getByRole("button", { name: "Cerrar ventana" }).click();
 
   await page
@@ -648,13 +881,18 @@ test("reintenta la credencial del libro sin seleccionar ni comprobar otra vez la
         errorCode: "SECURITY_DAMAGED",
         notice: null,
         metadataAvailable: true,
+        autoLock: { enabled: false, minutes: 5 },
+        autoLockError: null,
+        autoLocked: false,
       };
       let selections = 0;
       let inspections = 0;
       let previewDiscarded = false;
+      let finishCredentialCheck: () => void = () => {};
       Object.assign(window, {
         isTauri: true,
         recoveryCounts: () => ({ selections, inspections }),
+        finishCredentialCheck: () => finishCredentialCheck(),
         __TAURI_INTERNALS__: {
           transformCallback(callback: (event: unknown) => void) {
             const id = callbacks.size + 1;
@@ -687,11 +925,15 @@ test("reintenta la credencial del libro sin seleccionar ni comprobar otra vez la
               case "recover_book": {
                 if (args.token !== "fixture-preview" || previewDiscarded)
                   throw new Error("La comprobación de la copia caducó.");
-                if (args.credential !== password)
+                if (args.credential !== password) {
+                  await new Promise<void>((resolve) => {
+                    finishCredentialCheck = resolve;
+                  });
                   throw {
                     code: "BAD_CREDENTIAL",
                     message: "La contraseña actual no es correcta.",
                   };
+                }
                 state = {
                   ...state,
                   phase: "locked",
@@ -724,6 +966,7 @@ test("reintenta la credencial del libro sin seleccionar ni comprobar otra vez la
   });
   await restore.click();
   const confirm = page.getByRole("dialog", { name: "¿Recuperar el libro?" });
+  await expect(confirm.getByText("ejemplo.sqlite", { exact: true })).toBeVisible();
   await confirm
     .getByRole("button", { name: "Recuperar libro", exact: true })
     .click();
@@ -732,14 +975,22 @@ test("reintenta la credencial del libro sin seleccionar ni comprobar otra vez la
   });
   const field = dialog.getByLabel("Contraseña", { exact: true });
   await field.fill("una contraseña incorrecta");
+  await dialog.getByRole("button", { name: "Mostrar contenido de «Contraseña»" }).click();
+  await expect(field).toHaveAttribute("type", "text");
   await dialog.getByRole("button", { name: "Continuar" }).click();
+  await expect(dialog.getByRole("status")).toContainText("Comprobando acceso al libro");
+  await field.press("Escape");
+  await expect(dialog).toBeVisible();
+  await page.evaluate(() => (window as unknown as { finishCredentialCheck: () => void }).finishCredentialCheck());
   await expect(dialog.getByRole("alert")).toContainText(
     "La contraseña actual no es correcta.",
   );
   await expect(field).toHaveValue("");
   await expect(field).toBeFocused();
+  await expect(field).toHaveAttribute("type", "password");
 
   await field.fill(password);
+  await expect(field).toHaveAttribute("type", "password");
   await field.press("Enter");
   await expect(dialog).toHaveCount(0);
   await expect(

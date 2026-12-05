@@ -268,21 +268,25 @@
                 >
                   <nx-icon name="more" /></button
                 ><mat-menu #rowMenu="matMenu"
-                  ><button mat-menu-item [disabled]="writesBlocked() || e.voided" (click)="edit.emit(e)">
-                    Editar movimiento</button
-                  ><button
-                    mat-menu-item
-                    (click)="
-                      dialogs.open(movementDetails, {
-                        data: e,
-                        width: '480px',
-                        maxWidth: 'calc(100vw - 32px)',
-                        ariaLabel: 'Detalle del movimiento',
-                      })
-                    "
-                  >
-                    Ver detalle</button
-                  ><button
+                  ><button mat-menu-item (click)="showDetails(e)">
+                    Ver detalle
+                  </button>
+                  <button mat-menu-item [disabled]="writesBlocked() || e.voided" (click)="edit.emit(e)">
+                    Editar movimiento
+                  </button>
+                  <button mat-menu-item [disabled]="writesBlocked() || e.voided" (click)="duplicate.emit(e)">
+                    Duplicar movimiento
+                  </button>
+                  @if (!previewOnly && isTemplateKind(e.kind)) {
+                    <button mat-menu-item [disabled]="writesBlocked() || e.voided" (click)="saveTemplate.emit(e)">
+                      Guardar como plantilla
+                    </button>
+                  }
+                  <button mat-menu-item (click)="history.emit({ id: e.id, trigger: rowMenuButton })">
+                    Consultar historial
+                  </button>
+                  <mat-divider />
+                  <button
                     mat-menu-item
                     [disabled]="writesBlocked()"
                     (click)="insert.emit({ date: e.date, beforeId: e.id })"
@@ -295,7 +299,6 @@
                   >
                     Insertar después
                   </button>
-                  <mat-divider />
                   <button
                     mat-menu-item
                     [disabled]="
@@ -318,12 +321,6 @@
                     (click)="move(e, 1)"
                   >
                     Bajar
-                  </button>
-                  <button
-                    mat-menu-item
-                    (click)="history.emit({ id: e.id, trigger: rowMenuButton })"
-                  >
-                    Consultar historial
                   </button>
                   <mat-divider />
                   <button
@@ -352,39 +349,3 @@
     }
   </table>
 </div>
-
-<ng-template #movementDetails let-entry>
-  <h2 mat-dialog-title>Detalle del movimiento</h2>
-  <mat-dialog-content>
-    <dl class="movement-details">
-      <dt>Fecha contable</dt>
-      <dd>{{ dateLabel(entry.date) }}</dd>
-      <dt>Concepto</dt>
-      <dd>{{ entry.concept }}</dd>
-      <dt>Importe</dt>
-      <dd>
-        {{
-          sign(entry.kind) < 0 ? debitMoney(entry.cents) : money(entry.cents)
-        }}
-      </dd>
-      <dt>Saldo tras el movimiento</dt>
-      <dd>{{ money(entry.balance_cents) }}</dd>
-      <dt>Procedencia</dt>
-      <dd>
-        {{ provenance(entry)
-        }}{{
-          entry.pending || (entry.kind === "collection" && !entry.allocated)
-            ? " · Sin desglose"
-            : ""
-        }}
-      </dd>
-      <dt>Posición en la jornada</dt>
-      <dd>{{ entry.position }}</dd>
-      <dt>Observaciones</dt>
-      <dd>{{ entry.notes || "Sin observaciones" }}</dd>
-    </dl>
-  </mat-dialog-content>
-  <mat-dialog-actions align="end">
-    <button mat-button mat-dialog-close>Volver al libro</button>
-  </mat-dialog-actions>
-</ng-template>

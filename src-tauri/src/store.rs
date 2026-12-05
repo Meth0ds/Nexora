@@ -1,6 +1,8 @@
 mod backups;
+mod cash_counts;
 mod durability;
 mod history;
+mod movement_templates;
 mod protection;
 use crate::security::{self, Generation, Key};
 pub(crate) use protection::Protection;
@@ -8,7 +10,9 @@ mod writes;
 
 use backups::BackupStatus;
 pub use backups::{BackupInfo, BackupTimings, PreparedRestore, RestorePreview};
+pub use cash_counts::{CashCountDraft, CashCountPage, CashCountSnapshot, CashDenomination};
 pub use durability::{BackupHealth, RecentBackup};
+pub use movement_templates::{MovementTemplate, MovementTemplateDraft};
 
 use crate::domain::*;
 use chrono::Utc;
@@ -47,6 +51,23 @@ pub enum Action {
         entry: Entry,
         before_id: Option<String>,
         after_id: Option<String>,
+    },
+    CompleteAllocation {
+        id: String,
+        version: i64,
+        allocations: Vec<Allocation>,
+    },
+    RecordCashCount {
+        draft: CashCountDraft,
+    },
+    SaveMovementTemplate {
+        id: Option<Uuid>,
+        version: Option<i64>,
+        draft: MovementTemplateDraft,
+    },
+    DeleteMovementTemplate {
+        id: Uuid,
+        version: i64,
     },
     VoidEntry {
         id: String,

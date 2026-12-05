@@ -1,4 +1,4 @@
-import type { Kind } from "./types";
+import type { Book, Kind } from "./types";
 export const kindLabels: Record<Kind, string> = {
   collection: "Recaudación de cajas",
   other_income: "Otra entrada",
@@ -11,4 +11,18 @@ export function sign(kind: Kind): number {
   return ["expense", "other_outgoing", "adjustment_negative"].includes(kind)
     ? -1
     : 1;
+}
+
+export function openingCashInPeriod({ settings, query: { from, to } }: Book) {
+  if (
+    !settings ||
+    !from ||
+    from >= settings.opening_date ||
+    (to && to < settings.opening_date) ||
+    BigInt(settings.opening_cents) === 0n
+  ) {
+    return null;
+  }
+
+  return { date: settings.opening_date, cents: settings.opening_cents };
 }

@@ -1,0 +1,381 @@
+import {
+  afterNextRender,
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  DestroyRef,
+  ElementRef,
+  inject,
+  Injector,
+  signal,
+} from "@angular/core";
+import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
+import { FormsModule } from "@angular/forms";
+import {
+  MAT_DIALOG_DATA,
+  MatDialog,
+  MatDialogRef,
+} from "@angular/material/dialog";
+import { MatSnackBar } from "@angular/material/snack-bar";
+import { firstValueFrom } from "rxjs";
+import { api } from "./api";
+import { BookService, errorText, SavedRefreshError } from "./book.service";
+import { ConfirmComponent } from "./confirm.component";
+import { kindLabels } from "./domain";
+import { errorCode } from "./ipc-error";
+import { inputMoney, MAX_AMOUNT_CENTS, money, parseMoney } from "./money";
+import {
+  inTemplateDirection,
+  templateFromEntry,
+  templateKinds,
+} from "./movement-templates";
+import type {
+  Entry,
+  MovementTemplate,
+  MovementTemplateDraft,
+  TemplateKind,
+} from "./types";
+import { ErrorMessage, Icon, UI } from "./ui";
+import { UpdaterService } from "./updater.service";
+
+export interface MovementTemplatesData {
+  direction?: "in" | "out";
+  source?: Entry;
+}
+
+export const movementTemplatesDialog = {
+  ariaLabelledBy: "movement-templates-title",
+  width: "640px",
+  maxWidth: "calc(100vw - 24px)",
+  maxHeight: "calc(100dvh - 24px)",
+  autoFocus: "first-heading",
+  disableClose: true,
+  delayFocusTrap: false,
+} as const;
+
+@Component({
+  standalone: true,
+  imports: [...UI, FormsModule, ErrorMessage, Icon],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  templateUrl: "./movement-templates.component.html",
+  styleUrl: "./movement-templates.component.scss",
+})
+export class MovementTemplatesComponent {
+  private readonly ref = inject(
+    MatDialogRef<MovementTemplatesComponent, MovementTemplate>,
+  );
+  private readonly dialogs = inject(MatDialog);
+  private readonly snacks = inject(MatSnackBar);
+  private readonly destroy = inject(DestroyRef);
+  private readonly injector = inject(Injector);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly updater = inject(UpdaterService);
+  readonly store = inject(BookService);
+  readonly data = inject<MovementTemplatesData>(MAT_DIALOG_DATA);
+  readonly kinds = templateKinds.filter((kind) =>
+    inTemplateDirection(kind, this.data.direction),
+  );
+  readonly labels = kindLabels;
+  readonly money = money;
+  readonly templates = signal<MovementTemplate[]>([]);
+  readonly loading = signal(false);
+  readonly busy = signal(false);
+  readonly error = signal("");
+  readonly loadFailed = signal(false);
+  readonly reloadRequired = signal(false);
+  readonly committed = signal(false);
+  readonly editing = signal(false);
+  readonly editingExisting = signal(false);
+  readonly search = signal("");
+  readonly filterKind = signal<TemplateKind | "">("");
+  readonly writesBlocked = computed(
+    () =>
+      this.busy() ||
+      this.store.saving() ||
+      this.store.refreshRequired() ||
+      this.store.backupBlocked() ||
+      this.updater.locked(),
+  );
+  readonly visible = computed(() => {
+    const query = this.search().trim().normalize("NFC").toLocaleLowerCase("es");
+    const kind = this.filterKind();
+    return this.templates().filter(
+      (template) =>
+        this.kinds.includes(template.kind) &&
+        (!kind || template.kind === kind) &&
+        [template.name, template.concept, template.category].some((value) =>
+          value.normalize("NFC").toLocaleLowerCase("es").includes(query),
+        ),
+    );
+  });
+  readonly draft = signal(templateFromEntry(this.data.source));
+  readonly fixed = signal(false);
+  readonly amount = signal("");
+  readonly amounts = signal<Record<string, string>>({});
+  readonly collection = computed(() => this.draft().kind === "collection");
+  readonly grouped = computed(
+    () => this.collection() && this.draft().boxes.length > 1,
+  );
+  readonly perBox = computed(
+    () => this.grouped() && this.draft().split && this.fixed(),
+  );
+  readonly boxOptions = computed(() =>
+    (this.store.book()?.boxes ?? []).filter(
+      (box) => box.active || this.draft().boxes.includes(box.id),
+    ),
+  );
+  readonly total = computed(() => {
+    try {
+      return money(this.readAllocations().total);
+    } catch {
+      return "—";
+    }
+  });
+  private original?: MovementTemplate;
+  private baseline = "";
+
+  constructor() {
+    this.ref
+      .backdropClick()
+      .pipe(takeUntilDestroyed())
+      .subscribe(() => void this.close());
+    this.ref
+      .keydownEvents()
+      .pipe(takeUntilDestroyed())
+      .subscribe((event) => {
+        if (
+          event.key === "Escape" &&
+          !event.defaultPrevented &&
+          this.dialogs.openDialogs.at(-1) === this.ref
+        ) {
+          event.preventDefault();
+          void this.close();
+        }
+      });
+    if (this.data.source) this.edit();
+    else void this.load();
+  }
+
+  async load() {
+    this.loading.set(true);
+    this.loadFailed.set(false);
+    this.error.set("");
+    try {
+      if (this.committed() && !(await this.store.load()))
+        throw new Error(
+          "No se ha podido actualizar el libro. Vuelve a intentarlo.",
+        );
+      const templates = await api.movementTemplates();
+      if (this.destroy.destroyed) return;
+      this.templates.set(templates);
+      this.editing.set(false);
+      this.reloadRequired.set(false);
+      this.committed.set(false);
+    } catch (error) {
+      this.error.set(errorText(error));
+      this.loadFailed.set(true);
+    } finally {
+      this.loading.set(false);
+    }
+  }
+
+  edit(template?: MovementTemplate) {
+    if (this.writesBlocked()) return;
+    this.original = template;
+    this.editingExisting.set(!!template);
+    const draft = template ?? templateFromEntry(this.data.source);
+    this.draft.set(draft);
+    this.fixed.set(draft.fixed_cents !== null);
+    this.amount.set(draft.fixed_cents ? inputMoney(draft.fixed_cents) : "");
+    this.amounts.set(
+      Object.fromEntries(
+        draft.allocations.map((a) => [a.box_id, inputMoney(a.cents)]),
+      ),
+    );
+    this.baseline = this.snapshot();
+    this.error.set("");
+    this.editing.set(true);
+    afterNextRender(
+      () =>
+        this.host.nativeElement
+          .querySelector<HTMLInputElement>("[data-template-name]")
+          ?.focus(),
+      { injector: this.injector },
+    );
+  }
+
+  update(patch: Partial<MovementTemplateDraft>) {
+    this.draft.update((draft) => ({ ...draft, ...patch }));
+  }
+
+  toggleBox(id: string, checked: boolean) {
+    const selected = new Set(this.draft().boxes);
+    if (checked) selected.add(id);
+    else selected.delete(id);
+    const boxes = this.boxOptions()
+      .filter((b) => selected.has(b.id))
+      .map((b) => b.id);
+    this.update({ boxes });
+  }
+
+  setAmount(id: string, value: string) {
+    this.amounts.update((amounts) => ({ ...amounts, [id]: value }));
+  }
+
+  needsBoxes(template: MovementTemplate) {
+    const boxes = this.store.book()?.boxes ?? [];
+    return template.boxes.some(
+      (id) => !boxes.some((box) => box.id === id && box.active),
+    );
+  }
+
+  use(template: MovementTemplate) {
+    if (!this.writesBlocked()) this.ref.close(template);
+  }
+
+  private readAllocations() {
+    const allocations = this.draft().boxes.map((id) => ({
+      box_id: id,
+      cents: parseMoney(this.amounts()[id] ?? ""),
+    }));
+    const total = allocations.reduce(
+      (sum, item) => sum + BigInt(item.cents),
+      0n,
+    );
+    if (total > MAX_AMOUNT_CENTS)
+      throw new Error("La suma del reparto supera 90.000.000.000 €.");
+    return { allocations, total: total.toString() };
+  }
+
+  async save() {
+    if (this.writesBlocked() || this.reloadRequired()) return;
+    this.error.set("");
+    try {
+      const current = this.draft();
+      const name = current.name.trim();
+      const concept = current.concept.trim();
+      if (!name) throw new Error("Escribe un nombre para la plantilla.");
+      if (!this.collection() && !concept)
+        throw new Error("Escribe un concepto para esta clase de movimiento.");
+      const boxes = this.collection() ? current.boxes : [];
+      if (
+        this.collection() &&
+        (!boxes.length ||
+          this.boxOptions().some(
+            (box) => boxes.includes(box.id) && !box.active,
+          ))
+      )
+        throw new Error(
+          "Selecciona únicamente cajas activas para la plantilla.",
+        );
+      const distribution = this.perBox() ? this.readAllocations() : undefined;
+      const draft: MovementTemplateDraft = {
+        name,
+        kind: current.kind,
+        concept,
+        category: current.category,
+        notes: current.notes,
+        boxes,
+        split: this.collection() && (!this.grouped() || current.split),
+        fixed_cents: this.fixed()
+          ? (distribution?.total ?? parseMoney(this.amount()))
+          : null,
+        allocations: distribution?.allocations ?? [],
+      };
+      this.busy.set(true);
+      await this.store.mutate({
+        type: "save_movement_template",
+        id: this.original?.id ?? null,
+        version: this.original?.version ?? null,
+        draft,
+      });
+      if (this.destroy.destroyed) return;
+      this.snacks.open("Plantilla guardada.", "", { duration: 3000 });
+      if (this.data.source) this.ref.close();
+      else {
+        this.editing.set(false);
+        await this.load();
+      }
+    } catch (error) {
+      this.handleWriteError(error);
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  async remove(template: MovementTemplate) {
+    if (this.writesBlocked() || this.reloadRequired()) return;
+    const confirmed = await this.confirm(
+      "¿Eliminar esta plantilla?",
+      `Se eliminará «${template.name}». Los movimientos que se hayan registrado con ella se conservan.`,
+      "Eliminar",
+    );
+    if (!confirmed || this.destroy.destroyed || this.writesBlocked()) return;
+    this.busy.set(true);
+    this.error.set("");
+    try {
+      await this.store.mutate({
+        type: "delete_movement_template",
+        id: template.id,
+        version: template.version,
+      });
+      if (this.destroy.destroyed) return;
+      this.snacks.open("Plantilla eliminada.", "", { duration: 3000 });
+      await this.load();
+    } catch (error) {
+      this.handleWriteError(error);
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  private handleWriteError(error: unknown) {
+    if (this.destroy.destroyed) return;
+    this.committed.set(error instanceof SavedRefreshError);
+    this.reloadRequired.set(
+      this.committed() || errorCode(error) === "CONFLICT",
+    );
+    if (this.committed()) this.editing.set(false);
+    this.error.set(errorText(error));
+  }
+
+  async close() {
+    if (this.busy() || this.dialogs.openDialogs.at(-1) !== this.ref) return;
+    if (
+      this.editing() &&
+      this.snapshot() !== this.baseline &&
+      !(await this.confirm(
+        "¿Descartar los cambios?",
+        "La plantilla todavía no se ha guardado.",
+        "Descartar",
+      ))
+    )
+      return;
+    if (this.destroy.destroyed) return;
+    if (!this.editing() || this.data.source) this.ref.close();
+    else {
+      this.editing.set(false);
+      this.error.set("");
+    }
+  }
+
+  private snapshot() {
+    return JSON.stringify([
+      this.draft(),
+      this.fixed(),
+      this.amount(),
+      this.amounts(),
+    ]);
+  }
+
+  private confirm(title: string, message: string, action: string) {
+    return firstValueFrom(
+      this.dialogs
+        .open(ConfirmComponent, {
+          width: "440px",
+          data: { title, message, action },
+        })
+        .afterClosed(),
+    );
+  }
+}

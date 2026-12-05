@@ -13,7 +13,14 @@ import { SecurityCredentialComponent } from "./security-credential.component";
 import { UI } from "./ui";
 
 export type PdfExportChoice =
-  { kind: "protected"; password: string } | { kind: "plain" };
+  | { kind: "protected"; password: string }
+  | { kind: "plain" }
+  | { kind: "print" };
+
+export interface PdfExportDialogData {
+  protected: boolean;
+  printing?: boolean;
+}
 
 @Component({
   standalone: true,
@@ -50,6 +57,9 @@ export type PdfExportChoice =
         }
         @case ("confirm-plain") {
           Guardar PDF sin contraseña
+        }
+        @case ("print") {
+          Imprimir informe
         }
         @default {
           Guardar PDF
@@ -94,6 +104,12 @@ export type PdfExportChoice =
               abrirlo sin contraseña.
             </p>
           }
+          @case ("print") {
+            <p>
+              El libro está cifrado. La impresora recibirá los datos del informe.
+              Si imprimes a PDF, el archivo podrá abrirse sin contraseña.
+            </p>
+          }
           @default {
             <p>
               @if (data.protected) {
@@ -124,6 +140,17 @@ export type PdfExportChoice =
               (click)="ref.close({ kind: 'plain' })"
             >
               Guardar sin contraseña
+            </button>
+          }
+          @case ("print") {
+            <button mat-button id="pdf-print-cancel" type="button" (click)="ref.close()">
+              Cancelar
+            </button>
+            <button mat-stroked-button id="pdf-print-protected" type="button" (click)="chooseProtected()">
+              Guardar con contraseña
+            </button>
+            <button mat-flat-button type="button" (click)="ref.close({ kind: 'print' })">
+              Abrir impresión
             </button>
           }
           @default {
@@ -166,13 +193,15 @@ export type PdfExportChoice =
   `,
 })
 export class PdfExportDialogComponent implements OnDestroy {
-  readonly data = inject<{ protected: boolean }>(MAT_DIALOG_DATA);
+  readonly data = inject<PdfExportDialogData>(MAT_DIALOG_DATA);
   readonly ref = inject(
     MatDialogRef<PdfExportDialogComponent, PdfExportChoice>,
   );
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly injector = inject(Injector);
-  readonly step = signal<"choice" | "password" | "confirm-plain">("choice");
+  readonly step = signal<"choice" | "password" | "confirm-plain" | "print">(
+    this.data.printing ? "print" : "choice",
+  );
   readonly password = signal("");
   readonly confirmation = signal("");
   readonly issue = signal("");
@@ -193,8 +222,8 @@ export class PdfExportDialogComponent implements OnDestroy {
 
   back() {
     this.clear();
-    this.step.set("choice");
-    this.focus("#pdf-primary");
+    this.step.set(this.data.printing ? "print" : "choice");
+    this.focus(this.data.printing ? "#pdf-print-protected" : "#pdf-primary");
   }
 
   saveProtected() {

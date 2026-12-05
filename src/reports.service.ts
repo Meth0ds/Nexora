@@ -57,15 +57,23 @@ export class ReportsService {
       return savePdfWithPassword(filename, bytes, pdfPassword, session ?? null);
     return session === undefined ? saveFile(filename, bytes) : saveFile(filename, bytes, session);
   }
-  async print(report: PreparedReport, url: string, session?: string | null) {
+  async print(
+    report: PreparedReport,
+    url: string,
+    session?: string | null,
+    signal?: AbortSignal,
+  ) {
     if (!report.blob)
       throw new Error("Espera a que termine la vista previa PDF.");
-    if (desktop)
+    if (desktop) {
+      const bytes = new Uint8Array(await report.blob.arrayBuffer());
+      signal?.throwIfAborted();
       return callBinary<boolean>(
         "print_pdf_binary",
-        new Uint8Array(await report.blob.arrayBuffer()),
+        bytes,
         ...(session ? [{ "x-nexora-session": session }] : []),
       );
+    }
     if (!window.open(url, "_blank"))
       throw Error("Permite abrir la vista PDF para imprimir.");
     return false;

@@ -655,7 +655,7 @@ pub(crate) fn sync_directory(_: &Path) -> io::Result<()> {
 }
 
 #[cfg(any(feature = "desktop", test))]
-fn replace(directory: &Path, target: &Path, bytes: &[u8]) -> Result<()> {
+pub(crate) fn replace(directory: &Path, target: &Path, bytes: &[u8]) -> Result<()> {
     let mut temporary = tempfile::NamedTempFile::new_in(directory).map_err(io_error)?;
     temporary
         .write_all(bytes)

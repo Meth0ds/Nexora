@@ -51,6 +51,15 @@ interface Filters {
   action: number | null;
 }
 
+const recoveryChangeKeys: Record<HistoryField, readonly string[]> = {
+  date: ["date"],
+  concept: ["concept"],
+  amount: ["cents"],
+  cash: ["kind", "cents", "boxes", "allocated", "allocations"],
+  category: ["category"],
+  notes: ["notes"],
+};
+
 const emptyFilters = (): Filters => ({
   text: "",
   from: "",
@@ -131,7 +140,18 @@ export class HistoryComponent {
   readonly options = computed(() => {
     const current = this.page().current;
     const source = this.recovery()?.historical;
-    return current && source ? recoveryOptions(current, source) : [];
+    if (!current || !source) return [];
+    const changes = this.compareEntries(current, source);
+    const fields = recoveryOptions(current, source);
+    const separateAmount = fields.some(({ key }) => key === "amount");
+    return fields.map((option) => ({
+      ...option,
+      changes: changes.filter(
+        ({ key }) =>
+          recoveryChangeKeys[option.key].includes(key) &&
+          !(option.key === "cash" && key === "cents" && separateAmount),
+      ),
+    }));
   });
   readonly selectedFields = computed(() =>
     this.options()
@@ -188,15 +208,7 @@ export class HistoryComponent {
   );
   readonly comparison = computed(() => {
     const comparison = this.review();
-    if (!comparison) return [];
-    return this.changes({
-      id: 0,
-      entry_id: comparison.current.id,
-      occurred_at: "",
-      action: "edición",
-      before_json: JSON.stringify(comparison.current),
-      after_json: JSON.stringify(comparison.proposed),
-    });
+    return comparison ? this.compareEntries(comparison.current, comparison.proposed) : [];
   });
   private queryRevision = 0;
   private readonly invalidDates = signal(new Set<"from" | "to">());
@@ -222,7 +234,8 @@ export class HistoryComponent {
         if (event.key !== "Escape" || event.defaultPrevented || this.busy())
           return;
         event.preventDefault();
-        if (this.recovery() && !this.committed()) this.leaveRecovery();
+        if (this.recovery() && this.review() && !this.committed()) this.changeFields();
+        else if (this.recovery() && !this.committed()) this.leaveRecovery();
         else this.ref.close();
       });
     this.destroy.onDestroy(() => {
@@ -238,6 +251,17 @@ export class HistoryComponent {
       item,
       (id) => boxes.find((box) => box.id === id)?.name ?? id,
     );
+  }
+
+  private compareEntries(current: Entry, proposed: Entry) {
+    return this.changes({
+      id: 0,
+      entry_id: current.id,
+      occurred_at: "",
+      action: "edición",
+      before_json: JSON.stringify(current),
+      after_json: JSON.stringify(proposed),
+    });
   }
 
   description(item: Audit) {
@@ -489,6 +513,7 @@ export class HistoryComponent {
   }
 
   selectField(field: HistoryField, checked: boolean) {
+    if (this.busy()) return;
     this.fields.update((fields) =>
       checked ? [...fields, field] : fields.filter((key) => key !== field),
     );
@@ -497,8 +522,11 @@ export class HistoryComponent {
   }
 
   changeFields() {
+    if (this.busy() || this.committed()) return;
+    const first = this.selectedFields()[0];
     this.review.set(null);
-    this.focus(".audit-fields input");
+    this.recoveryError.set("");
+    this.focus(first ? `#audit-field-${first} input` : ".audit-fields input");
   }
 
   private selection(): HistoryRecoverySelection | null {
@@ -519,12 +547,14 @@ export class HistoryComponent {
     this.busy.set(true);
     this.recoveryError.set("");
     try {
-      this.review.set(await api.previewHistoryRecovery(selection));
+      const review = await api.previewHistoryRecovery(selection);
+      if (this.destroy.destroyed) return;
+      this.review.set(review);
       this.focus("#audit-preview-title");
     } catch (error) {
+      if (this.destroy.destroyed) return;
       this.recoveryError.set(errorText(error));
-      const field = this.fieldError()?.field;
-      if (field) this.focus(`#audit-field-${field} input`);
+      this.focusRecoveryError();
     } finally {
       this.busy.set(false);
     }
@@ -550,12 +580,11 @@ export class HistoryComponent {
       } else {
         this.review.set(null);
         this.recoveryError.set(errorText(error));
-        const field = this.fieldError()?.field;
-        if (field) this.focus(`#audit-field-${field} input`);
         if (this.applied()) {
           await this.load(this.query(), true);
           this.fields.set(this.selectedFields());
         }
+        this.focusRecoveryError();
       }
     } finally {
       this.busy.set(false);
@@ -589,6 +618,11 @@ export class HistoryComponent {
     );
     await this.load(this.query());
     this.focus("#history-title", 0);
+  }
+
+  private focusRecoveryError() {
+    const field = this.fieldError()?.field;
+    this.focus(field ? `#audit-field-${field} input` : "#audit-recovery-error");
   }
 
   private content() {

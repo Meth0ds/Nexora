@@ -9,6 +9,7 @@ import {
   inject,
   signal,
 } from "@angular/core";
+import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { MAT_DIALOG_DATA, MatDialogRef } from "@angular/material/dialog";
 import { call } from "./api";
 import {
@@ -214,6 +215,14 @@ export class SecurityChangeComponent {
 
   constructor() {
     this.destroy.onDestroy(() => this.clear());
+    this.ref
+      .keydownEvents()
+      .pipe(takeUntilDestroyed())
+      .subscribe((event) => {
+        if (event.key !== "Escape" || event.defaultPrevented || this.busy()) return;
+        event.preventDefault();
+        this.ref.close();
+      });
   }
 
   private clear() {
@@ -235,6 +244,7 @@ export class SecurityChangeComponent {
       : null;
     if (issue) {
       this.error.set(issue.message);
+      this.focusInput(issue.field);
       return;
     }
     if (this.change === "disable") {
@@ -268,9 +278,10 @@ export class SecurityChangeComponent {
     this.error.set(errorText(error));
   }
 
-  private focusInput() {
+  private focusInput(name?: string) {
+    const selector = name ? `input[name="${name}"]` : "input";
     afterNextRender(
-      () => this.element.nativeElement.querySelector("input")?.focus(),
+      () => this.element.nativeElement.querySelector<HTMLElement>(selector)?.focus(),
       { injector: this.injector },
     );
   }

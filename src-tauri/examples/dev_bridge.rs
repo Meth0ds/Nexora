@@ -108,6 +108,11 @@ async fn handle(
             )),
             "update_configured" => Ok(json!(false)),
             "report_preferences" => Ok(json!(store.report_preferences().await?)),
+            "cash_count_snapshot" => Ok(json!(store.cash_count_snapshot().await?)),
+            "movement_templates" => Ok(json!(store.movement_templates().await?)),
+            "cash_count_history" => Ok(json!(
+                store.cash_count_history(args["before"].as_i64()).await?
+            )),
             _ => Err("Comando no disponible en el puente de pruebas.".into()),
         }
     }

@@ -1,0 +1,105 @@
+:host {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 0;
+  max-block-size: inherit;
+  background: var(--surface);
+}
+.panel-header {
+  gap: var(--space-2);
+}
+.panel-header h2 {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+mat-dialog-content {
+  min-block-size: 0;
+  max-block-size: none;
+  padding-block: var(--space-4);
+  overscroll-behavior: contain;
+}
+mat-dialog-content > nx-error {
+  margin-block-end: var(--space-4);
+}
+.filters,
+.template-form,
+.box-options {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+.filters,
+.box-options {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 208px), 1fr));
+}
+.box-options {
+  gap: 0 var(--space-2);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 132px), 1fr));
+  overflow-wrap: anywhere;
+}
+fieldset,
+.total,
+.template-list p {
+  margin: 0;
+}
+.total {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  background: var(--surface-subtle);
+  border-radius: var(--radius-control);
+  padding: var(--space-3);
+}
+.template-list {
+  display: grid;
+  gap: var(--space-3);
+  list-style: none;
+  margin: var(--space-4) 0 0;
+  padding: 0;
+}
+.template-list li {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  padding: var(--space-4);
+  overflow-wrap: anywhere;
+}
+.template-list h3 {
+  font: var(--mat-sys-title-medium);
+  margin: 0 0 var(--space-1);
+}
+.template-list p {
+  font: var(--mat-sys-body-medium);
+}
+.template-list .template-concept {
+  color: var(--muted);
+  margin-block-start: var(--space-1);
+}
+.template-list .field-error {
+  margin-block-start: var(--space-2);
+}
+.template-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-block-start: var(--space-2);
+}
+.template-list .empty {
+  border-style: dashed;
+  color: var(--muted);
+}
+mat-dialog-actions {
+  flex-shrink: 0;
+  gap: var(--space-2);
+  border-block-start: 1px solid var(--line);
+  padding: var(--space-3) var(--space-4);
+}
+button {
+  max-inline-size: 100%;
+}
+@media (max-width: 440px) {
+  mat-dialog-content {
+    padding-inline: var(--space-4);
+  }
+}

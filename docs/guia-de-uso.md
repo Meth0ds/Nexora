@@ -20,7 +20,21 @@ El mes actual se abre con sus movimientos visibles. Pulsa un día para contraerl
 
 Las correcciones antiguas recalculan automáticamente los saldos siguientes. No hay bloqueos de jornadas. Anular conserva el registro y ofrece **Deshacer**; también puedes activar **Mostrar anulados** y recuperar desde su menú.
 
+Desde el **Historial del movimiento**, abre un cambio y elige una versión para recuperar valores. Compara los datos actuales con los de esa versión y marca los que quieres recuperar. La revisión muestra cómo quedará el movimiento y el efecto en el fondo antes de guardarlo.
+
+Para repetir un registro, elige **Duplicar movimiento** en su menú o en el detalle. Revisa la fecha de registro, el importe y las cajas antes de guardar. Usa **Revisar pendientes** para completar los desgloses de las recaudaciones que aparecen en la consulta. Los importes del reparto deben sumar el total original.
+
+Abre **Ver detalle** en el menú de un movimiento para consultar su importe original, el saldo, la categoría y, en una recaudación, el reparto por caja. Si un filtro de cajas cambia el importe que ves en el libro, el detalle muestra también el importe de la consulta. Puedes editar o duplicar el movimiento desde ahí.
+
+Abre **Más acciones del libro → Plantillas de movimientos** para crear, buscar, editar o eliminar plantillas. También puedes elegir **Guardar como plantilla** en el menú de un movimiento activo. Una plantilla puede tener un importe fijo o pedirlo cada vez. Las recaudaciones admiten un total sin desglose o importes por caja. Si alguna caja deja de estar activa, Nexora te pedirá que revises la selección y el reparto.
+
+Pulsa **Usar plantilla** al abrir una entrada o una salida. Se abre un borrador editable y el saldo solo cambia al guardar el movimiento. Las plantillas se guardan en el libro y viajan con sus copias de seguridad.
+
 En el menú de más acciones del libro, **Ajustar el fondo** permite registrar diferencias justificadas, separadas de entradas y salidas ordinarias. Explica el motivo en el concepto.
+
+## Cuadrar efectivo
+
+Abre **Más acciones del libro → Cuadrar efectivo**. Introduce el total contado o las cantidades de billetes y monedas. Nexora compara el efectivo contado con el saldo real del fondo general de hoy. Si hay una diferencia, puedes guardar el arqueo tal cual o confirmar un ajuste con su motivo. **Historial de arqueos** conserva los importes de cada recuento y permite abrir el ajuste asociado.
 
 ## Consultar
 
@@ -30,11 +44,15 @@ Los importes del resumen superior corresponden al fondo real en el periodo. La b
 
 ## Imprimir y exportar
 
-Selecciona días o movimientos y pulsa **Informes**. La selección se conserva si cambias de mes y su cantidad permanece visible. **Revisar selección** permite comprobar los registros por fecha y quitar los que no quieras incluir. Revisa si el contenido es **Consulta completa** o **Movimientos seleccionados**.
+Selecciona días o movimientos y pulsa **Informes**. La selección se conserva al cambiar de periodo o aplicar filtros. **Revisar selección** permite comprobar los registros por fecha, identificar los que están fuera de la consulta y quitar los que no quieras incluir. Si eliges **Movimientos seleccionados**, el resumen del informe indica cuántos de los registros incluidos quedan fuera de la consulta visible en el libro.
 
-Elige tipo de informe, papel, orientación y estilo. La vista previa se actualiza automáticamente; imprimir y exportar permanecen desactivados hasta disponer del documento actualizado. La vista previa es el PDF que se guardará o imprimirá. Los informes parciales omiten el saldo acumulado y explican el alcance. Excel incluye una hoja del informe y otra con registros y cantidades exactas en céntimos. CSV usa punto y coma y codificación UTF-8.
+Elige el tipo de informe, el papel y la orientación. La vista previa se actualiza automáticamente y muestra el PDF que se guardará o imprimirá. Usa las flechas o escribe un número para cambiar de página. Los controles de zoom permiten ampliar el documento y volver a ajustarlo al ancho disponible. En una ventana estrecha, alterna entre **Opciones** y **Vista previa**. Los informes parciales omiten el saldo acumulado y explican el alcance. Excel incluye una hoja del informe y otra con registros y cantidades exactas en céntimos. CSV usa punto y coma y codificación UTF-8.
+
+Si el periodo comienza antes de abrir el libro y abarca la fecha de apertura, el desglose del libro y los informes del fondo general muestran cuándo se incorporó el efectivo inicial. Ese efectivo figura por separado de las entradas registradas durante el periodo.
 
 En la aplicación de escritorio, **Guardar PDF → Guardar con contraseña** protege el archivo con una contraseña propia. Usa de 15 a 127 caracteres, con letras de la A a la Z, números, espacios o símbolos como !, # y %. Así podrás abrir el PDF en lectores como Vista Previa de macOS. Si el libro está cifrado, Nexora destaca esa opción y pide confirmación para guardar el PDF sin contraseña. Los archivos Excel y CSV muestran un aviso cuando proceden de un libro cifrado. Guarda la contraseña del PDF con cuidado. La clave de emergencia del libro no lo abre.
+
+Al pulsar **Imprimir** en un libro cifrado, Nexora avisa de que la impresora recibirá los datos del informe. Si eliges imprimir a PDF en el sistema, el archivo podrá abrirse sin contraseña. Puedes elegir **Guardar con contraseña** en el mismo aviso para guardar un PDF protegido.
 
 ## Copias y restauración
 
@@ -42,11 +60,15 @@ En **Ajustes → Copias de seguridad** puedes revisar la última copia local y l
 
 Si aparece **Último cambio guardado · Copia pendiente**, el movimiento ya está en el libro. Usa **Reintentar copia**, elige una carpeta accesible o crea una copia manual. Cuando exista una copia verificada de ese cambio, Nexora permitirá registrar movimientos otra vez.
 
-Para restaurar, elige una copia y revisa negocio, fecha y movimientos. La confirmación sustituye el contenido actual; antes se guarda una copia de recuperación en la carpeta de datos del programa. Una copia corrupta o incompatible se rechaza.
+Para restaurar, elige un archivo o abre **Ver copias recientes**. Nexora muestra el nombre del archivo, el negocio, la fecha y el número de movimientos de la copia comprobada. Al confirmar, Nexora guarda primero una copia de recuperación en la carpeta de datos del programa y luego sustituye el contenido actual. Una copia corrupta o incompatible se rechaza.
 
 Si un problema del libro impide abrir Nexora, el programa ofrecerá seleccionar una copia antes del inicio. La copia se comprobará y los archivos anteriores se conservarán en la carpeta de recuperación.
 
 Las copias cifradas se abren con la contraseña o la clave de emergencia que estaba vigente al crearlas. La copia local y el libro comparten equipo. Usa una carpeta en otra unidad para protegerte si falla el disco.
+
+## Bloqueo automático
+
+En **Ajustes → Seguridad**, activa **Bloquear por inactividad**, elige de 1 a 120 minutos y pulsa **Guardar bloqueo automático**. El ajuste se guarda en este equipo y requiere un libro cifrado. El tiempo vuelve a contar al usar Nexora y continúa mientras la aplicación está en segundo plano. Guarda los formularios antes de ausentarte, porque el bloqueo cierra las ventanas abiertas.
 
 ## Historial de seguridad
 

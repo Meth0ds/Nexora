@@ -9,6 +9,7 @@ import { MatDialog } from "@angular/material/dialog";
 import { firstValueFrom } from "rxjs";
 import { api } from "./api";
 import { errorText } from "./ipc-error";
+import { backupFileName, backupTimestamp } from "./backup-display";
 import type { RecentBackup } from "./types";
 import { ErrorMessage, UI } from "./ui";
 
@@ -16,7 +17,9 @@ import { ErrorMessage, UI } from "./ui";
   imports: [...UI, ErrorMessage],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <h2 mat-dialog-title>Copias recientes del equipo</h2>
+    <h2 mat-dialog-title class="dialog-heading" id="recent-backups-title" tabindex="-1">
+      Copias recientes del equipo
+    </h2>
     <mat-dialog-content>
       <nx-error
         heading="No se han podido consultar las copias"
@@ -28,20 +31,20 @@ import { ErrorMessage, UI } from "./ui";
           aria-label="Consultando copias recientes"
         />
       }
-      <ul>
+      <ul role="list">
         @for (copy of copies(); track copy.path) {
           <li>
             <div>
+              <strong [title]="copy.path">{{ fileName(copy.path) }}</strong>
               <time [attr.datetime]="copy.created_at">{{
                 date(copy.created_at)
               }}</time>
-              @if (copy.encrypted) {
-                <small>Cifrada</small>
-              }
+              <small>{{ copy.encrypted ? "Cifrada" : "Sin cifrar" }}</small>
             </div>
             <button
               mat-stroked-button
               type="button"
+              [aria-label]="'Comprobar ' + fileName(copy.path)"
               [mat-dialog-close]="copy.path"
             >
               Comprobar
@@ -63,10 +66,30 @@ import { ErrorMessage, UI } from "./ui";
   `,
   styles: [
     `
+      :host {
+        display: flex;
+        flex-direction: column;
+        min-block-size: 0;
+        max-block-size: inherit;
+        background: var(--surface);
+      }
+      .mat-mdc-dialog-content {
+        min-block-size: 0;
+        max-block-size: none;
+        overscroll-behavior: contain;
+      }
       ul {
         list-style: none;
         padding: 0;
-        margin: 8px 0;
+        margin: 0;
+      }
+      li > div {
+        flex: 1 1 180px;
+        min-inline-size: 0;
+        overflow-wrap: anywhere;
+      }
+      strong {
+        color: var(--navy);
       }
       li {
         padding: 8px 0;
@@ -84,6 +107,12 @@ import { ErrorMessage, UI } from "./ui";
       small {
         color: var(--muted);
       }
+      mat-dialog-actions {
+        flex-shrink: 0;
+        gap: var(--space-2);
+        border-block-start: 1px solid var(--line);
+        padding: var(--space-3) var(--space-4);
+      }
     `,
   ],
 })
@@ -92,11 +121,10 @@ export class RecentBackupsComponent {
   readonly copies = signal<RecentBackup[]>([]);
   readonly error = signal("");
   readonly loading = signal(false);
+  readonly date = backupTimestamp;
+  readonly fileName = backupFileName;
   constructor() {
     void this.load();
-  }
-  date(value: string) {
-    return new Date(value).toLocaleString("es-ES");
   }
   async load() {
     if (this.loading()) return;
@@ -122,6 +150,9 @@ export function chooseRecentBackup(
         width: "520px",
         maxWidth: "calc(100vw - 24px)",
         maxHeight: "calc(100dvh - 24px)",
+        ariaLabelledBy: "recent-backups-title",
+        autoFocus: "first-heading",
+        delayFocusTrap: false,
       })
       .afterClosed(),
   );

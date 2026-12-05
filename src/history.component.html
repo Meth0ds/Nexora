@@ -23,22 +23,33 @@
     <nx-security-history />
   } @else if (recovery(); as source) {
     <div class="audit-recovery">
-      <p class="audit-description">
-        Elige los datos que quieres recuperar de esta versión del
-        {{ day(source.item.occurred_at) }} a las
-        {{ time(source.item.occurred_at) }}. Los demás datos conservarán su
-        valor actual.
-      </p>
+      <section class="audit-context" aria-label="Versión elegida">
+        <div>
+          <strong>{{ page().current?.concept || source.historical.concept || "Movimiento" }}</strong>
+          <p class="audit-description audit-version-date">
+            {{ source.side === "before" ? "Versión anterior al cambio" : "Versión posterior al cambio" }}
+            del <time [attr.datetime]="source.item.occurred_at">{{ day(source.item.occurred_at) }}
+            a las {{ time(source.item.occurred_at) }}</time>
+          </p>
+        </div>
+      </section>
       @if (committed()) {
         <p role="status" class="audit-context">
           Los valores ya se han guardado. Actualiza el libro para ver el
           resultado.
         </p>
-      } @else if (review()) {
+      } @else if (review(); as result) {
         <section class="audit-preview" aria-labelledby="audit-preview-title">
           <h3 id="audit-preview-title" tabindex="-1">
             Así quedará el movimiento
           </h3>
+          <p class="audit-impact">
+            <span>
+              <strong>Efecto en el fondo</strong>
+              <small>{{ result.delta_cents === "0" ? "El saldo se mantiene" : "Variación del saldo" }}</small>
+            </span>
+            <strong class="audit-amount">{{ money(result.delta_cents) }}</strong>
+          </p>
           @for (change of comparison(); track change.key) {
             <dl class="audit-comparison">
               <dt>{{ change.label }}</dt>
@@ -48,13 +59,7 @@
               </dd>
             </dl>
           }
-          @if (review()!.delta_cents !== "0") {
-            <p class="audit-context">
-              Cambio neto en el fondo
-              <strong>{{ money(review()!.delta_cents) }}</strong>
-            </p>
-          }
-          @if (review()!.current.date !== review()!.proposed.date) {
+          @if (result.current.date !== result.proposed.date) {
             <p class="audit-description">
               El movimiento quedará al final de la fecha contable recuperada. Se
               recalcularán los saldos afectados.
@@ -64,22 +69,38 @@
       } @else {
         <fieldset class="audit-fields">
           <legend>Datos que quieres recuperar</legend>
+          @if (options().length) {
+            <p class="audit-description audit-recovery-help">
+              Marca los datos que quieres recuperar. Los demás conservarán su valor actual.
+            </p>
+          }
           @for (option of options(); track option.key) {
-            <mat-checkbox
-              [id]="'audit-field-' + option.key"
-              [checked]="fields().includes(option.key)"
-              (change)="selectField(option.key, $event.checked)"
-              [disabled]="busy()"
-              [aria-describedby]="
-                fieldError()?.field === option.key
-                  ? 'audit-recovery-field-error'
-                  : ''
-              "
-            >
-              {{ option.label }}
-            </mat-checkbox>
-            @if (fieldError(); as problem) {
-              @if (problem.field === option.key) {
+            <div class="audit-field">
+              @let valuesId = "audit-field-values-" + option.key;
+              @let problem = fieldError()?.field === option.key ? fieldError() : null;
+              <mat-checkbox
+                [id]="'audit-field-' + option.key"
+                [checked]="fields().includes(option.key)"
+                (change)="selectField(option.key, $event.checked)"
+                [disabled]="busy()"
+                [aria-describedby]="problem ? valuesId + ' audit-recovery-field-error' : valuesId"
+              >
+                {{ option.label }}
+              </mat-checkbox>
+              <div [id]="valuesId">
+                @for (change of option.changes; track change.key) {
+                  <dl class="audit-comparison audit-field-comparison">
+                    <dt [class.sr-only]="option.changes.length === 1 && option.key !== 'cash'">
+                      {{ change.label }}
+                    </dt>
+                    <dd>
+                      <span><small>Valor actual</small>{{ change.before }}</span>
+                      <span><small>Versión elegida</small>{{ change.after }}</span>
+                    </dd>
+                  </dl>
+                }
+              </div>
+              @if (problem) {
                 <p
                   class="audit-field-error"
                   id="audit-recovery-field-error"
@@ -88,7 +109,7 @@
                   {{ problem.message }}
                 </p>
               }
-            }
+            </div>
           } @empty {
             <p class="audit-description">
               Los datos de esta versión ya coinciden con el movimiento actual.
@@ -97,6 +118,8 @@
         </fieldset>
       }
       <nx-error
+        id="audit-recovery-error"
+        tabindex="-1"
         heading="No se ha podido completar la recuperación"
         [message]="fieldError() ? '' : recoveryError()"
       />
@@ -220,7 +243,7 @@
     @if (notice()) {
       <p class="audit-notice" role="status">{{ notice() }}</p>
     }
-    @if (error() && applied() && failedPage()?.before === null) {
+    @if (!scope() && error() && applied() && failedPage()?.before === null) {
       <p class="audit-description">
         No se han aplicado los nuevos filtros. Sigues viendo la consulta
         anterior.

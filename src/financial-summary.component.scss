@@ -53,6 +53,13 @@ dd {
   letter-spacing: -0.3px;
 }
 
+dd span {
+  margin-block-start: 2px;
+  font-weight: 400;
+  letter-spacing: normal;
+  line-height: 1.35;
+}
+
 .closing strong {
   font-size: clamp(21px, 2.2vw, 28px);
   color: var(--navy);

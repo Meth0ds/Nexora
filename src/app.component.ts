@@ -28,13 +28,14 @@ import { ConfirmComponent } from "./confirm.component";
 import { kindLabels } from "./domain";
 import { dateLabel, money, today } from "./money";
 import type { BackupHealth, Entry, EntryView, Kind } from "./types";
+import { isTemplateKind } from "./movement-templates";
 import { call, currentBookSession, desktop, previewOnly } from "./api";
 import { BookSecurity } from "./book-security.service";
 import { SecurityLockComponent } from "./security-lock.component";
-import { discardBackup, inspectBackup, recoverWithBookCredential } from "./security-backup.component";
 import { listen } from "@tauri-apps/api/event";
 import { errorCode } from "./ipc-error";
 import { movementShortcut } from "./platform";
+import { backupReviewDetails } from "./backup-display";
 
 @Component({
   selector: "nx-app",
@@ -74,18 +75,13 @@ export class AppComponent {
   operationError = signal("");
   retryingBookError = signal("");
   retryOperation: (() => Promise<void>) | null = null;
-  selectedOutside = computed(
-    () =>
-      this.store.selected().size -
-      (this.store.book()?.entries.filter((e) => this.store.selected().has(e.id))
-        .length ?? 0),
-  );
   money = money;
   previewOnly = previewOnly;
   summary = signal(false);
   collapsed = signal(new Set<string>());
   activeDate = signal("");
   ledger = viewChild(LedgerComponent);
+  private readonly queryControls = viewChild(QueryControlsComponent);
   recordingDate = computed(() => {
     const date = this.activeDate();
     const now = today();
@@ -234,10 +230,16 @@ export class AppComponent {
     this.collapsed.set(new Set(this.days().map((d) => d.date)));
   }
   clearFilters() {
+    if (document.activeElement?.closest(".active-filters"))
+      this.queryControls()?.focusFilters();
     void this.store.clearFilters();
   }
   choosePeriod() {
-    document.querySelector<HTMLElement>(".period-field mat-select")?.focus();
+    this.queryControls()?.openPeriodSelector();
+  }
+  clearSelection() {
+    document.getElementById("ledger-toolbar")?.focus({ preventScroll: true });
+    this.store.selected.set(this.newSet);
   }
   setDensity(value: string) {
     const anchor = this.ledger()?.captureAnchor();
@@ -260,7 +262,7 @@ export class AppComponent {
       if (target) ledger?.focusMovement(target, { jump: true });
     });
   }
-  private async revealFromHistory(entry: Entry) {
+  private async revealFromHistory(entry: Pick<Entry, "id" | "date" | "voided">) {
     const alreadyVisible = this.store.book()?.entries.some(({ id }) => id === entry.id);
     if (!alreadyVisible) {
       const applied = await this.store.navigate({
@@ -279,6 +281,8 @@ export class AppComponent {
     this.revealMovement(entry.date, entry.id);
   }
   removeChip(key: string) {
+    if (this.chips().length === 1 && document.activeElement?.closest(".active-filters"))
+      this.queryControls()?.focusFilters();
     void this.store.navigate(
       key.startsWith("box:")
         ? {
@@ -291,9 +295,12 @@ export class AppComponent {
     kind: Kind,
     initial?: EntryView,
     position?: { beforeId?: string; afterId?: string; date?: string },
+    flow?: Pick<EntryData, "duplicate" | "allocationOnly" | "template">,
   ) {
     if (
+      this.protectedScreen() ||
       initial?.voided ||
+      flow?.duplicate?.voided ||
       this.updater.locked() ||
       this.store.saving() ||
       this.store.backupBlocked() ||
@@ -303,6 +310,7 @@ export class AppComponent {
     const anchor = this.ledger()?.captureAnchor();
     const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const data: EntryData = {
+      ...flow,
       kind,
       initial,
       date: initial?.date ?? position?.date ?? (this.activeDate() || today()),
@@ -314,7 +322,7 @@ export class AppComponent {
       },
       reveal: (date, id) => this.revealMovement(date, id),
     };
-    const ref = this.dialogs.open(EntryComponent, {
+    const ref = this.dialogs.open<EntryComponent, EntryData, "next">(EntryComponent, {
       data,
       disableClose: true,
       ariaLabelledBy: "entry-title",
@@ -329,12 +337,73 @@ export class AppComponent {
       enterAnimationDuration: reduced ? 0 : 180,
       exitAnimationDuration: reduced ? 0 : 160,
     });
+    if (flow?.allocationOnly) return ref;
     ref.afterClosed().subscribe(() => {
       requestAnimationFrame(() => {
         const ledger = this.ledger();
-        if (ledger && anchor) ledger.restoreAnchor(anchor, initial?.id);
-        else if (initial) document.getElementById("ledger-toolbar")?.focus();
+        const source = initial ?? flow?.duplicate;
+        if (ledger && anchor) ledger.restoreAnchor(anchor, source?.id);
+        else if (source) document.getElementById("ledger-toolbar")?.focus();
       });
+    });
+    return ref;
+  }
+  duplicateEntry(entry: EntryView) {
+    this.openEntry(entry.kind, undefined, undefined, { duplicate: entry });
+  }
+  async movementTemplates(source?: EntryView) {
+    if (previewOnly || source?.voided || (source && !isTemplateKind(source.kind))) return;
+    const session = currentBookSession();
+    try {
+      const { MovementTemplatesComponent, movementTemplatesDialog } =
+        await import("./movement-templates.component");
+      if (this.protectedScreen() || session !== currentBookSession() || this.dialogs.openDialogs.length) return;
+      const ref = this.dialogs.open(MovementTemplatesComponent, {
+        ...movementTemplatesDialog,
+        data: { source },
+      });
+      ref.afterClosed().subscribe((template) => {
+        if (template && session === currentBookSession() && !this.protectedScreen())
+          this.openEntry(template.kind, undefined, { date: today() }, { template });
+      });
+    } catch (error) {
+      if (!this.protectedScreen() && session === currentBookSession())
+        this.snack.open(errorText(error), "Cerrar", { duration: 6000 });
+    }
+  }
+  async reviewPending() {
+    const session = currentBookSession();
+    const { PendingAllocationsComponent } = await import("./pending-allocations.component");
+    if (this.protectedScreen() || session !== currentBookSession() || this.dialogs.openDialogs.length) return;
+    const ref = this.dialogs.open(PendingAllocationsComponent, {
+      ariaLabelledBy: "pending-title",
+      autoFocus: "first-heading",
+      delayFocusTrap: false,
+      width: "620px",
+      maxWidth: "calc(100vw - 24px)",
+      data: { open: (entry: EntryView) => this.openEntry(entry.kind, entry, undefined, { allocationOnly: true }) },
+    });
+    ref.afterClosed().subscribe(() => {
+      if (!this.protectedScreen() && document.activeElement === document.body)
+        document.getElementById("ledger-toolbar")?.focus();
+    });
+  }
+  async cashCount(history = false) {
+    const session = currentBookSession();
+    const { CashCountComponent } = await import("./cash-count.component");
+    if (this.protectedScreen() || session !== currentBookSession() || this.dialogs.openDialogs.length) return;
+    const ref = this.dialogs.open(CashCountComponent, {
+      ariaLabelledBy: "cash-count-title",
+      autoFocus: "first-heading",
+      delayFocusTrap: false,
+      width: "640px",
+      maxWidth: "calc(100vw - 24px)",
+      maxHeight: "calc(100dvh - 24px)",
+      data: { history },
+    });
+    ref.afterClosed().subscribe((result: { id: string; date: string; voided: boolean } | undefined) => {
+      if (result && session === currentBookSession() && !this.protectedScreen())
+        void this.revealFromHistory(result);
     });
   }
   async persistMove(
@@ -432,14 +501,22 @@ export class AppComponent {
     }
   }
   async reviewSelection() {
+    const session = currentBookSession();
     try {
       const { SelectionComponent } = await import("./selection.component");
+      if (this.destroy.destroyed || this.protectedScreen() ||
+          session !== currentBookSession() || this.dialogs.openDialogs.length ||
+          !this.store.selected().size) return;
       const ref = this.dialogs.open(SelectionComponent, {
-        width: "760px",
-        maxWidth: "calc(100vw - 32px)",
-        maxHeight: "90dvh",
+        width: "680px",
+        maxWidth: "calc(100vw - 24px)",
+        maxHeight: "calc(100dvh - 24px)",
+        ariaLabelledBy: "selection-title",
+        autoFocus: "first-heading",
+        delayFocusTrap: false,
       });
       ref.afterClosed().subscribe((result) => {
+        if (this.destroy.destroyed || this.protectedScreen() || session !== currentBookSession()) return;
         if (result === "report") {
           void this.reports("selection");
         } else if (document.activeElement === document.body) {
@@ -459,11 +536,12 @@ export class AppComponent {
         data: { scope, filters: this.chips().map(({ label }) => label) },
         ariaLabelledBy: "report-title",
         width: "1240px",
-        maxWidth: "calc(100vw - 48px)",
-        height: "calc(100dvh - 48px)",
+        maxWidth: "calc(100vw - clamp(24px, 5vw, 48px))",
+        height: "calc(100dvh - clamp(24px, 6dvh, 48px))",
         maxHeight: "100dvh",
         disableClose: true,
         panelClass: "report-overlay",
+        autoFocus: "first-heading",
         delayFocusTrap: false,
       });
     } catch (e) {
@@ -489,7 +567,7 @@ export class AppComponent {
       const session = currentBookSession();
       const { SettingsComponent } = await import("./settings.component");
       if (this.dialogs.openDialogs.length || this.protectedScreen() || session !== currentBookSession()) return;
-      this.dialogs.open(SettingsComponent, {
+      const ref = this.dialogs.open(SettingsComponent, {
         ariaLabelledBy: "settings-title",
         autoFocus: !section && window.matchMedia("(max-width: 599px)").matches ? ".settings-nav button" : "#settings-section-title",
         data: {
@@ -504,6 +582,13 @@ export class AppComponent {
         maxHeight: "calc(100dvh - var(--settings-inset, 32px))",
         disableClose: true,
         delayFocusTrap: false,
+      });
+      ref.afterClosed().subscribe((result) => {
+        if (result !== "restored" || this.destroy.destroyed ||
+            session !== currentBookSession() || this.protectedScreen()) return;
+        this.activeDate.set("");
+        this.collapsed.set(new Set());
+        this.snack.open("Copia restaurada.", "Cerrar", { duration: 5000 });
       });
     } catch (e) {
       this.snack.open(errorText(e), "Cerrar");
@@ -525,6 +610,7 @@ export class AppComponent {
         data: { id, reveal: (entry: Entry) => this.revealFromHistory(entry) },
         ariaLabelledBy: "history-title",
         autoFocus: "#history-title",
+        delayFocusTrap: false,
         width: id ? "760px" : "980px",
         maxWidth: "calc(100vw - 24px)",
         height: "min(760px, calc(100dvh - 24px))",
@@ -566,15 +652,20 @@ export class AppComponent {
   readonly restoringBook = signal(false);
   readonly desktop = desktop;
   async recoverRecent() {
-    if (!desktop || this.restoringBook()) return;
-    const { chooseRecentBackup } = await import("./recent-backups.component");
-    const path = await chooseRecentBackup(this.dialogs);
-    if (path) await this.recover(path);
+    if (!desktop || this.restoringBook() || this.dialogs.openDialogs.length) return;
+    try {
+      const { chooseRecentBackup } = await import("./recent-backups.component");
+      if (this.destroy.destroyed || this.restoringBook() || this.dialogs.openDialogs.length) return;
+      const path = await chooseRecentBackup(this.dialogs);
+      if (path && !this.destroy.destroyed) await this.recover(path);
+    } catch (error) {
+      this.snack.open(errorText(error), "Cerrar");
+    }
   }
   async recover(recentPath?: string) {
     if (this.restoringBook()) return;
     this.restoringBook.set(true);
-    let copy;
+    let discardPreview: (() => Promise<void>) | undefined;
     try {
       if (!desktop)
         throw Error(
@@ -590,8 +681,13 @@ export class AppComponent {
         });
       }
       if (typeof path !== "string") return;
-      copy = await inspectBackup(this.dialogs, path);
+      const { discardBackup, inspectBackup, recoverWithBookCredential } =
+        await import("./security-backup.component");
+      if (this.destroy.destroyed) return;
+      const copy = await inspectBackup(this.dialogs, path);
       if (!copy) return;
+      discardPreview = () => discardBackup(copy);
+      if (this.destroy.destroyed) return;
       const protectedBook = this.security.state()?.protected ?? false;
       const verifyBook = protectedBook && this.security.state()?.metadataAvailable;
       const yes = await firstValueFrom(
@@ -599,10 +695,17 @@ export class AppComponent {
           .open(ConfirmComponent, {
             data: {
               title: "¿Recuperar el libro?",
-              message: `${copy.business} · ${copy.entries} movimientos · ${dateLabel(copy.created_at.slice(0, 10))}. ${protectedBook && !verifyBook ? "El libro recuperado se abrirá con las credenciales de esta copia cifrada." : copy.encrypted && !protectedBook ? "El libro restaurado quedará sin cifrar porque la protección está desactivada en este equipo." : "Se sustituirá el libro actual."}`,
+              message: protectedBook && !verifyBook
+                ? "El libro recuperado se abrirá con las credenciales de esta copia cifrada."
+                : copy.encrypted && !protectedBook
+                  ? "El libro restaurado quedará sin cifrar porque la protección está desactivada en este equipo."
+                  : "Se sustituirá el libro actual.",
+              details: backupReviewDetails(copy),
               action: "Recuperar libro",
             },
             width: "460px",
+            maxWidth: "calc(100vw - 24px)",
+            maxHeight: "calc(100dvh - 24px)",
           })
           .afterClosed(),
       );
@@ -617,7 +720,7 @@ export class AppComponent {
       if (this.protectedScreen()) this.snack.open(errorText(e), "Cerrar");
       else this.store.error.set(errorText(e));
     } finally {
-      if (copy) void discardBackup(copy);
+      if (discardPreview) void discardPreview();
       this.restoringBook.set(false);
     }
   }

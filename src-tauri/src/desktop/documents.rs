@@ -9,10 +9,7 @@ async fn document_session<'a>(
     session: Option<Uuid>,
 ) -> Result<tokio::sync::MappedMutexGuard<'a, crate::store::Store>> {
     let store = state.store().await?;
-    let active = state.security.admit()?;
-    if session != Some(active) && (session.is_some() || store.protection().is_some()) {
-        return Err(crate::security::LOCKED.into());
-    }
+    state.security.admit_webview(session)?;
     Ok(store)
 }
 

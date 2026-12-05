@@ -8,6 +8,7 @@ import {
 } from "@angular/core";
 import { FormControl, FormGroup } from "@angular/forms";
 import { MAT_DIALOG_DATA, MatDialog, MatDialogRef } from "@angular/material/dialog";
+import type { MatButton, MatIconButton } from "@angular/material/button";
 import { MatSnackBar } from "@angular/material/snack-bar";
 import { DomSanitizer, SafeResourceUrl } from "@angular/platform-browser";
 import { UI, Icon, ErrorMessage } from "./ui";
@@ -20,14 +21,19 @@ import {
 import { api, call, currentBookSession, desktop } from "./api";
 import { BookSecurity } from "./book-security.service";
 import { ConfirmComponent } from "./confirm.component";
-import { PdfExportDialogComponent } from "./pdf-export-dialog.component";
+import {
+  PdfExportDialogComponent,
+  type PdfExportChoice,
+  type PdfExportDialogData,
+} from "./pdf-export-dialog.component";
+import { ReportPreviewComponent } from "./report-preview.component";
 import { firstValueFrom } from "rxjs";
 import { dateLabel } from "./money";
-import type { ReportKind, ReportOptions } from "./report-model";
+import { reportOpeningCash, type ReportKind, type ReportOptions } from "./report-model";
 @Component({
   standalone: true,
   host: { class: "report-panel" },
-  imports: [...UI, Icon, ErrorMessage],
+  imports: [...UI, Icon, ErrorMessage, ReportPreviewComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrl: "./reports.component.scss",
   template: ` <header class="panel-header">
@@ -37,7 +43,6 @@ import type { ReportKind, ReportOptions } from "./report-model";
       <button
         mat-icon-button
         aria-label="Cerrar ventana"
-        matTooltip="Cerrar ventana"
         [disabled]="exporting()"
         (click)="close()"
       >
@@ -47,19 +52,21 @@ import type { ReportKind, ReportOptions } from "./report-model";
     <div class="report-context" aria-live="polite">
       @if (report(); as r) {
         <strong>{{ labels[r.options.kind] }}</strong>
-        <p class="report-summary">
-          {{ r.options.scope }} · {{ r.snapshot.entries.length }}
-          {{ r.snapshot.entries.length === 1 ? "movimiento" : "movimientos" }}
-          @if (
-            r.options.scope.startsWith("Movimientos seleccionados") &&
-            r.snapshot.entries.length !== selected.length
-          ) {
-            · {{ r.snapshot.entries.length }} de {{ selected.length }} registros
-            incluidos según el tipo de informe
-          }
-        </p>
         @if (r.options.scope.startsWith("Movimientos seleccionados")) {
-          <span class="report-dates">{{ reportDates() }}</span>
+          <p class="report-summary">
+            {{ r.snapshot.entries.length }} de {{ selected.length }} movimientos seleccionados
+          </p>
+          <span class="report-dates">
+            {{ reportDates() }}
+            @if (reportOutsideCount(); as outside) {
+              · {{ outside }} fuera de la consulta actual
+            }
+          </span>
+        } @else {
+          <p class="report-summary">
+            {{ r.options.scope }} · {{ r.snapshot.entries.length }}
+            {{ r.snapshot.entries.length === 1 ? "movimiento" : "movimientos" }}
+          </p>
         }
       } @else {
         <strong>{{ labels[form.controls.kind.value] }}</strong>
@@ -79,6 +86,9 @@ import type { ReportKind, ReportOptions } from "./report-model";
             }
           </ul>
         </details>
+      }
+      @if (openingCash(); as opening) {
+        <p class="report-opening-note">{{ opening.description }}</p>
       }
       @if (changed() && !busy() && !previewBusy()) {
         <p class="preview-state">
@@ -119,7 +129,7 @@ import type { ReportKind, ReportOptions } from "./report-model";
       <aside class="report-options">
         <form [formGroup]="form" (ngSubmit)="generate()">
           <h3>¿Qué quieres incluir?</h3>
-          <mat-form-field appearance="outline"
+          <mat-form-field appearance="outline" subscriptSizing="dynamic"
             ><mat-label>Contenido</mat-label
             ><mat-select formControlName="scope"
               ><mat-option value="query">Consulta completa</mat-option
@@ -127,7 +137,7 @@ import type { ReportKind, ReportOptions } from "./report-model";
                 >Movimientos seleccionados ({{ selected.length }})</mat-option
               ></mat-select
             ></mat-form-field
-          ><mat-form-field appearance="outline"
+          ><mat-form-field appearance="outline" subscriptSizing="dynamic"
             ><mat-label>Tipo de informe</mat-label
             ><mat-select formControlName="kind">
               @for (k of kinds; track k) {
@@ -140,7 +150,7 @@ import type { ReportKind, ReportOptions } from "./report-model";
               ><mat-panel-title
                 >Presentación y detalle</mat-panel-title
               ></mat-expansion-panel-header
-            ><mat-form-field appearance="outline"
+            ><mat-form-field appearance="outline" subscriptSizing="dynamic"
               ><mat-label>Papel</mat-label
               ><mat-select formControlName="paper"
                 ><mat-option value="A4">A4</mat-option
@@ -154,7 +164,7 @@ import type { ReportKind, ReportOptions } from "./report-model";
               >Mostrar desglose por caja</mat-checkbox
             ></mat-expansion-panel
           ><button
-            mat-flat-button
+            mat-stroked-button
             class="generate-report"
             [disabled]="busy() || exporting()"
           >
@@ -169,8 +179,9 @@ import type { ReportKind, ReportOptions } from "./report-model";
         </form>
       </aside>
       <section class="report-preview">
-        @if (busy() || previewBusy() || exporting()) {
-          <mat-progress-bar mode="indeterminate" />
+        @if (busy() || previewBusy() || exporting() || (changed() && !error())) {
+          <mat-progress-bar mode="indeterminate"
+            [attr.aria-label]="exporting() ? 'Procesando el archivo' : 'Preparando el informe'" />
         }
         @if (report(); as r) {
           @if (r.options.partial) {
@@ -179,17 +190,16 @@ import type { ReportKind, ReportOptions } from "./report-model";
               y se omite la cadena de saldos.
             </p>
           }
-          @if (safeUrl()) {
-            <iframe
-              [src]="safeUrl()"
-              title="Vista previa del informe PDF"
-            ></iframe>
+          @if (r.blob; as blob) {
+            @if (safeUrl(); as url) {
+              <nx-report-preview [blob]="blob" [systemUrl]="url" />
+            }
           } @else {
-            <p role="status">
+            <p class="report-preview-status" role="status">
               {{
                 previewBusy()
                   ? "Preparando vista previa PDF… Puedes exportar los datos."
-                  : "La instantánea está disponible para exportar datos."
+                  : "Puedes exportar los datos en Excel o CSV."
               }}
             </p>
           }
@@ -210,15 +220,15 @@ import type { ReportKind, ReportOptions } from "./report-model";
     </div>
     <div class="report-actions" role="group" aria-label="Acciones del informe">
       <button
-        mat-button class="print-action"
+        #printButton mat-button class="print-action" disabledInteractive
         [disabled]="!report()?.blob || busy() || exporting() || changed()"
-        (click)="print()"
+        (click)="exportFile('print', printButton)"
       >
         <nx-icon name="print" /> Imprimir</button
       ><button
-        mat-flat-button
+        #savePdf mat-flat-button disabledInteractive
         [disabled]="!report()?.blob || busy() || exporting() || changed()"
-        (click)="exportFile('pdf')"
+        (click)="exportFile('pdf', savePdf)"
       >
         Guardar PDF</button
       ><button matButton="tonal"
@@ -227,16 +237,16 @@ import type { ReportKind, ReportOptions } from "./report-model";
       <button mat-button class="csv-action"
         [disabled]="!report() || busy() || exporting() || changed()"
         (click)="exportFile('csv')">Exportar CSV</button>
-      <button mat-icon-button class="more-exports" [matMenuTriggerFor]="exportsMenu"
+      <button #moreActions mat-icon-button class="more-exports" [matMenuTriggerFor]="exportsMenu"
         aria-label="Más acciones del informe" matTooltip="Más acciones del informe">
         <nx-icon name="more" />
       </button>
       <mat-menu #exportsMenu="matMenu">
-        <button mat-menu-item [disabled]="!report()?.blob || busy() || exporting() || changed()" (click)="print()">Imprimir</button>
+        <button mat-menu-item [disabled]="!report()?.blob || busy() || exporting() || changed()" (click)="exportFile('print', moreActions)">Imprimir</button>
         <button mat-menu-item [disabled]="!report() || busy() || exporting() || changed()" (click)="exportFile('csv')">Exportar CSV</button>
       </mat-menu>
       @if (canCancelExport()) {
-        <button mat-button type="button" (click)="cancelExport()">
+        <button mat-button type="button" class="cancel-export" (click)="cancelExport()">
           Cancelar exportación
         </button>
       }
@@ -249,6 +259,7 @@ export class ReportsComponent implements OnDestroy {
   snack = inject(MatSnackBar);
   sanitizer = inject(DomSanitizer);
   selected = Array.from(this.store.selected());
+  private readonly selectedOutside = this.store.selectedOutside();
   private data = inject<{ scope: "query" | "selection"; filters?: string[] }>(
     MAT_DIALOG_DATA,
   );
@@ -270,6 +281,10 @@ export class ReportsComponent implements OnDestroy {
   error = signal("");
   errorTitle = signal("No se ha preparado el informe");
   report = signal<PreparedReport | null>(null);
+  readonly openingCash = computed(() => {
+    const report = this.report();
+    return report ? reportOpeningCash(report.snapshot, report.options) : null;
+  });
   safeUrl = signal<SafeResourceUrl | null>(null);
   changed = signal(false);
   url = "";
@@ -349,6 +364,9 @@ export class ReportsComponent implements OnDestroy {
       ? dateLabel(from)
       : dateLabel(from) + " — " + dateLabel(to);
   });
+  readonly reportOutsideCount = computed(
+    () => this.report()?.snapshot.entries.filter(({ id }) => this.selectedOutside.has(id)).length ?? 0,
+  );
   scopeText() {
     const q = this.query;
     return this.form.controls.scope.value === "selection"
@@ -441,43 +459,70 @@ export class ReportsComponent implements OnDestroy {
     }).afterClosed());
   }
 
-  async exportFile(type: "pdf" | "csv" | "xlsx") {
+  private choosePdfAction(data: PdfExportDialogData) {
+    return firstValueFrom(
+      this.dialogs
+        .open<PdfExportDialogComponent, PdfExportDialogData, PdfExportChoice>(
+          PdfExportDialogComponent,
+          {
+            data,
+            width: "500px",
+            maxWidth: "calc(100vw - 24px)",
+            maxHeight: "calc(100dvh - 24px)",
+            ariaLabelledBy: "pdf-export-title",
+            autoFocus: data.printing ? "#pdf-print-cancel" : "#pdf-primary",
+            delayFocusTrap: false,
+            restoreFocus: false,
+          },
+        )
+        .afterClosed(),
+    );
+  }
+
+  async exportFile(type: "pdf" | "csv" | "xlsx" | "print", trigger?: MatButton | MatIconButton) {
     const r = this.report();
     if (
       !r ||
       this.busy() ||
       this.exporting() ||
       this.changed() ||
-      (type === "pdf" && !r.blob)
+      ((type === "pdf" || type === "print") && !r.blob)
     )
       return;
     this.exporting.set(true);
     const session = currentBookSession();
     const controller = new AbortController();
     this.exportAbort = controller;
-    this.errorTitle.set("No se ha guardado el archivo");
+    this.errorTitle.set(
+      type === "print"
+        ? "No se ha enviado el documento a la impresora"
+        : "No se ha guardado el archivo",
+    );
     this.error.set("");
     try {
       const protectedBook = this.security.state()?.protected === true;
       let pdfPassword: string | undefined;
-      if (type === "pdf" && desktop) {
-        const choice = await firstValueFrom(
-          this.dialogs
-            .open(PdfExportDialogComponent, {
-              data: { protected: protectedBook },
-              width: "500px",
-              maxWidth: "calc(100vw - 24px)",
-              ariaLabelledBy: "pdf-export-title",
-              autoFocus: "#pdf-primary",
-            })
-            .afterClosed(),
-        );
+      if (desktop && (type === "pdf" || (type === "print" && protectedBook))) {
+        const choice = await this.choosePdfAction({
+          protected: protectedBook,
+          printing: type === "print",
+        });
         if (!choice) return;
-        if (choice.kind === "protected") pdfPassword = choice.password;
-      } else if (protectedBook && !(await this.confirmUnencryptedExport())) {
+        if (choice.kind === "protected") {
+          pdfPassword = choice.password;
+          type = "pdf";
+          this.errorTitle.set("No se ha guardado el archivo");
+        }
+      } else if (type !== "print" && protectedBook && !(await this.confirmUnencryptedExport())) {
         return;
       }
       if (this.destroyed || session !== currentBookSession()) return;
+      if (type === "print") {
+        const printed = await this.service.print(r, this.url, session, controller.signal);
+        if (printed && !this.destroyed)
+          this.snack.open("Trabajo de impresión enviado.", "", { duration: 4000 });
+        return;
+      }
       this.canCancelExport.set(type !== "pdf");
       if (
         (await this.service.export(
@@ -498,12 +543,18 @@ export class ReportsComponent implements OnDestroy {
           { duration: 3500 },
         );
     } catch (e) {
-      if (!controller?.signal.aborted && !this.destroyed)
+      if (!controller.signal.aborted && !this.destroyed)
         this.error.set(errorText(e));
     } finally {
       this.exportAbort = undefined;
       this.canCancelExport.set(false);
       this.exporting.set(false);
+      if (trigger && this.dialogs.openDialogs.at(-1) === this.ref) {
+        const focused = document.activeElement;
+        if (focused === document.body || focused?.id === this.ref.id) {
+          trigger.focus(undefined, { preventScroll: true });
+        }
+      }
       if (this.queued && !this.destroyed) {
         this.queued = false;
         void this.generate();
@@ -514,28 +565,6 @@ export class ReportsComponent implements OnDestroy {
     if (this.canCancelExport()) {
       this.canCancelExport.set(false);
       this.exportAbort?.abort();
-    }
-  }
-  async print() {
-    const r = this.report();
-    if (!r?.blob || this.busy() || this.exporting() || this.changed()) return;
-    this.exporting.set(true);
-    const session = currentBookSession();
-    this.errorTitle.set("No se ha enviado el documento a la impresora");
-    this.error.set("");
-    try {
-      if (await this.service.print(r, this.url, session) && !this.destroyed)
-        this.snack.open("Documento enviado a la impresora.", "", {
-          duration: 4000,
-        });
-    } catch (e) {
-      this.error.set(errorText(e));
-    } finally {
-      this.exporting.set(false);
-      if (this.queued && !this.destroyed) {
-        this.queued = false;
-        void this.generate();
-      }
     }
   }
   async close() {

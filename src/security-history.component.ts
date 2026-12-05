@@ -52,20 +52,20 @@ import type {
       </mat-form-field>
       <mat-form-field appearance="outline" subscriptSizing="dynamic">
         <mat-label>Método</mat-label>
-        <select matNativeControl formControlName="method">
-          <option value="">Todos</option>
-          <option value="password">Contraseña</option>
-          <option value="rescue_key">Clave de emergencia</option>
-        </select>
+        <mat-select formControlName="method">
+          <mat-option value="">Todos</mat-option>
+          <mat-option value="password">Contraseña</mat-option>
+          <mat-option value="rescue_key">Clave de emergencia</mat-option>
+        </mat-select>
       </mat-form-field>
       <mat-form-field appearance="outline" subscriptSizing="dynamic">
         <mat-label>Resultado</mat-label>
-        <select matNativeControl formControlName="outcome">
-          <option value="">Todos</option>
-          <option value="rejected">Credencial incorrecta</option>
-          <option value="delayed">Intento aplazado</option>
-          <option value="open_failed">Fallo de acceso</option>
-        </select>
+        <mat-select formControlName="outcome">
+          <mat-option value="">Todos</mat-option>
+          <mat-option value="rejected">Credencial incorrecta</mat-option>
+          <mat-option value="delayed">Intento aplazado</mat-option>
+          <mat-option value="open_failed">Fallo de acceso</mat-option>
+        </mat-select>
       </mat-form-field>
     </form>
     @if (page().missed) {

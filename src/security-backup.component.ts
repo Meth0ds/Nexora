@@ -8,6 +8,7 @@ import {
   inject,
   signal,
 } from "@angular/core";
+import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import {
   MAT_DIALOG_DATA,
   MatDialog,
@@ -17,6 +18,7 @@ import { firstValueFrom } from "rxjs";
 import { api, call } from "./api";
 import { BookSecurity, protectionSteps } from "./book-security.service";
 import { errorCode, errorText } from "./ipc-error";
+import { backupFileName } from "./backup-display";
 import { SecurityCredentialComponent } from "./security-credential.component";
 import type { RestorePreview } from "./types";
 import { ErrorMessage, Icon, UI } from "./ui";
@@ -37,6 +39,9 @@ type BookRecoveryResult = true | { failure: unknown };
       }}
     </h2>
     <mat-dialog-content class="security-content">
+      @if (data.kind === "backup") {
+        <p><strong>{{ fileName(data.path) }}</strong></p>
+      }
       <p>
         {{
           data.kind === "backup"
@@ -52,6 +57,7 @@ type BookRecoveryResult = true | { failure: unknown };
       >
         <nx-security-credential
           [label]="recovery() ? 'Clave de emergencia' : 'Contraseña'"
+          [fieldName]="recovery() ? 'recovery-key' : 'password'"
           [autocomplete]="recovery() ? 'off' : 'current-password'"
           [busy]="busy()"
           [(value)]="secret"
@@ -89,7 +95,7 @@ type BookRecoveryResult = true | { failure: unknown };
         form="backup-credential-form"
         [disabled]="busy()"
       >
-        Continuar
+        {{ data.kind === "backup" ? "Comprobar copia" : "Continuar" }}
       </button>
     </mat-dialog-actions>
   `,
@@ -107,9 +113,18 @@ export class SecurityBackupComponent {
   readonly secret = signal("");
   readonly busy = signal(false);
   readonly error = signal("");
+  readonly fileName = backupFileName;
 
   constructor() {
     this.destroy.onDestroy(() => this.secret.set(""));
+    this.ref
+      .keydownEvents()
+      .pipe(takeUntilDestroyed())
+      .subscribe((event) => {
+        if (event.key !== "Escape" || event.defaultPrevented || this.busy()) return;
+        event.preventDefault();
+        this.ref.close();
+      });
   }
 
   switchMode(value: boolean) {
@@ -196,6 +211,7 @@ function credentials<T>(dialogs: MatDialog, data: CredentialDialogData) {
           maxWidth: "calc(100vw - 24px)",
           maxHeight: "calc(100dvh - 24px)",
           disableClose: true,
+          delayFocusTrap: false,
           ariaLabelledBy: "backup-credential-title",
         },
       )

@@ -2,8 +2,8 @@ import {
   ChangeDetectionStrategy,
   Component,
   input,
+  linkedSignal,
   model,
-  signal,
 } from "@angular/core";
 import { UI } from "./ui";
 
@@ -60,7 +60,9 @@ export function newPasswordIssue(password: string, repeated: string) {
           '»'
         "
         [attr.aria-pressed]="shown()"
-        (click)="shown.set(!shown())"
+        [disabled]="busy() || !value()"
+        disabledInteractive
+        (click)="toggleVisibility()"
       >
         {{ shown() ? "Ocultar" : "Mostrar" }}
       </button>
@@ -76,5 +78,12 @@ export class SecurityCredentialComponent {
   autocomplete = input("current-password");
   busy = input(false);
   value = model("");
-  shown = signal(false);
+  readonly shown = linkedSignal({
+    source: () => (this.busy() || !this.value() ? null : this.label()),
+    computation: () => false,
+  });
+
+  toggleVisibility() {
+    if (!this.busy() && this.value()) this.shown.update((shown) => !shown);
+  }
 }

@@ -1,6 +1,6 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import { preview } from "../../src/preview";
-import { monthRange } from "../../src/money";
+import { dateLabel, monthRange } from "../../src/money";
 const plainSecurity = {
   phase: "plain",
   protected: false,
@@ -156,7 +156,7 @@ test("Ajustes deja espacio entre los campos y sus etiquetas flotantes", async ({
       await settings
         .getByRole("button", { name: section, exact: true })
         .click();
-      const fields = settings.locator("form mat-form-field");
+      const fields = settings.locator(".settings-form mat-form-field");
       await expect(fields).toHaveCount(
         section === "Negocio y apertura" ? 3 : 2,
       );
@@ -167,6 +167,10 @@ test("Ajustes deja espacio entre los campos y sus etiquetas flotantes", async ({
         return boxes.slice(1).map((box, i) => box.top - boxes[i].bottom);
       });
       for (const gap of gaps) expect(gap).toBeGreaterThanOrEqual(11);
+      if (section === "Copias de seguridad") {
+        await expect(settings.getByLabel("Ruta de copia", { exact: true })).toBeVisible();
+        await expect(settings.getByRole("button", { name: "Comprobar copia", exact: true })).toBeDisabled();
+      }
       if (width < 600) await settings.getByRole("button", {name: "Volver a Ajustes"}).click();
     }
   }
@@ -194,9 +198,12 @@ test("el worker genera PDF y Excel extensos con la política de producción", as
     include_voided: false,
     show_empty: false,
   });
+  const openingDate = book.query.from.slice(0, 7) + "-02";
+  book.settings!.opening_date = openingDate;
+  book.settings!.opening_cents = "10000";
   book.entries = Array.from({ length: 510 }, (_, i) => ({
     id: `pdf-${i}`,
-    date: book.query.from,
+    date: openingDate,
     position: i + 1,
     kind: "other_income",
     concept: `Movimiento de prueba ${i + 1}`,
@@ -210,14 +217,12 @@ test("el worker genera PDF y Excel extensos con la política de producción", as
     version: 1,
     created_at: "",
     updated_at: "",
-    balance_cents: String((i + 1) * 100),
+    balance_cents: String(10000 + (i + 1) * 100),
     query_cents: "100",
     pending: false,
   }));
-  book.totals.income_cents =
-    book.totals.query_income_cents =
-    book.totals.closing_cents =
-      "51000";
+  book.totals.income_cents = book.totals.query_income_cents = "51000";
+  book.totals.closing_cents = "61000";
   await page.addInitScript(
     ({ book, plainSecurity }) => {
       // Test-only IPC adapter: no commands reach the user's installed application.
@@ -264,13 +269,61 @@ test("el worker genera PDF y Excel extensos con la política de producción", as
     },
     { book, plainSecurity },
   );
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("http://127.0.0.1:1422");
+  const summary = page.getByRole("region", { name: "Resumen del periodo" });
+  await expect(summary.getByText("Efectivo de apertura", { exact: true })).toBeVisible();
+  await expect(summary.getByText(dateLabel(openingDate), { exact: true })).toBeVisible();
+  await expect(summary.getByTestId("closing-balance")).toHaveText("610,00 €");
   await page
     .getByRole("button", { name: "Preparar informe", exact: true })
     .click();
-  await expect(page.getByTitle("Vista previa del informe PDF")).toBeVisible({
+  const viewer = page.getByRole("region", { name: "Vista previa del informe PDF" });
+  const canvas = viewer.locator("canvas");
+  const textLayer = viewer.locator(".report-preview-text");
+  await expect(canvas).toBeVisible({
     timeout: 60000,
   });
+  await expect(textLayer).toContainText("Movimiento de prueba 1");
+  const openingNote = `El ${dateLabel(openingDate)} se incorporaron 100,00 € al abrir el libro.`;
+  await expect(page.locator(".report-opening-note")).toHaveText(openingNote);
+  await expect(textLayer).toContainText(openingNote);
+  const firstPage = await textLayer.textContent();
+  expect(await canvas.evaluate((el: HTMLCanvasElement) => {
+    const pixels = el.getContext("2d")!.getImageData(0, 0, el.width, el.height).data;
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (pixels[i + 3] === 255 && pixels[i] < 200) return true;
+    }
+    return false;
+  })).toBe(true);
+  const next = viewer.getByRole("button", { name: "Página siguiente" });
+  await next.press("Enter");
+  const pageNumber = viewer.getByRole("spinbutton", { name: "Número de página" });
+  await expect(pageNumber).toHaveValue("2");
+  await expect(next).toBeFocused();
+  await expect(canvas).toBeVisible();
+  await expect(textLayer).not.toHaveText(firstPage!);
+  const last = (await pageNumber.getAttribute("max"))!;
+  await pageNumber.fill(last);
+  await pageNumber.press("Enter");
+  await expect(pageNumber).toHaveValue(last);
+  await expect(textLayer).toContainText("Efectivo de apertura");
+  await expect(textLayer).toContainText("610,00 €");
+  await pageNumber.fill("1");
+  await pageNumber.press("Enter");
+  await expect(pageNumber).toHaveValue("1");
+  await expect(canvas).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 600 });
+  await page.getByRole("radio", { name: "Vista previa" }).click();
+  await expect(canvas).toBeVisible();
+  await expect(page.locator(".report-opening-note")).toBeInViewport({ ratio: 0.98 });
+  const width = (await canvas.boundingBox())!.width;
+  await viewer.getByRole("button", { name: "Ampliar zoom" }).press("Enter");
+  await expect.poll(async () => (await canvas.boundingBox())?.width ?? 0).toBeGreaterThan(width);
+  await viewer.getByRole("button", { name: "Zoom 125 por ciento. Ajustar al ancho" }).press("Enter");
+  await expect.poll(async () => Math.round((await canvas.boundingBox())?.width ?? 0)).toBe(Math.round(width));
+  await expect(page.getByRole("button", { name: "Guardar PDF", exact: true })).toBeInViewport({ ratio: 0.98 });
+  await page.setViewportSize({ width: 1440, height: 900 });
   await expect(
     page.getByRole("button", { name: "Imprimir", exact: true }),
   ).toBeEnabled();
@@ -287,6 +340,8 @@ test("el worker genera PDF y Excel extensos con la política de producción", as
     "Resumen",
   ]);
   expect(workbook.getWorksheet("Movimientos")?.rowCount).toBe(511);
+  expect(workbook.getWorksheet("Informe")?.getCell("B5").value).toBe(100);
+  expect(workbook.getWorksheet("Informe")?.getCell("D5").value).toBe(dateLabel(openingDate));
   await page.getByRole("button", { name: "Actualizar vista previa" }).click();
   await expect(page.getByRole("alert")).toContainText(
     "No se ha preparado el informe",
@@ -294,7 +349,8 @@ test("el worker genera PDF y Excel extensos con la política de producción", as
   await expect(page.getByRole("alert")).toContainText(
     "Lectura de informe fallida",
   );
-  await expect(page.getByTitle("Vista previa del informe PDF")).toHaveCount(0);
+  await expect(viewer).toHaveCount(0);
+  await expect(page.locator(".report-opening-note")).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: "Exportar CSV" }),
   ).toBeDisabled();
@@ -504,62 +560,127 @@ test("Nueva entrada alinea los campos y conserva el foco y las acciones en tama�
   }
 });
 
+test("los controles de recaudación conservan su altura y el pie queda visible", async ({ page }, info) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  for (const [width, height] of [[1440, 630], [760, 500], [390, 540], [320, 480]]) {
+    await page.setViewportSize({ width, height });
+    await page.goto("http://127.0.0.1:1422");
+    await page.getByRole("button", { name: "Entrada", exact: true }).press("Enter");
+    const panel = page.getByRole("dialog", { name: "Nueva entrada" });
+    await panel.getByRole("checkbox", { name: "Caja 1", exact: true }).check();
+    await panel.getByRole("checkbox", { name: "Caja 2", exact: true }).check();
+    const group = panel.getByRole("radiogroup", { name: "Distribución de la recaudación" });
+    const dimensions = await group.evaluate((node) => {
+      const bounds = node.getBoundingClientRect();
+      return {
+        height: bounds.height,
+        labelsFit: [...node.querySelectorAll(".mat-button-toggle-label-content")].every((label) => {
+          const content = label.getBoundingClientRect();
+          return content.top >= bounds.top - 1 && content.bottom <= bounds.bottom + 1 &&
+            content.left >= bounds.left - 1 && content.right <= bounds.right + 1;
+        }),
+      };
+    });
+    expect(dimensions.height).toBeGreaterThanOrEqual(44);
+    expect(dimensions.labelsFit).toBe(true);
+    await group.getByText("Sin desglose", { exact: true }).click();
+    await expect(panel.getByLabel("Importe", { exact: true })).toBeVisible();
+    await group.getByText("Por caja", { exact: true }).click();
+    await expect(panel.getByLabel("Importe Caja 2")).toBeVisible();
+    const extra = panel.getByRole("button", { name: "Categoría, notas y posición" });
+    expect((await extra.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await extra.scrollIntoViewIfNeeded();
+    await expect(extra).toBeInViewport({ ratio: 0.99 });
+    await expect(panel.getByRole("button", { name: "Guardar", exact: true })).toBeInViewport({ ratio: 1 });
+    await panel.screenshot({ path: info.outputPath(`recaudacion-${width}.png`) });
+    await extra.press("Enter");
+    await expect(panel.getByLabel("Observaciones")).toBeVisible();
+    expect(await panel.locator(".panel-scroll").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  }
+});
+
+type PdfTransfer = { command: string; valid: boolean };
+const exportPassword = "Frase segura para Nexora 42";
+
+async function installPdfFixture(page: Page, protectedBook: boolean) {
+  const transfers: PdfTransfer[] = [];
+  let printResult: "cancelled" | "sent" | "failed" = "cancelled";
+  await page.exposeFunction("recordPdfTransfer", (transfer: PdfTransfer) => {
+    transfers.push(transfer);
+    return printResult;
+  });
+  const query = {
+    ...monthRange(),
+    text: "", boxes: [], kind: "", category: "", min_cents: "", max_cents: "",
+    include_voided: false, show_empty: false,
+  };
+  await page.addInitScript(
+    ({ book, security, password }) => {
+      Object.assign(window, {
+        isTauri: true,
+        __TAURI_INTERNALS__: {
+          transformCallback: () => 1,
+          invoke: async (command: string, args: Record<string, unknown> | Uint8Array) => {
+            if (command === "plugin:event|listen") return 1;
+            if (command === "security_status") return security;
+            if (command === "get_book") return { ...book, query: (args as Record<string, unknown>).query };
+            if (command === "report_snapshot") return book;
+            if (command === "report_preferences") return null;
+            if (command === "update_configured") return false;
+            if (command === "plugin:app|version") return "1.5.13";
+            if (command === "plugin:dialog|save") return "/tmp/Nexora-Fixture.pdf";
+            if (["print_pdf_binary", "write_export_binary", "write_encrypted_pdf"].includes(command)) {
+              if (!(args instanceof Uint8Array)) throw Error("Faltan los datos PDF");
+              const encrypted = command === "write_encrypted_pdf";
+              const end = encrypted ? 1 + args[0] : 0;
+              const decoder = new TextDecoder();
+              const valid =
+                (!encrypted || decoder.decode(args.subarray(1, end)) === password) &&
+                decoder.decode(args.subarray(end, end + 5)) === "%PDF-";
+              const status = await (window as unknown as {
+                recordPdfTransfer: (value: PdfTransfer) => Promise<string>;
+              }).recordPdfTransfer({ command, valid });
+              if (command === "print_pdf_binary" && status === "failed")
+                throw Error("La impresora de prueba no está disponible.");
+              return status === "sent";
+            }
+            throw Error("Comando inesperado: " + command);
+          },
+        },
+      });
+    },
+    {
+      book: preview(query),
+      security: {
+        ...plainSecurity,
+        protected: protectedBook,
+        phase: protectedBook ? "unlocked" : "plain",
+      },
+      password: exportPassword,
+    },
+  );
+  return {
+    transfers,
+    setPrintResult(result: typeof printResult) {
+      printResult = result;
+    },
+  };
+}
+
 for (const protectedBook of [false, true]) {
   test(`guardar PDF con contraseña desde un libro ${protectedBook ? "cifrado" : "sin cifrar"}`, async ({
     page,
   }) => {
-    const query = {
-      ...monthRange(),
-      text: "", boxes: [], kind: "", category: "", min_cents: "", max_cents: "",
-      include_voided: false, show_empty: false,
-    };
-    const writes: { command: string; valid?: boolean }[] = [];
-    await page.exposeFunction("recordPdfWrite", (value: { command: string; valid?: boolean }) => writes.push(value));
-    await page.addInitScript(
-      ({ book, security, password }) => {
-        Object.assign(window, {
-          isTauri: true,
-          __TAURI_INTERNALS__: {
-            transformCallback: () => 1,
-            invoke: async (command: string, args: Record<string, unknown> | Uint8Array) => {
-              if (command === "plugin:event|listen") return 1;
-              if (command === "security_status") return security;
-              if (command === "get_book") return { ...book, query: (args as Record<string, unknown>).query };
-              if (command === "report_snapshot") return book;
-              if (command === "report_preferences") return null;
-              if (command === "update_configured") return false;
-              if (command === "plugin:app|version") return "1.5.12";
-              if (command === "plugin:dialog|save") return "/tmp/Nexora-Fixture.pdf";
-              if (command === "write_export_binary" || command === "write_encrypted_pdf") {
-                const payload = args as Uint8Array;
-                const end = 1 + payload[0];
-                const decoder = new TextDecoder();
-                const valid =
-                  decoder.decode(payload.subarray(1, end)) === password &&
-                  decoder.decode(payload.subarray(end, end + 5)) === "%PDF-";
-                await (window as unknown as {
-                  recordPdfWrite: (value: { command: string; valid: boolean }) => Promise<void>;
-                }).recordPdfWrite({ command, valid });
-                return;
-              }
-              throw Error("Comando inesperado: " + command);
-            },
-          },
-        });
-      },
-      {
-        book: preview(query),
-        security: {
-          ...plainSecurity,
-          protected: protectedBook,
-          phase: protectedBook ? "unlocked" : "plain",
-        },
-        password: "Frase segura para Nexora 42",
-      },
-    );
+    const { transfers: writes } = await installPdfFixture(page, protectedBook);
     await page.setViewportSize({ width: 390, height: 640 });
+    if (protectedBook)
+      await page.route("**/pdf-preview/pdf.worker.min.mjs", (route) => route.abort());
     await page.goto("http://127.0.0.1:1422");
     await page.getByRole("button", { name: "Preparar informe", exact: true }).click();
+    if (protectedBook) {
+      await page.getByRole("radio", { name: "Vista previa", exact: true }).click();
+      await expect(page.getByTitle("Vista previa del sistema")).toBeVisible();
+    }
     await page.getByRole("button", { name: "Guardar PDF", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Guardar PDF", exact: true });
 
@@ -583,12 +704,12 @@ for (const protectedBook of [false, true]) {
     await repeat.fill("Contraseña de prueba número 42");
     await entry.getByRole("button", { name: "Guardar con contraseña" }).click();
     await expect(entry.getByRole("alert")).toContainText("Usa letras sin tildes ni ñ");
-    await password.fill("Frase segura para Nexora 42");
+    await password.fill(exportPassword);
     await repeat.fill("Otra frase distinta");
     await entry.getByRole("button", { name: "Guardar con contraseña" }).click();
     await expect(entry.getByRole("alert")).toHaveText("Las contraseñas no coinciden.");
     expect(writes).toEqual([]);
-    await repeat.fill("Frase segura para Nexora 42");
+    await repeat.fill(exportPassword);
     await repeat.press("Enter");
     await expect.poll(() => writes).toEqual([{ command: "write_encrypted_pdf", valid: true }]);
     await expect(page.getByText("PDF guardado con contraseña.")).toBeVisible();
@@ -604,3 +725,72 @@ for (const protectedBook of [false, true]) {
       .toEqual(["write_encrypted_pdf", "write_export_binary"]);
   });
 }
+
+test("advierte antes de imprimir datos cifrados y ofrece guardar un PDF con contraseña", async ({ page }, info) => {
+  const { transfers, setPrintResult } = await installPdfFixture(page, true);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("http://127.0.0.1:1422");
+  await page.getByRole("button", { name: "Preparar informe", exact: true }).click();
+  const report = page.getByRole("dialog", { name: "Preparar informe" });
+  const print = report.getByRole("button", { name: "Imprimir", exact: true });
+  await expect(print).toBeEnabled();
+  await print.press("Enter");
+  const warning = page.getByRole("dialog", { name: "Imprimir informe", exact: true });
+  await expect(warning).toContainText("Si imprimes a PDF, el archivo podrá abrirse sin contraseña.");
+  await expect(warning.getByRole("button", { name: "Cancelar" })).toBeFocused();
+  await page.screenshot({ path: info.outputPath("impresion-cifrada-1440.png"), caret: "initial" });
+  expect(transfers).toEqual([]);
+  await page.keyboard.press("Escape");
+  await expect(warning).toHaveCount(0);
+  await expect(print).toBeFocused();
+  expect(transfers).toEqual([]);
+
+  await page.setViewportSize({ width: 390, height: 600 });
+  const more = report.getByRole("button", { name: "Más acciones del informe" });
+  const openPrint = async () => {
+    await more.press("Enter");
+    await page.getByRole("menuitem", { name: "Imprimir", exact: true }).press("Enter");
+    await expect(warning.getByRole("button", { name: "Abrir impresión" })).toBeInViewport({ ratio: 0.98 });
+  };
+  await openPrint();
+  await warning.screenshot({ path: info.outputPath("impresion-cifrada-390.png"), caret: "initial" });
+  await warning.getByRole("button", { name: "Abrir impresión" }).press("Enter");
+  await expect.poll(() => transfers).toEqual([{ command: "print_pdf_binary", valid: true }]);
+  await expect(more).toBeFocused();
+  await expect(page.getByText("Trabajo de impresión enviado.")).toHaveCount(0);
+
+  await openPrint();
+  await warning.getByRole("button", { name: "Guardar con contraseña" }).press("Enter");
+  const credentials = page.getByRole("dialog", { name: "Contraseña del PDF" });
+  await expect(credentials.getByLabel("Contraseña del PDF", { exact: true })).toBeFocused();
+  await credentials.getByRole("button", { name: "Volver" }).press("Enter");
+  await expect(warning.getByRole("button", { name: "Guardar con contraseña" })).toBeFocused();
+  await warning.getByRole("button", { name: "Guardar con contraseña" }).press("Enter");
+  await credentials.getByLabel("Contraseña del PDF", { exact: true }).fill(exportPassword);
+  const repeat = credentials.getByLabel("Repite la contraseña", { exact: true });
+  await repeat.fill(exportPassword);
+  await repeat.press("Enter");
+  await expect(page.getByText("PDF guardado con contraseña.")).toBeVisible();
+  expect(transfers).toEqual([
+    { command: "print_pdf_binary", valid: true },
+    { command: "write_encrypted_pdf", valid: true },
+  ]);
+  await expect(more).toBeFocused();
+
+  setPrintResult("failed");
+  await openPrint();
+  await warning.getByRole("button", { name: "Abrir impresión" }).press("Enter");
+  const error = report.getByRole("alert");
+  await expect(error).toContainText("No se ha enviado el documento a la impresora");
+  await expect(error).toContainText("La impresora de prueba no está disponible.");
+  await expect(more).toBeFocused();
+
+  setPrintResult("sent");
+  await openPrint();
+  await warning.getByRole("button", { name: "Abrir impresión" }).press("Enter");
+  await expect(page.getByText("Trabajo de impresión enviado.")).toBeVisible();
+  expect(transfers.at(-1)).toEqual({ command: "print_pdf_binary", valid: true });
+  expect(transfers).toHaveLength(4);
+  await expect(error).toHaveCount(0);
+  await expect(more).toBeFocused();
+});

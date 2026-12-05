@@ -2,6 +2,7 @@ import {
   afterNextRender,
   Component,
   ChangeDetectionStrategy,
+  computed,
   ElementRef,
   inject,
   Injector,
@@ -9,6 +10,7 @@ import {
   DestroyRef,
 } from "@angular/core";
 import { FormControl, FormGroup } from "@angular/forms";
+import { MatSlideToggleModule } from "@angular/material/slide-toggle";
 import {
   MAT_DIALOG_DATA,
   MatDialog,
@@ -30,9 +32,14 @@ import {
 import type { BackupInfo, RestorePreview, CashBox, Entry, Settings } from "./types";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { isMacPlatform } from "./platform";
-import { BookSecurity, ProtectionChange } from "./book-security.service";
+import {
+  BookSecurity,
+  defaultAutoLock,
+  ProtectionChange,
+} from "./book-security.service";
 import { SecurityChangeComponent } from "./security-change.component";
 import { discardBackup, inspectBackup } from "./security-backup.component";
+import { backupFileName, backupReviewDetails, backupTimestamp } from "./backup-display";
 type SettingsSection = "general" | "boxes" | "backups" | "app" | "security";
 type SaveSection = "general" | "backups" | "app";
 interface SettingsDialogData {
@@ -47,7 +54,7 @@ function acceptSavedValue<T>(control: FormControl<T>, submitted: T, saved: T) {
 
 @Component({
   standalone: true,
-  imports: [...UI, Icon, ErrorMessage],
+  imports: [...UI, Icon, ErrorMessage, MatSlideToggleModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: "./settings.component.html",
   styleUrl: "./settings.component.scss",
@@ -60,6 +67,15 @@ export class SettingsComponent {
   private restoreCommitted = false;
   store = inject(BookService);
   readonly security = inject(BookSecurity);
+  readonly autoLockForm = new FormGroup({
+    enabled: new FormControl(this.savedAutoLock().enabled, { nonNullable: true }),
+    minutes: new FormControl<number | null>(
+      this.savedAutoLock().minutes,
+      ({ value }) => Number.isInteger(value) && value >= 1 && value <= 120
+        ? null
+        : { minutes: true },
+    ),
+  });
   readonly minDate = MIN_BOOK_DATE;
   readonly maxDate = MAX_BOOK_DATE;
   updater = inject(UpdaterService);
@@ -72,6 +88,18 @@ export class SettingsComponent {
   error = signal("");
   message = signal("");
   busy = signal(false);
+  readonly checkingBackup = signal("");
+  readonly backupError = signal<{ heading: string; message: string; canRetry: boolean } | null>(null);
+  readonly backupDestinations = computed(() => {
+    const health = this.store.book()?.backup_health;
+    return health ? [
+      { label: "Copia local", at: health.local_at, current: health.local_current, error: health.local_error },
+      { label: "Copia en la carpeta configurada", at: health.external_at, current: health.external_current, error: health.external_error },
+    ] : [];
+  });
+  readonly backupCheckBlocked = computed(() =>
+    this.store.backupRepairing() || this.busy() || this.store.saving() || this.updater.locked(),
+  );
   candidate = signal<RestorePreview | null>(null);
   restorePath = new FormControl("", { nonNullable: true });
   desktop = desktop;
@@ -81,11 +109,7 @@ export class SettingsComponent {
     this.restorePath.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => {
       ++this.inspectionRevision;
       this.clearCandidate();
-      if (
-        this.message() ===
-        "Copia comprobada. Revisa sus datos antes de restaurar."
-      )
-        this.message.set("");
+      this.backupError.set(null);
     });
     this.ref
       .keydownEvents()
@@ -186,10 +210,13 @@ export class SettingsComponent {
     action: string,
     details?: { label: string; value: string }[],
   ) {
+    if (this.dialogs.openDialogs.at(-1) !== this.ref) return false;
     return firstValueFrom(
       this.dialogs
         .open(ConfirmComponent, {
           width: "460px",
+          maxWidth: "calc(100vw - 24px)",
+          maxHeight: "calc(100dvh - 24px)",
           data: { title, message, action, details },
         })
         .afterClosed(),
@@ -242,9 +269,7 @@ export class SettingsComponent {
         return (
           !!this.newBox.value.trim() ||
           this.boxes().some((box) => {
-            const saved = this.originalBoxes.find(
-              (entry) => entry.id === box.id,
-            );
+            const saved = this.savedBox(box.id);
             return (
               !saved ||
               box.name.trim() !== saved.name ||
@@ -252,15 +277,67 @@ export class SettingsComponent {
             );
           })
         );
-      default:
-        return false;
+      case "security": {
+        const saved = this.savedAutoLock();
+        const draft = this.autoLockForm.getRawValue();
+        return (
+          this.security.state()?.protected === true &&
+          (draft.enabled !== saved.enabled || draft.minutes !== saved.minutes)
+        );
+      }
     }
+  }
+
+  private savedAutoLock() {
+    return this.security.state()?.autoLock ?? defaultAutoLock;
+  }
+
+  async saveAutoLock() {
+    if (
+      this.busy() ||
+      this.updater.locked() ||
+      this.security.state()?.phase !== "unlocked"
+    )
+      return;
+    const { enabled, minutes } = this.autoLockForm.getRawValue();
+    const control = this.autoLockForm.controls.minutes;
+    if (enabled && (minutes === null || control.invalid)) {
+      control.markAsTouched();
+      this.host.nativeElement
+        .querySelector<HTMLInputElement>("#auto-lock-minutes")
+        ?.focus();
+      return;
+    }
+    const preference = {
+      enabled,
+      minutes: control.valid && minutes !== null ? minutes : this.savedAutoLock().minutes,
+    };
+    const saved = await this.work(
+      () => this.security.run("security_set_auto_lock", { preference }),
+      "Bloqueo automático guardado.",
+      "none",
+    );
+    if (saved && !this.destroyRef.destroyed) this.autoLockForm.reset(preference);
   }
 
   updateBox(id: string, patch: Partial<CashBox>) {
     this.boxes.update((bs) =>
       bs.map((b) => (b.id === id ? { ...b, ...patch } : b)),
     );
+  }
+
+  savedBox(id: string) {
+    return this.originalBoxes.find((box) => box.id === id);
+  }
+
+  canSaveBox(box: CashBox) {
+    const saved = this.savedBox(box.id);
+    return !this.busy() &&
+      !this.updater.locked() &&
+      !this.store.refreshRequired() &&
+      !!box.name.trim() &&
+      (box.active || !this.lastActive(box)) &&
+      (!saved || box.name !== saved.name || box.active !== saved.active);
   }
 
   lastActive = (box: CashBox) =>
@@ -316,7 +393,7 @@ export class SettingsComponent {
       "Libro actualizado.",
       "none",
     );
-    if (refreshed && this.restoreCommitted) this.ref.close();
+    if (refreshed && this.restoreCommitted) this.ref.close("restored");
   }
   private invalidField(
     name: "business" | "opening_date" | "opening" | "backup_dir" | "retention",
@@ -447,8 +524,15 @@ export class SettingsComponent {
     }
   }
   async saveBox(input: CashBox) {
+    if (!this.canSaveBox(input)) return;
     const box = { ...input, name: input.name.trim() };
-    if (!box.name || (!box.active && this.lastActive(box))) return;
+    const saved = this.savedBox(box.id);
+    if (saved && saved.name === box.name && saved.active === box.active) {
+      this.updateBox(box.id, box);
+      this.error.set("");
+      this.message.set("Caja guardada.");
+      return;
+    }
     await this.work(async () => {
       const id = await api.mutate({ type: "save_box", cash_box: box });
       this.boxes.update((bs) =>
@@ -486,6 +570,10 @@ export class SettingsComponent {
     );
   }
 
+  checkBackups() {
+    if (!this.backupCheckBlocked()) void this.store.retryBackup();
+  }
+
   async inspectRecentCopy() {
     const recent = this.recentCopy();
     if (!recent || this.busy() || this.updater.locked()) return;
@@ -509,8 +597,9 @@ export class SettingsComponent {
     if (desktop && candidate) void discardBackup(candidate);
   }
 
-  async changeProtection(change: ProtectionChange) {
+  async changeProtection(change: ProtectionChange, event: Event) {
     if (this.busy() || this.updater.locked()) return;
+    const trigger = event.currentTarget as HTMLButtonElement;
     this.busy.set(true);
     try {
       const updated = await firstValueFrom(
@@ -521,6 +610,8 @@ export class SettingsComponent {
             maxWidth: "calc(100vw - 24px)",
             maxHeight: "calc(100dvh - 24px)",
             disableClose: true,
+            delayFocusTrap: false,
+            restoreFocus: false,
             ariaLabelledBy: "security-change-title",
           })
           .afterClosed(),
@@ -535,10 +626,18 @@ export class SettingsComponent {
       }
     } finally {
       this.busy.set(false);
+      if (!this.destroyRef.destroyed) {
+        afterNextRender(() => {
+          if (this.dialogs.openDialogs.at(-1) !== this.ref) return;
+          if (trigger.isConnected && !trigger.disabled) trigger.focus();
+          else this.host.nativeElement.querySelector<HTMLElement>("#encryption-status")?.focus();
+        }, { injector: this.injector });
+      }
     }
   }
 
   async pickRestore() {
+    if (this.busy() || this.updater.locked()) return;
     try {
       const { open } = await import("@tauri-apps/plugin-dialog");
       const path = await open({
@@ -553,26 +652,34 @@ export class SettingsComponent {
         await this.inspect();
       }
     } catch (e) {
-      this.error.set(errorText(e));
+      if (!this.destroyRef.destroyed) this.showInspectionError(e);
     }
   }
   async pickRecentRestore() {
     if (this.busy() || this.updater.locked()) return;
-    const { chooseRecentBackup } = await import("./recent-backups.component");
-    const path = await chooseRecentBackup(this.dialogs);
-    if (!path || this.destroyRef.destroyed) return;
-    this.restorePath.setValue(path);
-    await this.inspect();
+    try {
+      const { chooseRecentBackup } = await import("./recent-backups.component");
+      if (this.destroyRef.destroyed || this.dialogs.openDialogs.at(-1) !== this.ref) return;
+      const path = await chooseRecentBackup(this.dialogs);
+      if (!path || this.destroyRef.destroyed) return;
+      this.restorePath.setValue(path);
+      await this.inspect();
+    } catch (error) {
+      if (!this.destroyRef.destroyed) this.showInspectionError(error);
+    }
   }
   async inspect() {
     if (this.busy() || this.updater.locked() || this.destroyRef.destroyed)
       return;
     const revision = ++this.inspectionRevision;
     const path = this.restorePath.value;
+    if (!path.trim()) return;
     this.clearCandidate();
+    this.checkingBackup.set(backupFileName(path));
     this.busy.set(true);
     this.error.set("");
     this.message.set("");
+    this.backupError.set(null);
     try {
       const inspected = desktop
         ? await inspectBackup(this.dialogs, path)
@@ -583,36 +690,51 @@ export class SettingsComponent {
         return;
       }
       this.candidate.set(inspected);
-      this.message.set(
-        "Copia comprobada. Revisa sus datos antes de restaurar.",
-      );
+      this.focusRestoreResult("#backup-review-title");
     } catch (error) {
       if (!this.destroyRef.destroyed && revision === this.inspectionRevision)
-        this.error.set(errorText(error));
+        this.showInspectionError(error, path);
     } finally {
+      this.checkingBackup.set("");
       this.busy.set(false);
     }
+  }
+  private showInspectionError(error: unknown, path?: string) {
+    this.showBackupError(
+      path ? "No se ha podido comprobar " + backupFileName(path) : "No se ha podido seleccionar la copia",
+      errorText(error),
+      !!path,
+    );
+  }
+  private showBackupError(heading: string, message: string, canRetry: boolean) {
+    this.backupError.set({ heading, message, canRetry });
+    this.focusRestoreResult("#backup-operation-error");
+  }
+  private focusRestoreResult(selector: string) {
+    afterNextRender(() => {
+      if (this.dialogs.openDialogs.at(-1) === this.ref)
+        this.host.nativeElement.querySelector<HTMLElement>(selector)?.focus();
+    }, { injector: this.injector });
   }
   async restore() {
     const c = this.candidate();
     if (
-      !c ||
+      !c || this.busy() || this.updater.locked() || this.store.refreshRequired() ||
       c.path !== this.restorePath.value ||
       !(await this.confirm(
         "¿Restaurar esta copia?",
-        c.encrypted && !this.security.state()?.protected
-          ? "Se conservará una copia de recuperación. El libro restaurado quedará sin cifrar porque el cifrado está desactivado en este equipo."
-          : "Se sustituirá el libro actual después de conservar una copia de recuperación.",
+        "Se sustituirá el libro actual después de conservar una copia de recuperación." +
+          (c.encrypted && !this.security.state()?.protected
+            ? " El libro restaurado quedará sin cifrar porque el cifrado está desactivado en este equipo."
+            : "") +
+          (this.hasChanges() ? " Se descartarán los ajustes que aún no hayas guardado." : ""),
         "Restaurar copia",
-        [
-          { label: "Negocio", value: c.business },
-          { label: "Fecha de la copia", value: this.date(c.created_at) },
-          { label: "Movimientos", value: String(c.entries) },
-        ],
+        backupReviewDetails(c),
       ))
     )
       return;
     if (
+      this.destroyRef.destroyed ||
       this.candidate()?.token !== c.token ||
       c.path !== this.restorePath.value
     )
@@ -623,7 +745,15 @@ export class SettingsComponent {
       this.restoreCommitted = true;
       this.store.selected.set(new Set());
     }, "Copia restaurada.");
-    if (restored) this.ref.close();
+    if (restored) this.ref.close("restored");
+    else if (!this.destroyRef.destroyed && !this.restoreCommitted && this.error()) {
+      this.showBackupError(
+        "No se ha podido restaurar " + backupFileName(c.path),
+        this.error(),
+        true,
+      );
+      this.error.set("");
+    }
   }
   async history() {
     const { HistoryComponent } = await import("./history.component");
@@ -643,7 +773,8 @@ export class SettingsComponent {
       disableClose: true,
     });
   }
-  date = (v: string) => new Date(v).toLocaleString("es-ES");
+  readonly date = backupTimestamp;
+  readonly fileName = backupFileName;
   progress = () =>
     this.updater.status().total
       ? Math.round(

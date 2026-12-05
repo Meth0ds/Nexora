@@ -1,7 +1,7 @@
 import type { Book, EntryView } from "./types";
 import { dateLabel, debitMoney, money } from "./money";
 import { kindLabels, sign } from "./domain";
-import { reportLabels, type ReportOptions } from "./report-model";
+import { reportLabels, reportOpeningCash, type ReportOptions } from "./report-model";
 
 function provenance(book: Book, entry: EntryView, options: ReportOptions) {
   const selected = options.boxIds;
@@ -135,6 +135,7 @@ export function csvCell(value: string): string {
 }
 export function generateCsv(book: Book, options: ReportOptions): Uint8Array {
   const t = reportRows(book, options);
+  const opening = reportOpeningCash(book, options);
   return new TextEncoder().encode(
     "\uFEFF" +
       [
@@ -148,6 +149,10 @@ export function generateCsv(book: Book, options: ReportOptions): Uint8Array {
             ? "INFORME PARCIAL: los totales no representan el efectivo disponible del fondo general."
             : "Libro completo del fondo general",
         ],
+        ...(opening ? [
+          ["Efectivo de apertura", opening.amount],
+          ["Fecha de apertura", opening.date],
+        ] : []),
         [],
         t.headers,
         ...t.rows,
@@ -187,6 +192,7 @@ export async function generateXlsx(
   const referenceBalances =
     options.partial && !["daily", "monthly", "boxes"].includes(options.kind);
   const t = reportRows(book, options, referenceBalances);
+  const opening = reportOpeningCash(book, options);
   sample?.("rows");
   sheet.addRow([reportLabels[options.kind], book.settings?.business]);
   sheet.addRow([options.scope]);
@@ -212,7 +218,17 @@ export async function generateXlsx(
       balances.getCell(index).numFmt = '#,##0.00 "€";[Red]-#,##0.00 "€"';
     }
   }
-  sheet.addRow(t.headers);
+  if (opening) {
+    const openingRow = sheet.addRow([
+      "Efectivo de apertura",
+      excelMoney(opening.amount),
+      "Fecha de apertura",
+      opening.date,
+    ]);
+    openingRow.height = 32;
+    openingRow.getCell(2).numFmt = '#,##0.00 "€";[Red]-#,##0.00 "€"';
+  }
+  const headers = sheet.addRow(t.headers);
   t.rows.forEach((row) => {
     const line = sheet.addRow(
       row.map((value, index) =>
@@ -235,17 +251,17 @@ export async function generateXlsx(
   sheet.mergeCells(2, 1, 2, t.headers.length);
   sheet.mergeCells(3, 1, 3, t.headers.length);
   sheet.getRow(3).height = options.partial ? 30 : 18;
-  sheet.getRow(5).height = 30;
-  sheet.getRow(5).font = { bold: true, color: { argb: "FFFFFFFF" } };
-  sheet.getRow(5).fill = {
+  headers.height = 30;
+  headers.font = { bold: true, color: { argb: "FFFFFFFF" } };
+  headers.fill = {
     type: "pattern",
     pattern: "solid",
     fgColor: { argb: "FF073B58" },
   };
-  sheet.views = [{ state: "frozen", ySplit: 5 }];
+  sheet.views = [{ state: "frozen", ySplit: headers.number }];
   sheet.autoFilter = {
-    from: { row: 5, column: 1 },
-    to: { row: Math.max(5, sheet.rowCount), column: t.headers.length },
+    from: { row: headers.number, column: 1 },
+    to: { row: sheet.rowCount, column: t.headers.length },
   };
   sheet.eachRow((row) => {
     row.alignment = { vertical: "top", wrapText: true };
@@ -315,13 +331,18 @@ export async function generateXlsx(
       ? "Informe parcial: no representa el efectivo disponible"
       : "Libro del fondo general",
   ]);
+  if (opening) summary.addRow(["Fecha de apertura", opening.date]);
   for (const [label, cents] of [
+    ...(opening ? [
+      ["Saldo inicial del periodo", book.totals.opening_cents],
+      ["Efectivo de apertura", opening.cents],
+    ] : []),
     ["Entradas", book.totals.query_income_cents],
     ["Salidas", (-BigInt(book.totals.query_outgoing_cents)).toString()],
     ["Ajustes", book.totals.query_adjustment_cents],
     ...(!options.partial
       ? [
-          ["Saldo inicial del periodo", book.totals.opening_cents],
+          ...(!opening ? [["Saldo inicial del periodo", book.totals.opening_cents]] : []),
           ["Saldo final del periodo", book.totals.closing_cents],
         ]
       : []),

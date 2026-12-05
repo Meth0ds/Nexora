@@ -57,6 +57,16 @@ export class BookService {
   );
   readonly error = signal("");
   readonly selected = signal(new Set<string>());
+  readonly selectedOutside = computed<ReadonlySet<string>>(() => {
+    const outside = new Set(this.selected());
+    if (outside.size) {
+      for (const { id } of this.book()?.entries ?? []) {
+        outside.delete(id);
+        if (!outside.size) break;
+      }
+    }
+    return outside;
+  });
   readonly highlighted = signal("");
   readonly density = signal(this.readDensity());
   readonly filtered = computed(() => {

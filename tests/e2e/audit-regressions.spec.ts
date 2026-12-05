@@ -405,20 +405,29 @@ test("Escape cierra el informe inmediatamente aunque su PDF siga preparándose",
   await page.route("**/bridge/report_preferences", (route) =>
     route.fulfill({ json: null }),
   );
-  await page.route("**/bridge/report_snapshot", async (route) => {
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    await route.fulfill({ json: preview(query) }).catch(() => {});
-  });
   await page.goto("/");
   for (let i = 0; i < 5; i++) {
-    await page
-      .getByRole("button", { name: "Preparar informe", exact: true })
-      .click();
-    await expect(page.getByRole("combobox", { name: "Contenido" })).toHaveText(
-      "Consulta completa",
-    );
-    await page.keyboard.press("Escape");
-    await expect(page.getByRole("dialog")).toHaveCount(0);
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => (release = resolve));
+    const path = "**/bridge/report_snapshot";
+    await page.route(path, async (route) => {
+      await pending;
+      await route.fulfill({ json: preview(query) }).catch(() => {});
+    }, { times: 1 });
+    const started = page.waitForRequest(path);
+    try {
+      await page
+        .getByRole("button", { name: "Preparar informe", exact: true })
+        .click();
+      const dialog = page.getByRole("dialog", { name: "Preparar informe" });
+      await expect(dialog.getByRole("heading", { name: "Preparar informe" })).toBeFocused();
+      await dialog.getByRole("button", { name: "Cerrar ventana" }).hover();
+      await started;
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+    } finally {
+      release();
+    }
   }
 });
 
@@ -479,6 +488,7 @@ test("una inspección anterior no reaparece al cambiar la ruta de copia", async 
   await inspect.click();
   await started;
   await path.fill("/tmp/correcta.sqlite");
+  await expect(settings.getByText("Comprobando anterior.sqlite…", { exact: true })).toBeVisible();
   release();
   await expect(backups).toBeEnabled();
   await expect(settings.getByText("Negocio anterior")).toHaveCount(0);
@@ -608,6 +618,7 @@ test("una restauración confirmada conserva el resultado si falla la recarga", a
   await settings.getByRole("button", { name: "Actualizar libro" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.locator(".business")).toHaveText("Libro restaurado");
+  await expect(page.getByText("Copia restaurada.", { exact: true })).toBeVisible();
   expect(restores).toBe(1);
 });
 

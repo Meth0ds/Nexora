@@ -40,6 +40,9 @@ import { errorText } from "./ipc-error";
               : "Introduce tu contraseña para volver al libro de caja."
           }}
         </p>
+        @if (security.state()?.autoLocked) {
+          <p role="status">El libro se ha bloqueado por inactividad.</p>
+        }
         @if (security.state()?.notice; as notice) {
           <p role="status">{{ notice }}</p>
         }
@@ -174,6 +177,7 @@ export class SecurityLockComponent {
       maxWidth: "calc(100vw - 24px)",
       maxHeight: "calc(100dvh - 24px)",
       disableClose: true,
+      delayFocusTrap: false,
       ariaLabelledBy: "security-change-title",
     });
   }

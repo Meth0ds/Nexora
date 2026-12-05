@@ -24,11 +24,14 @@
 }
 .report-options h3 {
   font-size: 16px;
-  margin-bottom: 20px;
+}
+.report-options form {
+  display: grid;
+  gap: var(--space-4);
 }
 .report-options mat-expansion-panel {
   border: 1px solid var(--line);
-  margin-bottom: 20px;
+  box-shadow: none;
 }
 .report-options mat-checkbox {
   display: block;
@@ -53,17 +56,11 @@
   min-width: 0;
   min-height: 0;
   overflow: auto;
-  padding: 20px;
-  background: #edf1f4;
+  background: var(--page);
 }
-.report-preview iframe {
-  flex: 1;
-  min-height: 240px;
-  width: 100%;
-  background: #fff;
-  border: 1px solid #c5d1d8;
-  border-radius: 4px;
-  box-shadow: 0 2px 8px #082f4910;
+.report-preview-status {
+  padding: var(--space-4);
+  color: var(--muted);
 }
 .report-context {
   display: flex;
@@ -92,6 +89,12 @@
   margin: 0;
   line-height: 1.5;
 }
+.report-opening-note {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
 .report-dates {
   display: block;
   font-size: 12px;
@@ -99,9 +102,12 @@
   font-variant-numeric: tabular-nums;
 }
 .report-preview .pending-note {
-  margin-bottom: var(--space-3);
-  background: var(--surface);
-  border-color: var(--line);
+  flex: none;
+  margin: 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--surface-subtle);
   color: var(--muted);
 }
 .preview-state {
@@ -126,7 +132,6 @@
 }
 .report-preview > mat-progress-bar {
   flex-shrink: 0;
-  margin-bottom: var(--space-3);
 }
 @media (max-width: 800px) {
   .report-context {
@@ -161,9 +166,6 @@
     border: 0;
     padding: var(--space-4);
   }
-  .report-preview {
-    padding: var(--space-4);
-  }
 }
 .report-actions .more-exports {
   display: none;
@@ -189,14 +191,11 @@
     line-height: 1.2;
     white-space: normal;
   }
-  .report-actions > button:last-child:not(.more-exports) {
+  .report-actions > .cancel-export {
     grid-column: 1 / -1;
   }
   .report-actions > button:not(.more-exports) nx-icon {
     display: none;
-  }
-  .report-preview iframe {
-    min-height: 160px;
   }
 }
 
@@ -219,8 +218,5 @@
 @media (forced-colors: active) {
   .report-preview {
     background: Canvas;
-  }
-  .report-preview iframe {
-    border-color: CanvasText;
   }
 }

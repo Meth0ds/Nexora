@@ -1,0 +1,149 @@
+nx-report-preview {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+
+  .report-preview-controls {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    flex: none;
+    gap: 2px var(--space-2);
+    padding: var(--space-1) var(--space-3);
+    background: var(--surface);
+    border-block-end: 1px solid var(--line);
+  }
+
+  .report-preview-pages,
+  .report-preview-zoom {
+    display: flex;
+    align-items: center;
+    column-gap: var(--space-1);
+  }
+
+  .report-preview-page-count,
+  .report-preview-zoom button[mat-button] {
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .report-preview-pages input {
+    inline-size: 5ch;
+    min-block-size: 32px;
+    appearance: textfield;
+    padding: 2px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-control);
+  }
+
+  .report-preview-pages input::-webkit-inner-spin-button {
+    appearance: none;
+  }
+
+  .report-preview-controls button[mat-icon-button] {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    inline-size: 40px;
+    block-size: 40px;
+    padding: 0;
+  }
+
+  .report-preview-zoom button[mat-button] {
+    min-inline-size: 5ch;
+    padding-inline: var(--space-2);
+  }
+
+  .previous-page {
+    rotate: 180deg;
+  }
+
+  .report-preview-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: var(--space-4);
+    scrollbar-gutter: stable both-edges;
+    outline-offset: -3px;
+  }
+
+  .report-preview-paper {
+    position: relative;
+    inline-size: max-content;
+    margin-inline: auto;
+    background: white;
+    box-shadow: 0 0 0 1px var(--line), 0 2px 6px #082f4920;
+  }
+
+  canvas {
+    display: block;
+  }
+
+  // PDF.js connects these custom properties to each positioned text run.
+  .report-preview-text {
+    --min-font-size: 1;
+    --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    line-height: 1;
+    text-size-adjust: none;
+
+    :is(span, br) {
+      position: absolute;
+      color: transparent;
+      white-space: pre;
+      cursor: text;
+      transform-origin: 0 0;
+      user-select: text;
+    }
+
+    > span {
+      font-size: calc(var(--text-scale-factor) * var(--font-height));
+      transform: rotate(var(--rotate, 0deg)) scaleX(var(--scale-x, 1))
+        scale(calc(1 / var(--min-font-size)));
+    }
+
+    ::selection {
+      background: color-mix(in srgb, var(--teal) 35%, transparent);
+    }
+  }
+
+  .report-preview-message {
+    margin: 0;
+    padding: var(--space-2) var(--space-4);
+    background: var(--surface);
+  }
+
+  iframe {
+    flex: 1;
+    width: 100%;
+    min-height: 160px;
+    border: 0;
+    background: white;
+  }
+}
+
+@media (max-width: 540px) {
+  nx-report-preview {
+    .report-preview-controls {
+      padding-inline: var(--space-2);
+    }
+
+    .report-preview-controls button[mat-icon-button] {
+      inline-size: 36px;
+    }
+
+    .report-preview-scroll {
+      padding: var(--space-2);
+    }
+  }
+}

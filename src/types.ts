@@ -40,6 +40,22 @@ export interface EntryView extends Entry {
   query_cents: string | null;
   pending: boolean;
 }
+export type TemplateKind = Exclude<Kind, "adjustment_positive" | "adjustment_negative">;
+export interface MovementTemplateDraft {
+  name: string;
+  kind: TemplateKind;
+  concept: string;
+  category: string;
+  notes: string;
+  boxes: string[];
+  split: boolean;
+  fixed_cents: string | null;
+  allocations: Entry["allocations"];
+}
+export interface MovementTemplate extends MovementTemplateDraft {
+  id: string;
+  version: number;
+}
 /** Editable fields; position, state and timestamps are assigned by Rust. */
 export type EntryDraft = Pick<
   Entry,
@@ -222,6 +238,10 @@ export type Action =
       after_id: string | null;
     }
   | { type: "void_entry"; id: string; version: number; voided: boolean }
+  | { type: "complete_allocation"; id: string; version: number; allocations: Entry["allocations"] }
+  | { type: "record_cash_count"; draft: CashCountDraft }
+  | { type: "save_movement_template"; id: string | null; version: number | null; draft: MovementTemplateDraft }
+  | { type: "delete_movement_template"; id: string; version: number }
   | {
       type: "recover_history";
       request: { selection: HistoryRecoverySelection; preview: string };
@@ -244,3 +264,33 @@ export type Action =
         breakdown: boolean;
       };
     };
+
+export interface CashCountSnapshot {
+  id: string;
+  date: string;
+  expected_cents: string;
+}
+
+export interface CashDenomination {
+  cents: number;
+  quantity: number;
+}
+
+export interface CashCountDraft extends CashCountSnapshot {
+  counted_cents: string;
+  denominations: CashDenomination[] | null;
+  adjustment_reason: string | null;
+}
+
+export interface CashCount {
+  seq: number;
+  recorded_at: string;
+  details: CashCountDraft;
+  adjustment_entry_id: string | null;
+  adjustment_voided: boolean;
+}
+
+export interface CashCountPage {
+  items: CashCount[];
+  next_before: number | null;
+}

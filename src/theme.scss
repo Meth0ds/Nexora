@@ -77,6 +77,8 @@ html {
 }
 
 .entry-overlay {
+  @include mat.button-toggle-overrides((height: 44px));
+
   .box-choices {
     @include mat.checkbox-overrides((
       selected-focus-state-layer-opacity: 0,

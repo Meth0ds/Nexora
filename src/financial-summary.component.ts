@@ -1,6 +1,7 @@
-import { ChangeDetectionStrategy, Component, input, signal } from "@angular/core";
+import { ChangeDetectionStrategy, Component, computed, input, signal } from "@angular/core";
 import type { Book } from "./types";
-import { money, debitMoney, isNegative } from "./money";
+import { dateLabel, money, debitMoney, isNegative } from "./money";
+import { openingCashInPeriod } from "./domain";
 import { MatButtonModule } from "@angular/material/button";
 import { Icon } from "./ui";
 @Component({
@@ -26,6 +27,12 @@ import { Icon } from "./ui";
         <dt>Saldo inicial</dt>
         <dd>{{ money(totals().opening_cents) }}</dd>
       </div>
+      @if (openingCash(); as opening) {
+        <div>
+          <dt>Efectivo de apertura</dt>
+          <dd>{{ money(opening.cents) }}<span>{{ dateLabel(opening.date) }}</span></dd>
+        </div>
+      }
       <div>
         <dt><nx-icon name="down" /> Entradas</dt>
         <dd class="income">{{ money(totals().income_cents) }}</dd>
@@ -46,7 +53,10 @@ import { Icon } from "./ui";
 })
 export class FinancialSummaryComponent {
   expanded = signal(false);
-  totals = input.required<Book["totals"]>();
+  book = input.required<Book>();
+  totals = computed(() => this.book().totals);
+  openingCash = computed(() => openingCashInPeriod(this.book()));
+  dateLabel = dateLabel;
   money = money;
   debitMoney = debitMoney;
   isNegative = isNegative;

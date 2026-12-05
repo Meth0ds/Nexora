@@ -1,3 +1,4 @@
+use super::idle_lock::{Moment, Preference, Timer, READ_ERROR};
 use super::security_audit::{Method, SecurityAudit, DELAYED};
 use super::AppState;
 use crate::{
@@ -45,6 +46,9 @@ pub struct Snapshot {
     error_code: Option<&'static str>,
     notice: Option<String>,
     metadata_available: bool,
+    auto_lock: Preference,
+    auto_lock_error: Option<&'static str>,
+    auto_locked: bool,
 }
 
 struct PendingCode {
@@ -56,6 +60,7 @@ struct PendingCode {
 
 pub(super) struct Security {
     current: Mutex<Snapshot>,
+    idle_timer: Mutex<Timer>,
     pub(super) exclusive: tokio::sync::Mutex<()>,
     pub(super) closing: AtomicBool,
     cancelled: AtomicBool,
@@ -79,6 +84,16 @@ impl Security {
             Ok(_) => (Phase::Plain, false, None),
             Err(error) => (Phase::Recovery, true, Some(CommandError::from(error))),
         };
+        let (auto_lock, auto_lock_error) = match Preference::load(directory) {
+            Ok(value) => (value, None),
+            Err(_) => (
+                Preference {
+                    enabled: true,
+                    ..Preference::default()
+                },
+                Some(READ_ERROR),
+            ),
+        };
         Self {
             current: Mutex::new(Snapshot {
                 phase,
@@ -92,7 +107,11 @@ impl Security {
                 error_code: error.map(|e| e.code),
                 notice,
                 metadata_available,
+                auto_lock,
+                auto_lock_error,
+                auto_locked: false,
             }),
+            idle_timer: Mutex::default(),
             exclusive: tokio::sync::Mutex::new(()),
             closing: AtomicBool::new(false),
             cancelled: AtomicBool::new(false),
@@ -139,28 +158,54 @@ impl Security {
         if from_webview && (requested.is_some() || state.protected) && requested != Some(session) {
             return Err(security::LOCKED.into());
         }
+        if from_webview && self.idle_expired(&state, Moment::now()) {
+            return Err(security::LOCKED.into());
+        }
         Ok(session)
     }
 
+    fn idle_expired(&self, state: &Snapshot, now: Moment) -> bool {
+        state.phase == Phase::Unlocked
+            && state.protected
+            && state.auto_lock.enabled
+            && state.session.is_some_and(|session| {
+                self.idle_timer
+                    .lock()
+                    .unwrap()
+                    .expired(session, now, state.auto_lock)
+            })
+    }
+
     fn update(&self, app: &AppHandle, apply: impl FnOnce(&mut Snapshot)) {
+        self.update_if(app, |snapshot| {
+            apply(snapshot);
+            true
+        });
+    }
+
+    fn update_if(&self, app: &AppHandle, apply: impl FnOnce(&mut Snapshot) -> bool) -> bool {
         let mut state = self.current.lock().unwrap();
-        apply(&mut state);
+        if !apply(&mut state) {
+            return false;
+        }
         state.revision += 1;
         // Clients can always recover the current snapshot via security_status.
         let _ = app.emit("nexora:security", &*state);
+        true
     }
 
     pub(super) fn begin(&self, app: &AppHandle, phase: Phase, step: &'static str) {
-        let id = Uuid::new_v4();
-        self.update(app, |s| {
-            self.cancelled.store(false, Ordering::SeqCst);
-            s.phase = phase;
-            s.operation = Some(id);
-            s.step = Some(step);
-            s.cancellable = phase == Phase::Working;
-            s.message = None;
-            s.error_code = None;
-        });
+        self.update(app, |s| self.start_transition(s, phase, step));
+    }
+
+    fn start_transition(&self, snapshot: &mut Snapshot, phase: Phase, step: &'static str) {
+        self.cancelled.store(false, Ordering::SeqCst);
+        snapshot.phase = phase;
+        snapshot.operation = Some(Uuid::new_v4());
+        snapshot.step = Some(step);
+        snapshot.cancellable = phase == Phase::Working;
+        snapshot.message = None;
+        snapshot.error_code = None;
     }
 
     pub(super) fn step(&self, app: &AppHandle, step: &'static str) {
@@ -203,6 +248,7 @@ impl Security {
             log_failure(app, &line);
         }
         self.update(app, |s| {
+            let previous_session = s.session;
             s.phase = phase;
             s.protected = protected;
             if matches!(phase, Phase::Unlocked | Phase::Plain) {
@@ -211,6 +257,15 @@ impl Security {
                 }
             } else {
                 s.session = None;
+            }
+            if let Some(session) = s.session.filter(|_| phase == Phase::Unlocked) {
+                s.auto_locked = false;
+                self.idle_timer
+                    .lock()
+                    .unwrap()
+                    .resume(previous_session, session, Moment::now());
+            } else {
+                self.idle_timer.lock().unwrap().arm(None, Moment::now());
             }
             s.operation = None;
             s.step = None;
@@ -304,8 +359,12 @@ fn log_failure(app: &AppHandle, line: &str) {
 }
 
 #[tauri::command]
-pub fn security_status(state: State<'_, AppState>) -> Snapshot {
-    state.security.snapshot()
+pub async fn security_status(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> CommandResult<Snapshot> {
+    check_idle_lock(&state, &app).await;
+    Ok(state.security.snapshot())
 }
 
 #[tauri::command]
@@ -347,6 +406,7 @@ async fn prepare_code(
     if state.security.closing.load(Ordering::SeqCst)
         || !change.allowed_in(previous.phase)
         || change == ProtectionAction::Disable
+        || state.security.idle_expired(&previous, Moment::now())
     {
         return Err(security::LOCKED.into());
     }
@@ -354,7 +414,9 @@ async fn prepare_code(
     let authenticated = authenticate_change(state, change, current.as_ref()).await?;
     let slot = state.store.lock().await;
     change.check_open_book(slot.as_ref(), authenticated.as_ref())?;
-    if state.security.closing.load(Ordering::SeqCst) {
+    if state.security.closing.load(Ordering::SeqCst)
+        || state.security.idle_expired(&previous, Moment::now())
+    {
         return Err(security::LOCKED.into());
     }
     let code = security::recovery_code()?;
@@ -465,6 +527,15 @@ pub async fn security_unlock(
 }
 
 pub(super) async fn lock(state: &AppState, app: &AppHandle, closing: bool) -> Result<()> {
+    lock_with_reason(state, app, closing, false).await
+}
+
+async fn lock_with_reason(
+    state: &AppState,
+    app: &AppHandle,
+    closing: bool,
+    automatic: bool,
+) -> Result<()> {
     let _transition = if closing {
         state.security.exclusive.lock().await
     } else {
@@ -474,19 +545,41 @@ pub(super) async fn lock(state: &AppState, app: &AppHandle, closing: bool) -> Re
             .try_lock()
             .map_err(|_| security::BUSY)?
     };
-    let snapshot = state.security.snapshot();
-    *state.security.pending_code.lock().unwrap() = None;
-    if !snapshot.protected || snapshot.phase == Phase::Locked {
-        return Ok(());
-    }
-    if !closing {
+    if automatic {
+        if state.security.closing.load(Ordering::SeqCst) {
+            return Ok(());
+        }
         state.writable()?;
+        if !state.security.update_if(app, |snapshot| {
+            if !state.security.idle_expired(snapshot, Moment::now()) {
+                return false;
+            }
+            snapshot.auto_locked = true;
+            state
+                .security
+                .start_transition(snapshot, Phase::Locking, "closing");
+            true
+        }) {
+            return Ok(());
+        }
+    } else {
+        let snapshot = state.security.snapshot();
+        *state.security.pending_code.lock().unwrap() = None;
+        if !snapshot.protected || snapshot.phase == Phase::Locked {
+            return Ok(());
+        }
+        if !closing {
+            state.writable()?;
+        }
+        if snapshot.phase == Phase::Recovery {
+            *state.restore_candidate.lock().await = None;
+            return Ok(());
+        }
+        state.security.begin(app, Phase::Locking, "closing");
     }
-    if snapshot.phase == Phase::Recovery {
-        *state.restore_candidate.lock().await = None;
-        return Ok(());
+    if automatic {
+        *state.security.pending_code.lock().unwrap() = None;
     }
-    state.security.begin(app, Phase::Locking, "closing");
     let mut store = state.store.lock().await;
     *state.restore_candidate.lock().await = None;
     let result = if let Some(store) = store.take() {
@@ -501,6 +594,91 @@ pub(super) async fn lock(state: &AppState, app: &AppHandle, closing: bool) -> Re
 #[tauri::command]
 pub async fn security_lock(app: AppHandle, state: State<'_, AppState>) -> CommandResult<()> {
     lock(&state, &app, false).await.map_err(CommandError::from)
+}
+
+pub(super) async fn monitor_idle_lock(app: AppHandle) {
+    let mut ticks = tokio::time::interval(Duration::from_secs(1));
+    ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    loop {
+        ticks.tick().await;
+        let state = app.state::<AppState>();
+        check_idle_lock(&state, &app).await;
+    }
+}
+
+async fn check_idle_lock(state: &AppState, app: &AppHandle) {
+    if state
+        .security
+        .idle_expired(&state.security.snapshot(), Moment::now())
+    {
+        // A busy transition is retried by the next tick. The lock reports
+        // closing errors through the normal security snapshot.
+        let _ = lock_with_reason(state, app, false, true).await;
+    }
+}
+
+#[tauri::command]
+pub(super) fn security_activity(state: State<'_, AppState>, session: Uuid) {
+    let snapshot = state.security.current.lock().unwrap();
+    if snapshot.phase == Phase::Unlocked
+        && snapshot.protected
+        && snapshot.auto_lock.enabled
+        && snapshot.session == Some(session)
+    {
+        state.security.idle_timer.lock().unwrap().activity(
+            session,
+            Moment::now(),
+            snapshot.auto_lock,
+        );
+    }
+}
+
+#[tauri::command]
+pub(super) async fn security_set_auto_lock(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    session: Uuid,
+    preference: Preference,
+) -> CommandResult<()> {
+    let result: Result<()> = async {
+        let _transition = state
+            .security
+            .exclusive
+            .try_lock()
+            .map_err(|_| security::BUSY)?;
+        state.writable()?;
+        state.security.admit_webview(Some(session))?;
+        if state.security.snapshot().phase != Phase::Unlocked {
+            return Err(security::LOCKED.into());
+        }
+        let directory = state.data_dir.clone();
+        let result = tokio::task::spawn_blocking(move || preference.save(&directory))
+            .await
+            .map_err(|_| {
+                "NEXORA_SECURITY_IO:No se pudo guardar el ajuste de bloqueo automático."
+            })?;
+        // A directory sync can fail after the replacement became visible.
+        // Adopt the saved policy in that case and report the durability error.
+        if result
+            .as_ref()
+            .err()
+            .is_none_or(|error| error.starts_with("NEXORA_WRITE_COMMITTED:"))
+        {
+            state.security.update(&app, |snapshot| {
+                snapshot.auto_lock = preference;
+                snapshot.auto_lock_error = None;
+                state
+                    .security
+                    .idle_timer
+                    .lock()
+                    .unwrap()
+                    .arm(Some(session), Moment::now());
+            });
+        }
+        result
+    }
+    .await;
+    result.map_err(CommandError::from)
 }
 
 #[derive(Clone, Copy, Deserialize, PartialEq, Eq)]
@@ -670,7 +848,9 @@ async fn apply_security_change(
             drop(state.store().await?);
         }
         let previous = state.security.snapshot();
-        if !change.allowed_in(previous.phase) {
+        if !change.allowed_in(previous.phase)
+            || state.security.idle_expired(&previous, Moment::now())
+        {
             return Err(security::LOCKED.into());
         }
         state.security.check_delay()?;

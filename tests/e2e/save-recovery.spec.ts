@@ -31,7 +31,7 @@ const test = base.extend<{ isolatedBridge: string }>({
 
 test("el historial encuentra el concepto anterior y recupera solo el importe tras una lectura fallida", async ({
   page, request, isolatedBridge,
-}) => {
+}, info) => {
   const command = async (name: string, data: unknown) => {
     const response = await request.post(`${isolatedBridge}/${name}`, { data });
     expect(response.ok(), await response.text()).toBe(true);
@@ -58,8 +58,14 @@ test("el historial encuentra el concepto anterior y recupera solo el importe tra
   const id = await save(entry);
   await save({ ...entry, id, version: 1, concept: "Comisión revisada", cents: "2500", notes: "Conservar la nota" });
   let writes = 0;
+  let failPreview = true;
   await page.route("**/bridge/**", async (route) => {
     const command = new URL(route.request().url()).pathname.split("/").at(-1);
+    if (command === "preview_history_recovery" && failPreview) {
+      failPreview = false;
+      await route.fulfill({ status: 400, json: { error: "No se pudo preparar la revisión." } });
+      return;
+    }
     const response = await route.fetch({ url: isolatedBridge + "/" + command });
     if (command === "mutate_and_get_book" && response.ok()) {
       writes++;
@@ -81,8 +87,37 @@ test("el historial encuentra el concepto anterior y recupera solo el importe tra
   await expect(dialog.getByRole("heading", { name: "Historial del movimiento" })).toBeFocused();
   await dialog.getByRole("button", { name: /Movimiento editado/ }).press("Enter");
   await dialog.getByRole("button", { name: "Recuperar valores anteriores" }).press("Enter");
-  await dialog.getByRole("checkbox", { name: "Importe", exact: true }).press("Space");
-  await dialog.getByRole("button", { name: "Revisar recuperación" }).press("Enter");
+  await expect(dialog.getByRole("region", { name: "Versión elegida" }))
+    .toContainText("Versión anterior al cambio");
+  const amount = dialog.getByRole("checkbox", { name: "Importe", exact: true });
+  const amountChoice = dialog.locator(".audit-field").filter({
+    has: page.getByRole("checkbox", { name: "Importe", exact: true }),
+  });
+  await expect(amountChoice).toContainText("Valor actual");
+  await expect(amountChoice).toContainText("25,00 €");
+  await expect(amountChoice).toContainText("Versión elegida");
+  await expect(amountChoice).toContainText("10,00 €");
+  await expect(amount).toHaveAccessibleDescription(/Valor actual\s*25,00 €.*Versión elegida\s*10,00 €/s);
+  const inspect = dialog.getByRole("button", { name: "Revisar recuperación" });
+  await expect(inspect).toBeDisabled();
+  const concept = dialog.getByRole("checkbox", { name: "Concepto", exact: true });
+  await concept.press("Space");
+  await inspect.press("Enter");
+  await expect(dialog.locator("#audit-recovery-error")).toBeFocused();
+  await expect(dialog.getByRole("alert")).toContainText("No se pudo preparar la revisión");
+  await expect(concept).toBeChecked();
+  await inspect.press("Enter");
+  await expect(dialog.getByText("El saldo se mantiene", { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(concept).toBeFocused();
+  await expect(concept).toBeChecked();
+  await concept.press("Space");
+  await amount.press("Space");
+  await expect(inspect).toBeInViewport({ ratio: 0.98 });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await dialog.screenshot({ path: info.outputPath("recuperar-valores-1440.png"), animations: "disabled" });
+  await page.setViewportSize({ width: 390, height: 620 });
+  await inspect.press("Enter");
   await expect(dialog.getByRole("heading", { name: "Así quedará el movimiento" })).toBeFocused();
   await expect(dialog.getByText("15,00 €", { exact: true })).toBeVisible();
   await dialog.getByRole("button", { name: "Confirmar recuperación" }).press("Enter");
@@ -254,6 +289,10 @@ test("registra diez salidas seguidas con teclado y conserva fecha, foco y saldo"
       await expect(amount).toHaveValue("");
       await expect(amount).toBeFocused();
       await expect(concept).toHaveValue("");
+      if (i === 1) {
+        await concept.focus();
+        await amount.focus();
+      }
       await expect(conceptError).not.toBeVisible();
     }
   }

@@ -8,12 +8,14 @@ import {
   signal,
   viewChild,
   ElementRef,
+  DestroyRef,
   afterRenderEffect,
 } from "@angular/core";
 import { BreakpointObserver } from "@angular/cdk/layout";
 import { toSignal } from "@angular/core/rxjs-interop";
 import { map } from "rxjs";
 import { MatDialog } from "@angular/material/dialog";
+import { MatSnackBar } from "@angular/material/snack-bar";
 import { MatDividerModule } from "@angular/material/divider";
 import {
   CdkDrag,
@@ -21,7 +23,9 @@ import {
   CdkDropList,
   CdkDragDrop,
 } from "@angular/cdk/drag-drop";
-import { BookService } from "./book.service";
+import { previewOnly } from "./api";
+import { isTemplateKind } from "./movement-templates";
+import { BookService, errorText } from "./book.service";
 import { CdkScrollable } from "@angular/cdk/scrolling";
 import { UpdaterService } from "./updater.service";
 import { UI, Icon } from "./ui";
@@ -29,6 +33,7 @@ import { dateLabel, debitMoney, isNegative, money } from "./money";
 import { kindLabels, sign } from "./domain";
 import type { EntryView, Kind } from "./types";
 import { LedgerWindow } from "./ledger-window";
+import type { MovementDetailsData } from "./movement-details.component";
 
 export interface LedgerAnchor {
   rows: string[];
@@ -85,6 +90,55 @@ export class LedgerComponent {
   toggle = output<string>();
   selectDate = output<string>();
   edit = output<EntryView>();
+  duplicate = output<EntryView>();
+  saveTemplate = output<EntryView>();
+  private readonly destroy = inject(DestroyRef);
+  readonly previewOnly = previewOnly;
+  readonly isTemplateKind = isTemplateKind;
+
+  private readonly snack = inject(MatSnackBar);
+
+  async showDetails(entry: EntryView) {
+    try {
+      const { MovementDetailsComponent } =
+        await import("./movement-details.component");
+      if (this.destroy.destroyed || this.dialogs.openDialogs.length) return;
+      const ref = this.dialogs.open<
+        InstanceType<typeof MovementDetailsComponent>,
+        MovementDetailsData,
+        "edit" | "duplicate"
+      >(
+        MovementDetailsComponent,
+        {
+          data: { entry, writesBlocked: this.writesBlocked },
+          width: "568px",
+          maxWidth: "calc(100vw - 24px)",
+          maxHeight: "calc(100dvh - 24px)",
+          ariaLabelledBy: "movement-detail-title",
+          autoFocus: "first-heading",
+          delayFocusTrap: false,
+          restoreFocus: false,
+        },
+      );
+      ref.afterClosed().subscribe((result) => {
+        if (this.destroy.destroyed || this.dialogs.openDialogs.length) return;
+        const trigger =
+          this.row(entry.id)?.querySelector<HTMLButtonElement>(".row-menu");
+        if (trigger) trigger.focus({ preventScroll: true });
+        if (!trigger || document.activeElement === document.body) this.focusToolbar();
+        if (!result || this.writesBlocked()) return;
+        const current = this.grouped()
+          .get(entry.date)
+          ?.find((item) => item.id === entry.id);
+        if (!current || current.voided) return;
+        if (result === "edit") this.edit.emit(current);
+        else this.duplicate.emit(current);
+      });
+    } catch (error) {
+      if (!this.destroy.destroyed)
+        this.snack.open(errorText(error), "Cerrar", { duration: 6000 });
+    }
+  }
   create = output<{ date: string; kind: Kind }>();
   insert = output<{ date: string; beforeId?: string; afterId?: string }>();
   history = output<{ id: string; trigger: { focus(): void } }>();

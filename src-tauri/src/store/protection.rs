@@ -342,7 +342,7 @@ mod tests {
     use super::*;
     use crate::{
         domain::{default_boxes, CashBox, Settings},
-        store::{Action, PreparedRestore},
+        store::{Action, CashCountDraft, MovementTemplateDraft, PreparedRestore},
     };
     use std::{fs, path::PathBuf};
     const PASSWORD: &str = "muchas palabras en la contraseña 🔐";
@@ -522,6 +522,39 @@ mod tests {
             generation.path(&data).display()
         )));
         assert_eq!(fs::read(generation.path(&data)).unwrap(), main_before);
+        let snapshot = store.cash_count_snapshot().await.unwrap();
+        let count = CashCountDraft {
+            id: snapshot.id,
+            date: snapshot.date,
+            counted_cents: snapshot.expected_cents.clone(),
+            expected_cents: snapshot.expected_cents,
+            denominations: None,
+            adjustment_reason: None,
+        };
+        store
+            .mutate(Action::RecordCashCount {
+                draft: count.clone(),
+            })
+            .await
+            .unwrap();
+        let template_id = store
+            .mutate(Action::SaveMovementTemplate {
+                id: None,
+                version: None,
+                draft: MovementTemplateDraft {
+                    name: "Pago periódico con datos del libro".into(),
+                    kind: crate::domain::Kind::Expense,
+                    concept: MARKER.into(),
+                    category: "".into(),
+                    notes: "".into(),
+                    boxes: vec![],
+                    split: false,
+                    fixed_cents: Some("12500".into()),
+                    allocations: vec![],
+                },
+            })
+            .await
+            .unwrap();
         let backup = store.backup(backups.clone(), false).await.unwrap();
         let automatic = store.backup(backups.clone(), true).await.unwrap();
         let updater = store.recovery_backup().await.unwrap();
@@ -597,6 +630,14 @@ mod tests {
         .await
         .unwrap();
         other_store.restore_prepared(&candidate).await.unwrap();
+        let template = other_store.movement_templates().await.unwrap().remove(0);
+        assert_eq!(template.id.to_string(), template_id);
+        assert_eq!(template.draft.concept, MARKER);
+        assert_eq!(template.draft.fixed_cents.as_deref(), Some("12500"));
+        assert_eq!(
+            other_store.cash_count_history(None).await.unwrap().items[0].details,
+            count
+        );
         assert_eq!(
             other_store.settings().await.unwrap().unwrap().backup_dir,
             other_backups.to_string_lossy()
@@ -616,6 +657,21 @@ mod tests {
         let mut recovered_store = Store::stage_recovery(&data, &candidate, &recovered, new_key)
             .await
             .unwrap();
+        assert_eq!(
+            recovered_store
+                .cash_count_history(None)
+                .await
+                .unwrap()
+                .items[0]
+                .details,
+            count
+        );
+        let template = recovered_store
+            .movement_templates()
+            .await
+            .unwrap()
+            .remove(0);
+        assert_eq!(template.id.to_string(), template_id);
         let restored = &recovered_store.history(None).await.unwrap()[0];
         assert_eq!(restored.action, "recuperación al iniciar");
         let origin: serde_json::Value =

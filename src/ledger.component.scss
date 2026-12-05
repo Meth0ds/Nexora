@@ -274,6 +274,7 @@
   font-size: 12px;
   line-height: 18px;
   color: var(--muted);
+  overflow-wrap: anywhere;
 }
 .row-menu {
   color: var(--muted);
@@ -348,22 +349,6 @@
 }
 .movement-row.highlighted td.concept-cell {
   box-shadow: inset 3px 0 #43847a;
-}
-.movement-details {
-  margin: 0;
-  display: grid;
-  gap: 4px;
-}
-.movement-details dt {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--muted);
-}
-.movement-details dd {
-  margin: 0 0 var(--space-3);
-  color: var(--text);
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
 }
 .movement-row.voided .concept-button {
   color: var(--muted);

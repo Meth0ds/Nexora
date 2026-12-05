@@ -1,6 +1,7 @@
 mod backups;
 mod book;
 mod documents;
+mod idle_lock;
 mod protection;
 mod security_audit;
 mod updates;
@@ -44,13 +45,16 @@ impl AppState {
         session: Option<uuid::Uuid>,
         from_webview: bool,
     ) -> Result<MappedMutexGuard<'_, Store>> {
-        let admitted = if from_webview {
-            self.security.admit_webview(session)?
-        } else {
-            self.security.admit()?
+        let admit = || {
+            if from_webview {
+                self.security.admit_webview(session)
+            } else {
+                self.security.admit()
+            }
         };
+        let admitted = admit()?;
         let mut slot = self.store.lock().await;
-        if self.security.admit()? != admitted {
+        if admit()? != admitted {
             return Err(security::LOCKED.into());
         }
         if slot.is_none() {
@@ -159,6 +163,7 @@ pub fn run() {
                 backup_mirror: Mutex::new(()),
             });
             tauri::async_runtime::spawn(backups::monitor_backups(app.handle().clone()));
+            tauri::async_runtime::spawn(protection::monitor_idle_lock(app.handle().clone()));
             #[cfg(target_os = "macos")]
             {
                 install_macos_menu(app)?;
@@ -213,12 +218,17 @@ pub fn run() {
             protection::security_new_code,
             protection::security_unlock,
             protection::security_lock,
+            protection::security_activity,
+            protection::security_set_auto_lock,
             protection::security_change,
             protection::security_initialize_book,
             protection::security_cancel,
             security_audit::security_history,
             backups::discard_backup_preview,
             book::get_book,
+            book::cash_count_snapshot,
+            book::cash_count_history,
+            book::movement_templates,
             book::mutate,
             updates::prepare_update,
             updates::finish_update,

@@ -3,6 +3,306 @@ use sqlx::Connection;
 use tempfile::TempDir;
 
 #[tokio::test]
+async fn completing_a_split_changes_only_the_attribution() {
+    let (_directory, mut store) = setup().await;
+    let id = save(&mut store, collection("2026-11-06", "30000", false)).await;
+    let previous = store.entries().await.unwrap().remove(0);
+    let allocations = collection("2026-11-06", "30000", true).allocations;
+    let mut invalid = allocations.clone();
+    invalid[1].cents = "1".into();
+    assert!(store
+        .mutate(Action::CompleteAllocation {
+            id: id.clone(),
+            version: previous.version,
+            allocations: invalid
+        })
+        .await
+        .is_err());
+    let action = Action::CompleteAllocation {
+        id: id.clone(),
+        version: previous.version,
+        allocations,
+    };
+    assert_eq!(store.mutate(action.clone()).await.unwrap(), id);
+    let row = store.entries().await.unwrap().remove(0);
+    assert!(row.allocated);
+    assert_eq!(row.version, previous.version + 1);
+    assert_eq!(row.boxes, previous.boxes);
+    assert_eq!(row.date, previous.date);
+    assert_eq!(row.position, previous.position);
+    assert_eq!(row.cents, previous.cents);
+    assert_eq!(row.concept, previous.concept);
+    assert_eq!(
+        store
+            .view(Query::default())
+            .await
+            .unwrap()
+            .totals
+            .closing_cents,
+        "75000"
+    );
+    assert!(store
+        .mutate(action)
+        .await
+        .unwrap_err()
+        .starts_with("NEXORA_CONFLICT:"));
+}
+
+#[tokio::test]
+async fn movement_templates_validate_versions_and_survive_plain_restore() {
+    let (dir, mut store) = setup().await;
+    let source = collection("2026-11-06", "30000", true);
+    let initial = MovementTemplateDraft {
+        name: "  Recaudacio\u{301}n diaria  ".into(),
+        kind: Kind::Collection,
+        concept: "".into(),
+        category: "Cierre".into(),
+        notes: "Guardar justificante".into(),
+        boxes: source.boxes,
+        split: true,
+        fixed_cents: Some(source.cents),
+        allocations: source.allocations,
+    };
+    let create = |draft| Action::SaveMovementTemplate {
+        id: None,
+        version: None,
+        draft,
+    };
+    let mut invalid = initial.clone();
+    invalid.allocations[0].cents = "1".into();
+    assert!(store.mutate(create(invalid)).await.is_err());
+    let saved = store.mutate(create(initial.clone())).await.unwrap();
+    let template = store.movement_templates().await.unwrap().remove(0);
+    assert_eq!(template.id.to_string(), saved);
+    assert_eq!(template.version, 1);
+    assert_eq!(template.draft.name, "Recaudación diaria");
+    let mut duplicate = initial.clone();
+    duplicate.name = "RECAUDACIÓN DIARIA".into();
+    assert!(store
+        .mutate(create(duplicate))
+        .await
+        .unwrap_err()
+        .contains("ese nombre"));
+    let mut second = Store::open(store.data_dir.clone()).await.unwrap();
+    let variable = MovementTemplateDraft {
+        fixed_cents: None,
+        allocations: vec![],
+        ..initial.clone()
+    };
+    let edit = Action::SaveMovementTemplate {
+        id: Some(template.id),
+        version: Some(1),
+        draft: variable.clone(),
+    };
+    store.mutate(edit.clone()).await.unwrap();
+    assert!(second
+        .mutate(edit)
+        .await
+        .unwrap_err()
+        .starts_with("NEXORA_CONFLICT:"));
+    second.conn.close().await.unwrap();
+
+    store
+        .mutate(Action::SaveBox {
+            cash_box: CashBox {
+                id: "2".into(),
+                name: "Caja 2".into(),
+                active: false,
+            },
+        })
+        .await
+        .unwrap();
+    let unavailable = MovementTemplateDraft {
+        name: "Otra recaudación".into(),
+        ..variable.clone()
+    };
+    assert!(store
+        .mutate(create(unavailable))
+        .await
+        .unwrap_err()
+        .contains("cajas activas"));
+    let adjustment = MovementTemplateDraft {
+        name: "Ajuste".into(),
+        kind: Kind::AdjustmentPositive,
+        ..variable
+    };
+    assert!(store.mutate(create(adjustment)).await.is_err());
+    let copy = store
+        .backup(dir.path().join("manual"), false)
+        .await
+        .unwrap();
+    let stale_delete = Action::DeleteMovementTemplate {
+        id: template.id,
+        version: 1,
+    };
+    assert!(store
+        .mutate(stale_delete)
+        .await
+        .unwrap_err()
+        .starts_with("NEXORA_CONFLICT:"));
+    store
+        .mutate(Action::DeleteMovementTemplate {
+            id: template.id,
+            version: 2,
+        })
+        .await
+        .unwrap();
+    assert!(store.movement_templates().await.unwrap().is_empty());
+    store.restore(copy.path.into()).await.unwrap();
+    let restored = store.movement_templates().await.unwrap().remove(0);
+    assert_eq!(restored.id, template.id);
+    assert_eq!(restored.version, 2);
+    assert_eq!(restored.draft.boxes, ["1", "2"]);
+    assert_eq!(restored.draft.fixed_cents, None);
+    assert!(store.entries().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn cash_counts_keep_their_snapshot_and_retry_an_adjustment_only_once() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut store = Store::open(directory.path().join("data")).await.unwrap();
+    let local_date = chrono::Local::now().date_naive();
+    let date = local_date.to_string();
+    let mut setup_settings = settings(&directory);
+    setup_settings.opening_date = local_date.pred_opt().unwrap().to_string();
+    store
+        .mutate(Action::Initialize {
+            settings: setup_settings,
+            boxes: default_boxes(),
+            confirm_zero: false,
+        })
+        .await
+        .unwrap();
+    let future = local_date.succ_opt().unwrap().to_string();
+    save(&mut store, entry(&future, Kind::Expense, "5000")).await;
+    let source = save(&mut store, entry(&date, Kind::OtherIncome, "1000")).await;
+    store
+        .mutate(Action::VoidEntry {
+            id: source,
+            version: 1,
+            voided: true,
+        })
+        .await
+        .unwrap();
+    let snapshot = store.cash_count_snapshot().await.unwrap();
+    assert_eq!(snapshot.expected_cents, "45000");
+    let exact = CashCountDraft {
+        id: snapshot.id,
+        date: date.clone(),
+        expected_cents: snapshot.expected_cents,
+        counted_cents: "45000".into(),
+        denominations: Some(vec![
+            CashDenomination {
+                cents: 20000,
+                quantity: 2,
+            },
+            CashDenomination {
+                cents: 5000,
+                quantity: 1,
+            },
+        ]),
+        adjustment_reason: None,
+    };
+    let mut invalid = exact.clone();
+    invalid.counted_cents = "44999".into();
+    assert!(store
+        .mutate(Action::RecordCashCount { draft: invalid })
+        .await
+        .is_err());
+    store
+        .mutate(Action::RecordCashCount {
+            draft: exact.clone(),
+        })
+        .await
+        .unwrap();
+    let mut shortage = CashCountDraft {
+        id: uuid::Uuid::new_v4(),
+        denominations: None,
+        counted_cents: "43000".into(),
+        adjustment_reason: Some("Recuento final de prueba".into()),
+        ..exact.clone()
+    };
+    save(&mut store, entry(&date, Kind::Expense, "1000")).await;
+    assert!(store
+        .mutate(Action::RecordCashCount {
+            draft: shortage.clone()
+        })
+        .await
+        .unwrap_err()
+        .starts_with("NEXORA_CONFLICT:"));
+    shortage.expected_cents = "44000".into();
+    sqlx::query("CREATE TRIGGER failure BEFORE INSERT ON cash_counts BEGIN SELECT RAISE(ABORT, 'ficticio'); END")
+        .execute(&mut store.conn).await.unwrap();
+    assert!(store
+        .mutate(Action::RecordCashCount {
+            draft: shortage.clone()
+        })
+        .await
+        .is_err());
+    assert_eq!(
+        store.cash_count_snapshot().await.unwrap().expected_cents,
+        "44000"
+    );
+    assert_eq!(store.cash_count_history(None).await.unwrap().items.len(), 1);
+    sqlx::query("DROP TRIGGER failure")
+        .execute(&mut store.conn)
+        .await
+        .unwrap();
+    let action = Action::RecordCashCount { draft: shortage };
+    let id = store.mutate(action.clone()).await.unwrap();
+    assert_eq!(store.mutate(action).await.unwrap(), id);
+    assert_eq!(
+        store.cash_count_snapshot().await.unwrap().expected_cents,
+        "43000"
+    );
+    let surplus = CashCountDraft {
+        id: uuid::Uuid::new_v4(),
+        date,
+        expected_cents: "43000".into(),
+        counted_cents: "43100".into(),
+        denominations: None,
+        adjustment_reason: Some("Sobrante conciliado".into()),
+    };
+    store
+        .mutate(Action::RecordCashCount { draft: surplus })
+        .await
+        .unwrap();
+    let history = store.cash_count_history(None).await.unwrap().items;
+    assert_eq!(history.len(), 3);
+    assert_eq!(history[2].details, exact);
+    let adjustment = history[1].adjustment_entry_id.clone().unwrap();
+    assert_eq!(
+        store
+            .entries()
+            .await
+            .unwrap()
+            .iter()
+            .filter(|row| row.kind.is_adjustment())
+            .count(),
+        2
+    );
+    store
+        .mutate(Action::VoidEntry {
+            id: adjustment,
+            version: 1,
+            voided: true,
+        })
+        .await
+        .unwrap();
+    assert!(store.cash_count_history(None).await.unwrap().items[1].adjustment_voided);
+    let copy = store
+        .backup(directory.path().join("copy"), false)
+        .await
+        .unwrap();
+    let mut restored = Store::open(directory.path().join("other")).await.unwrap();
+    restored.restore(copy.path.into()).await.unwrap();
+    let restored_history = restored.cash_count_history(None).await.unwrap().items;
+    assert_eq!(restored_history.len(), 3);
+    assert_eq!(restored_history[2].details, exact);
+    assert!(restored_history[1].adjustment_voided);
+}
+
+#[tokio::test]
 async fn hidden_save_returns_its_exact_id_and_intermediate_balance() {
     let (_directory, mut store) = setup().await;
     save(&mut store, entry("2026-11-05", Kind::OtherIncome, "60000")).await;
@@ -2515,6 +2815,8 @@ async fn a_version_one_book_and_its_backups_upgrade_without_altering_the_source_
     sqlx::raw_sql(
         "DROP TABLE book_identity;
         DROP TABLE backup_revision;
+        DROP TABLE cash_counts;
+        DROP TABLE movement_templates;
         DROP INDEX audit_operation; DROP INDEX audit_primary_entry; DROP INDEX audit_action;
         ALTER TABLE audit_events DROP COLUMN operation_id;
         ALTER TABLE audit_events DROP COLUMN primary_entry_id;

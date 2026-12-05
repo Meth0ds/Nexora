@@ -76,6 +76,12 @@ nx-icon {
 mat-form-field {
   width: 100%;
 }
+.field-caption {
+  display: block;
+  margin-block-end: var(--space-1);
+  font: var(--mat-sys-label-large);
+  overflow-wrap: anywhere;
+}
 mat-checkbox {
   font-size: 14px;
 }
@@ -177,6 +183,29 @@ legend {
 }
 .panel-header .eyebrow {
   margin-bottom: var(--space-1);
+}
+.mat-mdc-dialog-container h2.dialog-heading {
+  flex-shrink: 0;
+  margin: 0;
+  padding: var(--space-4) var(--space-6);
+  border-inline-start: 3px solid transparent;
+  border-block-end: 1px solid var(--line);
+  font: var(--mat-sys-title-large);
+}
+h2.dialog-heading::before {
+  display: none;
+}
+.mat-mdc-dialog-container h2.dialog-heading:focus-visible {
+  outline: none;
+  border-inline-start-color: var(--teal);
+}
+.mat-mdc-dialog-container h2.dialog-heading + .mat-mdc-dialog-content {
+  padding-block-start: var(--space-4);
+}
+@media (max-width: 470px) {
+  .mat-mdc-dialog-container h2.dialog-heading {
+    padding-inline: var(--space-4);
+  }
 }
 .panel-scroll {
   padding: var(--space-6);
@@ -318,7 +347,6 @@ kbd {
   .app-shell {
     animation: nexora-workspace-in var(--motion-panel) var(--motion-ease-out);
   }
-  .report-preview iframe,
   .restore-card {
     animation: nexora-content-in var(--motion-panel) var(--motion-ease-out);
   }

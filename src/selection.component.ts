@@ -2,6 +2,7 @@ import {
   Component,
   ChangeDetectionStrategy,
   computed,
+  DestroyRef,
   ElementRef,
   inject,
   signal,
@@ -18,17 +19,21 @@ import type { EntryView } from "./types";
   imports: [...UI, ErrorMessage],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrl: "./selection.component.scss",
-  template: `<h2 mat-dialog-title>Revisar selección</h2>
+  template: `<h2 class="dialog-heading" mat-dialog-title id="selection-title" tabindex="-1">Revisar selección</h2>
     <mat-dialog-content
-      ><p class="muted" aria-live="polite">
-        {{ store.selected().size }}
-        {{
-          store.selected().size === 1
-            ? "movimiento seleccionado"
-            : "movimientos seleccionados"
-        }}. Puedes quitar movimientos antes de preparar el informe.
-      </p>
-      <nx-error [message]="error()" />
+      ><div class="selection-summary" role="status">
+        <strong>
+          {{ store.selected().size }}
+          {{ store.selected().size === 1 ? "movimiento seleccionado" : "movimientos seleccionados" }}
+        </strong>
+        @if (outsideCount(); as count) {
+          <span>
+            {{ count }} fuera de la consulta actual.
+            {{ count === 1 ? "Sigue en la selección." : "Siguen en la selección." }}
+          </span>
+        }
+      </div>
+      <nx-error [message]="error()" heading="No se ha podido cargar la selección" />
       @if (error()) {
         <button mat-stroked-button (click)="load()">Reintentar</button>
       }
@@ -52,9 +57,11 @@ import type { EntryView } from "./types";
                 }}<small class="selection-kind"
                   >{{ labels[e.kind]
                   }}{{
-                    e.voided ? " · Anulado · Sin efecto en el fondo" : ""
+                      e.voided ? " · Anulado · Sin efecto en el fondo" : ""
                   }}</small
-                ></span
+                >@if (store.selectedOutside().has(e.id)) {
+                  <small class="selection-location">Fuera de la consulta actual</small>
+                }</span
               ><strong
                 [class.negative]="!e.voided && sign(e.kind) < 0"
                 [class.voided]="e.voided"
@@ -63,6 +70,9 @@ import type { EntryView } from "./types";
             </div>
           }
         </section>
+      }
+      @if (!store.selected().size) {
+        <p class="selection-empty">Selecciona movimientos en el libro para preparar un informe.</p>
       }
       @if (!loading() && !error() && unavailable()) {
         <p class="notice">
@@ -90,6 +100,7 @@ export class SelectionComponent {
   store = inject(BookService);
   ref = inject(MatDialogRef<SelectionComponent>);
   private host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly destroy = inject(DestroyRef);
   loading = signal(false);
   error = signal("");
   entries = signal<EntryView[]>([]);
@@ -111,6 +122,10 @@ export class SelectionComponent {
       .map(([date, entries]) => ({ date, entries }));
   });
   availableIds = computed(() => new Set(this.entries().map((e) => e.id)));
+  outsideCount = computed(() => {
+    const available = this.availableIds();
+    return [...this.store.selectedOutside()].filter((id) => available.has(id)).length;
+  });
   unavailable = computed(
     () =>
       [...this.store.selected()].filter((id) => !this.availableIds().has(id))
@@ -125,6 +140,7 @@ export class SelectionComponent {
     const next = entries[index + 1] ?? entries[index - 1];
     this.store.toggle(id);
     requestAnimationFrame(() => {
+      if (this.destroy.destroyed) return;
       const target = next
         ? this.host.nativeElement.querySelector<HTMLElement>(
             `[data-selection-id="${CSS.escape(next.id)}"] input`,
@@ -134,20 +150,18 @@ export class SelectionComponent {
     });
   }
   async load() {
+    if (this.loading()) return;
     this.loading.set(true);
     this.error.set("");
     try {
-      this.entries.set(
-        (
-          await api.snapshot(
-            this.store.query(),
-            [...this.store.selected()],
-            "custom",
-          )
-        ).entries,
+      const { entries } = await api.snapshot(
+        this.store.query(),
+        [...this.store.selected()],
+        "custom",
       );
+      if (!this.destroy.destroyed) this.entries.set(entries);
     } catch (e) {
-      this.error.set(errorText(e));
+      if (!this.destroy.destroyed) this.error.set(errorText(e));
     } finally {
       this.loading.set(false);
     }

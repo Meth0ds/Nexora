@@ -6,10 +6,13 @@ import type {
   BackupInfo,
   BackupHealth,
   Book,
+  CashCountPage,
+  CashCountSnapshot,
   HistoryPage,
   HistoryQuery,
   HistoryRecoveryPreview,
   HistoryRecoverySelection,
+  MovementTemplate,
   Query,
   RecentBackup,
   RestorePreview,
@@ -31,6 +34,9 @@ const guardedCommands = new Set([
   "report_snapshot", "create_backup", "inspect_backup", "restore_backup",
   "history_order", "preview_history_recovery",
   "security_history", "recent_book_backups", "retry_book_backup",
+  "security_set_auto_lock",
+  "cash_count_snapshot", "cash_count_history",
+  "movement_templates",
 ]);
 export const previewOnly = !desktop && !bridge;
 export async function call<T>(
@@ -83,6 +89,9 @@ export async function callBinary<T>(
   }
 }
 export const api = {
+  movementTemplates: () => call<MovementTemplate[]>("movement_templates"),
+  cashCountSnapshot: () => call<CashCountSnapshot>("cash_count_snapshot"),
+  cashCountHistory: (before: number | null) => call<CashCountPage>("cash_count_history", { before }),
   book: (query: Query) => call<Book>("get_book", { query }),
   mutate: (action: Action) => call<string>("mutate", { action }),
   mutateAndRead: (action: Action, query: Query) =>

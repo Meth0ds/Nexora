@@ -20,6 +20,8 @@
   padding: var(--space-6);
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  // Keep the Material controls at their intrinsic height when the body scrolls.
+  grid-auto-rows: max-content;
   align-content: start;
   gap: var(--space-5);
 }
@@ -169,6 +171,11 @@ mat-button-toggle {
   .panel-footer > div > button + button {
     grid-column: 1 / -1;
   }
+  .allocation-footer > div > button:first-child {
+    max-inline-size: 100%;
+    height: auto;
+    white-space: normal;
+  }
 }
 @media (max-height: 600px) {
   .panel-header {
@@ -188,4 +195,15 @@ mat-button-toggle {
     color: CanvasText;
     border: 1px solid CanvasText;
   }
+}
+.template-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+.template-tools span {
+  color: var(--muted);
+  font: var(--mat-sys-body-medium);
+  overflow-wrap: anywhere;
 }

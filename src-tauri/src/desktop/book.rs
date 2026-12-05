@@ -4,13 +4,52 @@ use crate::{
         Audit, BookView, HistoryPage, HistoryQuery, HistoryRecoveryPreview,
         HistoryRecoverySelection, Query, Result,
     },
-    store::{Action, ReportKind, ReportPreferences},
+    store::{
+        Action, CashCountPage, CashCountSnapshot, MovementTemplate, ReportKind, ReportPreferences,
+    },
     CommandError, CommandResult,
 };
 use std::sync::atomic::Ordering;
 use tauri::State;
 use tokio::io::AsyncWriteExt;
 use uuid::Uuid;
+
+#[tauri::command]
+pub async fn movement_templates(
+    state: State<'_, AppState>,
+    session: Option<Uuid>,
+) -> CommandResult<Vec<MovementTemplate>> {
+    let result: Result<_> =
+        async { state.store_for(session).await?.movement_templates().await }.await;
+    result.map_err(CommandError::from)
+}
+
+#[tauri::command]
+pub async fn cash_count_snapshot(
+    state: State<'_, AppState>,
+    session: Option<Uuid>,
+) -> CommandResult<CashCountSnapshot> {
+    let result: Result<_> =
+        async { state.store_for(session).await?.cash_count_snapshot().await }.await;
+    result.map_err(CommandError::from)
+}
+
+#[tauri::command]
+pub async fn cash_count_history(
+    state: State<'_, AppState>,
+    before: Option<i64>,
+    session: Option<Uuid>,
+) -> CommandResult<CashCountPage> {
+    let result: Result<_> = async {
+        state
+            .store_for(session)
+            .await?
+            .cash_count_history(before)
+            .await
+    }
+    .await;
+    result.map_err(CommandError::from)
+}
 
 #[tauri::command]
 pub async fn get_book(

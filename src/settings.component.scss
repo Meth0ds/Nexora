@@ -109,6 +109,10 @@
   min-inline-size: 0;
 }
 
+.auto-lock-minutes {
+  inline-size: min(100%, 240px);
+}
+
 .settings-group {
   align-content: start;
   padding-block: var(--space-4);
@@ -209,11 +213,50 @@
   min-inline-size: 0;
 }
 
-.restore-section > button,
 .update-status > button {
   justify-self: start;
 }
 
+.backup-status {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: var(--space-3);
+}
+.backup-status-item {
+  display: grid;
+  align-content: start;
+  gap: var(--space-1);
+  min-inline-size: 0;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface-subtle);
+}
+.backup-state {
+  color: var(--muted);
+  font: var(--mat-sys-label-large);
+}
+.backup-state.current {
+  color: var(--positive);
+}
+.backup-state.attention {
+  color: var(--negative);
+}
+.backup-status-item time {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.backup-status-item nx-error {
+  padding-block-start: var(--space-2);
+}
+.backup-inspection,
+.restore-source {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+  overflow-wrap: anywhere;
+}
 .restore-card,
 .update-status {
   padding: var(--space-4);
@@ -222,20 +265,22 @@
   background: var(--surface-subtle);
 }
 
-.restore-card > strong {
+.restore-card h5 {
   color: var(--navy);
+  font: var(--mat-sys-title-medium);
+  margin: 0;
+  border-inline-start: 3px solid transparent;
+  padding-inline-start: var(--space-2);
+  margin-inline-start: calc(-1 * (var(--space-2) + 3px));
 }
-
-.restore-format {
-  display: block;
-  margin-block-start: var(--space-1);
-  color: var(--muted);
-  font-size: 12px;
+.restore-card h5:focus-visible {
+  outline: none;
+  border-inline-start-color: var(--teal);
 }
 
 .restore-details {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
   gap: var(--space-2) var(--space-5);
   margin-block: var(--space-3);
 }
@@ -249,6 +294,7 @@
 .restore-details dd {
   margin: 2px 0 0;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .restore-card details {

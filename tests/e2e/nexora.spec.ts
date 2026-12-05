@@ -1,10 +1,12 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import { monthRange, today } from "../../src/money";
 import { preview } from "../../src/preview";
 import type { EntryView, Query } from "../../src/types";
 const entryShortcut = process.platform === "darwin" ? "Meta+Shift+e" : "Alt+e";
 const outgoingShortcut =
   process.platform === "darwin" ? "Meta+Shift+s" : "Alt+s";
+const reportCanvas = (page: Page) =>
+  page.getByRole("region", { name: "Vista previa del informe PDF" }).locator("canvas");
 test("configuración, recaudación agrupada, gasto, informe y recuperación", async ({
   page,
 }, testInfo) => {
@@ -89,7 +91,7 @@ test("configuración, recaudación agrupada, gasto, informe y recuperación", as
   await page
     .getByRole("button", { name: "Informe de selección", exact: true })
     .click();
-  await expect(page.getByTitle("Vista previa del informe PDF")).toBeVisible({
+  await expect(reportCanvas(page)).toBeVisible({
     timeout: 60000,
   });
   const downloadPromise = page.waitForEvent("download");
@@ -471,9 +473,9 @@ test("edición, desglose pendiente, errores, teclado y selección entre periodos
     .click();
   const snapshotBody = (await snapshotRequest).postDataJSON();
   expect(snapshotBody.ids).toHaveLength(4);
-  await expect(page.getByTitle("Vista previa del informe PDF")).toBeVisible();
+  await expect(reportCanvas(page)).toBeVisible();
   await expect(page.locator(".report-summary")).toContainText(
-    "4 registros seleccionados",
+    "4 de 4 movimientos seleccionados",
   );
   await page.getByRole("button", { name: "Cerrar ventana" }).click();
   await page.getByLabel("Quitar selección").click();
@@ -530,6 +532,7 @@ test("edición, desglose pendiente, errores, teclado y selección entre periodos
     .getByRole("button", { name: "Restaurar copia", exact: true })
     .click();
   await expect(settings).not.toBeVisible();
+  await expect(page.getByText("Copia restaurada.", { exact: true })).toBeVisible();
   await expect(pending).toHaveCount(1);
   expect(originalBalance).not.toBe("");
 });
@@ -812,7 +815,7 @@ test("formulario adaptable, selección revisable y ajustes sin cambios reales", 
   await settings.getByRole("button", { name: "Cajas", exact: true }).click();
   const newBox = settings.getByLabel("Nueva caja", { exact: true });
   await newBox.fill("Caja pendiente de crear");
-  const existingBox = settings.locator(".box-edit").first();
+  const existingBox = settings.locator(".box-row").first();
   await existingBox.getByRole("textbox").fill("  Caja 1  ");
   await existingBox
     .getByRole("button", { name: "Guardar", exact: true })
@@ -833,12 +836,9 @@ test("la vista previa se actualiza automáticamente y bloquea documentos obsolet
   await page
     .getByRole("button", { name: "Preparar informe", exact: true })
     .click();
-  await expect(page.getByTitle("Vista previa del informe PDF")).toBeVisible({
+  await expect(reportCanvas(page)).toBeVisible({
     timeout: 60000,
   });
-  const before = await page
-    .getByTitle("Vista previa del informe PDF")
-    .getAttribute("src");
   await page
     .getByRole("combobox", { name: "Tipo de informe", exact: true })
     .click();
@@ -849,8 +849,9 @@ test("la vista previa se actualiza automáticamente y bloquea documentos obsolet
     page.getByRole("button", { name: "Imprimir", exact: true }),
   ).toBeDisabled();
   await expect(
-    page.getByTitle("Vista previa del informe PDF"),
-  ).not.toHaveAttribute("src", before!, { timeout: 60000 });
+    page.getByRole("region", { name: "Vista previa del informe PDF" })
+      .locator(".report-preview-text"),
+  ).toContainText("Resumen diario", { timeout: 60000 });
   await expect(
     page.getByRole("button", { name: "Imprimir", exact: true }),
   ).toBeEnabled();
@@ -870,7 +871,7 @@ test("la vista previa se actualiza automáticamente y bloquea documentos obsolet
   await expect(page.locator(".report-context")).toContainText("Resumen diario");
   await page.getByRole("radio", { name: "Vista previa", exact: true }).click();
   await expect(page.locator(".report-context")).toBeInViewport();
-  await expect(page.getByTitle("Vista previa del informe PDF")).toBeVisible();
+  await expect(reportCanvas(page)).toBeVisible();
   const reportDialog = page.getByRole("dialog", { name: "Preparar informe" });
   await expect(
     reportDialog.getByRole("button", { name: "Guardar PDF" }),
@@ -964,7 +965,7 @@ test("las preferencias tardías no pisan opciones de informe ya elegidas", async
   await expect(
     report.getByRole("combobox", { name: "Papel", exact: true }),
   ).toHaveText("A4");
-  await expect(page.getByTitle("Vista previa del informe PDF")).toBeVisible();
+  await expect(reportCanvas(page)).toBeVisible();
   await expect(
     report.getByRole("combobox", { name: "Tipo de informe", exact: true }),
   ).toHaveText("Resumen diario");

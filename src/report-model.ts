@@ -1,3 +1,7 @@
+import { openingCashInPeriod } from "./domain";
+import { dateLabel, money } from "./money";
+import type { Book } from "./types";
+
 export type ReportKind =
   "detailed" | "daily" | "monthly" | "boxes" | "outgoing" | "income" | "custom";
 export const reportLabels: Record<ReportKind, string> = {
@@ -19,4 +23,17 @@ export interface ReportOptions {
   partial: boolean;
   scope: string;
   boxIds?: string[];
+}
+
+export function reportOpeningCash(book: Book, options: ReportOptions) {
+  const cash = options.partial ? null : openingCashInPeriod(book);
+  if (!cash) return null;
+  const date = dateLabel(cash.date);
+  const amount = money(cash.cents);
+  return {
+    date,
+    amount,
+    cents: cash.cents,
+    description: `El ${date} se incorporaron ${amount} al abrir el libro.`,
+  };
 }

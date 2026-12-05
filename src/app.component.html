@@ -171,7 +171,11 @@
               (click)="openEntry('adjustment_positive')"
             >
               Ajustar el fondo</button
-            ><button mat-menu-item (click)="history(null, bookMenuButton)">
+            >@if (!previewOnly) {
+              <button mat-menu-item (click)="movementTemplates()">Plantillas de movimientos</button>
+              <button mat-menu-item (click)="cashCount()">Cuadrar efectivo</button>
+              <button mat-menu-item (click)="cashCount(true)">Historial de arqueos</button>
+            }<button mat-menu-item (click)="history(null, bookMenuButton)">
               Historial del libro
             </button>
             @if (security.state()?.protected) {
@@ -249,7 +253,7 @@
       </nx-error>
       <section class="ledger-surface">
         <nx-query-controls>
-          <nx-financial-summary [totals]="store.book()!.totals" />
+          <nx-financial-summary [book]="store.book()!" />
           <button
             mat-icon-button
             class="view-options"
@@ -312,12 +316,6 @@
                 {{ money(store.book()!.totals.query_adjustment_cents) }}</span
               >
             }
-            @if (store.book()!.totals.pending_count) {
-              <span
-                >{{ store.book()!.totals.pending_count }} agrupaciones
-                pendientes de atribución</span
-              >
-            }
             <span class="help"
               >Los saldos del libro conservan su valor real.</span
             >
@@ -344,6 +342,11 @@
               store.book()!.entries.length === 1 ? "movimiento" : "movimientos"
             }}</span
           >
+          @if (store.book()!.totals.pending_count) {
+            <button mat-stroked-button type="button" (click)="reviewPending()">
+              Revisar pendientes ({{ store.book()!.totals.pending_count }})
+            </button>
+          }
           @if (store.selected().size) {
             <div
               class="selection-info"
@@ -356,9 +359,9 @@
                   store.selected().size === 1 ? "seleccionado" : "seleccionados"
                 }}</strong
               >
-              @if (selectedOutside()) {
+              @if (store.selectedOutside().size; as outside) {
                 <span class="selection-scope"
-                  >{{ selectedOutside() }} fuera de esta consulta</span
+                  >{{ outside }} fuera de esta consulta</span
                 >
               }
               <div class="selection-actions">
@@ -383,7 +386,7 @@
                 mat-icon-button
                 aria-label="Quitar selección"
                 matTooltip="Quitar selección"
-                (click)="store.selected.set(newSet)"
+                (click)="clearSelection()"
               >
                 <nx-icon name="close" />
               </button>
@@ -453,6 +456,8 @@
             (toggle)="toggleDay($event)"
             (selectDate)="activeDate.set($event)"
             (edit)="openEntry($event.kind, $event)"
+            (duplicate)="duplicateEntry($event)"
+            (saveTemplate)="movementTemplates($event)"
             (create)="openEntry($event.kind, undefined, $event)"
             (insert)="openEntry('collection', undefined, $event)"
             (history)="history($event.id, $event.trigger)"

@@ -1,4 +1,4 @@
-import { DestroyRef, Injectable, inject, signal } from "@angular/core";
+import { DestroyRef, Injectable, NgZone, inject, signal } from "@angular/core";
 import { listen } from "@tauri-apps/api/event";
 import { call, desktop, setBookSession } from "./api";
 import { errorText } from "./ipc-error";
@@ -17,6 +17,11 @@ export type ProtectionChange =
   | "renew_recovery"
   | "recover_password"
   | "disable";
+export interface AutoLockPreference {
+  enabled: boolean;
+  minutes: number;
+}
+export const defaultAutoLock: AutoLockPreference = { enabled: false, minutes: 5 };
 export interface ProtectionSnapshot {
   phase: ProtectionPhase;
   protected: boolean;
@@ -29,6 +34,9 @@ export interface ProtectionSnapshot {
   errorCode: string | null;
   notice: string | null;
   metadataAvailable: boolean;
+  autoLock: AutoLockPreference;
+  autoLockError: string | null;
+  autoLocked: boolean;
 }
 export const protectionSteps: Record<string, string> = {
   checking_credential: "Comprobando credenciales…",
@@ -43,7 +51,9 @@ export class BookSecurity {
   readonly state = signal<ProtectionSnapshot | null>(null);
   readonly error = signal("");
   private readonly destroy = inject(DestroyRef);
+  private readonly zone = inject(NgZone);
   private connecting?: Promise<void>;
+  private trackingActivity = false;
 
   connect() {
     if (this.connecting) return this.sync();
@@ -63,11 +73,48 @@ export class BookSecurity {
         return;
       }
       this.destroy.onDestroy(stop);
+      this.trackActivity();
       await this.sync();
     } catch (error) {
       this.connecting = undefined;
       this.error.set(errorText(error));
     }
+  }
+
+  private trackActivity() {
+    if (this.trackingActivity) return;
+    this.trackingActivity = true;
+    const listeners = new AbortController();
+    this.destroy.onDestroy(() => listeners.abort());
+    let session: string | null = null;
+    let lastSent = -Infinity;
+    const activity = (event: Event) => {
+      const state = this.state();
+      if (
+        !event.isTrusted ||
+        document.hidden ||
+        !document.hasFocus() ||
+        state?.phase !== "unlocked" ||
+        !state.protected ||
+        !state.autoLock?.enabled ||
+        !state.session
+      ) return;
+      const now = performance.now();
+      if (state.session === session && now - lastSent < 1000) return;
+      session = state.session;
+      lastSent = now;
+      // Rust ignores expired sessions even when this is the first event after resume.
+      void call("security_activity", { session }).catch(() => {});
+    };
+    this.zone.runOutsideAngular(() => {
+      for (const event of ["pointerdown", "pointermove", "keydown", "wheel"]) {
+        window.addEventListener(event, activity, {
+          capture: true,
+          passive: true,
+          signal: listeners.signal,
+        });
+      }
+    });
   }
 
   private apply(snapshot: ProtectionSnapshot) {

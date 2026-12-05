@@ -60,6 +60,47 @@ describe("Debe y Haber en los documentos", () => {
 import { generateXlsx, excelMoney, csvCell } from "./report-data";
 import ExcelJS from "exceljs";
 
+it("CSV y Excel explican el efectivo incorporado durante el periodo", async () => {
+  const book = preview({ ...emptyQuery(), from: "2026-11-01", to: "2026-11-30" });
+  book.settings!.opening_date = "2026-11-04";
+  book.settings!.opening_cents = "10000";
+  book.totals.closing_cents = "10000";
+
+  const csv = new TextDecoder().decode(generateCsv(book, options));
+  expect(csv).toContain('"Efectivo de apertura";"100,00 €"');
+  expect(csv).toContain('"Fecha de apertura";"04 nov 2026"');
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load((await generateXlsx(book, options)) as never);
+  const report = workbook.getWorksheet("Informe")!;
+  expect(report.getCell("B4").value).toBe(0);
+  expect(report.getCell("D4").value).toBe(100);
+  expect(report.getCell("A5").value).toBe("Efectivo de apertura");
+  expect(report.getCell("B5").value).toBe(100);
+  expect(report.getCell("C5").value).toBe("Fecha de apertura");
+  expect(report.getCell("D5").value).toBe("04 nov 2026");
+  expect(report.getRow(6).values).toContain("Fecha");
+  expect(report.views[0].ySplit).toBe(6);
+  const summary = workbook.getWorksheet("Resumen")!;
+  const summaryLabels = summary.getColumn(1).values;
+  const summaryOpening = summaryLabels.indexOf("Efectivo de apertura");
+  expect(summary.getRow(summaryOpening).getCell(2).value).toBe(100);
+  expect(summary.getRow(summaryLabels.indexOf("Fecha de apertura")).getCell(2).value)
+    .toBe("04 nov 2026");
+
+  const csvFor = (from: string, to: string) =>
+    new TextDecoder().decode(generateCsv({ ...book, query: { ...book.query, from, to } }, options));
+  expect(csvFor("2026-11-01", "2026-11-04")).toContain("Efectivo de apertura");
+  expect(csvFor("2026-11-01", "")).toContain("Efectivo de apertura");
+  expect(csvFor("2026-11-01", "2026-11-03")).not.toContain("Efectivo de apertura");
+  expect(csvFor("2026-11-04", "2026-11-30")).not.toContain("Efectivo de apertura");
+  expect(csvFor("2026-11-05", "2026-11-30")).not.toContain("Efectivo de apertura");
+  expect(csvFor("", "2026-11-30")).not.toContain("Efectivo de apertura");
+  expect(new TextDecoder().decode(generateCsv(book, { ...options, partial: true })))
+    .not.toContain("Efectivo de apertura");
+  book.settings!.opening_cents = "000";
+  expect(csvFor("2026-11-01", "2026-11-30")).not.toContain("Efectivo de apertura");
+});
+
 it("Excel contiene importes numéricos, texto seguro, efecto firmado y resumen del alcance", async () => {
   const book = preview(emptyQuery());
   book.entries = [

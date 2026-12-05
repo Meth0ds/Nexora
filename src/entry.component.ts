@@ -1,5 +1,9 @@
 import {
   Component,
+  DestroyRef,
+  ElementRef,
+  Injector,
+  afterNextRender,
   ChangeDetectionStrategy,
   inject,
   signal,
@@ -16,7 +20,9 @@ import {
   MatDialogRef,
 } from "@angular/material/dialog";
 import { MatSnackBar } from "@angular/material/snack-bar";
+import type { ErrorStateMatcher } from "@angular/material/core";
 import { MatAutocompleteTrigger } from "@angular/material/autocomplete";
+import { MatExpansionPanel } from "@angular/material/expansion";
 import { firstValueFrom, Subscription } from "rxjs";
 import { UI, Icon, ErrorMessage } from "./ui";
 import { ConfirmComponent } from "./confirm.component";
@@ -27,7 +33,8 @@ import {
   hasMovementFilters,
   SavedRefreshError,
 } from "./book.service";
-import { api } from "./api";
+import { api, previewOnly } from "./api";
+import { errorCode } from "./ipc-error";
 import { UpdaterService } from "./updater.service";
 import { kindLabels, sign } from "./domain";
 import {
@@ -41,12 +48,16 @@ import {
   MAX_BOOK_DATE,
   MAX_AMOUNT_CENTS,
 } from "./money";
-import type { Entry, EntryDraft, EntryView, Kind } from "./types";
+import { movementSeed } from "./movement-templates";
+import type { Entry, EntryDraft, EntryView, Kind, MovementTemplate } from "./types";
 
 export interface EntryData {
   kind: Kind;
   date?: string;
   initial?: Entry;
+  duplicate?: Entry;
+  template?: MovementTemplate;
+  allocationOnly?: boolean;
   beforeId?: string;
   afterId?: string;
   restoreReading?: () => void;
@@ -62,22 +73,28 @@ export interface EntryData {
       <div>
         <h2 id="entry-title">
           {{
-            data.initial
-              ? "Editar movimiento"
-              : adjustment()
-                ? "Ajustar el fondo"
-                : outgoing()
-                  ? "Nueva salida"
-                  : "Nueva entrada"
+            data.allocationOnly
+              ? "Completar desglose"
+              : data.duplicate
+                ? "Duplicar movimiento"
+                : data.initial
+                  ? "Editar movimiento"
+                  : adjustment()
+                    ? "Ajustar el fondo"
+                    : outgoing()
+                      ? "Nueva salida"
+                      : "Nueva entrada"
           }}
         </h2>
-        <div class="direction-note" [class.out]="outgoing()">
-          <nx-icon [name]="outgoing() ? 'up' : 'down'" /><span>{{
-            outgoing()
-              ? "Sale efectivo del fondo general"
-              : "Entra efectivo al fondo general"
-          }}</span>
-        </div>
+        @if (!data.allocationOnly) {
+          <div class="direction-note" [class.out]="outgoing()">
+            <nx-icon [name]="outgoing() ? 'up' : 'down'" /><span>{{
+              outgoing()
+                ? "Sale efectivo del fondo general"
+                : "Entra efectivo al fondo general"
+            }}</span>
+          </div>
+        }
       </div>
       <button
         mat-icon-button
@@ -100,6 +117,7 @@ export interface EntryData {
           data-concept
           [formControl]="form.controls.concept"
           [required]="!collection()"
+          [errorStateMatcher]="conceptErrorState"
           maxlength="500"
           [matAutocomplete]="conceptSuggestions"
           [placeholder]="suggested() || '¿A qué corresponde?'"
@@ -110,7 +128,7 @@ export interface EntryData {
               ? "Puedes dejarlo vacío para usar el nombre de las cajas."
               : "Indica el motivo del movimiento."
         }}</mat-hint>
-        @if (form.controls.concept.hasError("required")) {
+        @if (form.controls.concept.hasError("required") || form.controls.concept.hasError("missingConcept")) {
           <mat-error>Escribe un concepto para este movimiento.</mat-error>
         }</mat-form-field
       ><mat-autocomplete #conceptSuggestions="matAutocomplete">
@@ -121,12 +139,33 @@ export interface EntryData {
     </ng-template>
     <form [formGroup]="form" (ngSubmit)="save(false)" class="entry-form">
       <div class="panel-scroll">
-        @if (data.initial) {
+        @if (data.allocationOnly && data.initial) {
+          <p class="editing-reference">
+            {{ data.initial.concept }} · {{ dateLabel(data.initial.date) }}
+          </p>
+          <p class="help">
+            Reparte el total de
+            <strong>{{ money(data.initial.cents) }}</strong> entre estas cajas.
+          </p>
+        } @else if (data.initial) {
           <p class="editing-reference">
             Corrigiendo: {{ data.initial.concept }}
           </p>
         }
-        @if (form.controls.date.value && form.controls.date.value !== today()) {
+        @if (inactiveBoxesAmount() !== null) {
+          <p class="pending-note">
+            {{ appliedTemplate() ? "La plantilla usa cajas inactivas." : "El original usa cajas inactivas." }}
+            Selecciona las cajas actuales y revisa cómo repartir el importe.
+            @if (inactiveBoxesAmount(); as reference) {
+              Importe de referencia: {{ reference }} €.
+            }
+          </p>
+        }
+        @if (
+          !data.allocationOnly &&
+          form.controls.date.value &&
+          form.controls.date.value !== today()
+        ) {
           <p class="past-date-note">
             {{ data.initial ? "Fecha del movimiento" : "Fecha de registro" }}
             <strong>{{ dateLabel(form.controls.date.value) }}</strong>
@@ -152,57 +191,82 @@ export interface EntryData {
             Actualizar libro
           </button>
         }
-        <div class="form-grid">
-          <mat-form-field appearance="outline" subscriptSizing="dynamic"
-            ><mat-label>Fecha</mat-label
-            ><input
-              matInput
-              type="date"
-              formControlName="date"
-              [min]="store.book()!.settings!.opening_date"
-              [max]="maxDate"
-              required
-            />
-            @if (form.controls.date.errors) {
-              <mat-error>{{ form.controls.date.getError("field") }}</mat-error>
-            }</mat-form-field
-          ><mat-form-field appearance="outline" subscriptSizing="dynamic"
-            ><mat-label>Clase</mat-label
-            ><mat-select formControlName="kind">
-              @for (k of kinds(); track k) {
-                <mat-option [value]="k">{{ labels[k] }}</mat-option>
-              }
-            </mat-select></mat-form-field
+        @if (allocationConflict()) {
+          <button
+            mat-stroked-button
+            type="button"
+            [disabled]="store.loading()"
+            (click)="refreshSaved()"
           >
-        </div>
-        @if (collection()) {
-          <fieldset>
-            <legend>¿De qué cajas viene?</legend>
-            <div class="box-choices">
-              @for (b of availableBoxes(); track b.id) {
-                <mat-checkbox
-                  [checked]="boxes().includes(b.id)"
-                  (change)="toggleBox(b.id)"
-                  >{{ b.name }}{{ b.active ? "" : " · inactiva" }}</mat-checkbox
-                >
-              }
-            </div>
-            @if (boxError()) {
-              <p class="field-error">Selecciona al menos una caja.</p>
-            }
-          </fieldset>
+            Actualizar pendientes
+          </button>
         }
+        @if (canUseTemplate()) {
+          <div class="template-tools">
+            <button mat-stroked-button type="button" disabledInteractive [disabled]="busy() || updaterLocked() || openingTemplatePicker()" (click)="pickTemplate()">
+              Usar plantilla
+            </button>
+            @if (appliedTemplate(); as name) {
+              <span role="status">{{ name }}</span>
+            }
+          </div>
+        }
+        @if (!data.allocationOnly) {
+          <div class="form-grid">
+            <mat-form-field appearance="outline" subscriptSizing="dynamic"
+              ><mat-label>Fecha</mat-label
+              ><input
+                matInput
+                type="date"
+                formControlName="date"
+                [min]="store.book()!.settings!.opening_date"
+                [max]="maxDate"
+                required
+              />
+              @if (form.controls.date.errors) {
+                <mat-error>{{
+                  form.controls.date.getError("field")
+                }}</mat-error>
+              }</mat-form-field
+            ><mat-form-field appearance="outline" subscriptSizing="dynamic"
+              ><mat-label>Clase</mat-label
+              ><mat-select formControlName="kind">
+                @for (k of kinds(); track k) {
+                  <mat-option [value]="k">{{ labels[k] }}</mat-option>
+                }
+              </mat-select></mat-form-field
+            >
+          </div>
+          @if (collection()) {
+            <fieldset>
+              <legend>¿De qué cajas viene?</legend>
+              <div class="box-choices">
+                @for (b of availableBoxes(); track b.id) {
+                  <mat-checkbox
+                    [checked]="boxes().includes(b.id)"
+                    (change)="toggleBox(b.id)"
+                    >{{ b.name
+                    }}{{ b.active ? "" : " · inactiva" }}</mat-checkbox
+                  >
+                }
+              </div>
+              @if (boxError()) {
+                <p class="field-error">Selecciona al menos una caja.</p>
+              }
+            </fieldset>
+          }
 
-        @if (grouped()) {
-          <mat-button-toggle-group
-            aria-label="Distribución de la recaudación"
-            [value]="split()"
-            (change)="split.set($event.value); dirty = true"
-            ><mat-button-toggle [value]="true">Por caja</mat-button-toggle
-            ><mat-button-toggle [value]="false"
-              >Sin desglose</mat-button-toggle
-            ></mat-button-toggle-group
-          >
+          @if (grouped()) {
+            <mat-button-toggle-group
+              aria-label="Distribución de la recaudación"
+              [value]="split()"
+              (change)="split.set($event.value); dirty = true"
+              ><mat-button-toggle [value]="true">Por caja</mat-button-toggle
+              ><mat-button-toggle [value]="false"
+                >Sin desglose</mat-button-toggle
+              ></mat-button-toggle-group
+            >
+          }
         }
         @if (grouped() && split()) {
           <div
@@ -212,11 +276,13 @@ export interface EntryData {
           >
             @for (id of boxes(); track id) {
               <div class="allocation-field">
+                <label class="field-caption" [for]="'allocation-' + id">
+                  Importe {{ boxName(id) }}
+                </label>
                 <mat-form-field appearance="outline" subscriptSizing="dynamic"
-                  ><mat-label>Importe {{ boxName(id) }}</mat-label
                   ><input
                     matInput
-                    [attr.aria-label]="'Importe ' + boxName(id)"
+                    [id]="'allocation-' + id"
                     inputmode="decimal"
                     [value]="amounts()[id] || ''"
                     [attr.aria-invalid]="allocationErrors()[id] ? true : null"
@@ -239,7 +305,10 @@ export interface EntryData {
               </div>
             }
             <div class="allocation-total">
-              <span>Entrada total</span><strong>{{ total() }}</strong>
+              <span>{{
+                data.allocationOnly ? "Total repartido" : "Entrada total"
+              }}</span
+              ><strong>{{ total() }}</strong>
             </div>
             @if (allocationTotalError()) {
               <p class="field-error" role="status">
@@ -269,103 +338,109 @@ export interface EntryData {
             }
           </mat-form-field>
         }
-        <ng-container [ngTemplateOutlet]="conceptField" />
-        @if (grouped() && !split()) {
-          <p class="pending-note">
-            Se suma una sola vez al fondo. La distribución entre cajas quedará
-            pendiente.
-          </p>
-        }
-        @if (adjustment()) {
-          <p class="help">
-            Explica el motivo en el concepto. Los ajustes se muestran separados
-            de recaudaciones y gastos.
-          </p>
-        }
-        <mat-expansion-panel
-          class="additional-options"
-          (opened)="positionsExpanded = true; loadPositions()"
-          (closed)="positionsExpanded = false"
-          [expanded]="
-            !!data.initial?.notes ||
-            !!data.initial?.category ||
-            !!data.beforeId ||
-            !!data.afterId
-          "
-          ><mat-expansion-panel-header
-            ><mat-panel-title
-              >Categoría, notas y posición</mat-panel-title
-            ></mat-expansion-panel-header
-          ><mat-form-field appearance="outline" subscriptSizing="dynamic"
-            ><mat-label>Categoría</mat-label
-            ><input
-              matInput
-              formControlName="category"
-              maxlength="100"
-              [matAutocomplete]="categorySuggestions" /></mat-form-field
-          ><mat-autocomplete #categorySuggestions="matAutocomplete">
-            @for (c of matchingCategories(); track c) {
-              <mat-option [value]="c">{{ c }}</mat-option>
-            }</mat-autocomplete
-          ><mat-form-field appearance="outline" subscriptSizing="dynamic"
-            ><mat-label>Observaciones</mat-label
-            ><textarea
-              matInput
-              formControlName="notes"
-              rows="3"
-              maxlength="5000"
-            ></textarea>
-          </mat-form-field>
-          @if (positionsLoading()) {
-            <p class="help" role="status">Cargando movimientos del día…</p>
-          }
-          @if (positionError()) {
-            <p class="field-error" role="alert">{{ positionError() }}</p>
-            <button mat-button type="button" (click)="loadPositions()">
-              Reintentar
-            </button>
-          }
-          @if (sameDay().length > 200) {
-            <mat-form-field appearance="outline" subscriptSizing="dynamic"
-              ><mat-label>Buscar posición por concepto u orden</mat-label
-              ><input matInput [formControl]="positionSearch"
-            /></mat-form-field>
-            <p class="help">
-              Busca un movimiento para colocarlo antes o después.
+        @if (!data.allocationOnly) {
+          <ng-container [ngTemplateOutlet]="conceptField" />
+          @if (grouped() && !split()) {
+            <p class="pending-note">
+              Se suma una sola vez al fondo. La distribución entre cajas quedará
+              pendiente.
             </p>
           }
-          <mat-form-field appearance="outline" subscriptSizing="dynamic"
-            ><mat-label>Posición</mat-label
-            ><mat-select formControlName="position"
-              ><mat-option value="">{{
-                data.initial && data.initial.date === form.controls.date.value
-                  ? "Mantener posición"
-                  : "Al final del día"
-              }}</mat-option>
-              @for (e of positionOptions(); track e.id) {
-                <mat-option [value]="'before:' + e.id"
-                  >Antes de {{ e.concept }}</mat-option
-                ><mat-option [value]="'after:' + e.id"
-                  >Después de {{ e.concept }}</mat-option
-                >
-              }
-            </mat-select></mat-form-field
-          ></mat-expansion-panel
-        >
+          @if (adjustment()) {
+            <p class="help">
+              Explica el motivo en el concepto. Los ajustes se muestran
+              separados de recaudaciones y gastos.
+            </p>
+          }
+          <mat-expansion-panel
+            class="additional-options"
+            (opened)="positionsExpanded = true; loadPositions()"
+            (closed)="positionsExpanded = false"
+            [expanded]="
+              !!seed.notes ||
+              !!seed.category ||
+              !!data.beforeId ||
+              !!data.afterId
+            "
+            ><mat-expansion-panel-header
+              ><mat-panel-title
+                >Categoría, notas y posición</mat-panel-title
+              ></mat-expansion-panel-header
+            ><mat-form-field appearance="outline" subscriptSizing="dynamic"
+              ><mat-label>Categoría</mat-label
+              ><input
+                matInput
+                formControlName="category"
+                maxlength="100"
+                [matAutocomplete]="categorySuggestions" /></mat-form-field
+            ><mat-autocomplete #categorySuggestions="matAutocomplete">
+              @for (c of matchingCategories(); track c) {
+                <mat-option [value]="c">{{ c }}</mat-option>
+              }</mat-autocomplete
+            ><mat-form-field appearance="outline" subscriptSizing="dynamic"
+              ><mat-label>Observaciones</mat-label
+              ><textarea
+                matInput
+                formControlName="notes"
+                rows="3"
+                maxlength="5000"
+              ></textarea>
+            </mat-form-field>
+            @if (positionsLoading()) {
+              <p class="help" role="status">Cargando movimientos del día…</p>
+            }
+            @if (positionError()) {
+              <p class="field-error" role="alert">{{ positionError() }}</p>
+              <button mat-button type="button" (click)="loadPositions()">
+                Reintentar
+              </button>
+            }
+            @if (sameDay().length > 200) {
+              <mat-form-field appearance="outline" subscriptSizing="dynamic"
+                ><mat-label>Buscar posición por concepto u orden</mat-label
+                ><input matInput [formControl]="positionSearch"
+              /></mat-form-field>
+              <p class="help">
+                Busca un movimiento para colocarlo antes o después.
+              </p>
+            }
+            <mat-form-field appearance="outline" subscriptSizing="dynamic"
+              ><mat-label>Posición</mat-label
+              ><mat-select formControlName="position"
+                ><mat-option value="">{{
+                  data.initial && data.initial.date === form.controls.date.value
+                    ? "Mantener posición"
+                    : "Al final del día"
+                }}</mat-option>
+                @for (e of positionOptions(); track e.id) {
+                  <mat-option [value]="'before:' + e.id"
+                    >Antes de {{ e.concept }}</mat-option
+                  ><mat-option [value]="'after:' + e.id"
+                    >Después de {{ e.concept }}</mat-option
+                  >
+                }
+              </mat-select></mat-form-field
+            ></mat-expansion-panel
+          >
+        }
       </div>
-      <footer class="panel-footer">
+      <footer class="panel-footer" [class.allocation-footer]="data.allocationOnly">
         <button mat-button type="button" [disabled]="busy()" (click)="close()">
           Cancelar
         </button>
         <div>
-          @if (!data.initial) {
+          @if (data.allocationOnly || (!data.initial && !data.duplicate)) {
             <button
               mat-stroked-button
               type="button"
               [disabled]="busy() || updaterLocked()"
               (click)="save(true)"
             >
-              Guardar y añadir otra
+              {{
+                data.allocationOnly
+                  ? "Guardar y pasar al siguiente"
+                  : "Guardar y añadir otra"
+              }}
             </button>
           }
           <button mat-flat-button [disabled]="busy() || updaterLocked()">
@@ -380,48 +455,58 @@ export class EntryComponent implements OnDestroy {
   ref = inject(MatDialogRef<EntryComponent>);
   dialogs = inject(MatDialog);
   private formDirective = viewChild.required(FormGroupDirective);
+  private additionalOptions = viewChild(MatExpansionPanel);
   suggestions = viewChildren(MatAutocompleteTrigger);
   store = inject(BookService);
+  private readonly injector = inject(Injector);
+  private readonly destroy = inject(DestroyRef);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  readonly seed = movementSeed(
+    this.data.initial ?? this.data.duplicate ?? this.data.template,
+    this.store.book()?.boxes ?? [],
+    !!this.data.initial,
+  );
+  readonly inactiveBoxesAmount = signal(this.seed.reassign ? this.seed.amount : null);
+  readonly appliedTemplate = signal(this.data.template?.name ?? "");
+  readonly openingTemplatePicker = signal(false);
   snack = inject(MatSnackBar);
   updater = inject(UpdaterService);
   labels = kindLabels;
   money = money;
   readonly maxDate = MAX_BOOK_DATE;
   allocationTotalError = signal("");
+  readonly conceptErrorState: ErrorStateMatcher = {
+    isErrorState: (control) =>
+      control?.hasError("missingConcept") === true ||
+      !!(control?.hasError("required") && control.dirty && control.touched),
+  };
   dirty = false;
   busy = signal(false);
   committed = signal(false);
+  allocationConflict = signal(false);
   error = signal("");
   boxError = signal(false);
-  boxes = signal(this.data.initial?.boxes.slice() ?? []);
-  split = signal(this.data.initial?.allocated ?? true);
-  amounts = signal<Record<string, string>>(
-    Object.fromEntries(
-      this.data.initial?.allocations.map((a) => [
-        a.box_id,
-        inputMoney(a.cents),
-      ]) ?? [],
-    ),
-  );
+  boxes = signal(this.seed.boxes);
+  split = signal(!!this.data.allocationOnly || this.seed.split);
+  amounts = signal<Record<string, string>>(this.seed.amounts);
   form = new FormGroup({
     date: new FormControl(
       this.data.initial?.date ?? this.data.date ?? today(),
       { nonNullable: true },
     ),
-    kind: new FormControl<Kind>(this.data.initial?.kind ?? this.data.kind, {
+    kind: new FormControl<Kind>(this.seed.kind ?? this.data.kind, {
       nonNullable: true,
     }),
-    concept: new FormControl(this.data.initial?.concept ?? "", {
+    concept: new FormControl(this.seed.concept, {
       nonNullable: true,
     }),
-    amount: new FormControl(
-      this.data.initial ? inputMoney(this.data.initial.cents) : "",
-      { nonNullable: true },
-    ),
-    category: new FormControl(this.data.initial?.category ?? "", {
+    amount: new FormControl(this.seed.amount, {
       nonNullable: true,
     }),
-    notes: new FormControl(this.data.initial?.notes ?? "", {
+    category: new FormControl(this.seed.category, {
+      nonNullable: true,
+    }),
+    notes: new FormControl(this.seed.notes, {
       nonNullable: true,
     }),
     position: new FormControl(
@@ -463,13 +548,7 @@ export class EntryComponent implements OnDestroy {
             document.activeElement?.closest(".entry-panel")
           )
             return;
-          document
-            .querySelector<HTMLInputElement>(
-              this.collection()
-                ? ".entry-form .box-choices input"
-                : ".entry-form input[data-concept]",
-            )
-            ?.focus();
+          this.focusEntry(!!(this.data.duplicate || this.data.template));
         });
       }),
     );
@@ -499,6 +578,73 @@ export class EntryComponent implements OnDestroy {
     ++this.positionRequest;
     this.sub.unsubscribe();
   }
+  canUseTemplate() {
+    return !previewOnly && !this.data.initial && !this.data.duplicate && !this.adjustment();
+  }
+  async pickTemplate() {
+    if (!this.canUseTemplate() || this.busy() || this.updaterLocked() || this.openingTemplatePicker()) return;
+    this.openingTemplatePicker.set(true);
+    try {
+      const { MovementTemplatesComponent, movementTemplatesDialog } =
+        await import("./movement-templates.component");
+      if (this.destroy.destroyed || this.dialogs.openDialogs.at(-1) !== this.ref) return;
+      const picker = this.dialogs.open(MovementTemplatesComponent, {
+        ...movementTemplatesDialog,
+        data: { direction: this.outgoing() ? "out" : "in" },
+      });
+      const template = await firstValueFrom(picker.afterClosed());
+      if (!template || this.destroy.destroyed || this.updaterLocked() ||
+        this.dialogs.openDialogs.at(-1) !== this.ref) return;
+      const v = this.form.getRawValue();
+      const enteredValues = !!(v.concept || v.amount || v.category || v.notes || this.boxes().length);
+      if ((enteredValues || this.snapshot() !== this.baseline) &&
+        !(await this.confirm(
+          "¿Sustituir los datos del movimiento?",
+          "Se aplicarán los datos de la plantilla. Se conservarán la fecha y la posición seleccionadas.",
+          "Aplicar plantilla",
+        ))) return;
+      if (this.destroy.destroyed || this.updaterLocked()) return;
+      const seed = movementSeed(template, this.store.book()?.boxes ?? []);
+      this.form.patchValue({
+        kind: template.kind,
+        concept: seed.concept,
+        amount: seed.amount,
+        category: seed.category,
+        notes: seed.notes,
+      });
+      this.boxes.set(seed.boxes);
+      this.split.set(seed.split);
+      this.amounts.set(seed.amounts);
+      this.inactiveBoxesAmount.set(seed.reassign ? seed.amount : null);
+      this.appliedTemplate.set(template.name);
+      this.form.controls.amount.setErrors(null);
+      this.form.controls.concept.setErrors(null);
+      this.form.markAsUntouched();
+      this.boxError.set(false);
+      this.allocationErrors.set({});
+      this.allocationTotalError.set("");
+      this.error.set("");
+      if (seed.category || seed.notes) this.additionalOptions()?.open();
+      afterNextRender(() => this.focusEntry(true), { injector: this.injector });
+    } catch (error) {
+      if (!this.destroy.destroyed)
+        this.snack.open(errorText(error), "Cerrar", { duration: 6000 });
+    } finally {
+      this.openingTemplatePicker.set(false);
+    }
+  }
+  private focusEntry(reviewAmount: boolean) {
+    if (this.dialogs.openDialogs.at(-1) !== this.ref) return;
+    const selector =
+      this.data.allocationOnly || (reviewAmount && this.grouped() && this.split())
+        ? ".allocation-fields input"
+        : reviewAmount && this.inactiveBoxesAmount() === null
+          ? ".amount-field input"
+          : this.collection()
+            ? ".box-choices input"
+            : "input[data-concept]";
+    this.host.nativeElement.querySelector<HTMLInputElement>(selector)?.focus();
+  }
   matchingConcepts = () =>
     this.store
       .book()!
@@ -523,6 +669,7 @@ export class EntryComponent implements OnDestroy {
   grouped = () => this.collection() && this.boxes().length > 1;
   updaterLocked = () =>
     this.committed() ||
+    this.allocationConflict() ||
     this.store.refreshRequired() ||
     this.store.backupBlocked() ||
     this.store.saving() ||
@@ -689,7 +836,9 @@ export class EntryComponent implements OnDestroy {
     if (await this.store.load()) this.ref.close();
     else
       this.error.set(
-        "El movimiento ya está guardado. No se ha podido actualizar la vista; vuelve a intentarlo.",
+        this.committed()
+          ? "El movimiento ya está guardado. No se ha podido actualizar la vista; vuelve a intentarlo."
+          : "No se ha podido actualizar la lista de pendientes. Vuelve a intentarlo.",
       );
   }
   async save(again: boolean) {
@@ -743,9 +892,15 @@ export class EntryComponent implements OnDestroy {
         );
         return;
       }
+      if (this.data.allocationOnly && this.data.initial?.cents !== cents) {
+        this.allocationTotalError.set(
+          "El reparto debe coincidir con el importe total del movimiento.",
+        );
+        return;
+      }
       const concept = v.concept.trim() || this.suggested();
       if (!concept) {
-        this.form.controls.concept.setErrors({ required: true });
+        this.form.controls.concept.setErrors({ missingConcept: true });
         this.form.controls.concept.markAsTouched();
         return;
       }
@@ -774,6 +929,17 @@ export class EntryComponent implements OnDestroy {
         version: old?.version ?? 0,
       };
       this.busy.set(true);
+      if (this.data.allocationOnly && old) {
+        await this.store.mutate({
+          type: "complete_allocation",
+          id: old.id,
+          version: old.version,
+          allocations,
+        });
+        this.snack.open("Desglose guardado.", "", { duration: 3000 });
+        this.ref.close(again ? "next" : undefined);
+        return;
+      }
       const [where, id] = v.position.split(":");
       const book = await this.store.mutate({
         type: "save_entry",
@@ -831,6 +997,8 @@ export class EntryComponent implements OnDestroy {
           { emitEvent: false },
         );
         this.amounts.set({});
+        this.appliedTemplate.set("");
+        this.inactiveBoxesAmount.set(null);
         void this.loadPositions();
         setTimeout(
           () =>
@@ -845,6 +1013,8 @@ export class EntryComponent implements OnDestroy {
       } else this.ref.close();
     } catch (e) {
       if (e instanceof SavedRefreshError) this.committed.set(true);
+      if (this.data.allocationOnly && errorCode(e) === "CONFLICT")
+        this.allocationConflict.set(true);
       this.error.set(errorText(e));
     } finally {
       this.busy.set(false);

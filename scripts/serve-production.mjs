@@ -10,6 +10,7 @@ const baseCsp = JSON.parse(await readFile("src-tauri/tauri.conf.json", "utf8"))
 const types = {
   ".html": "text/html",
   ".js": "text/javascript",
+  ".mjs": "text/javascript",
   ".css": "text/css",
   ".png": "image/png",
   ".woff2": "font/woff2",

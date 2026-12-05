@@ -717,6 +717,9 @@ impl Store {
             let boxes = probe.boxes().await?;
             validate_boxes(&boxes)?;
             probe.report_preferences().await?;
+            for template in probe.movement_templates().await? {
+                template.draft.validate(&boxes, false)?;
+            }
             validate_book_entries(&settings, &boxes, &entries)?;
             Ok(BackupInfo {
                 path: path.to_string_lossy().into(),
@@ -789,6 +792,8 @@ impl Store {
         attach(&mut self.conn, path, "recovery", candidate.key.as_ref()).await?;
         let mut transaction = StoreTransaction::begin(self).await?;
         for table in [
+            "cash_counts",
+            "movement_templates",
             "entry_allocations",
             "entry_box_members",
             "journal_entries",
@@ -807,6 +812,8 @@ impl Store {
             "settings",
             "cash_boxes",
             "journal_entries",
+            "cash_counts",
+            "movement_templates",
             "entry_box_members",
             "entry_allocations",
             "audit_events",
@@ -927,8 +934,18 @@ mod tests {
         )
         .unwrap();
         std::fs::write(
-            migrations.path().join("0005_example.sql"),
-            "CREATE TABLE test_only (id INTEGER); PRAGMA user_version = 5;",
+            migrations.path().join("0005_cash_counts.sql"),
+            include_str!("../../migrations/0005_cash_counts.sql"),
+        )
+        .unwrap();
+        std::fs::write(
+            migrations.path().join("0006_movement_templates.sql"),
+            include_str!("../../migrations/0006_movement_templates.sql"),
+        )
+        .unwrap();
+        std::fs::write(
+            migrations.path().join("0007_example.sql"),
+            "CREATE TABLE test_only (id INTEGER); PRAGMA user_version = 7;",
         )
         .unwrap();
         let newer = Migrator::new(migrations.path()).await.unwrap();

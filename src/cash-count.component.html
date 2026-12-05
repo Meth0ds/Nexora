@@ -1,0 +1,260 @@
+<h2 class="dialog-heading" mat-dialog-title id="cash-count-title" tabindex="-1">
+  {{ history() ? "Historial de arqueos" : "Cuadrar efectivo" }}
+</h2>
+<mat-dialog-content>
+  <nx-error heading="No se ha completado la operación" [message]="error()" />
+  @if (busy()) {
+    <mat-progress-bar mode="indeterminate" aria-label="Arqueo en curso" />
+  }
+  @if (history()) {
+    <ul class="cash-history" aria-label="Arqueos del fondo general">
+      @for (item of page().items; track item.seq) {
+        <li>
+          <div class="history-heading">
+            <strong>{{ dateLabel(item.details.date) }}</strong>
+            <time [attr.datetime]="item.recorded_at">{{
+              time(item.recorded_at)
+            }}</time>
+          </div>
+          <dl class="cash-totals">
+            <div>
+              <dt>Saldo esperado</dt>
+              <dd>{{ money(item.details.expected_cents) }}</dd>
+            </div>
+            <div>
+              <dt>Efectivo contado</dt>
+              <dd>{{ money(item.details.counted_cents) }}</dd>
+            </div>
+            <div>
+              <dt>Diferencia</dt>
+              <dd>{{ resultText(differenceOf(item.details)) }}</dd>
+            </div>
+          </dl>
+          @if (item.details.denominations; as counts) {
+            <details>
+              <summary>Billetes y monedas</summary>
+              @for (count of counts; track count.cents) {
+                <span class="denomination-line"
+                  >{{ count.quantity }} × {{ money("" + count.cents) }}</span
+                >
+              } @empty {
+                <span class="denomination-line">Recuento de cero euros.</span>
+              }
+            </details>
+          }
+          @if (item.adjustment_entry_id; as id) {
+            <p>
+              {{
+                item.adjustment_voided ? "Ajuste anulado" : "Ajuste registrado"
+              }}
+              · {{ item.details.adjustment_reason }}
+            </p>
+            <button
+              mat-button
+              type="button"
+              (click)="
+                ref.close({
+                  id,
+                  date: item.details.date,
+                  voided: item.adjustment_voided,
+                })
+              "
+            >
+              Ver ajuste
+            </button>
+          }
+        </li>
+      } @empty {
+        @if (!busy() && !error()) {
+          <li>No hay arqueos guardados.</li>
+        }
+      }
+    </ul>
+    @if (failedHistory() || page().next_before !== null) {
+      <button
+        mat-stroked-button
+        type="button"
+        [disabled]="busy()"
+        (click)="loadHistory(page().next_before)"
+      >
+        {{ failedHistory() ? "Reintentar" : "Ver arqueos anteriores" }}
+      </button>
+    }
+  } @else if (snapshot(); as current) {
+    <p>Fondo general · {{ dateLabel(current.date) }}</p>
+    @if (confirming()) {
+      <p>El ajuste registrará {{ money(difference()) }} en el libro.</p>
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>Motivo del ajuste</mat-label>
+        <textarea
+          matInput
+          id="count-reason"
+          [value]="reason()"
+          (input)="reason.set($any($event.target).value)"
+          rows="2"
+          maxlength="500"
+          required
+          [readonly]="busy()"
+        ></textarea>
+      </mat-form-field>
+    } @else if (!committed()) {
+      <mat-button-toggle-group
+        aria-label="Forma de contar el efectivo"
+        [value]="mode()"
+        [disabled]="busy()"
+        (change)="mode.set($event.value)"
+      >
+        <mat-button-toggle value="total" aria-label="Importe total">
+          Total
+        </mat-button-toggle>
+        <mat-button-toggle value="denominations"
+          >Billetes y monedas</mat-button-toggle
+        >
+      </mat-button-toggle-group>
+      @if (mode() === "total") {
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Efectivo contado</mat-label>
+          <input
+            matInput
+            inputmode="decimal"
+            autocomplete="off"
+            [value]="amount()"
+            (input)="amount.set($any($event.target).value)"
+            maxlength="30"
+            [readonly]="busy()"
+          />
+          <span matTextSuffix>€</span>
+        </mat-form-field>
+      } @else {
+        <div class="denomination-groups">
+          @for (group of groups; track group.label) {
+            <fieldset>
+              <legend>{{ group.label }}</legend>
+              <div class="denominations">
+                @for (cents of group.values; track cents) {
+                  <mat-form-field
+                    appearance="outline"
+                    subscriptSizing="dynamic"
+                  >
+                    <mat-label>{{ money("" + cents) }}</mat-label>
+                    <input
+                      matInput
+                      inputmode="numeric"
+                      autocomplete="off"
+                      [attr.aria-label]="'Cantidad de ' + money('' + cents)"
+                      [value]="quantities()[cents] ?? ''"
+                      (input)="setQuantity(cents, $any($event.target).value)"
+                      maxlength="10"
+                      [readonly]="busy()"
+                    />
+                  </mat-form-field>
+                }
+              </div>
+            </fieldset>
+          }
+        </div>
+      }
+      @if (input().error) {
+        <p class="field-error" role="status">{{ input().error }}</p>
+      }
+      @if (blocked() && !busy()) {
+        <p>
+          Podrás guardar el arqueo cuando el libro vuelva a admitir cambios.
+        </p>
+      } @else if (adjustmentTooLarge()) {
+        <p>
+          La diferencia supera el límite de un ajuste. Puedes guardar el
+          recuento.
+        </p>
+      }
+    }
+    <dl class="cash-totals" aria-label="Resumen del arqueo">
+      <div>
+        <dt>Saldo esperado</dt>
+        <dd>{{ money(current.expected_cents) }}</dd>
+      </div>
+      <div>
+        <dt>Efectivo contado</dt>
+        <dd>{{ input().cents === null ? "—" : money(input().cents) }}</dd>
+      </div>
+      <div aria-live="polite">
+        <dt>Diferencia</dt>
+        <dd>{{ resultText(difference()) }}</dd>
+      </div>
+    </dl>
+  } @else if (error() && !busy()) {
+    <button mat-stroked-button type="button" (click)="loadSnapshot()">
+      Reintentar
+    </button>
+  }
+</mat-dialog-content>
+<mat-dialog-actions align="end">
+  @if (history()) {
+    <button mat-button type="button" (click)="ref.close()">Cerrar</button>
+    <button
+      mat-flat-button
+      type="button"
+      [disabled]="busy()"
+      (click)="showCount()"
+    >
+      Nuevo arqueo
+    </button>
+  } @else if (committed()) {
+    <button mat-button type="button" (click)="ref.close()">Cerrar</button>
+    <button
+      mat-flat-button
+      type="button"
+      [disabled]="busy()"
+      (click)="refreshBook()"
+    >
+      Actualizar libro
+    </button>
+  } @else if (confirming()) {
+    <button
+      mat-button
+      type="button"
+      [disabled]="busy()"
+      (click)="confirming.set(false)"
+    >
+      Volver
+    </button>
+    <button
+      mat-flat-button
+      type="button"
+      [disabled]="!canSave() || !reason().trim()"
+      (click)="save(true)"
+    >
+      Confirmar ajuste
+    </button>
+  } @else {
+    <button mat-button type="button" [disabled]="busy()" (click)="ref.close()">
+      Cerrar
+    </button>
+    <button
+      mat-button
+      type="button"
+      [disabled]="busy()"
+      (click)="showHistory()"
+    >
+      Historial
+    </button>
+    @if (difference() && !adjustmentTooLarge()) {
+      <button
+        mat-stroked-button
+        type="button"
+        [disabled]="!canSave()"
+        (click)="confirmAdjustment()"
+      >
+        Guardar y ajustar el fondo
+      </button>
+    }
+    <button
+      mat-flat-button
+      type="button"
+      [disabled]="!canSave()"
+      (click)="save(false)"
+    >
+      Guardar arqueo
+    </button>
+  }
+</mat-dialog-actions>

@@ -37,6 +37,21 @@
                 "glob": "inter-latin-*-normal.woff",
                 "input": "node_modules/@fontsource/inter/files",
                 "output": "fonts"
+              },
+              {
+                "glob": "pdf.worker.min.mjs",
+                "input": "node_modules/pdfjs-dist/legacy/build",
+                "output": "pdf-preview"
+              },
+              {
+                "glob": "*",
+                "input": "node_modules/pdfjs-dist/standard_fonts",
+                "output": "pdf-preview/standard-fonts"
+              },
+              {
+                "glob": "LICENSE",
+                "input": "node_modules/pdfjs-dist",
+                "output": "licenses/pdfjs"
               }
             ],
             "allowedCommonJsDependencies": [

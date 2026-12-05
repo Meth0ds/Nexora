@@ -3,9 +3,11 @@
     <h2 id="settings-title">Ajustes</h2>
     <p class="save-state" [class.unsaved]="hasChanges()" role="status">
       {{
-        busy()
-          ? "Guardando…"
-          : hasChanges()
+        checkingBackup()
+          ? "Comprobando copia…"
+          : busy()
+            ? "Guardando…"
+            : hasChanges()
             ? "Cambios sin guardar"
             : "Todo guardado"
       }}
@@ -59,7 +61,7 @@
         <nx-icon name="check" />{{ message() }}
       </p>
     }
-    @if (busy()) {
+    @if (busy() && !checkingBackup()) {
       <mat-progress-bar mode="indeterminate" />
     }
     @switch (tab()) {
@@ -141,17 +143,48 @@
           Cada caja identifica dónde se registra el efectivo. Desactivar una
           caja conserva su historial.
         </p>
+        <section class="settings-group" aria-labelledby="new-box-title">
+          <h4 id="new-box-title">Añadir una caja</h4>
+          <form
+            class="box-edit"
+            aria-labelledby="new-box-title"
+            (submit)="$event.preventDefault(); saveBox({ id: '', name: newBox.value, active: true })"
+          >
+            <mat-form-field appearance="outline" subscriptSizing="dynamic">
+              <mat-label>Nueva caja</mat-label>
+              <input
+                matInput
+                [formControl]="newBox"
+                [readOnly]="busy() || updater.locked()"
+                maxlength="100"
+              />
+            </mat-form-field>
+            <button
+              mat-flat-button
+              type="submit"
+              [disabled]="
+                busy() || updater.locked() || store.refreshRequired() || !newBox.value.trim()
+              "
+            >
+              Añadir caja
+            </button>
+          </form>
+        </section>
         <section class="settings-group" aria-labelledby="boxes-list-title">
           <h4 id="boxes-list-title">Cajas de venta</h4>
           @for (b of boxes(); track b.id) {
-            <div class="box-row">
+            <form
+              class="box-row"
+              [attr.aria-label]="'Editar ' + (savedBox(b.id)?.name ?? b.name)"
+              (submit)="$event.preventDefault(); saveBox(b)"
+            >
               <div class="box-edit">
                 <mat-form-field appearance="outline" subscriptSizing="dynamic">
                   <mat-label>Nombre de la caja</mat-label>
                   <input
                     matInput
                     [value]="b.name"
-                    [readOnly]="busy()"
+                  [readOnly]="busy() || updater.locked()"
                     (input)="
                       updateBox(b.id, { name: $any($event.target).value })
                     "
@@ -160,7 +193,7 @@
                 </mat-form-field>
                 <mat-checkbox
                   [checked]="b.active"
-                  [disabled]="busy() || (b.active && lastActive(b))"
+                  [disabled]="busy() || updater.locked() || (b.active && lastActive(b))"
                   [aria-describedby]="
                     lastActive(b) ? 'last-active-' + b.id : ''
                   "
@@ -169,14 +202,8 @@
                 >
                 <button
                   mat-button
-                  type="button"
-                  [disabled]="
-                    busy() ||
-                    store.refreshRequired() ||
-                    !b.name.trim() ||
-                    (!b.active && lastActive(b))
-                  "
-                  (click)="saveBox(b)"
+                  type="submit"
+                  [disabled]="!canSaveBox(b)"
                 >
                   Guardar
                 </button>
@@ -186,34 +213,8 @@
                   Activa y guarda otra caja antes de desactivar esta.
                 </p>
               }
-            </div>
+            </form>
           }
-        </section>
-        <section class="settings-group" aria-labelledby="new-box-title">
-          <h4 id="new-box-title">Añadir una caja</h4>
-          <form
-            class="box-edit"
-            (ngSubmit)="saveBox({ id: '', name: newBox.value, active: true })"
-          >
-            <mat-form-field appearance="outline" subscriptSizing="dynamic">
-              <mat-label>Nueva caja</mat-label>
-              <input
-                matInput
-                [formControl]="newBox"
-                [readOnly]="busy()"
-                maxlength="100"
-              />
-            </mat-form-field>
-            <button
-              mat-flat-button
-              type="submit"
-              [disabled]="
-                busy() || store.refreshRequired() || !newBox.value.trim()
-              "
-            >
-              Añadir caja
-            </button>
-          </form>
         </section>
       }
       @case ("backups") {
@@ -222,30 +223,53 @@
           aria-labelledby="automatic-backups-title"
         >
           <h4 id="automatic-backups-title">Copias automáticas</h4>
-          <div class="settings-summary backup-status">
-            <nx-icon name="shield" />
-            <div>
-              @if (store.book()!.backup_health; as health) {
-                <strong>Copia local</strong>
-                <p>{{ health.local_at ? date(health.local_at) : "Pendiente" }} @if (health.local_current) { · Incluye el último cambio }</p>
-                <strong>Copia en la carpeta configurada</strong>
-                <p>{{ health.external_at ? date(health.external_at) : "Pendiente" }} @if (health.external_current) { · Incluye el último cambio }</p>
-                @if (health.blocked) { <p role="status">Último cambio guardado. Se necesita una copia reciente para seguir registrando.</p> }
-              } @else {
-                <strong>Última copia</strong>
-                <p>{{ store.book()!.last_backup ? date(store.book()!.last_backup!) : "Pendiente" }}</p>
+          @if (store.book()!.backup_health; as health) {
+            <div class="backup-status">
+              @for (copy of backupDestinations(); track copy.label) {
+                <div class="backup-status-item">
+                  <strong>{{ copy.label }}</strong>
+                  <span class="backup-state" [class.current]="copy.current" [class.attention]="!copy.current && !!copy.error">
+                    {{ copy.current ? "Al día" : copy.error ? "Requiere atención" : copy.at ? "Faltan cambios" : "Pendiente" }}
+                  </span>
+                  @if (copy.at; as timestamp) {
+                    <time [attr.datetime]="timestamp">{{ date(timestamp) }}</time>
+                  } @else {
+                    <span class="help">Aún no hay una copia verificada.</span>
+                  }
+                  @if (copy.error) {
+                    <nx-error heading="No se ha podido actualizar" [message]="copy.error" />
+                  }
+                </div>
               }
             </div>
-          </div>
-          @if (store.book()!.backup_health; as health) {
-            <nx-error heading="Copia local" [message]="health.local_error || ''" />
-            <nx-error heading="Copia en la carpeta configurada" [message]="health.external_error || ''" />
+            @if (health.blocked) {
+              <p class="notice" role="status">El último cambio está guardado. Para registrar nuevos movimientos, se necesita una copia verificada que lo incluya.</p>
+            }
             <nx-error heading="No se ha podido reintentar la copia" [message]="store.backupRetryError()" />
             <div class="action-row">
-              <button mat-stroked-button type="button" [disabled]="store.backupRepairing() || busy() || store.saving()" (click)="store.retryBackup()">
-                {{ store.backupRepairing() ? "Comprobando copia…" : "Reintentar copia" }}
+              <button
+                mat-stroked-button
+                type="button"
+                disabledInteractive
+                [disabled]="backupCheckBlocked()"
+                (click)="checkBackups()"
+              >
+                {{
+                  store.backupRepairing()
+                    ? "Comprobando copias…"
+                    : health.local_current && health.external_current
+                      ? "Comprobar copias"
+                      : "Reintentar copia"
+                }}
               </button>
-              <button mat-button type="button" [disabled]="busy()" (click)="pickRecentRestore()">Ver copias recientes</button>
+            </div>
+          } @else {
+            <div class="settings-summary">
+              <nx-icon name="shield" />
+              <div>
+                <strong>Última copia</strong>
+                <p>{{ store.book()!.last_backup ? date(store.book()!.last_backup!) : "Pendiente" }}</p>
+              </div>
             </div>
           }
           @if (store.book()!.backup_error) {
@@ -366,29 +390,64 @@
             actual.
           </p>
           @if (desktop) {
-            <button
-              mat-stroked-button
-              [disabled]="busy()"
-              (click)="pickRestore()"
-            >
-              Elegir copia para restaurar
-            </button>
+            <div class="action-row">
+              <button
+                mat-stroked-button
+                type="button"
+                [disabled]="busy() || updater.locked()"
+                (click)="pickRestore()"
+              >
+                Elegir copia para restaurar
+              </button>
+              <button mat-button type="button" [disabled]="busy() || updater.locked()" (click)="pickRecentRestore()">
+                Ver copias recientes
+              </button>
+            </div>
           } @else {
-            <mat-form-field appearance="outline"
-              ><mat-label>Ruta de copia</mat-label
-              ><input matInput [formControl]="restorePath" /></mat-form-field
-            ><button mat-button (click)="inspect()">Comprobar copia</button>
+            <form class="restore-source" (submit)="$event.preventDefault(); inspect()">
+              <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                <mat-label>Ruta de copia</mat-label>
+                <input matInput [formControl]="restorePath" [readOnly]="busy() && !checkingBackup()" />
+              </mat-form-field>
+              <button mat-stroked-button type="submit" [disabled]="busy() || !restorePath.value.trim()">Comprobar copia</button>
+            </form>
+          }
+          @if (checkingBackup(); as checkingFile) {
+            <div class="backup-inspection" role="status">
+              <span>Comprobando {{ checkingFile }}…</span>
+              <mat-progress-bar mode="indeterminate" aria-label="Comprobando la copia" />
+            </div>
+          }
+          @if (backupError(); as problem) {
+            <nx-error id="backup-operation-error" tabindex="-1"
+              [heading]="problem.heading"
+              [message]="problem.message"
+            />
+            @if (desktop && problem.canRetry) {
+              <div class="action-row">
+                <button mat-button type="button" [disabled]="busy() || updater.locked()" (click)="inspect()">Comprobar de nuevo</button>
+              </div>
+            }
           }
           @if (candidate(); as c) {
-            <div class="restore-card">
-              <strong>{{ c.business }}</strong>
-              <span class="restore-format">{{
-                c.encrypted ? "Copia cifrada" : "Copia SQLite"
-              }}</span>
+            <section class="restore-card" aria-labelledby="backup-review-title">
+              <h5 id="backup-review-title" tabindex="-1">Copia comprobada</h5>
               <dl class="restore-details">
                 <div>
+                  <dt>Archivo</dt>
+                  <dd>{{ fileName(c.path) }}</dd>
+                </div>
+                <div>
+                  <dt>Negocio</dt>
+                  <dd>{{ c.business }}</dd>
+                </div>
+                <div>
                   <dt>Fecha de la copia</dt>
-                  <dd>{{ date(c.created_at) }}</dd>
+                  <dd><time [attr.datetime]="c.created_at">{{ date(c.created_at) }}</time></dd>
+                </div>
+                <div>
+                  <dt>Formato</dt>
+                  <dd>{{ c.encrypted ? "Copia cifrada" : "Copia sin cifrar" }}</dd>
                 </div>
                 <div>
                   <dt>Movimientos</dt>
@@ -403,6 +462,7 @@
                 mat-flat-button
                 [disabled]="
                   busy() ||
+                  updater.locked() ||
                   store.refreshRequired() ||
                   c.path !== restorePath.value
                 "
@@ -410,7 +470,7 @@
               >
                 Restaurar copia
               </button>
-            </div>
+            </section>
           }
         </section>
       }
@@ -423,7 +483,7 @@
           >
             <nx-icon name="lock" />
             <div>
-              <strong>{{
+              <strong id="encryption-status" tabindex="-1">{{
                 security.state()?.protected
                   ? "Cifrado activado"
                   : "Cifrado desactivado"
@@ -448,11 +508,79 @@
                 mat-flat-button
                 type="button"
                 [disabled]="busy() || updater.locked()"
-                (click)="changeProtection('enable')"
+                (click)="changeProtection('enable', $event)"
               >
                 Cifrar el libro
               </button>
             </div>
+          }
+        </section>
+        <section class="settings-group" aria-labelledby="auto-lock-title">
+          <h4 id="auto-lock-title">Bloqueo automático</h4>
+          @if (security.state()?.protected) {
+            <form
+              class="settings-form"
+              [formGroup]="autoLockForm"
+              (ngSubmit)="saveAutoLock()"
+              novalidate
+            >
+              <mat-slide-toggle
+                aria-describedby="auto-lock-description"
+                [checked]="autoLockForm.controls.enabled.value"
+                [disabled]="busy() || updater.locked()"
+                (change)="autoLockForm.controls.enabled.setValue($event.checked)"
+              >
+                Bloquear por inactividad
+              </mat-slide-toggle>
+              <p class="help" id="auto-lock-description">
+                Guarda los formularios antes de ausentarte. Al bloquear el libro,
+                Nexora cierra las ventanas abiertas.
+              </p>
+              @if (autoLockForm.controls.enabled.value) {
+                <mat-form-field
+                  class="auto-lock-minutes"
+                  appearance="outline"
+                  subscriptSizing="dynamic"
+                >
+                  <mat-label>Minutos de inactividad</mat-label>
+                  <input
+                    matInput
+                    id="auto-lock-minutes"
+                    type="number"
+                    inputmode="numeric"
+                    formControlName="minutes"
+                    min="1"
+                    max="120"
+                    step="1"
+                    required
+                    [readonly]="busy() || updater.locked()"
+                  />
+                  <mat-hint>Entre 1 y 120 minutos.</mat-hint>
+                  <mat-error>Introduce un número entero entre 1 y 120.</mat-error>
+                </mat-form-field>
+              }
+              @if (security.state()?.autoLockError; as warning) {
+                <nx-error
+                  heading="Revisa el bloqueo automático"
+                  [message]="warning"
+                />
+              }
+              <div class="action-row">
+                <button
+                  mat-flat-button
+                  type="submit"
+                  [disabled]="
+                    busy() ||
+                    updater.locked() ||
+                    (!hasSectionChanges('security') && !security.state()?.autoLockError)
+                  "
+                >
+                  Guardar bloqueo automático
+                </button>
+              </div>
+            </form>
+          } @else {
+            <p class="help">Cifra el libro para activar el bloqueo por inactividad.</p>
           }
         </section>
         @if (security.state()?.protected) {
@@ -463,7 +591,7 @@
                 mat-stroked-button
                 type="button"
                 [disabled]="busy() || updater.locked()"
-                (click)="changeProtection('change_password')"
+                (click)="changeProtection('change_password', $event)"
               >
                 Cambiar contraseña
               </button>
@@ -471,7 +599,7 @@
                 mat-stroked-button
                 type="button"
                 [disabled]="busy() || updater.locked()"
-                (click)="changeProtection('renew_recovery')"
+                (click)="changeProtection('renew_recovery', $event)"
               >
                 Renovar clave de emergencia
               </button>
@@ -491,7 +619,7 @@
                 mat-button
                 type="button"
                 [disabled]="busy() || updater.locked()"
-                (click)="changeProtection('disable')"
+                (click)="changeProtection('disable', $event)"
               >
                 Desactivar el cifrado
               </button>

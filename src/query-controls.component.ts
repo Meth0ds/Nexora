@@ -5,9 +5,11 @@ import {
   inject,
   signal,
   untracked,
+  viewChild,
 } from "@angular/core";
 import { FormControl, FormGroup } from "@angular/forms";
 import { BreakpointObserver } from "@angular/cdk/layout";
+import { MatButton } from "@angular/material/button";
 import { MatSelect } from "@angular/material/select";
 import { takeUntilDestroyed, toSignal } from "@angular/core/rxjs-interop";
 import { debounceTime, map, merge } from "rxjs";
@@ -54,6 +56,7 @@ import type { Kind } from "./types";
             class="period-field"
             ><mat-label>Periodo</mat-label
             ><mat-select
+              #periodSelect
               aria-describedby="applied-period"
               [value]="period()"
               (selectionChange)="choosePeriod($event.value, $event.source)"
@@ -114,14 +117,20 @@ import type { Kind } from "./types";
         </mat-form-field>
       </form>
       <button
+        #filterButton
         mat-stroked-button
         aria-label="Filtros"
         (click)="expanded.set(!expanded())"
         [attr.aria-expanded]="expanded()"
+        [attr.aria-controls]="expanded() ? 'book-filters' : null"
+        [attr.aria-describedby]="store.filtered() ? 'applied-filter-count' : null"
       >
         <nx-icon name="filter" /> Filtros
         @if (store.filtered()) {
-          <span class="filter-count">{{ filterCount() }}</span>
+          <span class="filter-count" aria-hidden="true">{{ filterCount() }}</span>
+          <span class="sr-only" id="applied-filter-count">
+            {{ filterCount() }} {{ filterCount() === 1 ? "filtro aplicado" : "filtros aplicados" }}
+          </span>
         }</button
       ><ng-content />
     </div>
@@ -171,7 +180,7 @@ import type { Kind } from "./types";
       </div>
     }
     @if (expanded()) {
-      <div class="filters-panel">
+      <div class="filters-panel" id="book-filters">
         <fieldset class="filter-boxes">
           <legend>Procedencia</legend>
           @for (b of store.book()!.boxes; track b.id) {
@@ -231,6 +240,8 @@ import type { Kind } from "./types";
 })
 export class QueryControlsComponent {
   store = inject(BookService);
+  private readonly periodSelect = viewChild.required<MatSelect>("periodSelect");
+  private readonly filterButton = viewChild.required("filterButton", { read: MatButton });
   dateLabel = dateLabel;
   readonly minDate = MIN_BOOK_DATE;
   readonly maxDate = MAX_BOOK_DATE;
@@ -287,6 +298,14 @@ export class QueryControlsComponent {
         q.include_voided,
       ].filter(Boolean).length
     );
+  }
+  openPeriodSelector() {
+    const select = this.periodSelect();
+    select.focus();
+    select.open();
+  }
+  focusFilters() {
+    this.filterButton().focus();
   }
   constructor() {
     effect(() => {

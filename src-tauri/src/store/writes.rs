@@ -1,6 +1,6 @@
 use super::{
-    backups::prepare_backup_directory, err, now, Action, ReportKind, ReportPreferences, Store,
-    StoreTransaction,
+    backups::prepare_backup_directory, err, now, Action, CashCountDraft, ReportKind,
+    ReportPreferences, Store, StoreTransaction,
 };
 use crate::domain::*;
 use futures_util::TryStreamExt;
@@ -9,6 +9,15 @@ use uuid::Uuid;
 
 impl Store {
     pub async fn mutate(&mut self, action: Action) -> Result<String> {
+        if let Action::RecordCashCount { draft } = &action {
+            if self.cash_count_exists(draft).await? {
+                return Ok(draft.id.to_string());
+            }
+        }
+        let template_only = matches!(
+            action,
+            Action::SaveMovementTemplate { .. } | Action::DeleteMovementTemplate { .. }
+        );
         // Changing backup destination must remain possible when the old disk is unavailable.
         let preferences_only = matches!(action, Action::SaveReportPreferences { .. });
         if let Action::SaveSettings { settings } = &action {
@@ -43,7 +52,9 @@ impl Store {
         let mut transaction = StoreTransaction::begin(self).await?;
         let id = transaction.apply(action).await?;
         if !preferences_only {
-            transaction.validate_running_balance().await?;
+            if !template_only {
+                transaction.validate_running_balance().await?;
+            }
             transaction.stamp_backup_revision().await?;
         }
         transaction.commit().await?;
@@ -88,6 +99,27 @@ impl Store {
                 before_id,
                 after_id,
             } => self.save_entry(entry, before_id, after_id).await,
+            Action::CompleteAllocation {
+                id,
+                version,
+                allocations,
+            } => {
+                let mut row = self.read_entries(None, None, Some(&id)).await?
+                    .into_iter().next()
+                    .filter(|entry| entry.version == version && !entry.voided
+                        && entry.kind == Kind::Collection && !entry.allocated)
+                    .ok_or("NEXORA_CONFLICT:La recaudación ha cambiado. Actualiza la lista de pendientes.")?;
+                row.allocated = true;
+                row.allocations = allocations;
+                self.save_entry(row, None, None).await
+            }
+            Action::RecordCashCount { draft } => self.save_cash_count(draft).await,
+            Action::SaveMovementTemplate { id, version, draft } => {
+                self.save_movement_template(id, version, draft).await
+            }
+            Action::DeleteMovementTemplate { id, version } => {
+                self.delete_movement_template(id, version).await
+            }
             Action::VoidEntry {
                 id,
                 version,
@@ -256,6 +288,53 @@ impl Store {
             .fetch_one(&mut self.conn)
             .await
             .map_err(err)
+    }
+
+    async fn save_cash_count(&mut self, draft: CashCountDraft) -> Result<String> {
+        if self.cash_count_exists(&draft).await? {
+            return Ok(draft.id.to_string());
+        }
+        let counted = draft.validate()?;
+        let snapshot = self.cash_count_snapshot().await?;
+        if draft.date != snapshot.date || draft.expected_cents != snapshot.expected_cents {
+            return Err("NEXORA_CONFLICT:La fecha o el saldo del fondo han cambiado. Revisa el arqueo de nuevo.".into());
+        }
+        let adjustment = if let Some(reason) = draft.adjustment_reason.as_deref() {
+            let expected: i64 = snapshot.expected_cents.parse().map_err(err)?;
+            let difference = counted
+                .checked_sub(expected)
+                .ok_or("El importe de la diferencia es demasiado grande.")?;
+            if difference == 0 {
+                return Err("El fondo cuadra. Guarda el arqueo sin ajuste.".into());
+            }
+            let entry = Entry {
+                id: String::new(),
+                date: snapshot.date,
+                position: 0,
+                kind: if difference > 0 {
+                    Kind::AdjustmentPositive
+                } else {
+                    Kind::AdjustmentNegative
+                },
+                concept: reason.trim().to_owned(),
+                cents: difference.unsigned_abs().to_string(),
+                category: String::new(),
+                notes: String::new(),
+                boxes: Vec::new(),
+                allocations: Vec::new(),
+                allocated: false,
+                voided: false,
+                version: 0,
+                created_at: String::new(),
+                updated_at: String::new(),
+            };
+            Some(self.save_entry(entry, None, None).await?)
+        } else {
+            None
+        };
+        self.insert_cash_count(&draft, adjustment.as_deref())
+            .await?;
+        Ok(draft.id.to_string())
     }
 
     async fn save_entry(
