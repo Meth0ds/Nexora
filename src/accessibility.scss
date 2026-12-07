@@ -51,8 +51,15 @@ input[inputmode="decimal"] {
   }
 }
 @media (forced-colors: active) {
-  :root {
+  :root,
+  :root[data-theme] {
+    --motion-theme: 0ms;
     --navy: CanvasText;
+    --header: Canvas;
+    --on-header: CanvasText;
+    --header-icons: CanvasText;
+    --header-muted: CanvasText;
+    --header-divider: CanvasText;
     --text: CanvasText;
     --muted: CanvasText;
     --surface: Canvas;
@@ -61,9 +68,19 @@ input[inputmode="decimal"] {
     --line: CanvasText;
     --teal: Highlight;
     --selected: Canvas;
+    --selected-text: CanvasText;
     --hover: Canvas;
     --positive: CanvasText;
     --negative: CanvasText;
+    --danger-surface: Canvas;
+    --danger-border: CanvasText;
+    --danger-text: CanvasText;
+    --success-surface: Canvas;
+    --success-border: CanvasText;
+    --success-text: CanvasText;
+    --warning-surface: Canvas;
+    --warning-border: CanvasText;
+    --warning-text: CanvasText;
   }
   :where(button, a, input, textarea, select, [tabindex]):focus-visible {
     outline-color: Highlight;

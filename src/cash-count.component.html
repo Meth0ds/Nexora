@@ -2,7 +2,12 @@
   {{ history() ? "Historial de arqueos" : "Cuadrar efectivo" }}
 </h2>
 <mat-dialog-content>
-  <nx-error heading="No se ha completado la operación" [message]="error()" />
+  <nx-error
+    id="cash-count-error"
+    tabindex="-1"
+    [heading]="committed() ? 'El arqueo ya está guardado' : 'No se ha completado la operación'"
+    [message]="error()"
+  />
   @if (busy()) {
     <mat-progress-bar mode="indeterminate" aria-label="Arqueo en curso" />
   }
@@ -82,6 +87,11 @@
     }
   } @else if (snapshot(); as current) {
     <p>Fondo general · {{ dateLabel(current.date) }}</p>
+    @if (conflictNotice(); as notice) {
+      <p class="count-review" id="cash-count-review" role="status" tabindex="-1">
+        {{ notice }} Revisa la diferencia antes de guardar el arqueo.
+      </p>
+    }
     @if (confirming()) {
       <p>El ajuste registrará {{ money(difference()) }} en el libro.</p>
       <mat-form-field appearance="outline" subscriptSizing="dynamic">
@@ -116,6 +126,7 @@
           <mat-label>Efectivo contado</mat-label>
           <input
             matInput
+            data-count-input
             inputmode="decimal"
             autocomplete="off"
             [value]="amount()"
@@ -139,6 +150,7 @@
                     <mat-label>{{ money("" + cents) }}</mat-label>
                     <input
                       matInput
+                      data-count-input
                       inputmode="numeric"
                       autocomplete="off"
                       [attr.aria-label]="'Cantidad de ' + money('' + cents)"
@@ -182,8 +194,15 @@
         <dd>{{ resultText(difference()) }}</dd>
       </div>
     </dl>
-  } @else if (error() && !busy()) {
-    <button mat-stroked-button type="button" (click)="loadSnapshot()">
+  } @else if (error()) {
+    <button
+      data-count-retry
+      mat-stroked-button
+      type="button"
+      disabledInteractive
+      [disabled]="busy()"
+      (click)="loadSnapshot()"
+    >
       Reintentar
     </button>
   }
@@ -197,13 +216,15 @@
       [disabled]="busy()"
       (click)="showCount()"
     >
-      Nuevo arqueo
+      {{ snapshot() || conflictNotice() ? "Volver al recuento" : "Nuevo arqueo" }}
     </button>
   } @else if (committed()) {
     <button mat-button type="button" (click)="ref.close()">Cerrar</button>
     <button
+      data-count-refresh-book
       mat-flat-button
       type="button"
+      disabledInteractive
       [disabled]="busy()"
       (click)="refreshBook()"
     >
@@ -214,7 +235,7 @@
       mat-button
       type="button"
       [disabled]="busy()"
-      (click)="confirming.set(false)"
+      (click)="backToCount()"
     >
       Volver
     </button>
@@ -240,6 +261,7 @@
     </button>
     @if (difference() && !adjustmentTooLarge()) {
       <button
+        data-count-adjust
         mat-stroked-button
         type="button"
         [disabled]="!canSave()"

@@ -51,6 +51,11 @@ interface Filters {
   action: number | null;
 }
 
+interface FailedHistoryRead {
+  query: HistoryQuery;
+  preserveScroll: boolean;
+}
+
 const recoveryChangeKeys: Record<HistoryField, readonly string[]> = {
   date: ["date"],
   concept: ["concept"],
@@ -95,7 +100,7 @@ export class HistoryComponent {
   readonly loading = signal(false);
   readonly pendingFilter = signal(false);
   readonly error = signal("");
-  readonly failedPage = signal<HistoryQuery | null>(null);
+  readonly failedPage = signal<FailedHistoryRead | null>(null);
   readonly expanded = signal(new Set<number>());
   readonly ordered = signal(new Map<string, Audit[]>());
   readonly orderState = signal(new Map<string, "loading" | "error">());
@@ -220,7 +225,7 @@ export class HistoryComponent {
     scroll: number;
     focus: string;
     paged: boolean;
-    failed: HistoryQuery | null;
+    failed: FailedHistoryRead | null;
     error: string;
   };
   private recoveryFocus = "";
@@ -346,14 +351,24 @@ export class HistoryComponent {
 
   retry() {
     const failed = this.failedPage();
-    if (failed && !this.loading()) void this.load(failed);
+    if (failed && !this.loading()) {
+      void this.load(failed.query, {
+        preserveScroll: failed.preserveScroll,
+        retry: true,
+      });
+    }
   }
 
-  private async load(query: HistoryQuery, preserveScroll = false) {
+  private async load(
+    query: HistoryQuery,
+    { preserveScroll = false, retry = false } = {},
+  ) {
     const revision = ++this.queryRevision;
     this.loading.set(true);
-    this.error.set("");
-    this.failedPage.set(null);
+    if (!retry) {
+      this.error.set("");
+      this.failedPage.set(null);
+    }
     try {
       const page = await api.history(query);
       if (revision !== this.queryRevision) return;
@@ -381,10 +396,19 @@ export class HistoryComponent {
       } else {
         page.items = [...this.page().items, ...page.items];
       }
+      const focusedRetry = retry && document.activeElement?.id === "audit-more";
       this.page.set(page);
+      this.error.set("");
+      this.failedPage.set(null);
+      if (
+        focusedRetry && query.before === null &&
+        (!preserveScroll || (page.next_before === null && !this.paged()))
+      ) {
+        this.focus(this.scope() ? "#history-title" : "#audit-search", 0);
+      }
     } catch (error) {
       if (revision !== this.queryRevision) return;
-      this.failedPage.set(query);
+      this.failedPage.set({ query, preserveScroll });
       this.error.set(errorText(error));
     } finally {
       if (revision === this.queryRevision) this.loading.set(false);
@@ -426,17 +450,20 @@ export class HistoryComponent {
     this.paged.set(checkpoint.paged);
     this.failedPage.set(checkpoint.failed);
     this.error.set(checkpoint.error);
-    this.focus(checkpoint.focus, checkpoint.scroll);
     if (!this.validation()) {
       const requested = this.query();
       if (
         !checkpoint.failed &&
         JSON.stringify(requested) !== JSON.stringify(checkpoint.applied)
-      )
+      ) {
+        this.focus("#audit-search", 0);
         void this.load(requested);
-      else if (this.notice() && checkpoint.applied)
-        void this.load(checkpoint.applied, true);
+        return;
+      }
+      if (this.notice() && checkpoint.applied)
+        void this.load(checkpoint.applied, { preserveScroll: true });
     }
+    this.focus(checkpoint.focus, checkpoint.scroll);
   }
 
   revealCurrent() {
@@ -581,7 +608,7 @@ export class HistoryComponent {
         this.review.set(null);
         this.recoveryError.set(errorText(error));
         if (this.applied()) {
-          await this.load(this.query(), true);
+          await this.load(this.query(), { preserveScroll: true });
           this.fields.set(this.selectedFields());
         }
         this.focusRecoveryError();
@@ -597,7 +624,9 @@ export class HistoryComponent {
     this.busy.set(true);
     this.recoveryError.set("");
     try {
-      if ((await this.store.refresh()) === "applied") await this.recovered(id);
+      const refreshed = await this.store.refresh();
+      if (this.destroy.destroyed) return;
+      if (refreshed === "applied") await this.recovered(id);
       else
         this.recoveryError.set(
           "No se ha podido actualizar el libro. Vuelve a intentarlo.",

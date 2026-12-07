@@ -1,5 +1,10 @@
 :root {
   --navy: #082f49;
+  --header: #082f49;
+  --on-header: #fff;
+  --header-icons: #e4f0f5;
+  --header-muted: #d5e5ec;
+  --header-divider: #ffffff30;
   --brand: #00cbb9;
   --teal: #006f68;
   --text: var(--mat-sys-on-surface);
@@ -11,8 +16,27 @@
   --page: var(--mat-sys-surface);
   --surface-subtle: var(--mat-sys-surface-container-low);
   --selected: var(--mat-sys-secondary-container);
+  --selected-text: #174d43;
   --hover: #f4f7f9;
   --pressed: #d9ece8;
+  --row-divider: #e9eef1;
+  --row-focus: #f2f6fa;
+  --row-highlight: #f0f6f5;
+  --row-highlight-edge: #43847a;
+  --balance-surface: #f9fbfc;
+  --balance-heading: #edf3f6;
+  --reference-edge: #bed3dc;
+  --drag-handle: #526f7e;
+  --danger-surface: #fff7f6;
+  --danger-border: #e5bab5;
+  --danger-text: #842b2b;
+  --success-surface: #eef7f3;
+  --success-border: #c4dfd4;
+  --success-text: #175a4c;
+  --warning-surface: #fff8e9;
+  --warning-border: #e9d9b4;
+  --warning-text: #77551d;
+  --elevation-shadow: #082f4926;
   --row: 56px;
   --space-1: 4px;
   --space-2: 8px;
@@ -26,5 +50,40 @@
   --radius-dialog: 16px;
   --motion-fast: 120ms;
   --motion-panel: 180ms;
+  --motion-theme: 420ms;
   --motion-ease-out: cubic-bezier(0.2, 0, 0, 1);
+}
+
+:root[data-theme="dark"] {
+  --navy: #bfdaee;
+  --header: #102733;
+  --on-header: #edf5f8;
+  --header-icons: #d7e8ee;
+  --header-muted: #b8cbd5;
+  --header-divider: #51717b80;
+  --brand: #55cbbb;
+  --teal: #86decb;
+  --negative: #ffb4ad;
+  --positive: #95d8c7;
+  --selected-text: var(--mat-sys-on-secondary-container);
+  --hover: #212d37;
+  --pressed: #29423f;
+  --row-divider: #293640;
+  --row-focus: #243543;
+  --row-highlight: #233b39;
+  --row-highlight-edge: #6bb5a7;
+  --balance-surface: #18242d;
+  --balance-heading: #21323f;
+  --reference-edge: #48606e;
+  --drag-handle: #9db3c2;
+  --danger-surface: #352329;
+  --danger-border: #74434a;
+  --danger-text: #ffbdb6;
+  --success-surface: #1d3530;
+  --success-border: #3b6157;
+  --success-text: #a7e4d3;
+  --warning-surface: #342d21;
+  --warning-border: #6b5838;
+  --warning-text: #f0d091;
+  --elevation-shadow: #00000066;
 }

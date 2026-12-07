@@ -18,11 +18,40 @@ html {
   @include mat.theme(
     (
       color: (
+        theme-type: light,
         primary: nexora.$primary-palette,
         tertiary: nexora.$tertiary-palette,
       ),
       typography: Roboto,
       density: 0,
+    )
+  );
+}
+
+html[data-theme="dark"] {
+  @include mat.theme(
+    (
+      color: (
+        theme-type: dark,
+        primary: nexora.$primary-palette,
+        tertiary: nexora.$tertiary-palette,
+      ),
+    ),
+    (
+      surface: #11171d,
+      surface-dim: #11171d,
+      surface-bright: #33404a,
+      surface-container-lowest: #151d24,
+      surface-container-low: #1b242c,
+      surface-container: #202b34,
+      surface-container-high: #27343e,
+      surface-container-highest: #303e48,
+      on-surface: #e7edf2,
+      on-surface-variant: #b7c4ce,
+      outline: #8d9da8,
+      outline-variant: #3e4e5a,
+      secondary-container: #18433e,
+      on-secondary-container: #b9eee1,
     )
   );
 }
@@ -48,13 +77,13 @@ html {
 .app-header {
   @include mat.icon-button-overrides(
     (
-      icon-color: #e4f0f5,
-      state-layer-color: #ffffff,
+      icon-color: var(--header-icons),
+      state-layer-color: var(--on-header),
     )
   );
   @include mat.button-overrides(
     (
-      text-label-text-color: #e4f0f5,
+      text-label-text-color: var(--header-icons),
     )
   );
 }

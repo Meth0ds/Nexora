@@ -1,33 +1,9 @@
-import { spawn } from "node:child_process";
-import { resolve } from "node:path";
 import { randomUUID } from "node:crypto";
-import { test as base, expect } from "@playwright/test";
+import { expect } from "@playwright/test";
+import { test } from "./isolated-book";
 import { monthRange, today } from "../../src/money";
 import type { Entry } from "../../src/types";
 
-const test = base.extend<{ isolatedBridge: string }>({
-  isolatedBridge: async ({}, use, info) => {
-    const child = spawn(resolve('src-tauri/target/debug/examples/dev_bridge' + (process.platform === 'win32' ? '.exe' : '')), [], {
-      windowsHide: true,
-      env: {...process.env, NEXORA_TEST_PORT:'0', NEXORA_TEST_DATA:info.outputPath('isolated-book')},
-      stdio:['ignore','pipe','pipe']
-    });
-    try {
-      const url = await new Promise<string>((resolve, reject) => {
-        const timer=setTimeout(()=>reject(new Error('El libro aislado no abrió en 25 segundos')),25000);
-        let output='';
-        child.once('error', e=>{clearTimeout(timer);reject(e);});
-        child.once('exit', code=>{clearTimeout(timer);reject(new Error('El puente terminó: '+code));});
-        child.stdout.on('data', data=>{
-          output+=String(data);
-          const match=output.match(/http:\/\/127\.0\.0\.1:\d+/);
-          if(match){clearTimeout(timer);resolve(match[0]);}
-        });
-      });
-      await use(url);
-    } finally { child.kill(); }
-  }
-});
 
 test("el historial encuentra el concepto anterior y recupera solo el importe tras una lectura fallida", async ({
   page, request, isolatedBridge,
@@ -59,6 +35,7 @@ test("el historial encuentra el concepto anterior y recupera solo el importe tra
   await save({ ...entry, id, version: 1, concept: "Comisión revisada", cents: "2500", notes: "Conservar la nota" });
   let writes = 0;
   let failPreview = true;
+  let failRefresh = false;
   await page.route("**/bridge/**", async (route) => {
     const command = new URL(route.request().url()).pathname.split("/").at(-1);
     if (command === "preview_history_recovery" && failPreview) {
@@ -66,9 +43,15 @@ test("el historial encuentra el concepto anterior y recupera solo el importe tra
       await route.fulfill({ status: 400, json: { error: "No se pudo preparar la revisión." } });
       return;
     }
+    if (command === "get_book" && failRefresh) {
+      failRefresh = false;
+      await route.fulfill({ status: 503, json: { error: "Lectura temporalmente no disponible." } });
+      return;
+    }
     const response = await route.fetch({ url: isolatedBridge + "/" + command });
     if (command === "mutate_and_get_book" && response.ok()) {
       writes++;
+      failRefresh = true;
       await route.fulfill({ status: 400, json: { error: { code: "WRITE_COMMITTED", message: "Fallo temporal de lectura", committed: true } } });
     } else await route.fulfill({ response });
   });
@@ -124,6 +107,9 @@ test("el historial encuentra el concepto anterior y recupera solo el importe tra
   const refresh = dialog.getByRole("button", { name: "Actualizar libro" });
   await expect(refresh).toBeFocused();
   await refresh.press("Enter");
+  await expect(dialog.getByRole("alert")).toContainText("Vuelve a intentarlo.");
+  await expect(refresh).toBeFocused({ timeout: 3000 });
+  await page.keyboard.press("Enter");
   await expect(dialog.getByText("Valores recuperados. El cambio está registrado en el historial.")).toBeVisible();
   await expect(dialog.getByRole("button", { name: /Valores recuperados/ })).toBeVisible();
   expect(writes).toBe(1);
@@ -142,6 +128,7 @@ test("una escritura confirmada con lectura fallida nunca se repite al recuperar 
   request,
   isolatedBridge,
 }, testInfo) => {
+  await page.setViewportSize({ width: 1280, height: 640 });
   const concept = "Guardado confirmado con recuperación de lectura " + randomUUID();
   const query = {
     ...monthRange(),
@@ -201,6 +188,12 @@ test("una escritura confirmada con lectura fallida nunca se repite al recuperar 
     .getByRole("combobox", { name: "Concepto", exact: true })
     .fill(concept);
   await form.getByLabel("Importe", { exact: true }).fill("1,00");
+  await form.getByRole("button", { name: "Categoría, notas y posición" }).click();
+  const notes = form.getByLabel("Observaciones", { exact: true });
+  await notes.fill("Nota al guardar");
+  await notes.scrollIntoViewIfNeeded();
+  let releaseWrite!: () => void;
+  const pendingWrite = new Promise<void>((resolve) => (releaseWrite = resolve));
   let writes = 0;
   await page.route("**/bridge/mutate_and_get_book", async (route) => {
     writes++;
@@ -211,6 +204,7 @@ test("una escritura confirmada con lectura fallida nunca se repite al recuperar 
       await testInfo.attach('write-failure', {body:JSON.stringify(evidence,null,2),contentType:'application/json'});
     }
     expect(result.ok(), responseBody).toBe(true);
+    await pendingWrite;
     await route.fulfill({
       status: 400,
       json: {
@@ -219,16 +213,36 @@ test("una escritura confirmada con lectura fallida nunca se repite al recuperar 
       },
     });
   });
+  const writing = page.waitForRequest("**/bridge/mutate_and_get_book");
   await form.getByRole("button", { name: "Guardar", exact: true }).click();
+  try {
+    await writing;
+    await expect(form.locator(".entry-fields")).toHaveAttribute("inert", "");
+    const acceptsFocusWhileSaving = await notes.evaluate((field) => {
+      (field as HTMLElement).focus();
+      return document.activeElement === field;
+    });
+    expect(acceptsFocusWhileSaving).toBe(false);
+  } finally {
+    releaseWrite();
+  }
   await expect(form.getByRole("alert")).toContainText(
     "El cambio se ha guardado",
   );
+  const refresh = form.getByRole("button", { name: "Actualizar libro", exact: true });
+  await expect(refresh).toBeFocused({ timeout: 3000 });
+  await expect(refresh).toBeInViewport({ ratio: 0.98 });
   await expect(
     form.getByRole("button", { name: "Guardar", exact: true }),
   ).toBeDisabled();
-  await form
-    .getByRole("button", { name: "Actualizar libro", exact: true })
-    .click();
+  await page.route("**/bridge/get_book", (route) => route.fulfill({
+    status: 503,
+    json: { error: "Lectura temporalmente no disponible" },
+  }), { times: 1 });
+  await refresh.press("Enter");
+  await expect(form.getByRole("alert")).toContainText("vuelve a intentarlo");
+  await expect(refresh).toBeFocused();
+  await refresh.press("Enter");
   await expect(form).not.toBeVisible();
   await expect(
     page.locator(".movement-row").filter({

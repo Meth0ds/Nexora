@@ -132,7 +132,7 @@ import { reportOpeningCash, type ReportKind, type ReportOptions } from "./report
           <mat-form-field appearance="outline" subscriptSizing="dynamic"
             ><mat-label>Contenido</mat-label
             ><mat-select formControlName="scope"
-              ><mat-option value="query">Consulta completa</mat-option
+              ><mat-option value="query">{{ data.day ? "Movimientos de la jornada" : "Consulta completa" }}</mat-option
               ><mat-option value="selection" [disabled]="!selected.length"
                 >Movimientos seleccionados ({{ selected.length }})</mat-option
               ></mat-select
@@ -260,7 +260,7 @@ export class ReportsComponent implements OnDestroy {
   sanitizer = inject(DomSanitizer);
   selected = Array.from(this.store.selected());
   private readonly selectedOutside = this.store.selectedOutside();
-  private data = inject<{ scope: "query" | "selection"; filters?: string[] }>(
+  protected data = inject<{ scope: "query" | "selection"; filters?: string[]; day?: boolean }>(
     MAT_DIALOG_DATA,
   );
   private initialScope = this.data.scope;
@@ -369,9 +369,13 @@ export class ReportsComponent implements OnDestroy {
   );
   scopeText() {
     const q = this.query;
-    return this.form.controls.scope.value === "selection"
-      ? `Movimientos seleccionados · ${this.selected.length} registros seleccionados`
-      : `Consulta completa · ${q.from ? dateLabel(q.from) : "Inicio del libro"} — ${q.to ? dateLabel(q.to) : "Último movimiento"}`;
+    if (this.form.controls.scope.value === "selection")
+      return `Movimientos seleccionados · ${this.selected.length} registros seleccionados`;
+    if (this.data.day)
+      return `Consulta de la jornada · ${dateLabel(q.from, {
+        day: "numeric", month: "long", year: "numeric",
+      })}`;
+    return `Consulta completa · ${q.from ? dateLabel(q.from) : "Inicio del libro"} — ${q.to ? dateLabel(q.to) : "Último movimiento"}`;
   }
   async generate() {
     if (this.destroyed) return;

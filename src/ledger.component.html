@@ -8,8 +8,8 @@
 >
   <table class="ledger-table">
     <caption class="sr-only">
-      Movimientos agrupados por jornada. Debe: salidas. Haber: entradas. El
-      saldo corresponde al fondo general.
+      {{ singleDay() ? "Movimientos de la jornada." : "Movimientos agrupados por jornada." }}
+      Debe: salidas. Haber: entradas. El saldo corresponde al fondo general.
     </caption>
     <thead>
       <tr>
@@ -20,7 +20,7 @@
         <th scope="col">
           <div class="concept-heading">
             Concepto
-            @if (readingDate() && !summary()) {
+            @if (readingDate() && !summary() && !singleDay()) {
               <span class="reading-date">
                 Leyendo
                 {{
@@ -63,6 +63,11 @@
         [cdkDropListAutoScrollStep]="6"
         (cdkDropListDropped)="drop($event)"
       >
+        @if (singleDay()) {
+          <tr class="day-origin" [attr.data-day]="day.date" aria-hidden="true">
+            <td [attr.colspan]="narrow() ? 6 : 8"></td>
+          </tr>
+        } @else {
         <tr
           class="day-divider"
           [class.summarized]="summary() || !expanded(day.date)"
@@ -130,6 +135,8 @@
             >
               <nx-icon name="more" /></button
             ><mat-menu #dayMenu="matMenu"
+              ><button mat-menu-item (click)="viewDay.emit(day.date)">
+                Abrir en vista por día</button
               ><button mat-menu-item (click)="selectDate.emit(day.date)">
                 Usar esta fecha para registrar</button
               ><button
@@ -148,6 +155,7 @@
             >
           </td>
         </tr>
+        }
         @if (!summary() && expanded(day.date)) {
           @if (spacerBefore(day.date)) {
             <tr class="virtual-spacer" aria-hidden="true">

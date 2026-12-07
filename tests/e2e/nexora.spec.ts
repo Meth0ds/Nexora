@@ -204,6 +204,7 @@ test("configuración, recaudación agrupada, gasto, informe y recuperación", as
 test("Ver movimiento enfoca la inserción exacta y Ajustes recupera una lectura fallida", async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
   const date = today();
   const fixture = preview({
     ...monthRange(),
@@ -217,6 +218,11 @@ test("Ver movimiento enfoca la inserción exacta y Ajustes recupera una lectura 
     show_empty: false,
   });
   fixture.settings!.backup_dir = "/tmp/copias";
+  fixture.boxes.push(...Array.from({ length: 36 }, (_, index) => ({
+    id: `extra-${index}`,
+    name: `Caja auxiliar ${index + 1}`,
+    active: true,
+  })));
   const last: EntryView = {
     id: "last",
     date,
@@ -311,10 +317,11 @@ test("Ver movimiento enfoca la inserción exacta y Ajustes recupera una lectura 
   await entry.getByRole("combobox", { name: "Concepto" }).fill("Fila nueva");
   await entry.getByRole("button", { name: "Guardar", exact: true }).click();
   await expect(entry).toHaveCount(0);
+  await page.getByRole("button", { name: "Filtros", exact: true }).click();
   await page.getByRole("button", { name: "Ver movimiento" }).click();
-  await expect(
-    page.getByRole("button", { name: "Fila nueva", exact: true }),
-  ).toBeFocused();
+  const inserted = page.getByRole("button", { name: "Fila nueva", exact: true });
+  await expect(inserted).toBeFocused();
+  await expect(inserted).toBeInViewport({ ratio: 0.98, timeout: 3000 });
 
   await page.getByRole("button", { name: "Ajustes", exact: true }).click();
   const settings = page.getByRole("dialog");
@@ -832,6 +839,13 @@ test("formulario adaptable, selección revisable y ajustes sin cambios reales", 
 test("la vista previa se actualiza automáticamente y bloquea documentos obsoletos", async ({
   page,
 }) => {
+  for (const command of ["get_book", "report_snapshot"]) {
+    await page.route(`**/bridge/${command}`, (route) =>
+      route.fulfill({ json: preview(route.request().postDataJSON().query) }),
+    );
+  }
+  await page.route("**/bridge/report_preferences", (route) => route.fulfill({ json: null }));
+  await page.route("**/bridge/mutate", (route) => route.fulfill({ json: "" }));
   await page.goto("/");
   await page
     .getByRole("button", { name: "Preparar informe", exact: true })

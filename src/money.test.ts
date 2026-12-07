@@ -7,6 +7,8 @@ import {
   money,
   parseMoney,
   monthRange,
+  shiftBookDay,
+  localBookDate,
 } from "./money";
 describe("importes españoles exactos", () => {
   it("interpreta miles y céntimos sin coma flotante", () => {
@@ -53,6 +55,24 @@ describe("importes españoles exactos", () => {
       to: "2028-02-29",
     });
   });
+});
+
+it.each([
+  ["2024-02-28", 1, "2024-02-29"],
+  ["2024-02-29", 1, "2024-03-01"],
+  ["2025-03-01", -1, "2025-02-28"],
+  ["2026-12-31", 1, "2027-01-01"],
+  ["2026-03-29", 1, "2026-03-30"],
+  ["2026-10-25", -1, "2026-10-24"],
+  ["1900-01-01", -1, null],
+  ["9999-12-31", 1, null],
+  ["2026-02-30", 1, null],
+] as const)("desplaza un día civil desde %s (%s)", (date, step, expected) => {
+  expect(shiftBookDay(date, step)).toBe(expected);
+});
+
+it("lee el día que selecciona el calendario en hora local", () => {
+  expect(localBookDate(new Date(2024, 1, 29, 0))).toBe("2024-02-29");
 });
 
 it("solo acepta fechas reales dentro del intervalo contable", () => {

@@ -8,16 +8,19 @@ export { errorText } from "./ipc-error";
 export function emptyQuery(): Query {
   return {
     ...monthRange(),
-    text: "",
-    boxes: [],
-    kind: "",
-    category: "",
-    min_cents: "",
-    max_cents: "",
-    include_voided: false,
+    ...resetMovementFilters,
     show_empty: false,
   };
 }
+export const resetMovementFilters = {
+  text: "",
+  boxes: [] as string[],
+  kind: "",
+  category: "",
+  min_cents: "",
+  max_cents: "",
+  include_voided: false,
+};
 export function hasMovementFilters(query: Query): boolean {
   return Boolean(
     query.text ||
@@ -37,6 +40,12 @@ export class SavedRefreshError extends Error {
 }
 export type BookReadResult = "applied" | "failed" | "superseded";
 
+interface BookRead {
+  id: number;
+  query: Query;
+  finish: (result: BookReadResult) => void;
+}
+
 @Injectable({ providedIn: "root" })
 export class BookService {
   readonly book = signal<Book | null>(null);
@@ -44,7 +53,7 @@ export class BookService {
     [...(this.book()?.days ?? [])].sort((a, b) => a.date.localeCompare(b.date)),
   );
   readonly query = signal<Query>(emptyQuery());
-  readonly requestedQuery = signal<Query>(emptyQuery());
+  readonly requestedQuery = signal<Query>(this.query());
   readonly navigation = signal(0);
   readonly periodNavigation = signal(0);
   readonly loading = signal(false);
@@ -75,24 +84,19 @@ export class BookService {
   });
   private revision = 0;
   private sessionRevision = 0;
-  private reading = false;
-  private pendingRead?: {
-    id: number;
-    query: Query;
-    finish: (result: BookReadResult) => void;
-  };
+  private readContext = 0;
+  private activeRead?: BookRead;
+  private pendingRead?: BookRead;
   private latestRead?: Promise<BookReadResult>;
   private highlightTimer?: ReturnType<typeof setTimeout>;
   clearSession() {
     ++this.sessionRevision;
-    ++this.revision;
-    this.pendingRead?.finish("superseded");
-    this.pendingRead = undefined;
-    this.latestRead = undefined;
+    this.discardReads();
     clearTimeout(this.highlightTimer);
     this.book.set(null);
-    this.query.set(emptyQuery());
-    this.requestedQuery.set(emptyQuery());
+    const query = emptyQuery();
+    this.query.set(query);
+    this.requestedQuery.set(query);
     this.loading.set(false);
     this.saving.set(false);
     this.refreshRequired.set(false);
@@ -122,27 +126,30 @@ export class BookService {
     return read;
   }
   async refresh(): Promise<BookReadResult> {
+    const context = this.readContext;
     let read = this.loadResult();
     let result = await read;
     while (
       result === "superseded" &&
+      context === this.readContext &&
       this.latestRead &&
       this.latestRead !== read
     ) {
       read = this.latestRead;
       result = await read;
     }
-    return result;
+    return context === this.readContext ? result : "superseded";
   }
   private async readNext() {
-    if (this.reading || !this.pendingRead) return;
-    const { id, query: requested, finish } = this.pendingRead;
+    const read = this.pendingRead;
+    if (this.activeRead || !read) return;
+    const { id, query: requested, finish } = read;
     this.pendingRead = undefined;
     if (id !== this.revision) {
       finish("superseded");
       return;
     }
-    this.reading = true;
+    this.activeRead = read;
     let result: BookReadResult = "superseded";
     try {
       const book = await api.book(requested);
@@ -159,9 +166,11 @@ export class BookService {
       }
     } finally {
       if (id === this.revision) this.loading.set(false);
-      this.reading = false;
       finish(result);
-      void this.readNext();
+      if (this.activeRead === read) {
+        this.activeRead = undefined;
+        void this.readNext();
+      }
     }
   }
   async mutate(action: Action): Promise<Book> {
@@ -181,10 +190,17 @@ export class BookService {
         throw new Error("La sesión del libro ha cambiado.");
       ++this.revision;
       this.loading.set(false);
+      this.error.set("");
       this.book.set(book);
-      this.query.set(requested);
-      if (JSON.stringify(requested) !== JSON.stringify(this.requestedQuery()))
-        await this.load();
+      const latest = this.requestedQuery();
+      if (JSON.stringify(requested) === JSON.stringify(latest)) {
+        this.query.set(latest);
+      } else {
+        this.query.set(requested);
+        await this.refresh();
+      }
+      if (session !== this.sessionRevision)
+        throw new Error("La sesión del libro ha cambiado.");
       return book;
     } catch (e) {
       if (session !== this.sessionRevision) throw e;
@@ -237,15 +253,37 @@ export class BookService {
     }
   }
   clearFilters() {
-    return this.navigate({
-      text: "",
-      boxes: [],
-      kind: "",
-      category: "",
-      min_cents: "",
-      max_cents: "",
-      include_voided: false,
-    });
+    return this.navigate(resetMovementFilters);
+  }
+
+  private discardReads() {
+    ++this.revision;
+    ++this.readContext;
+    this.activeRead?.finish("superseded");
+    this.activeRead = undefined;
+    this.pendingRead?.finish("superseded");
+    this.pendingRead = undefined;
+    this.latestRead = undefined;
+  }
+  private replaceRequestedQuery(query: Query) {
+    this.discardReads();
+    this.requestedQuery.set(query);
+    this.loading.set(false);
+    this.navigation.update((n) => n + 1);
+    this.periodNavigation.update((n) => n + 1);
+  }
+  resetQueryForRestore() {
+    ++this.sessionRevision;
+    this.replaceRequestedQuery(emptyQuery());
+    this.saving.set(false);
+    this.backupRepairing.set(false);
+    this.backupRetryError.set("");
+    clearTimeout(this.highlightTimer);
+    this.highlighted.set("");
+  }
+  cancelQueryChange() {
+    this.replaceRequestedQuery(this.query());
+    this.error.set("");
   }
   navigate(patch: Partial<Query>) {
     this.requestedQuery.set({ ...this.requestedQuery(), ...patch });

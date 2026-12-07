@@ -64,6 +64,7 @@ export class LedgerComponent {
   updater = inject(UpdaterService);
   dialogs = inject(MatDialog);
   readonly writesBlocked = computed(() =>
+    this.navigationBlocked() ||
     this.store.saving() ||
     this.store.refreshRequired() ||
     this.store.backupBlocked() ||
@@ -85,10 +86,13 @@ export class LedgerComponent {
   dateLabel = dateLabel;
   sign = sign;
   summary = input(false);
+  singleDay = input(false);
+  navigationBlocked = input(false);
   activeDate = input("");
   collapsed = input(new Set<string>());
   toggle = output<string>();
   selectDate = output<string>();
+  viewDay = output<string>();
   edit = output<EntryView>();
   duplicate = output<EntryView>();
   saveTemplate = output<EntryView>();
@@ -307,6 +311,11 @@ export class LedgerComponent {
     };
   }
 
+  resetScroll() {
+    const viewport = this.viewport().nativeElement;
+    viewport.scrollTop = 0;
+  }
+
   restoreAnchor(anchor: LedgerAnchor, preferredFocus?: string) {
     const viewport = this.viewport().nativeElement;
     const candidates = (index: number) =>
@@ -406,6 +415,7 @@ export class LedgerComponent {
       : options.lastControl
         ? row.querySelector<HTMLButtonElement>(".row-menu")
         : handle || row.querySelector<HTMLButtonElement>(".concept-button");
+    if (options.jump) viewport.scrollIntoView({ block: "nearest", inline: "nearest" });
     target?.focus({ preventScroll: true });
     const bounds = row.getBoundingClientRect();
     const top = this.contentTop(viewport);
@@ -461,7 +471,7 @@ export class LedgerComponent {
       this.entries(date).some((e) => this.store.selected().has(e.id))
     );
   }
-  expanded = (date: string) => !this.collapsed().has(date);
+  expanded = (date: string) => this.singleDay() || !this.collapsed().has(date);
   private columnWidths: number[] = [];
   rememberColumns(event: PointerEvent) {
     const row = (event.currentTarget as HTMLElement).closest("tr");

@@ -1,7 +1,8 @@
 import { bootstrapApplication } from "@angular/platform-browser";
 import { AppComponent } from "./app.component";
 import { environment } from "./environment";
-import { CSP_NONCE } from "@angular/core";
+import { CSP_NONCE, inject, provideAppInitializer } from "@angular/core";
+import { AppearanceService } from "./appearance.service";
 
 if (environment.development && location.pathname === "/__tests/reports") {
   void Promise.all([
@@ -23,7 +24,10 @@ if (environment.development && location.pathname === "/__tests/reports") {
   const startupScreen = root?.firstElementChild?.cloneNode(true) as
     HTMLElement | undefined;
   void bootstrapApplication(AppComponent, {
-    providers: [{ provide: CSP_NONCE, useValue: nonce }],
+    providers: [
+      { provide: CSP_NONCE, useValue: nonce },
+      provideAppInitializer(() => { inject(AppearanceService); }),
+    ],
   }).catch((error) => {
     console.error(error);
     const status = startupScreen?.querySelector(".boot-status");

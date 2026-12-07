@@ -11,6 +11,17 @@
   background: var(--mat-sys-surface-container-low);
   border-bottom: 1px solid var(--line);
 }
+@media (prefers-reduced-motion: no-preference) {
+  .period-summary {
+    animation: period-summary-in var(--motion-panel) var(--motion-ease-out);
+  }
+}
+@keyframes period-summary-in {
+  from {
+    opacity: 0.78;
+    transform: translateY(-4px);
+  }
+}
 @media (max-width: 599px) {
   .period-summary {
     grid-template-columns: minmax(0, 1fr);

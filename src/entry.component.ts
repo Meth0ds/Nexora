@@ -18,6 +18,7 @@ import {
   MAT_DIALOG_DATA,
   MatDialog,
   MatDialogRef,
+  MatDialogState,
 } from "@angular/material/dialog";
 import { MatSnackBar } from "@angular/material/snack-bar";
 import type { ErrorStateMatcher } from "@angular/material/core";
@@ -61,7 +62,7 @@ export interface EntryData {
   beforeId?: string;
   afterId?: string;
   restoreReading?: () => void;
-  reveal?: (date: string, id?: string) => void;
+  reveal?: (date: string, id: string) => void;
 }
 @Component({
   standalone: true,
@@ -99,7 +100,6 @@ export interface EntryData {
       <button
         mat-icon-button
         aria-label="Cerrar ventana"
-        matTooltip="Cerrar ventana"
         [disabled]="busy()"
         (click)="close()"
       >
@@ -173,6 +173,8 @@ export interface EntryData {
         }
         @if (error()) {
           <nx-error
+            data-save-error
+            tabindex="-1"
             [message]="error()"
             [heading]="
               committed()
@@ -181,252 +183,249 @@ export interface EntryData {
             "
           />
         }
-        @if (committed()) {
+        @if (committed() || allocationConflict()) {
           <button
+            data-refresh-action
             mat-stroked-button
             type="button"
+            disabledInteractive
             [disabled]="store.loading()"
             (click)="refreshSaved()"
           >
-            Actualizar libro
+            {{ committed() ? "Actualizar libro" : "Actualizar pendientes" }}
           </button>
         }
-        @if (allocationConflict()) {
-          <button
-            mat-stroked-button
-            type="button"
-            [disabled]="store.loading()"
-            (click)="refreshSaved()"
-          >
-            Actualizar pendientes
-          </button>
-        }
-        @if (canUseTemplate()) {
-          <div class="template-tools">
-            <button mat-stroked-button type="button" disabledInteractive [disabled]="busy() || updaterLocked() || openingTemplatePicker()" (click)="pickTemplate()">
-              Usar plantilla
-            </button>
-            @if (appliedTemplate(); as name) {
-              <span role="status">{{ name }}</span>
-            }
-          </div>
-        }
-        @if (!data.allocationOnly) {
-          <div class="form-grid">
-            <mat-form-field appearance="outline" subscriptSizing="dynamic"
-              ><mat-label>Fecha</mat-label
-              ><input
-                matInput
-                type="date"
-                formControlName="date"
-                [min]="store.book()!.settings!.opening_date"
-                [max]="maxDate"
-                required
-              />
-              @if (form.controls.date.errors) {
-                <mat-error>{{
-                  form.controls.date.getError("field")
-                }}</mat-error>
-              }</mat-form-field
-            ><mat-form-field appearance="outline" subscriptSizing="dynamic"
-              ><mat-label>Clase</mat-label
-              ><mat-select formControlName="kind">
-                @for (k of kinds(); track k) {
-                  <mat-option [value]="k">{{ labels[k] }}</mat-option>
-                }
-              </mat-select></mat-form-field
-            >
-          </div>
-          @if (collection()) {
-            <fieldset>
-              <legend>¿De qué cajas viene?</legend>
-              <div class="box-choices">
-                @for (b of availableBoxes(); track b.id) {
-                  <mat-checkbox
-                    [checked]="boxes().includes(b.id)"
-                    (change)="toggleBox(b.id)"
-                    >{{ b.name
-                    }}{{ b.active ? "" : " · inactiva" }}</mat-checkbox
-                  >
-                }
-              </div>
-              @if (boxError()) {
-                <p class="field-error">Selecciona al menos una caja.</p>
-              }
-            </fieldset>
-          }
-
-          @if (grouped()) {
-            <mat-button-toggle-group
-              aria-label="Distribución de la recaudación"
-              [value]="split()"
-              (change)="split.set($event.value); dirty = true"
-              ><mat-button-toggle [value]="true">Por caja</mat-button-toggle
-              ><mat-button-toggle [value]="false"
-                >Sin desglose</mat-button-toggle
-              ></mat-button-toggle-group
-            >
-          }
-        }
-        @if (grouped() && split()) {
-          <div
-            class="allocation-fields"
-            role="group"
-            aria-label="Importes por caja"
-          >
-            @for (id of boxes(); track id) {
-              <div class="allocation-field">
-                <label class="field-caption" [for]="'allocation-' + id">
-                  Importe {{ boxName(id) }}
-                </label>
-                <mat-form-field appearance="outline" subscriptSizing="dynamic"
-                  ><input
-                    matInput
-                    [id]="'allocation-' + id"
-                    inputmode="decimal"
-                    [value]="amounts()[id] || ''"
-                    [attr.aria-invalid]="allocationErrors()[id] ? true : null"
-                    [aria-describedby]="
-                      allocationErrors()[id] ? 'allocation-error-' + id : ''
-                    "
-                    (input)="setAmount(id, $any($event.target).value)"
-                    (blur)="formatAllocation(id)"
-                  /><span matTextSuffix>€</span></mat-form-field
-                >
-                @if (allocationErrors()[id]) {
-                  <p
-                    class="field-error"
-                    role="status"
-                    [id]="'allocation-error-' + id"
-                  >
-                    {{ boxName(id) }}: {{ allocationErrors()[id] }}
-                  </p>
-                }
-              </div>
-            }
-            <div class="allocation-total">
-              <span>{{
-                data.allocationOnly ? "Total repartido" : "Entrada total"
-              }}</span
-              ><strong>{{ total() }}</strong>
-            </div>
-            @if (allocationTotalError()) {
-              <p class="field-error" role="status">
-                {{ allocationTotalError() }}
-              </p>
-            }
-          </div>
-        } @else {
-          <mat-form-field
-            appearance="outline"
-            subscriptSizing="dynamic"
-            class="amount-field"
-            ><mat-label>Importe</mat-label
-            ><input
-              matInput
-              formControlName="amount"
-              aria-label="Importe"
-              inputmode="decimal"
-              placeholder="0,00"
-              autocomplete="off"
-              (blur)="formatAmount()"
-            /><span matTextSuffix>€</span>
-            @if (form.controls.amount.hasError("invalid")) {
-              <mat-error>{{
-                form.controls.amount.getError("invalid")
-              }}</mat-error>
-            }
-          </mat-form-field>
-        }
-        @if (!data.allocationOnly) {
-          <ng-container [ngTemplateOutlet]="conceptField" />
-          @if (grouped() && !split()) {
-            <p class="pending-note">
-              Se suma una sola vez al fondo. La distribución entre cajas quedará
-              pendiente.
-            </p>
-          }
-          @if (adjustment()) {
-            <p class="help">
-              Explica el motivo en el concepto. Los ajustes se muestran
-              separados de recaudaciones y gastos.
-            </p>
-          }
-          <mat-expansion-panel
-            class="additional-options"
-            (opened)="positionsExpanded = true; loadPositions()"
-            (closed)="positionsExpanded = false"
-            [expanded]="
-              !!seed.notes ||
-              !!seed.category ||
-              !!data.beforeId ||
-              !!data.afterId
-            "
-            ><mat-expansion-panel-header
-              ><mat-panel-title
-                >Categoría, notas y posición</mat-panel-title
-              ></mat-expansion-panel-header
-            ><mat-form-field appearance="outline" subscriptSizing="dynamic"
-              ><mat-label>Categoría</mat-label
-              ><input
-                matInput
-                formControlName="category"
-                maxlength="100"
-                [matAutocomplete]="categorySuggestions" /></mat-form-field
-            ><mat-autocomplete #categorySuggestions="matAutocomplete">
-              @for (c of matchingCategories(); track c) {
-                <mat-option [value]="c">{{ c }}</mat-option>
-              }</mat-autocomplete
-            ><mat-form-field appearance="outline" subscriptSizing="dynamic"
-              ><mat-label>Observaciones</mat-label
-              ><textarea
-                matInput
-                formControlName="notes"
-                rows="3"
-                maxlength="5000"
-              ></textarea>
-            </mat-form-field>
-            @if (positionsLoading()) {
-              <p class="help" role="status">Cargando movimientos del día…</p>
-            }
-            @if (positionError()) {
-              <p class="field-error" role="alert">{{ positionError() }}</p>
-              <button mat-button type="button" (click)="loadPositions()">
-                Reintentar
+        <div
+          class="entry-fields"
+          [attr.inert]="busy() || committed() || allocationConflict() ? '' : null"
+        >
+          @if (canUseTemplate()) {
+            <div class="template-tools">
+              <button mat-stroked-button type="button" disabledInteractive [disabled]="busy() || updaterLocked() || openingTemplatePicker()" (click)="pickTemplate()">
+                Usar plantilla
               </button>
-            }
-            @if (sameDay().length > 200) {
+              @if (appliedTemplate(); as name) {
+                <span role="status">{{ name }}</span>
+              }
+            </div>
+          }
+          @if (!data.allocationOnly) {
+            <div class="form-grid">
               <mat-form-field appearance="outline" subscriptSizing="dynamic"
-                ><mat-label>Buscar posición por concepto u orden</mat-label
-                ><input matInput [formControl]="positionSearch"
-              /></mat-form-field>
-              <p class="help">
-                Busca un movimiento para colocarlo antes o después.
+                ><mat-label>Fecha</mat-label
+                ><input
+                  matInput
+                  type="date"
+                  formControlName="date"
+                  [min]="store.book()!.settings!.opening_date"
+                  [max]="maxDate"
+                  required
+                />
+                @if (form.controls.date.errors) {
+                  <mat-error>{{
+                    form.controls.date.getError("field")
+                  }}</mat-error>
+                }</mat-form-field
+              ><mat-form-field appearance="outline" subscriptSizing="dynamic"
+                ><mat-label>Clase</mat-label
+                ><mat-select formControlName="kind">
+                  @for (k of kinds(); track k) {
+                    <mat-option [value]="k">{{ labels[k] }}</mat-option>
+                  }
+                </mat-select></mat-form-field
+              >
+            </div>
+            @if (collection()) {
+              <fieldset>
+                <legend>¿De qué cajas viene?</legend>
+                <div class="box-choices">
+                  @for (b of availableBoxes(); track b.id) {
+                    <mat-checkbox
+                      [checked]="boxes().includes(b.id)"
+                      (change)="toggleBox(b.id)"
+                      >{{ b.name
+                      }}{{ b.active ? "" : " · inactiva" }}</mat-checkbox
+                    >
+                  }
+                </div>
+                @if (boxError()) {
+                  <p class="field-error">Selecciona al menos una caja.</p>
+                }
+              </fieldset>
+            }
+
+            @if (grouped()) {
+              <mat-button-toggle-group
+                aria-label="Distribución de la recaudación"
+                [value]="split()"
+                (change)="split.set($event.value); dirty = true"
+                ><mat-button-toggle [value]="true">Por caja</mat-button-toggle
+                ><mat-button-toggle [value]="false"
+                  >Sin desglose</mat-button-toggle
+                ></mat-button-toggle-group
+              >
+            }
+          }
+          @if (grouped() && split()) {
+            <div
+              class="allocation-fields"
+              role="group"
+              aria-label="Importes por caja"
+            >
+              @for (id of boxes(); track id) {
+                <div class="allocation-field">
+                  <label class="field-caption" [for]="'allocation-' + id">
+                    Importe {{ boxName(id) }}
+                  </label>
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic"
+                    ><input
+                      matInput
+                      [id]="'allocation-' + id"
+                      inputmode="decimal"
+                      [value]="amounts()[id] || ''"
+                      [attr.aria-invalid]="allocationErrors()[id] ? true : null"
+                      [aria-describedby]="
+                        allocationErrors()[id] ? 'allocation-error-' + id : ''
+                      "
+                      (input)="setAmount(id, $any($event.target).value)"
+                      (blur)="formatAllocation(id)"
+                    /><span matTextSuffix>€</span></mat-form-field
+                  >
+                  @if (allocationErrors()[id]) {
+                    <p
+                      class="field-error"
+                      role="status"
+                      [id]="'allocation-error-' + id"
+                    >
+                      {{ boxName(id) }}: {{ allocationErrors()[id] }}
+                    </p>
+                  }
+                </div>
+              }
+              <div class="allocation-total">
+                <span>{{
+                  data.allocationOnly ? "Total repartido" : "Entrada total"
+                }}</span
+                ><strong>{{ total() }}</strong>
+              </div>
+              @if (allocationTotalError()) {
+                <p class="field-error" role="status">
+                  {{ allocationTotalError() }}
+                </p>
+              }
+            </div>
+          } @else {
+            <mat-form-field
+              appearance="outline"
+              subscriptSizing="dynamic"
+              class="amount-field"
+              ><mat-label>Importe</mat-label
+              ><input
+                matInput
+                formControlName="amount"
+                aria-label="Importe"
+                inputmode="decimal"
+                placeholder="0,00"
+                autocomplete="off"
+                (blur)="formatAmount()"
+              /><span matTextSuffix>€</span>
+              @if (form.controls.amount.hasError("invalid")) {
+                <mat-error>{{
+                  form.controls.amount.getError("invalid")
+                }}</mat-error>
+              }
+            </mat-form-field>
+          }
+          @if (!data.allocationOnly) {
+            <ng-container [ngTemplateOutlet]="conceptField" />
+            @if (grouped() && !split()) {
+              <p class="pending-note">
+                Se suma una sola vez al fondo. La distribución entre cajas quedará
+                pendiente.
               </p>
             }
-            <mat-form-field appearance="outline" subscriptSizing="dynamic"
-              ><mat-label>Posición</mat-label
-              ><mat-select formControlName="position"
-                ><mat-option value="">{{
-                  data.initial && data.initial.date === form.controls.date.value
-                    ? "Mantener posición"
-                    : "Al final del día"
-                }}</mat-option>
-                @for (e of positionOptions(); track e.id) {
-                  <mat-option [value]="'before:' + e.id"
-                    >Antes de {{ e.concept }}</mat-option
-                  ><mat-option [value]="'after:' + e.id"
-                    >Después de {{ e.concept }}</mat-option
-                  >
-                }
-              </mat-select></mat-form-field
-            ></mat-expansion-panel
-          >
-        }
+            @if (adjustment()) {
+              <p class="help">
+                Explica el motivo en el concepto. Los ajustes se muestran
+                separados de recaudaciones y gastos.
+              </p>
+            }
+            <mat-expansion-panel
+              class="additional-options"
+              (opened)="positionsExpanded = true; loadPositions()"
+              (closed)="positionsExpanded = false"
+              [expanded]="
+                !!seed.notes ||
+                !!seed.category ||
+                !!data.beforeId ||
+                !!data.afterId
+              "
+              ><mat-expansion-panel-header
+                ><mat-panel-title
+                  >Categoría, notas y posición</mat-panel-title
+                ></mat-expansion-panel-header
+              ><mat-form-field appearance="outline" subscriptSizing="dynamic"
+                ><mat-label>Categoría</mat-label
+                ><input
+                  matInput
+                  formControlName="category"
+                  maxlength="100"
+                  [matAutocomplete]="categorySuggestions" /></mat-form-field
+              ><mat-autocomplete #categorySuggestions="matAutocomplete">
+                @for (c of matchingCategories(); track c) {
+                  <mat-option [value]="c">{{ c }}</mat-option>
+                }</mat-autocomplete
+              ><mat-form-field appearance="outline" subscriptSizing="dynamic"
+                ><mat-label>Observaciones</mat-label
+                ><textarea
+                  matInput
+                  formControlName="notes"
+                  rows="3"
+                  maxlength="5000"
+                ></textarea>
+              </mat-form-field>
+              @if (positionsLoading()) {
+                <p class="help" role="status">Cargando movimientos del día…</p>
+              }
+              @if (positionError()) {
+                <p class="field-error" role="alert">{{ positionError() }}</p>
+                <button mat-button type="button" (click)="loadPositions()">
+                  Reintentar
+                </button>
+              }
+              @if (sameDay().length > 200) {
+                <mat-form-field appearance="outline" subscriptSizing="dynamic"
+                  ><mat-label>Buscar posición por concepto u orden</mat-label
+                  ><input matInput [formControl]="positionSearch"
+                /></mat-form-field>
+                <p class="help">
+                  Busca un movimiento para colocarlo antes o después.
+                </p>
+              }
+              <mat-form-field appearance="outline" subscriptSizing="dynamic"
+                ><mat-label>Posición</mat-label
+                ><mat-select formControlName="position"
+                  ><mat-option value="">{{
+                    data.initial && data.initial.date === form.controls.date.value
+                      ? "Mantener posición"
+                      : "Al final del día"
+                  }}</mat-option>
+                  @for (e of positionOptions(); track e.id) {
+                    <mat-option [value]="'before:' + e.id"
+                      >Antes de {{ e.concept }}</mat-option
+                    ><mat-option [value]="'after:' + e.id"
+                      >Después de {{ e.concept }}</mat-option
+                    >
+                  }
+                </mat-select></mat-form-field
+              ></mat-expansion-panel
+            >
+          }
+        </div>
       </div>
       <footer class="panel-footer" [class.allocation-footer]="data.allocationOnly">
         <button mat-button type="button" [disabled]="busy()" (click)="close()">
-          Cancelar
+          {{ committed() ? "Cerrar" : "Cancelar" }}
         </button>
         <div>
           @if (data.allocationOnly || (!data.initial && !data.duplicate)) {
@@ -833,16 +832,20 @@ export class EntryComponent implements OnDestroy {
     this.ref.close();
   }
   async refreshSaved() {
-    if (await this.store.load()) this.ref.close();
-    else
+    if (this.store.loading()) return;
+    const refreshed = await this.store.load();
+    if (this.destroy.destroyed) return;
+    if (refreshed) this.ref.close();
+    else {
       this.error.set(
         this.committed()
           ? "El movimiento ya está guardado. No se ha podido actualizar la vista; vuelve a intentarlo."
           : "No se ha podido actualizar la lista de pendientes. Vuelve a intentarlo.",
       );
+    }
   }
   async save(again: boolean) {
-    if (this.busy() || this.updaterLocked()) return;
+    if (this.busy() || this.updaterLocked() || this.ref.getState() !== MatDialogState.OPEN) return;
     this.error.set("");
     this.boxError.set(false);
     this.allocationErrors.set({});
@@ -936,6 +939,7 @@ export class EntryComponent implements OnDestroy {
           version: old.version,
           allocations,
         });
+        if (this.destroy.destroyed || this.ref.getState() !== MatDialogState.OPEN) return;
         this.snack.open("Desglose guardado.", "", { duration: 3000 });
         this.ref.close(again ? "next" : undefined);
         return;
@@ -947,6 +951,7 @@ export class EntryComponent implements OnDestroy {
         before_id: where === "before" ? id : null,
         after_id: where === "after" ? id : null,
       });
+      if (this.destroy.destroyed || this.ref.getState() !== MatDialogState.OPEN) return;
       const savedId = book.saved_id ?? old?.id;
       const saved = this.store.book()?.entries.find((e) => e.id === savedId);
       const postedBalance = saved?.balance_cents ?? book.saved_balance_cents;
@@ -964,21 +969,7 @@ export class EntryComponent implements OnDestroy {
       );
       if (!visible)
         note.onAction().subscribe(() => {
-          void this.store
-            .navigate({
-              ...this.store.query(),
-              from: v.date,
-              to: v.date,
-              text: "",
-              boxes: [],
-              kind: "",
-              category: "",
-              min_cents: "",
-              max_cents: "",
-            })
-            .then((ok) => {
-              if (ok && savedId) this.data.reveal?.(v.date, savedId);
-            });
+          if (savedId) this.data.reveal?.(v.date, savedId);
         });
       this.dirty = false;
       this.form.markAsPristine();
@@ -1000,39 +991,43 @@ export class EntryComponent implements OnDestroy {
         this.appliedTemplate.set("");
         this.inactiveBoxesAmount.set(null);
         void this.loadPositions();
-        setTimeout(
-          () =>
-            document
-              .querySelector<HTMLInputElement>(
-                '.entry-form input[inputmode="decimal"]',
-              )
-              ?.focus(),
-          0,
-        );
+        afterNextRender(() => this.focusEntry(true), { injector: this.injector });
         this.baseline = this.snapshot();
       } else this.ref.close();
     } catch (e) {
+      if (this.destroy.destroyed) return;
       if (e instanceof SavedRefreshError) this.committed.set(true);
       if (this.data.allocationOnly && errorCode(e) === "CONFLICT")
         this.allocationConflict.set(true);
       this.error.set(errorText(e));
+      afterNextRender(() => {
+        if (this.dialogs.openDialogs.at(-1) !== this.ref) return;
+        this.host.nativeElement
+          .querySelector<HTMLElement>(
+            this.committed() || this.allocationConflict()
+              ? "[data-refresh-action]"
+              : "[data-save-error]",
+          )
+          ?.focus();
+      }, { injector: this.injector });
     } finally {
       this.busy.set(false);
       if (
-        this.boxError() ||
-        this.form.invalid ||
-        Object.keys(this.allocationErrors()).length ||
-        this.allocationTotalError()
+        !this.destroy.destroyed && !this.error() &&
+        (this.boxError() || this.form.invalid ||
+          Object.keys(this.allocationErrors()).length || this.allocationTotalError())
       ) {
         requestAnimationFrame(() => {
+          if (this.dialogs.openDialogs.at(-1) !== this.ref) return;
+          const panel = this.host.nativeElement;
           // Material omits aria-invalid on an empty required input.
-          const invalid = document.querySelector<HTMLElement>(
+          const invalid = panel.querySelector<HTMLElement>(
             '.entry-form :is([aria-invalid="true"], [data-concept].ng-invalid.ng-touched)',
           );
-          const boxes = document.querySelector<HTMLElement>(
+          const boxes = panel.querySelector<HTMLElement>(
             ".entry-form .box-choices input",
           );
-          const allocation = document.querySelector<HTMLElement>(
+          const allocation = panel.querySelector<HTMLElement>(
             ".entry-form .allocation-fields input",
           );
           (

@@ -25,6 +25,8 @@
 <mat-dialog-content>
   @if (error()) {
     <nx-error
+      data-template-error
+      tabindex="-1"
       [message]="error()"
       [heading]="
         committed()
@@ -35,9 +37,11 @@
   }
   @if (reloadRequired() || loadFailed()) {
     <button
+      data-template-reload
       mat-stroked-button
+      disabledInteractive
       [disabled]="loading() || busy()"
-      (click)="load()"
+      (click)="retryLoad()"
     >
       {{
         editing() ? "Descartar cambios y actualizar lista" : "Actualizar lista"
@@ -45,7 +49,12 @@
     </button>
   }
   @if (editing()) {
-    <form id="movement-template-form" class="template-form" (ngSubmit)="save()">
+    <form
+      id="movement-template-form"
+      class="template-form"
+      [attr.inert]="busy() || loading() ? '' : null"
+      (ngSubmit)="save()"
+    >
       <mat-form-field appearance="outline" subscriptSizing="dynamic">
         <mat-label>Nombre de la plantilla</mat-label>
         <input
@@ -200,6 +209,7 @@
         <mat-label>Buscar plantillas</mat-label>
         <input
           matInput
+          data-template-search
           [ngModel]="search()"
           (ngModelChange)="search.set($event)"
         />
@@ -241,7 +251,7 @@
             <div class="template-actions">
               <button
                 matButton="tonal"
-                [disabled]="writesBlocked() || reloadRequired()"
+                [disabled]="writesBlocked()"
                 (click)="use(template)"
                 [attr.aria-label]="'Usar ' + template.name"
               >
@@ -250,7 +260,8 @@
               @if (!data.direction) {
                 <button
                   mat-button
-                  [disabled]="writesBlocked() || reloadRequired()"
+                  [attr.data-template-edit]="template.id"
+                  [disabled]="writesBlocked()"
                   (click)="edit(template)"
                   [attr.aria-label]="'Editar ' + template.name"
                 >
@@ -258,7 +269,7 @@
                 </button>
                 <button
                   mat-button
-                  [disabled]="writesBlocked() || reloadRequired()"
+                  [disabled]="writesBlocked()"
                   (click)="remove(template)"
                   [attr.aria-label]="'Eliminar ' + template.name"
                 >
@@ -289,16 +300,15 @@
       mat-flat-button
       type="submit"
       form="movement-template-form"
-      [disabled]="writesBlocked() || reloadRequired()"
+      [disabled]="writesBlocked()"
     >
       Guardar plantilla
     </button>
   } @else if (!data.direction) {
     <button
+      data-template-new
       mat-flat-button
-      [disabled]="
-        writesBlocked() || reloadRequired() || loading() || loadFailed()
-      "
+      [disabled]="writesBlocked() || loadFailed()"
       (click)="edit()"
     >
       Nueva plantilla

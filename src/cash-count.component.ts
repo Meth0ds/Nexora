@@ -9,7 +9,11 @@ import {
   Injector,
   signal,
 } from "@angular/core";
-import { MAT_DIALOG_DATA, MatDialogRef } from "@angular/material/dialog";
+import {
+  MAT_DIALOG_DATA,
+  MatDialogRef,
+  MatDialogState,
+} from "@angular/material/dialog";
 import { MatSnackBar } from "@angular/material/snack-bar";
 import { api } from "./api";
 import { BookService, SavedRefreshError } from "./book.service";
@@ -61,6 +65,7 @@ export class CashCountComponent {
   readonly reason = signal("");
   readonly confirming = signal(false);
   readonly error = signal("");
+  readonly conflictNotice = signal("");
   readonly busy = signal(false);
   readonly committed = signal(false);
   readonly money = money;
@@ -167,23 +172,34 @@ export class CashCountComponent {
       : "Falta " + money(-difference);
   }
 
-  private focus(selector: string) {
+  private focus(selector: string, fallback?: string) {
     afterNextRender(
-      () =>
-        this.host.nativeElement.querySelector<HTMLElement>(selector)?.focus(),
+      () => {
+        if (this.ref.getState() !== MatDialogState.OPEN) return;
+        const panel = this.host.nativeElement;
+        const target = panel.querySelector<HTMLElement>(selector);
+        if (target && !target.matches(":disabled")) target.focus();
+        else if (fallback) panel.querySelector<HTMLElement>(fallback)?.focus();
+      },
       { injector: this.injector },
     );
   }
 
-  async loadSnapshot(notice = "") {
+  async loadSnapshot() {
     if (this.busy()) return;
+    const retry = !!this.error();
     this.busy.set(true);
-    this.error.set(notice);
     try {
       const snapshot = await api.cashCountSnapshot();
-      if (!this.destroy.destroyed) this.snapshot.set(snapshot);
+      if (this.destroy.destroyed) return;
+      this.snapshot.set(snapshot);
+      this.error.set("");
+      if (this.conflictNotice()) this.focus("#cash-count-review");
+      else if (retry) this.focus("[data-count-input]");
     } catch (error) {
-      if (!this.destroy.destroyed) this.error.set(errorText(error));
+      if (this.destroy.destroyed) return;
+      this.error.set(errorText(error));
+      this.focus("[data-count-retry]");
     } finally {
       this.busy.set(false);
     }
@@ -219,17 +235,28 @@ export class CashCountComponent {
 
   showCount() {
     this.history.set(false);
-    this.focus("#cash-count-title");
-    if (!this.snapshot()) void this.loadSnapshot();
-    else this.error.set("");
+    this.error.set("");
+    if (!this.snapshot()) {
+      this.focus("#cash-count-title");
+      void this.loadSnapshot();
+    } else {
+      this.focus(this.conflictNotice() ? "#cash-count-review" : "[data-count-input]");
+    }
   }
 
   confirmAdjustment() {
     if (!this.canSave() || !this.difference() || this.adjustmentTooLarge())
       return;
     this.error.set("");
+    this.conflictNotice.set("");
     this.confirming.set(true);
     this.focus("#count-reason");
+  }
+
+  backToCount() {
+    this.confirming.set(false);
+    this.error.set("");
+    this.focus("[data-count-adjust]", "[data-count-input]");
   }
 
   async save(adjust: boolean) {
@@ -240,13 +267,15 @@ export class CashCountComponent {
       !snapshot ||
       cents === null ||
       !this.canSave() ||
+      this.ref.getState() !== MatDialogState.OPEN ||
       (adjust && (!reason || !this.difference() || this.adjustmentTooLarge()))
     )
       return;
     this.busy.set(true);
     this.ref.disableClose = true;
     this.error.set("");
-    let refresh = "";
+    this.conflictNotice.set("");
+    let refresh = false;
     try {
       await this.store.mutate({
         type: "record_cash_count",
@@ -262,15 +291,16 @@ export class CashCountComponent {
       if (error instanceof SavedRefreshError) {
         this.committed.set(true);
         this.confirming.set(false);
-        this.error.set(
-          "El arqueo ya está guardado. Actualiza el libro para recuperar la vista.",
-        );
+        this.error.set("Actualiza el libro para recuperar la vista.");
+        this.focus("[data-count-refresh-book]");
       } else if (errorCode(error) === "CONFLICT") {
         this.confirming.set(false);
         this.snapshot.set(null);
-        refresh = errorText(error);
+        this.conflictNotice.set(errorText(error));
+        refresh = true;
       } else {
         this.error.set(errorText(error));
+        this.focus("#cash-count-error");
       }
       if (!refresh) return;
     } finally {
@@ -278,15 +308,18 @@ export class CashCountComponent {
       this.ref.disableClose = false;
     }
     if (this.destroy.destroyed) return;
-    if (refresh) await this.loadSnapshot(refresh);
+    if (refresh) await this.loadSnapshot();
     else this.finish();
   }
 
   async refreshBook() {
+    if (this.busy() || !this.committed()) return;
     this.busy.set(true);
     const refreshed = await this.store.load();
     this.busy.set(false);
-    if (refreshed && !this.destroy.destroyed) this.finish();
+    if (this.destroy.destroyed) return;
+    if (refreshed) this.finish();
+    else this.error.set("No se ha podido actualizar la vista. Vuelve a intentarlo.");
   }
 
   private finish() {

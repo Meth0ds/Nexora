@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { preview } from "../../src/preview";
-import { monthRange, today } from "../../src/money";
+import { monthRange, shiftBookDay, today } from "../../src/money";
 import type { Action, Book, CashCount, EntryView, MovementTemplate, Query } from "../../src/types";
 
 const date = today();
@@ -46,17 +46,32 @@ async function desktop(
   conflict = false,
   protectedBook = false,
   templates: MovementTemplate[] = [],
+  io: {
+    beforeBookRead?: (query: Query) => Promise<void>;
+    beforeBookWrite?: (action: Action) => Promise<void>;
+    beforeTemplateSave?: () => Promise<void>;
+    templateListError?: () => string | undefined;
+    failCashCountRead?: boolean;
+    failSnapshotAfterConflict?: boolean;
+  } = {},
 ) {
   const writes: Action[] = [];
   let latest = fixture;
   let expected = "45000";
+  let failSnapshot = false;
+  let failBookRead = false;
   const history: CashCount[] = [];
   await page.exposeFunction(
     "nexoraDailyInvoke",
-    (command: string, args: Record<string, unknown> = {}) => {
+    async (command: string, args: Record<string, unknown> = {}) => {
       switch (command) {
         case "get_book": {
+          if (failBookRead) {
+            failBookRead = false;
+            return { code: "READ_FAILED", message: "Lectura temporalmente no disponible" };
+          }
           const query = args.query as Query;
+          await io.beforeBookRead?.(query);
           if (!query.text) return { ...latest, query };
           const entries = latest.entries.filter(({ concept }) =>
             concept.toLowerCase().includes(query.text.toLowerCase()),
@@ -77,9 +92,15 @@ async function desktop(
             entries: ids ? latest.entries.filter(({ id }) => ids.includes(id)) : latest.entries,
           };
         }
-        case "movement_templates":
-          return templates;
+        case "movement_templates": {
+          const message = io.templateListError?.();
+          return message ? { code: "READ_FAILED", message } : templates;
+        }
         case "cash_count_snapshot":
+          if (failSnapshot) {
+            failSnapshot = false;
+            return { code: "READ_FAILED", message: "No se pudo consultar el saldo." };
+          }
           return {
             id: expected === "45000" ? "draft-initial" : "draft-fresh",
             date,
@@ -104,7 +125,9 @@ async function desktop(
         case "mutate_and_get_book": {
           const action = args.action as Action;
           writes.push(action);
+          await io.beforeBookWrite?.(action);
           if (action.type === "save_movement_template") {
+            await io.beforeTemplateSave?.();
             const id = action.id ?? "template-" + writes.length;
             const template = { ...action.draft, id, version: (action.version ?? 0) + 1 };
             templates = [...templates.filter((item) => item.id !== id), template];
@@ -133,6 +156,7 @@ async function desktop(
             if (conflict) {
               conflict = false;
               expected = "44000";
+              failSnapshot = io.failSnapshotAfterConflict ?? false;
               return {
                 code: "CONFLICT",
                 message: "La fecha o el saldo del fondo han cambiado.",
@@ -147,6 +171,10 @@ async function desktop(
                 : null,
               adjustment_voided: false,
             });
+            if (io.failCashCountRead) {
+              failBookRead = true;
+              return { code: "WRITE_COMMITTED", message: "El arqueo se guardó, pero falló la lectura." };
+            }
           }
           return { ...latest, query: args.query };
         }
@@ -188,6 +216,10 @@ async function desktop(
           session: null,
           autoLocked: true,
         };
+        callbacks.get(securityListener)?.({ payload: state });
+      },
+      renewDailySession() {
+        state = { ...state, revision: 3, phase: "unlocked", session: "next-book-session", autoLocked: false };
         callbacks.get(securityListener)?.({ payload: state });
       },
       __TAURI_INTERNALS__: {
@@ -346,11 +378,97 @@ test("el bloqueo automático cierra un arqueo sin guardar datos", async ({
   expect(writes).toHaveLength(0);
 });
 
+test("el bloqueo descarta la jornada, sus filtros y una respuesta pendiente", async ({ page }) => {
+  const tomorrow = shiftBookDay(date, 1)!;
+  let release!: () => void;
+  let requested = false;
+  const delayed = new Promise<void>((resolve) => { release = resolve; });
+  await desktop(page, preview(query), false, true, [], {
+    beforeBookRead: async ({ from }) => {
+      if (from !== tomorrow) return;
+      requested = true;
+      await delayed;
+    },
+  });
+  const title = page.locator("#book-day-title time");
+  const day = page.getByRole("radio", { name: "Vista por día" });
+  await day.press("Space");
+  await expect(title).toHaveAttribute("datetime", date);
+  const search = page.getByRole("textbox", { name: "Buscar movimientos" });
+  await search.fill("Filtro diario privado");
+  await expect(page.getByRole("button", { name: "Quitar filtro Búsqueda: Filtro diario privado" })).toBeVisible();
+  await page.getByRole("button", { name: "Día siguiente" }).press("Enter");
+  await expect.poll(() => requested).toBe(true);
+  await page.evaluate(() =>
+    (window as unknown as { expireDailySession(): void }).expireDailySession(),
+  );
+  await expect(page.getByText("El libro se ha bloqueado por inactividad.")).toBeVisible();
+  await page.evaluate(() =>
+    (window as unknown as { renewDailySession(): void }).renewDailySession(),
+  );
+  await expect(page.getByRole("radio", { name: "Movimientos", exact: true })).toBeChecked();
+  release();
+  await expect(title).toHaveCount(0);
+  await day.press("Space");
+  await expect(title).toHaveAttribute("datetime", date);
+  await expect(search).toHaveValue("");
+});
+
+test("una petición de orden anterior al bloqueo no deja un error en la sesión nueva", async ({ page }) => {
+  const book = preview(query);
+  book.entries = [
+    movement("first", "Primera compra"),
+    { ...movement("second", "Segunda compra"), position: 2 },
+  ];
+  book.days = [{
+    date, count: 2, opening_cents: "51000", closing_cents: "45000",
+    income_cents: "0", outgoing_cents: "6000", adjustment_cents: "0",
+  }];
+  let release!: () => void;
+  const delayed = new Promise<void>((resolve) => { release = resolve; });
+  const writes = await desktop(page, book, false, true, [], {
+    beforeBookWrite: async ({ type }) => {
+      if (type !== "move_entry") return;
+      await delayed;
+      throw new Error("Orden de la sesión anterior.");
+    },
+  });
+  await page.evaluate(() => {
+    const bridge = (window as unknown as {
+      __TAURI_INTERNALS__: {
+        invoke(command: string, args: unknown): Promise<unknown>;
+      };
+    }).__TAURI_INTERNALS__;
+    const invoke = bridge.invoke;
+    bridge.invoke = async (command, args) => {
+      try {
+        return await invoke(command, args);
+      } finally {
+        if (command === "mutate_and_get_book")
+          requestAnimationFrame(() => { document.body.dataset.testMoveFinished = "true"; });
+      }
+    };
+  });
+  await page.getByRole("button", { name: "Reordenar Segunda compra" }).press("ArrowUp");
+  await expect.poll(() => writes.length).toBe(1);
+  await page.evaluate(() =>
+    (window as unknown as { expireDailySession(): void }).expireDailySession(),
+  );
+  await expect(page.getByText("El libro se ha bloqueado por inactividad.")).toBeVisible();
+  await page.evaluate(() =>
+    (window as unknown as { renewDailySession(): void }).renewDailySession(),
+  );
+  await expect(page.getByRole("button", { name: "Reordenar Segunda compra" })).toBeVisible();
+  release();
+  await expect(page.locator("body")).toHaveAttribute("data-test-move-finished", "true");
+  await expect(page.getByRole("button", { name: "Reintentar orden" })).toHaveCount(0);
+});
+
 test("el arqueo vuelve a confirmar si cambia el saldo y conserva el recuento en el historial", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 660 });
-  const writes = await desktop(page, preview(query), true);
+  const writes = await desktop(page, preview(query), true, false, [], { failSnapshotAfterConflict: true });
   await page
     .getByRole("button", { name: "Más acciones del libro" })
     .press("Enter");
@@ -370,8 +488,16 @@ test("el arqueo vuelve a confirmar si cambia el saldo y conserva el recuento en 
   ).toBeDisabled();
   await count.getByLabel("Motivo del ajuste").fill("Diferencia de recuento");
   await count.getByRole("button", { name: "Confirmar ajuste" }).click();
+  const retry = count.getByRole("button", { name: "Reintentar", exact: true });
+  await expect(count.getByRole("alert")).toContainText("No se pudo consultar el saldo.");
+  await expect(retry).toBeFocused({ timeout: 3000 });
+  await page.keyboard.press("Enter");
   await expect(count.getByText("Falta 40,00 €", { exact: true })).toBeVisible();
-  await expect(count.getByRole("alert")).toContainText("han cambiado");
+  const notice = count.getByText("La fecha o el saldo del fondo han cambiado.", { exact: false });
+  await expect(notice).toBeFocused();
+  await expect(notice).toBeInViewport();
+  await expect(count.getByRole("button", { name: "Confirmar ajuste" })).toHaveCount(0);
+  expect(writes).toHaveLength(1);
   await expect(
     count.getByLabel("Cantidad de 200,00 €", { exact: true }),
   ).toHaveValue("2");
@@ -399,6 +525,43 @@ test("el arqueo vuelve a confirmar si cambia el saldo y conserva el recuento en 
   });
 });
 
+test("el arqueo retoma el recuento y recupera una escritura confirmada sin repetir el ajuste", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 640 });
+  const writes = await desktop(page, preview(query), false, false, [], { failCashCountRead: true });
+  await page.getByRole("button", { name: "Más acciones del libro" }).press("Enter");
+  await page.getByRole("menuitem", { name: "Cuadrar efectivo" }).press("Enter");
+  const count = page.getByRole("dialog", { name: "Cuadrar efectivo" });
+  const history = page.getByRole("dialog", { name: "Historial de arqueos" });
+  const amount = count.getByLabel("Efectivo contado", { exact: true });
+  await amount.fill("420,00");
+  await count.getByRole("button", { name: "Historial", exact: true }).press("Enter");
+  await expect(history.getByText("No hay arqueos guardados.")).toBeVisible();
+  await history.getByRole("button", { name: "Volver al recuento", exact: true }).press("Enter", { timeout: 3000 });
+  await expect(amount).toHaveValue("420,00");
+  await expect(amount).toBeFocused();
+  const adjust = count.getByRole("button", { name: "Guardar y ajustar el fondo", exact: true });
+  await adjust.press("Enter");
+  const reason = count.getByLabel("Motivo del ajuste", { exact: true });
+  await expect(reason).toBeFocused();
+  await reason.fill("Diferencia revisada");
+  await count.getByRole("button", { name: "Volver", exact: true }).press("Enter");
+  await expect(adjust).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(reason).toHaveValue("Diferencia revisada");
+  await count.getByRole("button", { name: "Confirmar ajuste", exact: true }).press("Enter");
+  const refresh = count.getByRole("button", { name: "Actualizar libro", exact: true });
+  await expect(refresh).toBeFocused();
+  await expect(refresh).toBeInViewport();
+  await expect(count.getByRole("alert")).toContainText("El arqueo ya está guardado");
+  await page.keyboard.press("Enter");
+  await expect(count.getByRole("alert")).toContainText("Vuelve a intentarlo");
+  await expect(refresh).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(history.getByText("Falta 30,00 €", { exact: true })).toBeVisible();
+  await expect(history.getByRole("heading", { name: "Historial de arqueos" })).toBeFocused();
+  expect(writes).toHaveLength(1);
+});
+
 test("crea, busca, edita y aplica una plantilla variable sin guardar el borrador", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 600 });
   const writes = await desktop(page, preview(query));
@@ -415,12 +578,14 @@ test("crea, busca, edita y aplica una plantilla variable sin guardar el borrador
   await editor.getByLabel("Concepto", { exact: true }).fill("Compra de material");
   await editor.getByLabel("Categoría").fill("Oficina");
   await editor.getByRole("button", { name: "Guardar plantilla" }).click();
+  await expect(manager.getByRole("button", { name: "Nueva plantilla", exact: true })).toBeFocused({ timeout: 3000 });
   await manager.getByLabel("Buscar plantillas").fill("sin coincidencias");
   await expect(manager.getByText("No hay plantillas que coincidan con la búsqueda.")).toBeVisible();
   await manager.getByLabel("Buscar plantillas").fill("material");
   await manager.getByRole("button", { name: "Editar Material habitual" }).click();
   await page.getByRole("dialog", { name: "Editar plantilla" }).getByLabel("Observaciones").fill("Pedir factura");
   await page.getByRole("button", { name: "Guardar plantilla" }).click();
+  await expect(manager.getByRole("button", { name: "Editar Material habitual", exact: true })).toBeFocused({ timeout: 3000 });
   await manager.getByRole("button", { name: "Usar Material habitual" }).click();
   const entry = page.getByRole("dialog", { name: "Nueva salida" });
   await expect(entry.getByLabel("Concepto")).toHaveValue("Compra de material");
@@ -433,7 +598,69 @@ test("crea, busca, edita y aplica una plantilla variable sin guardar el borrador
   await manager.getByRole("button", { name: "Eliminar Material habitual" }).click();
   await page.getByRole("button", { name: "Eliminar", exact: true }).click();
   await expect(manager.getByText("Todavía no hay plantillas para esta selección.")).toBeVisible();
+  await expect(manager.getByLabel("Buscar plantillas")).toBeFocused({ timeout: 3000 });
   expect(writes[2]).toMatchObject({ type: "delete_movement_template", version: 2 });
+});
+
+test("editar una plantilla conserva la búsqueda y bloquea cambios hasta confirmar el guardado", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 640 });
+  const template: MovementTemplate = {
+    id: "material", version: 1, name: "Material habitual", kind: "expense",
+    concept: "Compra de material", category: "Oficina", notes: "Nota original",
+    boxes: [], split: false, fixed_cents: null, allocations: [],
+  };
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => (release = resolve));
+  let started!: () => void;
+  const saving = new Promise<void>((resolve) => (started = resolve));
+  let listReads = 0;
+  const writes = await desktop(page, preview(query), false, false, [template], {
+    beforeTemplateSave: () => {
+      started();
+      return pending;
+    },
+    templateListError: () => ++listReads === 2 ? "No se pudo leer la lista de plantillas." : undefined,
+  });
+  await page.getByRole("button", { name: "Más acciones del libro" }).click();
+  await page.getByRole("menuitem", { name: "Plantillas de movimientos" }).click();
+  const manager = page.getByRole("dialog", { name: "Plantillas de movimientos" });
+  const search = manager.getByLabel("Buscar plantillas");
+  await search.fill("habitual");
+  const edit = manager.getByRole("button", { name: "Editar Material habitual", exact: true });
+  await edit.press("Enter");
+  const editor = page.getByRole("dialog", { name: "Editar plantilla" });
+  await editor.getByRole("button", { name: "Cancelar", exact: true }).press("Enter");
+  await expect(edit).toBeFocused({ timeout: 3000 });
+  await expect(search).toHaveValue("habitual");
+  await page.keyboard.press("Enter");
+  await editor.getByLabel("Nombre de la plantilla").fill("Compras mensuales");
+  const notes = editor.getByLabel("Observaciones");
+  await notes.fill("Nota al guardar");
+  try {
+    await editor.getByRole("button", { name: "Guardar plantilla", exact: true }).press("Enter");
+    await saving;
+    await expect(editor.getByRole("button", { name: "Guardar plantilla", exact: true })).toBeDisabled();
+    await expect(editor.locator("form")).toHaveAttribute("inert", "");
+    const acceptsFocus = await notes.evaluate((field) => {
+      (field as HTMLElement).focus();
+      return document.activeElement === field;
+    });
+    expect(acceptsFocus).toBe(false);
+  } finally {
+    release();
+  }
+  await expect(manager.getByRole("alert")).toContainText("El cambio ya está guardado");
+  const retry = manager.getByRole("button", { name: "Actualizar lista", exact: true });
+  await expect(retry).toBeFocused();
+  await expect(retry).toBeInViewport({ ratio: 0.98 });
+  await page.keyboard.press("Enter");
+  await expect(search).toHaveValue("habitual");
+  await expect(search).toBeFocused();
+  await expect(manager.getByText("No hay plantillas que coincidan con la búsqueda.")).toBeVisible();
+  expect(writes).toHaveLength(1);
+  expect(writes[0]).toMatchObject({ type: "save_movement_template", id: "material", version: 1,
+    draft: { name: "Compras mensuales", notes: "Nota al guardar" },
+  });
 });
 
 test("guarda los importes por caja desde el libro y solicita confirmación al sustituir un borrador", async ({ page }) => {
@@ -728,6 +955,35 @@ test("desde una consulta vacía se puede abrir el selector de periodo y limpiar 
   await page.getByRole("button", { name: "Limpiar filtros", exact: true }).press("Enter");
   await expect(page.getByRole("button", { name: "Filtros", exact: true })).toBeFocused();
   await expect(search).toHaveValue("");
+});
+
+test("un filtro largo deja espacio para desplazar los movimientos con teclado", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const book = preview(query);
+  book.boxes = Array.from({ length: 36 }, (_, index) => ({
+    id: `${index + 1}`,
+    name: `Caja de recaudación ${index + 1}`,
+    active: true,
+  }));
+  book.entries = Array.from({ length: 24 }, (_, index) => ({
+    ...movement(`payment-${index + 1}`, `Pago ${index + 1}`),
+    position: index + 1,
+  }));
+  book.days = [{ date, opening_cents: "117000", closing_cents: "45000",
+    income_cents: "0", outgoing_cents: "72000", adjustment_cents: "0", count: 24 }];
+  await desktop(page, book);
+  const list = page.getByLabel("Movimientos del libro", { exact: true });
+  const first = page.getByRole("button", { name: "Pago 1", exact: true });
+  await expect(first).toBeInViewport({ ratio: 0.98 });
+  await page.getByRole("button", { name: "Filtros", exact: true }).click();
+  await page.mouse.move(640, 500);
+  await page.mouse.wheel(0, 980);
+  await expect(first).toBeInViewport({ ratio: 0.98 });
+  expect(await list.evaluate((element) => element.clientHeight)).toBeGreaterThanOrEqual(200);
+  await list.focus();
+  await page.keyboard.press("PageDown");
+  await expect.poll(() => list.evaluate((element) => element.scrollTop)).toBeGreaterThan(100);
+  await expect(list).toBeFocused();
 });
 
 test("añadir y editar cajas funciona con teclado sin cerrar Ajustes ni sobrescribir otros borradores", async ({ page }) => {

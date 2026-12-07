@@ -224,3 +224,80 @@ it("reanuda la navegación invalidada por una escritura fallida", async () => {
   await vi.waitFor(() => expect(store.query().text).toBe("otra consulta"));
   expect(store.book()?.settings?.business).toBe("Consulta pendiente");
 });
+
+it("una sesión nueva puede leer el libro aunque siga pendiente una petición anterior", async () => {
+  let finishOldRead!: (value: Book) => void;
+  mocks.book
+    .mockReturnValueOnce(
+      new Promise<Book>((resolve) => (finishOldRead = resolve)),
+    )
+    .mockResolvedValueOnce(book("Libro desbloqueado"));
+  const store = new BookService();
+  const oldRefresh = store.refresh();
+  store.clearSession();
+  const newRead = store.loadResult();
+  try {
+    expect(mocks.book).toHaveBeenCalledTimes(2);
+    expect(await oldRefresh).toBe("superseded");
+    expect(await newRead).toBe("applied");
+    expect(store.book()?.settings?.business).toBe("Libro desbloqueado");
+  } finally {
+    finishOldRead(book("Respuesta de la sesión cerrada"));
+    await Promise.all([oldRefresh, newRead]);
+  }
+  expect(store.book()?.settings?.business).toBe("Libro desbloqueado");
+});
+
+it("una escritura del libro anterior no sustituye el resultado de una restauración", async () => {
+  let finishWrite!: (value: Book) => void;
+  mocks.mutateAndRead.mockReturnValue(
+    new Promise<Book>((resolve) => (finishWrite = resolve)),
+  );
+  mocks.book.mockResolvedValue(book("Copia restaurada"));
+  const store = new BookService();
+  const write = store.mutate(action);
+  store.resetQueryForRestore();
+  await store.refresh();
+  finishWrite(book("Libro anterior"));
+  await expect(write).rejects.toThrow("La sesión del libro ha cambiado");
+  expect(store.book()?.settings?.business).toBe("Copia restaurada");
+  expect(store.saving()).toBe(false);
+});
+
+it("el guardado espera la última consulta si otra sustituye a su recarga", async () => {
+  let finishReading!: (value: Book) => void;
+  let finishLatest!: (value: Book) => void;
+  let finishWriting!: (value: Book) => void;
+  mocks.book
+    .mockResolvedValueOnce(book("Inicial"))
+    .mockImplementationOnce(
+      () => new Promise<Book>((resolve) => (finishReading = resolve)),
+    )
+    .mockImplementationOnce(
+      () => new Promise<Book>((resolve) => (finishLatest = resolve)),
+    );
+  mocks.mutateAndRead.mockImplementationOnce(
+    () => new Promise<Book>((resolve) => (finishWriting = resolve)),
+  );
+  const store = new BookService();
+  await store.load();
+  const write = store.mutate(action);
+  const first = store.loadResult({ text: "primera consulta" });
+  finishWriting(book("Guardado"));
+  await vi.waitFor(() =>
+    expect(store.book()?.settings?.business).toBe("Guardado"),
+  );
+  const last = store.loadResult({ text: "última consulta" });
+  try {
+    finishReading(book("Anterior a la escritura"));
+    expect(await first).toBe("superseded");
+    await vi.waitFor(() => expect(mocks.book).toHaveBeenCalledTimes(3));
+    expect(store.saving()).toBe(true);
+  } finally {
+    finishReading(book("Anterior a la escritura"));
+    await vi.waitFor(() => expect(mocks.book).toHaveBeenCalledTimes(3));
+    finishLatest(book("Último resultado"));
+    await Promise.all([write, last]);
+  }
+  expect(store.book()?.settings?.business).toBe("Último resultado");
+});

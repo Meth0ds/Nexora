@@ -2,6 +2,7 @@ import { FinancialSummaryComponent } from "./financial-summary.component";
 import {
   ChangeDetectionStrategy,
   DestroyRef,
+  ElementRef,
   afterNextRender,
   Component,
   computed,
@@ -11,23 +12,27 @@ import {
   signal,
   HostListener,
   NgZone,
+  untracked,
   viewChild,
+  viewChildren,
 } from "@angular/core";
 import { LedgerComponent } from "./ledger.component";
 import { QueryControlsComponent } from "./query-controls.component";
+import { CdkScrollable } from "@angular/cdk/scrolling";
 import { MatChipsModule } from "@angular/material/chips";
 import { MatDialog } from "@angular/material/dialog";
 import { MatSnackBar } from "@angular/material/snack-bar";
 import { firstValueFrom } from "rxjs";
 import { UI, Icon, ErrorMessage } from "./ui";
-import { BookService, errorText, SavedRefreshError } from "./book.service";
+import { BookService, emptyQuery, errorText, resetMovementFilters, SavedRefreshError } from "./book.service";
+import { DayViewComponent } from "./day-view.component";
 import { UpdaterService } from "./updater.service";
 import { SetupComponent } from "./setup.component";
 import { EntryComponent, EntryData } from "./entry.component";
 import { ConfirmComponent } from "./confirm.component";
 import { kindLabels } from "./domain";
-import { dateLabel, money, today } from "./money";
-import type { BackupHealth, Entry, EntryView, Kind } from "./types";
+import { dateLabel, isBookDate, money, shiftBookDay, today } from "./money";
+import type { BackupHealth, Entry, EntryView, Kind, Query } from "./types";
 import { isTemplateKind } from "./movement-templates";
 import { call, currentBookSession, desktop, previewOnly } from "./api";
 import { BookSecurity } from "./book-security.service";
@@ -36,6 +41,13 @@ import { listen } from "@tauri-apps/api/event";
 import { errorCode } from "./ipc-error";
 import { movementShortcut } from "./platform";
 import { backupReviewDetails } from "./backup-display";
+
+type BookViewMode = "movements" | "summary" | "day";
+interface ViewNavigation {
+  mode: BookViewMode;
+  query: Query;
+  reveal?: string;
+}
 
 @Component({
   selector: "nx-app",
@@ -49,8 +61,10 @@ import { backupReviewDetails } from "./backup-display";
     SecurityLockComponent,
     MatChipsModule,
     FinancialSummaryComponent,
+    DayViewComponent,
     QueryControlsComponent,
     LedgerComponent,
+    CdkScrollable,
   ],
   templateUrl: "./app.component.html",
   styleUrl: "./app.component.scss",
@@ -62,6 +76,7 @@ export class AppComponent {
   private readonly destroy = inject(DestroyRef);
   private showedProtectionNotice = false;
   private displayedSession: string | null = null;
+  private bookRevision = 0;
   readonly protectedScreen = computed(() => {
     const state = this.security.state();
     return Boolean(state && ((state.protected && !state.session) || state.phase === "locking"));
@@ -77,11 +92,40 @@ export class AppComponent {
   retryOperation: (() => Promise<void>) | null = null;
   money = money;
   previewOnly = previewOnly;
-  summary = signal(false);
+  private readonly appliedMode = signal<BookViewMode>("movements");
+  private readonly viewNavigation = signal<ViewNavigation | null>(null);
+  private overviewQuery: Query | null = null;
+  private overviewAnchor: ReturnType<LedgerComponent["captureAnchor"]> | null = null;
+  private overviewScroll = { page: 0, surface: 0 };
+  private dailyQuery: Query | null = null;
+  readonly viewMode = computed(() => {
+    const navigation = this.viewNavigation();
+    return navigation?.query === this.store.query() ? navigation.mode : this.appliedMode();
+  });
+  readonly summary = computed(() => this.viewMode() === "summary");
+  readonly dayMode = computed(() => this.viewMode() === "day");
+  readonly viewPending = computed(() => {
+    const navigation = this.viewNavigation();
+    return navigation && navigation.query !== this.store.query() ? navigation : null;
+  });
+  readonly openingDate = computed(() => this.store.book()?.settings?.opening_date ?? today());
+  readonly writesBlocked = computed(() =>
+    this.updater.locked() || this.store.saving() || this.store.backupBlocked()
+    || this.store.refreshRequired() || this.queryUnconfirmed()
+  );
+  readonly queryUnconfirmed = computed(() =>
+    !!this.viewPending() || (this.dayMode() && this.store.requestedQuery() !== this.store.query())
+  );
+  readonly dayLabel = (date: string) => dateLabel(date, {
+    weekday: "long", day: "numeric", month: "long", year: "numeric",
+  });
   collapsed = signal(new Set<string>());
   activeDate = signal("");
   ledger = viewChild(LedgerComponent);
+  private readonly ledgerSurface = viewChild<ElementRef<HTMLElement>>("ledgerSurface");
   private readonly queryControls = viewChild(QueryControlsComponent);
+  private readonly removeFilterButtons =
+    viewChildren<ElementRef<HTMLButtonElement>>("removeFilterButton");
   recordingDate = computed(() => {
     const date = this.activeDate();
     const now = today();
@@ -95,8 +139,8 @@ export class AppComponent {
   });
   undo = signal<EntryView | null>(null);
   days = this.store.days;
-  chips = computed(() => {
-    const q = this.store.query();
+  chips = computed(() => this.filterChips(this.store.query()));
+  private filterChips(q: Query) {
     return [
       ...(q.text ? [{ key: "text", label: "Búsqueda: " + q.text }] : []),
       ...(q.kind
@@ -117,7 +161,7 @@ export class AppComponent {
         ? [{ key: "include_voided", label: "Incluye anulados" }]
         : []),
     ];
-  });
+  }
   constructor() {
     if (desktop) {
       void this.security.connect();
@@ -137,7 +181,7 @@ export class AppComponent {
             this.newSet.clear();
             this.collapsed.set(new Set());
             this.activeDate.set("");
-            this.summary.set(false);
+            this.resetDayView();
             this.operationError.set("");
             this.retryOperation = null;
           }
@@ -158,6 +202,11 @@ export class AppComponent {
     } else {
       void this.store.load();
     }
+    effect(() => {
+      const navigation = this.viewNavigation();
+      if (navigation?.query === this.store.query())
+        untracked(() => this.finishViewNavigation(navigation));
+    });
     effect(() => {
       this.updater.configure(
         this.store.book()?.settings?.check_updates ?? false,
@@ -201,7 +250,9 @@ export class AppComponent {
   }
 
   @HostListener("window:keydown", ["$event"]) shortcut(event: KeyboardEvent) {
-    if (this.dialogs.openDialogs.length || !this.store.book()?.settings) return;
+    if (event.defaultPrevented || !this.store.book()?.settings ||
+        this.dialogs.openDialogs.length ||
+        (event.target instanceof Element && event.target.closest('[role="dialog"]'))) return;
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f") {
       event.preventDefault();
       document.querySelector<HTMLInputElement>(".search-form input")?.focus();
@@ -214,7 +265,7 @@ export class AppComponent {
   }
   toggleDay(date: string) {
     if (this.summary()) {
-      this.summary.set(false);
+      this.chooseView("movements");
       this.collapsed.update(
         (days) => new Set([...days].filter((day) => day !== date)),
       );
@@ -230,7 +281,8 @@ export class AppComponent {
     this.collapsed.set(new Set(this.days().map((d) => d.date)));
   }
   clearFilters() {
-    if (document.activeElement?.closest(".active-filters"))
+    if (this.viewPending()) return;
+    if (document.activeElement?.closest(".active-filters, .day-empty"))
       this.queryControls()?.focusFilters();
     void this.store.clearFilters();
   }
@@ -251,8 +303,122 @@ export class AppComponent {
     const last = this.ledger()?.lastEntry();
     if (last) this.revealMovement(last.date, last.id);
   }
+  chooseView(mode: BookViewMode) {
+    if (this.store.saving() || this.store.refreshRequired()) return;
+    const current = this.viewMode();
+    const pending = this.viewPending();
+    if (mode === current && !pending) return;
+    if (mode === "day") {
+      const date = current === "day"
+        ? this.store.query().from
+        : this.dailyQuery?.from ?? today();
+      void this.openDay(date, current === "day");
+      return;
+    }
+    if (current === "day") {
+      this.dailyQuery = this.store.query();
+      void this.navigateView(mode, this.overviewQuery ?? emptyQuery());
+      return;
+    }
+    if (pending) {
+      void this.navigateView(mode, this.store.query());
+      return;
+    }
+    this.appliedMode.set(mode);
+  }
+
+  stepDay(delta: -1 | 1) {
+    const pending = this.viewPending();
+    const date = shiftBookDay(pending?.mode === "day" ? pending.query.from : this.store.query().from, delta);
+    if (date && date >= this.openingDate()) void this.openDay(date);
+  }
+
+  openDay(date: string, keepAppliedFilters = false) {
+    if (this.store.saving() || this.store.refreshRequired() || !isBookDate(date)) return;
+    const current = this.viewMode();
+    const applied = this.store.query();
+    if (current !== "day" && this.viewPending()?.mode !== "day") {
+      this.overviewQuery = applied;
+      this.overviewAnchor = this.ledger()?.captureAnchor() ?? null;
+      this.overviewScroll = {
+        page: window.scrollY,
+        surface: this.ledgerSurface()?.nativeElement.scrollTop ?? 0,
+      };
+    }
+    const pending = this.viewPending();
+    const returningToOverview = pending && pending.mode !== "day";
+    const base = current === "day"
+      ? (keepAppliedFilters || returningToOverview ? applied : this.store.requestedQuery())
+      : this.dailyQuery ?? emptyQuery();
+    const day = date < this.openingDate() ? this.openingDate() : date;
+    return this.navigateView("day", {
+      ...base,
+      ...(current === "day" && !keepAppliedFilters && !returningToOverview
+        ? this.queryControls()?.filtersForDayChange()
+        : null),
+      from: day,
+      to: day,
+      show_empty: false,
+    });
+  }
+
+  private navigateView(mode: BookViewMode, query: Query, reveal?: string) {
+    const result = this.store.navigate(query);
+    this.viewNavigation.set({ mode, query: this.store.requestedQuery(), reveal });
+    return result;
+  }
+
+  cancelViewNavigation() {
+    if (!this.viewPending() || this.store.refreshRequired()) return;
+    this.viewNavigation.set(null);
+    this.store.cancelQueryChange();
+    document.getElementById("ledger-toolbar")?.focus({ preventScroll: true });
+  }
+
+  private finishViewNavigation(navigation: ViewNavigation) {
+    const previous = this.appliedMode();
+    this.appliedMode.set(navigation.mode);
+    this.viewNavigation.set(null);
+    const anchor = previous === "day" ? this.overviewAnchor : null;
+    const scroll = this.overviewScroll;
+    if (previous === "day" && navigation.mode !== "day")
+      this.overviewAnchor = null;
+    afterNextRender(() => {
+      if (this.destroy.destroyed || this.viewPending() || this.store.query() !== navigation.query) return;
+      const ledger = this.ledger();
+      const surface = this.ledgerSurface()?.nativeElement;
+      if (navigation.reveal) {
+        this.revealMovement(navigation.query.from, navigation.reveal);
+      } else if (navigation.mode === "day") {
+        ledger?.resetScroll();
+        if (previous !== "day") {
+          if (surface) surface.scrollTop = 0;
+          if (surface && surface.getBoundingClientRect().top < 0)
+            surface.scrollIntoView({ block: "start" });
+          if (document.activeElement === document.body)
+            document.querySelector<HTMLButtonElement>('.workspace .view-switch [aria-checked="true"]')
+              ?.focus({ preventScroll: true });
+        }
+      } else if (previous === "day") {
+        if (anchor) ledger?.restoreAnchor(anchor);
+        if (surface) surface.scrollTop = scroll.surface;
+        window.scrollTo({ top: scroll.page, behavior: "instant" });
+      }
+    }, { injector: this.injector });
+  }
+
+  private resetDayView() {
+    ++this.bookRevision;
+    this.appliedMode.set("movements");
+    this.viewNavigation.set(null);
+    this.dailyQuery = null;
+    this.overviewQuery = null;
+    this.overviewAnchor = null;
+    this.overviewScroll = { page: 0, surface: 0 };
+  }
+
   private revealMovement(date: string, id?: string) {
-    this.summary.set(false);
+    if (!this.dayMode()) this.appliedMode.set("movements");
     this.collapsed.update(
       (days) => new Set([...days].filter((day) => day !== date)),
     );
@@ -264,25 +430,36 @@ export class AppComponent {
   }
   private async revealFromHistory(entry: Pick<Entry, "id" | "date" | "voided">) {
     const alreadyVisible = this.store.book()?.entries.some(({ id }) => id === entry.id);
+    if (alreadyVisible && this.viewPending()) this.cancelViewNavigation();
     if (!alreadyVisible) {
-      const applied = await this.store.navigate({
+      const patch = {
+        ...resetMovementFilters,
         from: entry.date,
         to: entry.date,
-        text: "",
-        boxes: [],
-        kind: "",
-        category: "",
-        min_cents: "",
-        max_cents: "",
         include_voided: entry.voided,
-      });
+      };
+      if (this.dayMode() || this.viewPending()) {
+        await this.navigateView(this.dayMode() ? "day" : "movements", {
+          ...this.store.query(), ...patch,
+        }, entry.id);
+        return;
+      }
+      const applied = await this.store.navigate(patch);
       if (!applied) return;
     }
     this.revealMovement(entry.date, entry.id);
   }
-  removeChip(key: string) {
-    if (this.chips().length === 1 && document.activeElement?.closest(".active-filters"))
-      this.queryControls()?.focusFilters();
+  removeChip(key: string, index: number) {
+    if (this.viewPending()) return;
+    if (document.activeElement?.closest(".active-filters")) {
+      const requested = new Set(this.filterChips(this.store.requestedQuery()).map(({ key }) => key));
+      const available = this.chips().map((chip, position) => position !== index && requested.has(chip.key));
+      const next = available.indexOf(true, index + 1);
+      const adjacent = next >= 0 ? next : available.lastIndexOf(true);
+      const button = this.removeFilterButtons()[adjacent]?.nativeElement;
+      if (button) button.focus();
+      else this.queryControls()?.focusFilters();
+    }
     void this.store.navigate(
       key.startsWith("box:")
         ? {
@@ -301,26 +478,27 @@ export class AppComponent {
       this.protectedScreen() ||
       initial?.voided ||
       flow?.duplicate?.voided ||
-      this.updater.locked() ||
-      this.store.saving() ||
-      this.store.backupBlocked() ||
-      this.store.refreshRequired()
+      this.writesBlocked()
     )
       return;
     const anchor = this.ledger()?.captureAnchor();
+    const session = currentBookSession();
     const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const data: EntryData = {
       ...flow,
       kind,
       initial,
-      date: initial?.date ?? position?.date ?? (this.activeDate() || today()),
+      date: initial?.date ?? position?.date
+        ?? (this.dayMode() ? this.store.query().from : this.activeDate() || today()),
       beforeId: position?.beforeId,
       afterId: position?.afterId,
       restoreReading: () => {
         if (anchor)
-          requestAnimationFrame(() => this.ledger()?.restoreAnchor(anchor));
+          requestAnimationFrame(() => {
+            if (session === currentBookSession()) this.ledger()?.restoreAnchor(anchor);
+          });
       },
-      reveal: (date, id) => this.revealMovement(date, id),
+      reveal: (date, id) => this.revealFromHistory({ date, id, voided: false }),
     };
     const ref = this.dialogs.open<EntryComponent, EntryData, "next">(EntryComponent, {
       data,
@@ -340,6 +518,7 @@ export class AppComponent {
     if (flow?.allocationOnly) return ref;
     ref.afterClosed().subscribe(() => {
       requestAnimationFrame(() => {
+        if (session !== currentBookSession() || this.protectedScreen()) return;
         const ledger = this.ledger();
         const source = initial ?? flow?.duplicate;
         if (ledger && anchor) ledger.restoreAnchor(anchor, source?.id);
@@ -364,7 +543,7 @@ export class AppComponent {
       });
       ref.afterClosed().subscribe((template) => {
         if (template && session === currentBookSession() && !this.protectedScreen())
-          this.openEntry(template.kind, undefined, { date: today() }, { template });
+          this.openEntry(template.kind, undefined, this.dayMode() ? undefined : { date: today() }, { template });
       });
     } catch (error) {
       if (!this.protectedScreen() && session === currentBookSession())
@@ -372,9 +551,10 @@ export class AppComponent {
     }
   }
   async reviewPending() {
+    if (this.queryUnconfirmed()) return;
     const session = currentBookSession();
     const { PendingAllocationsComponent } = await import("./pending-allocations.component");
-    if (this.protectedScreen() || session !== currentBookSession() || this.dialogs.openDialogs.length) return;
+    if (this.protectedScreen() || session !== currentBookSession() || this.dialogs.openDialogs.length || this.queryUnconfirmed()) return;
     const ref = this.dialogs.open(PendingAllocationsComponent, {
       ariaLabelledBy: "pending-title",
       autoFocus: "first-heading",
@@ -389,9 +569,11 @@ export class AppComponent {
     });
   }
   async cashCount(history = false) {
+    if (!history && this.queryUnconfirmed()) return;
     const session = currentBookSession();
     const { CashCountComponent } = await import("./cash-count.component");
-    if (this.protectedScreen() || session !== currentBookSession() || this.dialogs.openDialogs.length) return;
+    if (this.protectedScreen() || session !== currentBookSession() || this.dialogs.openDialogs.length ||
+        (!history && this.queryUnconfirmed())) return;
     const ref = this.dialogs.open(CashCountComponent, {
       ariaLabelledBy: "cash-count-title",
       autoFocus: "first-heading",
@@ -412,11 +594,13 @@ export class AppComponent {
     after_id: string | null,
     autoRetried = false,
   ) {
+    if (this.queryUnconfirmed()) return;
+    const isCurrent = this.currentBookGuard();
     const useHandle = document.activeElement?.classList.contains("drag-handle");
     const restoreFocus = () =>
-      requestAnimationFrame(() =>
-        this.ledger()?.focusMovement(e.id, { handle: useHandle }),
-      );
+      requestAnimationFrame(() => {
+        if (isCurrent()) this.ledger()?.focusMovement(e.id, { handle: useHandle });
+      });
     this.operationError.set("");
     this.retryOperation = null;
     try {
@@ -427,14 +611,16 @@ export class AppComponent {
         before_id,
         after_id,
       });
+      if (!isCurrent()) return;
       this.store.highlight(e.id);
       restoreFocus();
       this.snack.open("Orden guardado.", "", { duration: 4000 });
     } catch (err) {
-      if (err instanceof SavedRefreshError) return;
+      if (!isCurrent() || err instanceof SavedRefreshError) return;
       const text = errorText(err);
       if (!autoRetried && errorCode(err) === "CONFLICT") {
         await this.store.load();
+        if (!isCurrent()) return;
         const fresh = this.store.book()?.entries.find((x) => x.id === e.id);
         if (fresh && fresh.version !== e.version) {
           await this.persistMove(fresh, before_id, after_id, true);
@@ -444,13 +630,24 @@ export class AppComponent {
       this.operationError.set(text);
       restoreFocus();
       this.retryOperation = async () => {
-        if (!(await this.store.load())) return;
+        if (!isCurrent()) return;
+        const applied = await this.store.load();
+        if (!applied || !isCurrent()) return;
         const fresh = this.store.book()?.entries.find((x) => x.id === e.id);
         if (fresh) await this.persistMove(fresh, before_id, after_id, true);
       };
     }
   }
+  private currentBookGuard() {
+    const revision = this.bookRevision;
+    const session = currentBookSession();
+    return () => revision === this.bookRevision && session === currentBookSession()
+      && !this.destroy.destroyed && !this.protectedScreen();
+  }
+
   async voidEntry(e: EntryView) {
+    if (this.writesBlocked()) return;
+    const isCurrent = this.currentBookGuard();
     if (!e.voided) {
       const yes = await firstValueFrom(
         this.dialogs
@@ -464,7 +661,7 @@ export class AppComponent {
           })
           .afterClosed(),
       );
-      if (!yes) return;
+      if (!yes || !isCurrent() || this.writesBlocked()) return;
     }
     try {
       const updated = await this.store.mutate({
@@ -473,6 +670,7 @@ export class AppComponent {
         version: e.version,
         voided: !e.voided,
       });
+      if (!isCurrent()) return;
       if (!e.voided) {
         const fresh = updated.entries.find((x) => x.id === e.id);
         this.undo.set(fresh ?? { ...e, version: e.version + 1, voided: true });
@@ -482,12 +680,13 @@ export class AppComponent {
         ref.onAction().subscribe(() => void this.restoreUndo());
       } else this.snack.open("Movimiento recuperado.", "", { duration: 3000 });
     } catch (err) {
-      this.snack.open(errorText(err), "Cerrar");
+      if (isCurrent()) this.snack.open(errorText(err), "Cerrar");
     }
   }
   async restoreUndo() {
     const e = this.undo();
-    if (!e) return;
+    if (!e || this.writesBlocked()) return;
+    const isCurrent = this.currentBookGuard();
     try {
       await this.store.mutate({
         type: "void_entry",
@@ -495,9 +694,9 @@ export class AppComponent {
         version: e.version,
         voided: false,
       });
-      this.undo.set(null);
+      if (isCurrent()) this.undo.set(null);
     } catch (err) {
-      this.snack.open(errorText(err), "Cerrar");
+      if (isCurrent()) this.snack.open(errorText(err), "Cerrar");
     }
   }
   async reviewSelection() {
@@ -528,12 +727,18 @@ export class AppComponent {
     }
   }
   async reports(scope: "query" | "selection" = "query") {
+    if (this.queryUnconfirmed()) return;
     try {
       const session = currentBookSession();
       const { ReportsComponent } = await import("./reports.component");
-      if (this.dialogs.openDialogs.length || this.protectedScreen() || session !== currentBookSession()) return;
+      if (this.dialogs.openDialogs.length || this.protectedScreen() ||
+          session !== currentBookSession() || this.queryUnconfirmed()) return;
       this.dialogs.open(ReportsComponent, {
-        data: { scope, filters: this.chips().map(({ label }) => label) },
+        data: {
+          scope,
+          filters: this.chips().map(({ label }) => label),
+          day: this.dayMode(),
+        },
         ariaLabelledBy: "report-title",
         width: "1240px",
         maxWidth: "calc(100vw - clamp(24px, 5vw, 48px))",
@@ -574,6 +779,16 @@ export class AppComponent {
           section,
           setDensity: (value: string) => this.setDensity(value),
           revealHistoryEntry: (entry: Entry) => this.revealFromHistory(entry),
+          restoredBook: () => {
+            this.resetDayView();
+            this.store.resetQueryForRestore();
+            this.activeDate.set("");
+            this.collapsed.set(new Set());
+            this.undo.set(null);
+            this.operationError.set("");
+            this.retryOperation = null;
+            this.snack.dismiss();
+          },
         },
         panelClass: "settings-overlay",
         width: "960px",
@@ -584,11 +799,13 @@ export class AppComponent {
         delayFocusTrap: false,
       });
       ref.afterClosed().subscribe((result) => {
-        if (result !== "restored" || this.destroy.destroyed ||
-            session !== currentBookSession() || this.protectedScreen()) return;
-        this.activeDate.set("");
-        this.collapsed.set(new Set());
-        this.snack.open("Copia restaurada.", "Cerrar", { duration: 5000 });
+        if (this.destroy.destroyed || session !== currentBookSession() ||
+            this.protectedScreen()) return;
+        if (result === "restored") {
+          this.snack.open("Copia restaurada.", "Cerrar", { duration: 5000 });
+        } else if (this.dayMode() && this.store.query().from < this.openingDate()) {
+          void this.openDay(this.openingDate());
+        }
       });
     } catch (e) {
       this.snack.open(errorText(e), "Cerrar");

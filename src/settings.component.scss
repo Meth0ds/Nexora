@@ -20,7 +20,7 @@
 }
 
 .save-state.unsaved {
-  color: #77551d;
+  color: var(--warning-text);
 }
 
 .settings-layout {
@@ -29,6 +29,9 @@
   grid-template-rows: minmax(0, 1fr);
   min-block-size: 0;
   flex: 1;
+}
+.settings-layout.restore-pending {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .settings-nav {

@@ -73,6 +73,15 @@ nx-report-preview {
     padding: var(--space-4);
     scrollbar-gutter: stable both-edges;
     outline-offset: -3px;
+    overflow-anchor: none;
+  }
+
+  .report-preview-loading {
+    position: sticky;
+    inset-block-start: 0;
+    block-size: 0;
+    z-index: 1;
+    pointer-events: none;
   }
 
   .report-preview-paper {
@@ -80,7 +89,12 @@ nx-report-preview {
     inline-size: max-content;
     margin-inline: auto;
     background: white;
-    box-shadow: 0 0 0 1px var(--line), 0 2px 6px #082f4920;
+    color-scheme: light;
+    box-shadow: 0 0 0 1px var(--line), 0 2px 6px var(--elevation-shadow);
+  }
+
+  .report-preview-paper.redrawing {
+    visibility: hidden;
   }
 
   canvas {
@@ -113,7 +127,7 @@ nx-report-preview {
     }
 
     ::selection {
-      background: color-mix(in srgb, var(--teal) 35%, transparent);
+      background: #007a7059;
     }
   }
 
@@ -129,6 +143,7 @@ nx-report-preview {
     min-height: 160px;
     border: 0;
     background: white;
+    color-scheme: light;
   }
 }
 

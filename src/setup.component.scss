@@ -13,8 +13,8 @@
   justify-content: space-between;
   gap: var(--space-8);
   padding: 48px;
-  background: #082f49;
-  color: #fff;
+  background: var(--header);
+  color: var(--on-header);
   border-right: 3px solid var(--brand);
 }
 .setup-story > img {
@@ -33,7 +33,7 @@
 }
 .setup-story .eyebrow,
 .setup-story p {
-  color: #d0e0e8;
+  color: var(--header-muted);
 }
 .setup-story > p {
   display: flex;
@@ -70,7 +70,7 @@
 }
 .step-track > span.active {
   background: var(--selected);
-  border-color: #b9d6d0;
+  border-color: var(--success-border);
   color: var(--teal);
 }
 .step-track > span[aria-current="step"] {

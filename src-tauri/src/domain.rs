@@ -623,9 +623,6 @@ pub fn build_view_seeded(
             entry: e,
         });
     }
-    let visible_dates: HashSet<_> = visible.iter().map(|e| e.entry.date.clone()).collect();
-    let real_days = days.clone();
-    days.retain(|date, _| visible_dates.contains(date));
     if let (true, Some(from), Some(to)) = (q.show_empty, empty_from, empty_to) {
         let mut cursor = date(&from)?;
         let end = date(&to)?;
@@ -637,9 +634,8 @@ pub fn build_view_seeded(
         let mut carry = period_open;
         while cursor <= end {
             let key = cursor.format("%Y-%m-%d").to_string();
-            if let Some(d) = real_days.get(&key) {
+            if let Some(d) = days.get(&key) {
                 carry = d.closing_cents.parse().map_err(|_| "Saldo inválido")?;
-                days.entry(key.clone()).or_insert(d.clone());
             } else {
                 let day_balance = if before_opening(&key) { 0 } else { carry };
                 days.insert(
@@ -660,6 +656,8 @@ pub fn build_view_seeded(
                 None => break,
             };
         }
+    } else {
+        days.retain(|_, day| day.count != 0);
     }
     let mut categories: Vec<_> = categories.into_iter().collect();
     categories.sort();

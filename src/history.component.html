@@ -243,7 +243,7 @@
     @if (notice()) {
       <p class="audit-notice" role="status">{{ notice() }}</p>
     }
-    @if (!scope() && error() && applied() && failedPage()?.before === null) {
+    @if (!scope() && error() && applied() && failedPage()?.query?.before === null) {
       <p class="audit-description">
         No se han aplicado los nuevos filtros. Sigues viendo la consulta
         anterior.
@@ -455,6 +455,7 @@
         mat-flat-button
         type="button"
         id="audit-refresh"
+        disabledInteractive
         [disabled]="busy()"
         (click)="refreshBook()"
       >
@@ -501,6 +502,7 @@
   } @else {
     @if (page().next_before !== null || error() || paged()) {
       <button
+        id="audit-more"
         mat-stroked-button
         type="button"
         disabledInteractive

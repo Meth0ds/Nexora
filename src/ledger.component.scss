@@ -14,7 +14,7 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
-  overscroll-behavior: contain;
+  overscroll-behavior-inline: contain;
   scroll-padding-top: 44px;
   scrollbar-gutter: stable;
 }
@@ -45,13 +45,18 @@
 }
 .ledger-table td {
   height: var(--row);
-  border-bottom: 1px solid #e9eef1;
+  border-bottom: 1px solid var(--row-divider);
   transition: background-color var(--motion-fast);
 }
 .ledger-table .virtual-spacer td {
   padding: 0;
   border: 0;
   min-width: 0;
+}
+.ledger-table .day-origin td {
+  height: 0;
+  padding: 0;
+  border: 0;
 }
 .virtual-spacer {
   overflow-anchor: none;
@@ -119,12 +124,12 @@
 .ledger-table .balance-rule,
 .cdk-drag-preview .balance-rule {
   border-left: 1px solid var(--line);
-  background: #f9fbfc;
+  background: var(--balance-surface);
   font-weight: 600;
 }
 .ledger-table th.balance-rule {
   color: var(--navy);
-  background: #edf3f6;
+  background: var(--balance-heading);
 }
 .ledger-table .balance {
   color: var(--text);
@@ -149,7 +154,7 @@
   width: auto;
 }
 .ledger-table .day-divider > .balance-rule {
-  background: #edf3f6;
+  background: var(--balance-heading);
 }
 .day-total {
   font-weight: 500;
@@ -301,7 +306,7 @@
   border: 0;
   border-radius: 6px;
   background: none;
-  color: #526f7e;
+  color: var(--drag-handle);
   cursor: grab;
   vertical-align: middle;
   transition:
@@ -327,16 +332,16 @@
   display: inline-block;
   margin-top: var(--space-1);
   padding: 2px 6px;
-  border: 1px solid #e9d9b4;
+  border: 1px solid var(--warning-border);
   border-radius: 4px;
-  background: #fff8e9;
-  color: #77551d;
+  background: var(--warning-surface);
+  color: var(--warning-text);
 }
 .movement-row:hover td {
   background: var(--hover);
 }
 .movement-row:focus-within td {
-  background: #f2f6fa;
+  background: var(--row-focus);
 }
 .movement-row.selected td {
   background: var(--selected);
@@ -345,10 +350,10 @@
   box-shadow: inset 3px 0 var(--teal);
 }
 .movement-row.highlighted td {
-  background: #f0f6f5;
+  background: var(--row-highlight);
 }
 .movement-row.highlighted td.concept-cell {
-  box-shadow: inset 3px 0 #43847a;
+  box-shadow: inset 3px 0 var(--row-highlight-edge);
 }
 .movement-row.voided .concept-button {
   color: var(--muted);

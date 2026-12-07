@@ -1,5 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { preview } from "../../src/preview";
+import { monthRange, today } from "../../src/money";
+import type { Query } from "../../src/types";
 
 // Keep these regressions independent of the shared accounting fixture/database.
 const query = {
@@ -14,6 +16,37 @@ const query = {
   include_voided: false,
   show_empty: false,
 };
+
+test("quitar dos filtros antes de la recarga deja el foco en el que sigue activo", async ({ page }) => {
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => (release = resolve));
+  let pauseReads = false;
+  const path = "**/bridge/get_book";
+  await page.route(path, async (route) => {
+    const { query } = route.request().postDataJSON();
+    if (pauseReads) await pending;
+    await route.fulfill({ json: preview(query) });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Filtros", exact: true }).click();
+  for (const name of ["Caja 1", "Caja 2", "Caja 3"]) {
+    await page.getByRole("checkbox", { name, exact: true }).check();
+  }
+  const remove = (box: string) => page.getByRole("button", { name: `Quitar filtro ${box}`, exact: true });
+  await expect(remove("Caja 3")).toBeVisible();
+  pauseReads = true;
+  try {
+    await remove("Caja 2").press("Enter");
+    await expect(remove("Caja 3")).toBeFocused();
+    await page.keyboard.press("Enter");
+  } finally {
+    release();
+  }
+  await expect(remove("Caja 2")).toHaveCount(0);
+  await expect(remove("Caja 3")).toHaveCount(0);
+  await expect(remove("Caja 1")).toBeFocused();
+});
+
 test("Escape cierra Ajustes y pide confirmar sus cambios", async ({ page }) => {
   await page.route("**/bridge/get_book", (route) =>
     route.fulfill({ json: preview(query) }),
@@ -47,6 +80,35 @@ test("Escape cierra Ajustes y pide confirmar sus cambios", async ({ page }) => {
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Descartar", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("un guardado rechazado muestra el error y permite seguir editando el borrador", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 640 });
+  await page.route("**/bridge/get_book", (route) =>
+    route.fulfill({ json: preview(route.request().postDataJSON().query) }),
+  );
+  await page.route("**/bridge/mutate_and_get_book", (route) => route.fulfill({
+    status: 400,
+    json: { error: "El guardado ha fallado temporalmente." },
+  }));
+  await page.goto("/");
+  await page.getByRole("button", { name: "Salida", exact: true }).click();
+  const form = page.getByRole("dialog", { name: "Nueva salida" });
+  await form.getByLabel("Importe", { exact: true }).fill("10,00");
+  await form.getByRole("combobox", { name: "Concepto", exact: true }).fill("Compra a revisar");
+  await form.getByRole("button", { name: "Categoría, notas y posición" }).click();
+  const notes = form.getByLabel("Observaciones", { exact: true });
+  await notes.fill("Borrador original");
+  await notes.scrollIntoViewIfNeeded();
+  await form.getByRole("button", { name: "Guardar", exact: true }).press("Enter");
+  const alert = form.getByRole("alert");
+  await expect(alert).toContainText("El guardado ha fallado temporalmente.");
+  await expect(alert).toBeInViewport({ ratio: 0.98 });
+  await expect(form.locator("nx-error")).toBeFocused();
+  await expect(notes).toHaveValue("Borrador original");
+  await notes.fill("Borrador corregido");
+  await expect(notes).toHaveValue("Borrador corregido");
+  await expect(form.getByRole("button", { name: "Guardar", exact: true })).toBeEnabled();
 });
 
 test("copiar detalles anuncia el resultado y permite reintentar", async ({
@@ -356,6 +418,7 @@ test("el historial conserva el foco tras paginar y al volver al menú del libro"
     affected_count: 1,
   }));
   let release!: () => void;
+  let firstPageAttempt = true;
   const pending = new Promise<void>((resolve) => {
     release = resolve;
   });
@@ -364,6 +427,11 @@ test("el historial conserva el foco tras paginar y al volver al menú del libro"
   );
   await page.route("**/bridge/history", async (route) => {
     const { before } = route.request().postDataJSON().query;
+    if (before !== null && firstPageAttempt) {
+      firstPageAttempt = false;
+      await route.fulfill({ status: 503, json: { error: "No se pudo leer la página anterior." } });
+      return;
+    }
     if (before !== null) await pending;
     await route.fulfill({
       json: {
@@ -384,16 +452,90 @@ test("el historial conserva el foco tras paginar y al volver al menú del libro"
   await dialog
     .getByRole("button", { name: "Ver cambios anteriores" })
     .press("Enter");
-  const busy = dialog.getByRole("button", { name: "Cargando cambios…" });
-  await expect(busy).toBeFocused();
-  await expect(busy).toBeDisabled();
-  release();
+  const retry = dialog.getByRole("button", { name: "Reintentar historial", exact: true });
+  try {
+    await expect(retry).toBeFocused();
+    await expect(dialog.locator("article")).toHaveCount(50);
+    await page.keyboard.press("Enter");
+    const busy = dialog.getByRole("button", { name: "Cargando cambios…" });
+    await expect(busy).toBeFocused();
+    await expect(busy).toBeDisabled();
+  } finally {
+    release();
+  }
   await expect(dialog.locator("article")).toHaveCount(51);
   await expect(
     dialog.getByRole("button", { name: "No hay más cambios" }),
   ).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(trigger).toBeFocused();
+});
+
+test("reintentar el historial conserva el foco durante la lectura y al mostrar los resultados", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 640 });
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => (release = resolve));
+  let requests = 0;
+  await page.route("**/bridge/get_book", (route) => route.fulfill({ json: preview(query) }));
+  await page.route("**/bridge/history", async (route) => {
+    if (++requests === 1) {
+      await route.fulfill({ status: 503, json: { error: "Lectura temporalmente no disponible." } });
+      return;
+    }
+    await pending;
+    await route.fulfill({ json: { items: [], next_before: null, current: null } });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Más acciones del libro" }).press("Enter");
+  await page.getByRole("menuitem", { name: "Historial del libro" }).press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Historial del libro" });
+  const retry = dialog.getByRole("button", { name: "Reintentar historial", exact: true });
+  try {
+    await retry.press("Enter");
+    const loading = dialog.getByRole("button", { name: "Cargando cambios…", exact: true });
+    await expect(loading).toBeFocused({ timeout: 3000 });
+    await expect(loading).toBeDisabled();
+  } finally {
+    release();
+  }
+  await expect(dialog.getByText("Todavía no hay cambios que mostrar.")).toBeVisible();
+  await expect(dialog.getByLabel("Buscar por concepto")).toBeFocused();
+  expect(requests).toBe(2);
+});
+
+test("al volver del historial de un movimiento se aplica la búsqueda pendiente y se enfoca el buscador", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 620 });
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => (release = resolve));
+  const item = { id: 100, entry_id: "saldo-1", occurred_at: "2026-11-10T12:00:00Z",
+    action: "edición", before_json: null, after_json: null, affected_count: 1 };
+  let filtered = 0;
+  await page.route("**/bridge/get_book", (route) => route.fulfill({ json: preview(query) }));
+  await page.route("**/bridge/history", async (route) => {
+    const { entry_id, text } = route.request().postDataJSON().query;
+    if (text && ++filtered === 1) await pending;
+    await route.fulfill({ json: { items: entry_id || text ? [] : [item], next_before: null, current: null } });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Más acciones del libro" }).press("Enter");
+  await page.getByRole("menuitem", { name: "Historial del libro" }).press("Enter");
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: /Movimiento editado/ }).press("Enter");
+  const search = dialog.getByLabel("Buscar por concepto");
+  const started = page.waitForRequest((req) => req.url().endsWith("/bridge/history") &&
+    req.postDataJSON().query.text === "otra operación");
+  await search.fill("otra operación");
+  await started;
+  try {
+    await dialog.getByRole("button", { name: "Historial del movimiento", exact: true }).press("Enter");
+    await expect(dialog.getByRole("heading", { name: "Historial del movimiento", exact: true })).toBeFocused();
+    await dialog.getByRole("button", { name: "Volver al historial del libro" }).press("Enter");
+    await expect(dialog.getByText("No hay cambios que coincidan con los filtros.")).toBeVisible();
+    await expect(search).toHaveValue("otra operación");
+    await expect(search).toBeFocused({ timeout: 3000 });
+  } finally {
+    release();
+  }
 });
 
 test("Escape cierra el informe inmediatamente aunque su PDF siga preparándose", async ({
@@ -499,6 +641,46 @@ test("una inspección anterior no reaparece al cambiar la ruta de copia", async 
   await expect(settings.getByText("Negocio correcto")).toBeVisible();
 });
 
+test("reintentar la comprobación de una copia conserva el foco hasta mostrar el resultado", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 620 });
+  const path = "/tmp/nexora-prueba.sqlite";
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => (release = resolve));
+  let attempts = 0;
+  await page.route("**/bridge/get_book", (route) => route.fulfill({ json: preview(query) }));
+  await page.route("**/bridge/inspect_backup", async (route) => {
+    expect(route.request().postDataJSON()).toEqual({ path });
+    if (++attempts === 1) {
+      await route.fulfill({ status: 503, json: { error: "La copia está temporalmente ocupada." } });
+      return;
+    }
+    await pending;
+    await route.fulfill({ json: { path, token: "validada", business: "Negocio de prueba",
+      entries: 0, created_at: "2026-11-01T00:00:00Z", opening_date: "2026-11-01" } });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Ajustes", exact: true }).press("Enter");
+  const settings = page.getByRole("dialog", { name: "Ajustes", exact: true });
+  await settings.getByRole("button", { name: "Copias de seguridad", exact: true }).press("Enter");
+  await settings.getByLabel("Ruta de copia").fill(path);
+  await settings.getByRole("button", { name: "Comprobar copia", exact: true }).press("Enter");
+  await expect(settings.getByRole("alert")).toContainText("La copia está temporalmente ocupada.");
+  const retry = settings.getByRole("button", { name: "Comprobar de nuevo", exact: true });
+  try {
+    await expect(retry).toBeFocused({ timeout: 3000 });
+    await page.keyboard.press("Enter");
+    await expect(settings.getByText("Comprobando nexora-prueba.sqlite…")).toBeVisible();
+    await expect(retry).toBeFocused();
+    await expect(retry).toBeDisabled();
+  } finally {
+    release();
+  }
+  const review = settings.getByRole("heading", { name: "Copia comprobada", exact: true });
+  await expect(review).toBeFocused();
+  await expect(review).toBeInViewport();
+  expect(attempts).toBe(2);
+});
+
 test("cancelar o terminar CSV conserva las opciones capturadas y procesa la última vista", async ({
   page,
 }) => {
@@ -565,11 +747,14 @@ test("cancelar o terminar CSV conserva las opciones capturadas y procesa la últ
 test("una restauración confirmada conserva el resultado si falla la recarga", async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 390, height: 620 });
   let restores = 0;
-  let failRead = false;
+  let failedReads = 0;
+  const queriesAfterRestore: Query[] = [];
   await page.route("**/bridge/get_book", (route) => {
-    if (failRead) {
-      failRead = false;
+    if (restores) queriesAfterRestore.push(route.request().postDataJSON().query as Query);
+    if (failedReads > 0) {
+      failedReads--;
       return route.fulfill({
         status: 500,
         json: { error: "Lectura temporalmente fallida" },
@@ -594,14 +779,21 @@ test("una restauración confirmada conserva el resultado si falla la recarga", a
   await page.route("**/bridge/restore_backup", (route) => {
     expect(route.request().postDataJSON()).toEqual({ token: "copia" });
     restores++;
-    failRead = true;
+    failedReads = 2;
     return route.fulfill({ json: null });
   });
   await page.goto("/");
+  await page.getByRole("radio", { name: "Vista por día" }).press("Space");
+  await expect(page.locator("#book-day-title time")).toHaveAttribute("datetime", today());
+  await page.getByRole("button", { name: "Día siguiente" }).press("Enter");
+  await expect(page.locator("#book-day-title time")).not.toHaveAttribute("datetime", today());
   await page.getByRole("button", { name: "Ajustes", exact: true }).click();
   const settings = page
     .getByRole("dialog")
     .filter({ has: page.getByRole("heading", { name: "Ajustes" }) });
+  await settings.getByRole("button", { name: "Negocio y apertura", exact: true }).press("Enter");
+  await settings.getByLabel("Nombre del negocio", { exact: true }).fill("Nombre pendiente");
+  await settings.getByRole("button", { name: "Volver a Ajustes", exact: true }).press("Enter");
   await settings.getByRole("button", { name: "Copias de seguridad" }).click();
   await settings.getByLabel("Ruta de copia").fill("/tmp/recuperable.sqlite");
   await settings.getByRole("button", { name: "Comprobar copia" }).click();
@@ -614,11 +806,23 @@ test("una restauración confirmada conserva el resultado si falla la recarga", a
     .last()
     .getByRole("button", { name: "Restaurar copia" })
     .click();
-  await expect(settings.locator(".success")).toContainText("Copia restaurada.");
-  await settings.getByRole("button", { name: "Actualizar libro" }).click();
+  await expect(settings.getByRole("heading", { name: "Copia restaurada", exact: true })).toBeVisible({ timeout: 3000 });
+  await expect(settings.getByRole("button", { name: "Comprobar copia", exact: true })).toHaveCount(0);
+  await expect(settings.getByText("Cambios sin guardar", { exact: true })).toHaveCount(0);
+  const reload = settings.getByRole("button", { name: "Actualizar libro", exact: true });
+  await expect(reload).toBeFocused();
+  await expect(reload).toBeInViewport();
+  await page.keyboard.press("Enter");
+  await expect(settings.getByRole("alert")).toContainText("Lectura temporalmente fallida");
+  await expect(settings.getByRole("heading", { name: "Copia restaurada", exact: true })).toBeVisible();
+  await expect(reload).toBeFocused();
+  await page.keyboard.press("Enter");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.locator(".business")).toHaveText("Libro restaurado");
   await expect(page.getByText("Copia restaurada.", { exact: true })).toBeVisible();
+  await expect(page.getByRole("radio", { name: "Movimientos", exact: true })).toBeChecked();
+  expect(queriesAfterRestore).toHaveLength(3);
+  for (const restored of queriesAfterRestore) expect(restored).toMatchObject(monthRange());
   expect(restores).toBe(1);
 });
 

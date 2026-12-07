@@ -73,9 +73,11 @@ type PdfEngine = typeof import("pdfjs-dist/legacy/build/pdf.mjs");
     <div #viewport class="report-preview-scroll" [hidden]="fallback()" tabindex="0"
       role="group" aria-label="Contenido de la página">
       @if (drawing() || !pdf()) {
-        <mat-progress-bar mode="indeterminate" aria-label="Cargando la página del PDF" />
+        <div class="report-preview-loading">
+          <mat-progress-bar mode="indeterminate" aria-label="Cargando la página del PDF" />
+        </div>
       }
-      <div class="report-preview-paper" [hidden]="drawing() || !pdf()">
+      <div class="report-preview-paper" [hidden]="!pdf()" [class.redrawing]="drawing()">
         <canvas #canvas aria-hidden="true"></canvas>
         <div #textLayer class="report-preview-text"></div>
       </div>
@@ -148,6 +150,7 @@ export class ReportPreviewComponent {
       const { document, engine } = pdf;
       const canvas = this.canvas().nativeElement;
       const container = this.textLayer().nativeElement;
+      const scroller = this.viewport().nativeElement;
       this.drawing.set(true);
       let disposed = false;
       let painting: RenderTask | undefined;
@@ -163,11 +166,15 @@ export class ReportPreviewComponent {
         const natural = page.getViewport({ scale: 1 });
         const viewport = page.getViewport({ scale: Math.min(width / natural.width, 4 / 3) * zoom / 100 });
         const pixelRatio = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(5_000_000 / (viewport.width * viewport.height)));
+        const oldWidth = parseFloat(canvas.style.width);
+        const scale = oldWidth > 0 ? viewport.width / oldWidth : 1;
+        const { scrollLeft, scrollTop } = scroller;
         canvas.width = Math.ceil(viewport.width * pixelRatio);
         canvas.height = Math.ceil(viewport.height * pixelRatio);
         canvas.style.width = `${viewport.width}px`;
         canvas.style.height = `${viewport.height}px`;
         container.replaceChildren();
+        scroller.scrollTo({ left: scrollLeft * scale, top: scrollTop * scale });
         container.style.setProperty("--total-scale-factor", String(viewport.scale * viewport.userUnit));
         painting = page.render({
           canvas,
@@ -189,7 +196,7 @@ export class ReportPreviewComponent {
 
   goToPage(value: number) {
     if (value < 1 || value > this.pageCount() || value === this.pageNumber()) return;
-    this.viewport().nativeElement.scrollTop = 0;
+    this.viewport().nativeElement.scrollTo({ top: 0, left: 0 });
     this.pageNumber.set(value);
   }
 

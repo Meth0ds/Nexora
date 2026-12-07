@@ -1,0 +1,473 @@
+import { expect, test, type Page } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
+import { preview } from "../../src/preview";
+import { monthRange, today } from "../../src/money";
+import type { EntryView } from "../../src/types";
+
+const origin = "http://127.0.0.1:1422";
+const root = (page: Page) => page.locator("html");
+const settings = (page: Page) =>
+  page.getByRole("dialog", { name: "Ajustes", exact: true });
+const picker = (page: Page) =>
+  settings(page).getByRole("combobox", { name: "Tema", exact: true });
+const day = today();
+const labels = { dark: "Oscuro", light: "Claro", system: "Sistema" } as const;
+
+async function showAppearance(page: Page) {
+  await page.getByRole("button", { name: "Ajustes", exact: true }).click();
+  await settings(page)
+    .getByRole("button", { name: "Aplicación", exact: true })
+    .click();
+  await expect(picker(page)).toBeVisible();
+}
+
+async function chooseTheme(page: Page, theme: keyof typeof labels) {
+  await picker(page).press("Enter");
+  await page.getByRole("option", { name: labels[theme], exact: true }).click();
+}
+
+async function installBook(
+  page: Page,
+  options: {
+    locked?: boolean;
+    uninitialized?: boolean;
+    nativeTheme?: (value: string | null) => Promise<void>;
+  } = {},
+) {
+  const mock = preview({
+    ...monthRange(),
+    text: "",
+    boxes: [],
+    kind: "",
+    category: "",
+    min_cents: "",
+    max_cents: "",
+    include_voided: false,
+    show_empty: false,
+  });
+  const entry: EntryView = {
+    id: "store-receipts",
+    date: day,
+    position: 1,
+    kind: "collection",
+    concept: "Recaudación de la mañana",
+    cents: "128500",
+    category: "Tienda",
+    notes: "",
+    boxes: ["1", "2"],
+    allocations: [],
+    allocated: false,
+    voided: false,
+    version: 1,
+    created_at: "",
+    updated_at: "",
+    balance_cents: "153500",
+    query_cents: "128500",
+    pending: true,
+  };
+  if (options.uninitialized) mock.settings = null;
+  else mock.settings!.business = "Papelería del barrio";
+  mock.entries = [
+    entry,
+    {
+      ...entry,
+      id: "purchase",
+      position: 2,
+      kind: "expense",
+      concept: "Compra de suministros",
+      cents: "6200",
+      boxes: [],
+      category: "Material",
+      pending: false,
+      balance_cents: "147300",
+      query_cents: "6200",
+    },
+  ];
+  mock.days = [
+    {
+      date: day,
+      count: 2,
+      opening_cents: "25000",
+      closing_cents: "147300",
+      income_cents: "128500",
+      outgoing_cents: "6200",
+      adjustment_cents: "0",
+    },
+  ];
+  mock.totals = {
+    ...mock.totals,
+    opening_cents: "25000",
+    closing_cents: "147300",
+    income_cents: "128500",
+    outgoing_cents: "6200",
+    pending_count: 1,
+  };
+  await page.exposeFunction(
+    "recordNativeTheme",
+    options.nativeTheme ?? (() => {}),
+  );
+  await page.addInitScript(
+    ({ mock, locked }) => {
+      const nativeTheme = (
+        window as unknown as {
+          recordNativeTheme: (value: string | null) => Promise<void>;
+        }
+      ).recordNativeTheme;
+      Object.assign(window, {
+        isTauri: true,
+        __TAURI_INTERNALS__: {
+          metadata: { currentWindow: { label: "main" } },
+          transformCallback: () => 1,
+          invoke: async (
+            command: string,
+            args: Record<string, unknown> = {},
+          ) => {
+            switch (command) {
+              case "plugin:event|listen":
+                return 1;
+              case "plugin:event|unlisten":
+                return;
+              case "security_status":
+                return {
+                  phase: locked ? "locked" : "plain",
+                  protected: locked,
+                  revision: 1,
+                  session: locked ? null : "appearance-fixture",
+                  metadataAvailable: true,
+                };
+              case "get_book":
+                return { ...mock, query: args.query };
+              case "update_configured":
+                return false;
+              case "plugin:app|version":
+                return "1.6.0";
+              case "plugin:window|set_theme":
+                return nativeTheme(args.value as string | null);
+              default:
+                throw new Error("Comando inesperado: " + command);
+            }
+          },
+        },
+      });
+    },
+    { mock, locked: options.locked ?? false },
+  );
+}
+
+for (const state of [
+  { saved: undefined, system: "dark", effective: "dark" },
+  { saved: "light", system: "dark", effective: "light" },
+  { saved: "dark", system: "light", effective: "dark" },
+  { saved: "invalid", system: "light", effective: "light" },
+] as const) {
+  test(`el primer arranque respeta ${state.saved ?? "Sistema"} con el sistema en ${state.system}`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme: state.system });
+    if (state.saved)
+      await page.addInitScript(
+        (value) => localStorage.setItem("nexora.theme", value),
+        state.saved,
+      );
+    await page.route(/\/main-[^/]+\.js$/, (route) => route.abort());
+    await page.goto(origin);
+    await expect(page.getByRole("status")).toHaveText("Abriendo tu libro…");
+    await expect(root(page)).toHaveAttribute("data-theme", state.effective);
+    await expect(root(page)).toHaveCSS("color-scheme", state.effective);
+    await expect(root(page)).not.toHaveClass(/theme-(transition|reveal)/);
+    if (state.effective === "dark") {
+      await expect(page.locator("body")).toHaveCSS(
+        "background-color",
+        "rgb(17, 23, 29)",
+      );
+      await expect(page.locator(".boot-panel")).toHaveCSS(
+        "background-color",
+        "rgb(27, 36, 44)",
+      );
+    }
+  });
+}
+
+test("el tema se revela en varios fotogramas, conserva el foco y recuerda la elección", async ({
+  page,
+  browserName,
+}) => {
+  await page.emulateMedia({
+    colorScheme: "light",
+    reducedMotion: "no-preference",
+  });
+  await page.goto(origin);
+  await showAppearance(page);
+  await expect(picker(page)).toHaveText("Sistema");
+  for (const theme of ["dark", "light", "dark"] as const) {
+    await picker(page).press("Enter");
+    const option = page.getByRole("option", {
+      name: labels[theme],
+      exact: true,
+    });
+    const [frames] = await Promise.all([
+      page.evaluate(() => {
+        const root = document.documentElement;
+        const radii: number[] = [];
+        return new Promise<number[]>((resolve) => {
+          const end = performance.now() + 1800;
+          function sample() {
+            const clip = getComputedStyle(
+              root,
+              "::view-transition-new(root)",
+            ).clipPath;
+            const radius = Number(clip.match(/^circle\(([\d.]+)px/)?.[1]);
+            if (Number.isFinite(radius)) radii.push(radius);
+            if (performance.now() < end && !(radii.length && clip === "none"))
+              requestAnimationFrame(sample);
+            else resolve(radii);
+          }
+          requestAnimationFrame(sample);
+        });
+      }),
+      option.click(),
+    ]);
+    expect(new Set(frames).size).toBeGreaterThan(3);
+    expect(frames.at(-1)!).toBeGreaterThan(frames[0]);
+    await expect(root(page)).toHaveAttribute("data-theme", theme);
+    await expect(root(page)).not.toHaveClass(/theme-reveal/);
+  }
+  await expect(picker(page)).toBeFocused();
+  expect(await page.evaluate(() => localStorage.getItem("nexora.theme"))).toBe(
+    "dark",
+  );
+  await page.reload();
+  await expect(
+    page.getByRole("heading", { name: "Libro de caja" }),
+  ).toBeVisible();
+  await expect(root(page)).toHaveAttribute("data-theme", "dark");
+  await showAppearance(page);
+  await expect(picker(page)).toHaveText("Oscuro");
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  await chooseTheme(page, "light");
+  await expect(root(page)).toHaveAttribute("data-theme", "light");
+  await expect(root(page)).not.toHaveClass(/theme-(transition|reveal)/);
+
+  await chooseTheme(page, "system");
+  await expect(root(page)).toHaveAttribute("data-theme", "dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(root(page)).toHaveAttribute("data-theme", "light");
+  await expect(settings(page)).toBeVisible();
+  await expect(picker(page)).toBeFocused();
+  if (browserName === "chromium") {
+    await page.emulateMedia({
+      forcedColors: "active",
+      reducedMotion: "no-preference",
+    });
+    await chooseTheme(page, "dark");
+    await expect(root(page)).toHaveAttribute("data-theme", "dark");
+    await expect(root(page)).not.toHaveClass(/theme-(transition|reveal)/);
+    await expect(settings(page).locator("[aria-current=page]")).toHaveCSS(
+      "outline-style",
+      "solid",
+    );
+  }
+});
+
+test("sin View Transition, la superficie de Ajustes interpola sus colores", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(document, "startViewTransition", {
+      value: undefined,
+    });
+  });
+  await page.emulateMedia({
+    colorScheme: "light",
+    reducedMotion: "no-preference",
+  });
+  await page.goto(origin);
+  await showAppearance(page);
+  const surface = settings(page).locator(".mat-mdc-dialog-surface");
+  const initial = await surface.evaluate(
+    (element) => getComputedStyle(element).backgroundColor,
+  );
+  const [colors] = await Promise.all([
+    surface.evaluate((element) => {
+      const colors = new Set<string>();
+      return new Promise<string[]>((resolve) => {
+        const end = performance.now() + 1000;
+        function sample() {
+          colors.add(getComputedStyle(element).backgroundColor);
+          if (performance.now() < end) requestAnimationFrame(sample);
+          else resolve([...colors]);
+        }
+        requestAnimationFrame(sample);
+      });
+    }),
+    chooseTheme(page, "dark"),
+  ]);
+  expect(colors[0]).toBe(initial);
+  expect(colors.length).toBeGreaterThan(3);
+  expect(colors.at(-1)).not.toBe(initial);
+  await expect(root(page)).toHaveAttribute("data-theme", "dark");
+  await expect(root(page)).not.toHaveClass(/theme-(transition|reveal)/);
+});
+
+test("si se bloquea el almacenamiento, el tema se aplica para la sesión", async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.addInitScript(() => {
+    const get = Storage.prototype.getItem;
+    const set = Storage.prototype.setItem;
+    Storage.prototype.getItem = function (key) {
+      if (key === "nexora.theme")
+        throw new DOMException("Bloqueado", "SecurityError");
+      return get.call(this, key);
+    };
+    Storage.prototype.setItem = function (key, value) {
+      if (key === "nexora.theme")
+        throw new DOMException("Bloqueado", "SecurityError");
+      set.call(this, key, value);
+    };
+  });
+  await page.goto(origin);
+  await showAppearance(page);
+  await chooseTheme(page, "dark");
+  await expect(root(page)).toHaveAttribute("data-theme", "dark");
+  await expect(
+    settings(page).getByText("El tema se conservará durante esta sesión."),
+  ).toBeVisible();
+  await page.reload();
+  await expect(
+    page.getByRole("heading", { name: "Libro de caja" }),
+  ).toBeVisible();
+  await expect(root(page)).toHaveAttribute("data-theme", "light");
+});
+
+test("la barra nativa sigue la última elección aunque la llamada anterior tarde o falle", async ({
+  page,
+}) => {
+  const calls: (string | null)[] = [];
+  let release!: () => void;
+  const delayed = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await installBook(page, {
+    nativeTheme: async (value) => {
+      calls.push(value);
+      if (calls.length === 1) {
+        await delayed;
+        throw new Error("Tema nativo no disponible en esta llamada.");
+      }
+    },
+  });
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto(origin);
+  await showAppearance(page);
+  try {
+    await chooseTheme(page, "dark");
+    await expect(root(page)).toHaveAttribute("data-theme", "dark");
+    await expect.poll(() => calls).toEqual(["dark"]);
+    await chooseTheme(page, "light");
+    await chooseTheme(page, "system");
+    await expect(root(page)).toHaveAttribute("data-theme", "light");
+  } finally {
+    release();
+  }
+  await expect.poll(() => calls).toEqual(["dark", null]);
+  await expect(picker(page)).toHaveText("Sistema");
+  await expect(picker(page)).toBeFocused();
+});
+
+async function auditContrast(page: Page) {
+  const result = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
+    .analyze();
+  expect(
+    result.violations.map(({ id, nodes }) => ({
+      id,
+      elements: nodes.map(({ target, failureSummary }) => ({
+        target,
+        failureSummary,
+      })),
+    })),
+  ).toEqual([]);
+}
+
+test("libro, calendario, formulario y ajustes oscuros mantienen contraste y caben en ventanas estrechas", async ({
+  page,
+}, info) => {
+  await installBook(page);
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.goto(origin);
+  await expect(page.locator(".movement-row")).toHaveCount(2);
+  await auditContrast(page);
+  await page.getByRole("radio", { name: "Vista por día" }).press("Space");
+  await expect(page.locator("#book-day-title")).toBeVisible();
+  await expect(page.locator(".closing")).toHaveCSS(
+    "background-color",
+    "rgb(24, 67, 62)",
+  );
+  await page.screenshot({
+    path: info.outputPath("nexora-oscuro-1920.png"),
+    animations: "disabled",
+  });
+
+  for (const [width, height] of [
+    [1366, 768],
+    [390, 620],
+    [320, 480],
+  ]) {
+    await page.setViewportSize({ width, height });
+    const opener = page.getByRole("button", {
+      name: "Elegir fecha",
+      exact: true,
+    });
+    await opener.press("Enter");
+    const calendar = page.getByRole("dialog", { name: "Calendario" });
+    await expect(calendar).toBeInViewport({ ratio: 0.98 });
+    if (width === 1366) await auditContrast(page);
+    await page.keyboard.press("Escape");
+    await expect(opener).toBeFocused();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBe(width);
+  }
+
+  await page
+    .getByRole("button", { name: "Entrada", exact: true })
+    .press("Enter");
+  const entry = page.getByRole("dialog", { name: "Nueva entrada" });
+  await entry.getByRole("checkbox", { name: "Caja 1", exact: true }).check();
+  await auditContrast(page);
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Descartar", exact: true }).click();
+  await page.setViewportSize({ width: 390, height: 620 });
+  await showAppearance(page);
+  await expect(picker(page)).toBeInViewport({ ratio: 0.98 });
+  await auditContrast(page);
+  await settings(page).screenshot({
+    path: info.outputPath("ajustes-oscuro-390.png"),
+    animations: "disabled",
+  });
+});
+
+test("el asistente y el libro bloqueado reciben el tema del sistema", async ({
+  browser,
+}) => {
+  for (const locked of [false, true]) {
+    const context = await browser.newContext({ colorScheme: "dark" });
+    const page = await context.newPage();
+    try {
+      await installBook(page, { locked, uninitialized: !locked });
+      await page.goto(origin);
+      await expect(root(page)).toHaveAttribute("data-theme", "dark");
+      await expect(
+        page.getByRole("heading", {
+          name: locked ? "Tu libro está bloqueado" : "Empecemos por tu negocio",
+        }),
+      ).toBeVisible();
+      await auditContrast(page);
+    } finally {
+      await context.close();
+    }
+  }
+});

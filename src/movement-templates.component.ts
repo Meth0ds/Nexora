@@ -15,6 +15,7 @@ import {
   MAT_DIALOG_DATA,
   MatDialog,
   MatDialogRef,
+  MatDialogState,
 } from "@angular/material/dialog";
 import { MatSnackBar } from "@angular/material/snack-bar";
 import { firstValueFrom } from "rxjs";
@@ -91,6 +92,8 @@ export class MovementTemplatesComponent {
   readonly writesBlocked = computed(
     () =>
       this.busy() ||
+      this.loading() ||
+      this.reloadRequired() ||
       this.store.saving() ||
       this.store.refreshRequired() ||
       this.store.backupBlocked() ||
@@ -156,12 +159,11 @@ export class MovementTemplatesComponent {
     else void this.load();
   }
 
-  async load() {
+  private async load(focusTarget?: string) {
+    if (this.loading()) return;
     this.loading.set(true);
-    this.loadFailed.set(false);
-    this.error.set("");
     try {
-      if (this.committed() && !(await this.store.load()))
+      if (this.committed() && this.store.refreshRequired() && !(await this.store.load()))
         throw new Error(
           "No se ha podido actualizar el libro. Vuelve a intentarlo.",
         );
@@ -169,14 +171,23 @@ export class MovementTemplatesComponent {
       if (this.destroy.destroyed) return;
       this.templates.set(templates);
       this.editing.set(false);
+      this.loadFailed.set(false);
       this.reloadRequired.set(false);
       this.committed.set(false);
+      this.error.set("");
+      if (focusTarget) this.focusAfterRender(focusTarget);
     } catch (error) {
+      if (this.destroy.destroyed) return;
       this.error.set(errorText(error));
       this.loadFailed.set(true);
+      this.focusAfterRender("[data-template-reload]");
     } finally {
       this.loading.set(false);
     }
+  }
+
+  retryLoad() {
+    if (!this.busy()) void this.load("[data-template-search]");
   }
 
   edit(template?: MovementTemplate) {
@@ -195,13 +206,7 @@ export class MovementTemplatesComponent {
     this.baseline = this.snapshot();
     this.error.set("");
     this.editing.set(true);
-    afterNextRender(
-      () =>
-        this.host.nativeElement
-          .querySelector<HTMLInputElement>("[data-template-name]")
-          ?.focus(),
-      { injector: this.injector },
-    );
+    this.focusAfterRender("[data-template-name]");
   }
 
   update(patch: Partial<MovementTemplateDraft>) {
@@ -248,7 +253,7 @@ export class MovementTemplatesComponent {
   }
 
   async save() {
-    if (this.writesBlocked() || this.reloadRequired()) return;
+    if (this.writesBlocked() || this.ref.getState() !== MatDialogState.OPEN) return;
     this.error.set("");
     try {
       const current = this.draft();
@@ -294,7 +299,8 @@ export class MovementTemplatesComponent {
       if (this.data.source) this.ref.close();
       else {
         this.editing.set(false);
-        await this.load();
+        this.committed.set(true);
+        await this.load(this.editControl(this.original));
       }
     } catch (error) {
       this.handleWriteError(error);
@@ -304,13 +310,16 @@ export class MovementTemplatesComponent {
   }
 
   async remove(template: MovementTemplate) {
-    if (this.writesBlocked() || this.reloadRequired()) return;
+    if (this.writesBlocked()) return;
     const confirmed = await this.confirm(
       "¿Eliminar esta plantilla?",
       `Se eliminará «${template.name}». Los movimientos que se hayan registrado con ella se conservan.`,
       "Eliminar",
     );
     if (!confirmed || this.destroy.destroyed || this.writesBlocked()) return;
+    const visible = this.visible();
+    const index = visible.findIndex((item) => item.id === template.id);
+    const adjacent = visible[index + 1] ?? visible[index - 1];
     this.busy.set(true);
     this.error.set("");
     try {
@@ -321,7 +330,8 @@ export class MovementTemplatesComponent {
       });
       if (this.destroy.destroyed) return;
       this.snacks.open("Plantilla eliminada.", "", { duration: 3000 });
-      await this.load();
+      this.committed.set(true);
+      await this.load(adjacent ? this.editControl(adjacent) : "[data-template-search]");
     } catch (error) {
       this.handleWriteError(error);
     } finally {
@@ -337,6 +347,7 @@ export class MovementTemplatesComponent {
     );
     if (this.committed()) this.editing.set(false);
     this.error.set(errorText(error));
+    this.focusAfterRender(this.reloadRequired() ? "[data-template-reload]" : "[data-template-error]");
   }
 
   async close() {
@@ -355,8 +366,29 @@ export class MovementTemplatesComponent {
     if (!this.editing() || this.data.source) this.ref.close();
     else {
       this.editing.set(false);
-      this.error.set("");
+      if (this.reloadRequired() || this.loadFailed()) {
+        this.focusAfterRender("[data-template-reload]");
+      } else {
+        this.error.set("");
+        this.focusAfterRender(this.editControl(this.original));
+      }
     }
+  }
+
+  private editControl(template?: MovementTemplate) {
+    return template
+      ? `[data-template-edit="${CSS.escape(template.id)}"]`
+      : "[data-template-new]";
+  }
+
+  private focusAfterRender(selector: string) {
+    afterNextRender(() => {
+      if (this.dialogs.openDialogs.at(-1) !== this.ref || this.ref.getState() !== MatDialogState.OPEN) return;
+      const panel = this.host.nativeElement;
+      const target = panel.querySelector<HTMLElement>(selector);
+      if (target && !target.matches(":disabled")) target.focus();
+      else panel.querySelector<HTMLElement>("[data-template-search]")?.focus();
+    }, { injector: this.injector });
   }
 
   private snapshot() {

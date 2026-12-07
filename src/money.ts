@@ -14,6 +14,21 @@ export function isBookDate(value: string): boolean {
     Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value
   );
 }
+export function shiftBookDay(value: string, delta: -1 | 1): string | null {
+  if (!isBookDate(value)) return null;
+  const date = new Date(value + "T00:00:00Z");
+  date.setUTCDate(date.getUTCDate() + delta);
+  const next = date.toISOString().split("T")[0];
+  return isBookDate(next) ? next : null;
+}
+
+export function localBookDate(date: Date): string {
+  return [
+    String(date.getFullYear()).padStart(4, "0"),
+    String(date.getMonth() + 1).padStart(2, "0"),
+    String(date.getDate()).padStart(2, "0"),
+  ].join("-");
+}
 export function parseMoney(value: string, allowZero = false): string {
   const clean = value.trim().replace(/\s*€$/, "");
   if (!/^(?:\d+|\d{1,3}(?:\.\d{3})+)(?:,\d{1,2})?$/.test(clean))
@@ -52,8 +67,7 @@ export function inputMoney(cents: string): string {
   return `${n < 0n ? "-" : ""}${abs / 100n},${(abs % 100n).toString().padStart(2, "0")}`;
 }
 export function today(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  return localBookDate(new Date());
 }
 export function monthRange(month = today().slice(0, 7)): {
   from: string;

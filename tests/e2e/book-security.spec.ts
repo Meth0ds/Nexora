@@ -227,9 +227,10 @@ test("muestra la hora exacta de Seguridad y permite reintentar y comprobar copia
   await settings.getByRole("button", { name: "Ver copias recientes" }).click();
   await copies.getByRole("button", { name: "Comprobar Nexora-diciembre.sqlite" }).click();
   const inspectionError = settings.locator("#backup-operation-error");
+  const retryInspection = settings.getByRole("button", { name: "Comprobar de nuevo" });
   await expect(inspectionError).toContainText("Nexora-diciembre.sqlite");
-  await expect(inspectionError).toBeFocused();
-  await settings.getByRole("button", { name: "Comprobar de nuevo" }).press("Enter");
+  await expect(retryInspection).toBeFocused();
+  await page.keyboard.press("Enter");
   const verified = settings.getByRole("region", { name: "Copia comprobada" });
   await expect(verified.getByRole("heading", { name: "Copia comprobada" })).toBeFocused();
   await expect(verified).toContainText("Libro de diciembre");
@@ -248,9 +249,9 @@ test("muestra la hora exacta de Seguridad y permite reintentar y comprobar copia
   await restoreCopy.press("Enter");
   await confirm.getByRole("button", { name: "Restaurar copia", exact: true }).click();
   await expect(inspectionError).toContainText("No se ha podido restaurar Nexora-diciembre.sqlite");
-  await expect(inspectionError).toBeFocused();
+  await expect(retryInspection).toBeFocused();
   await expect(verified).toHaveCount(0);
-  await settings.getByRole("button", { name: "Comprobar de nuevo" }).press("Enter");
+  await page.keyboard.press("Enter");
   await expect(verified.getByRole("heading", { name: "Copia comprobada" })).toBeFocused();
   await settings.getByRole("button", { name: "Reintentar copia", exact: true }).press("Enter");
   await expect(external.getByText("Al día", { exact: true })).toBeVisible();

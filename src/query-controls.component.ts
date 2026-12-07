@@ -3,6 +3,7 @@ import {
   Component,
   effect,
   inject,
+  input,
   signal,
   untracked,
   viewChild,
@@ -32,14 +33,15 @@ import {
   presetRange,
   shiftMonth,
 } from "./query-state";
-import type { Kind } from "./types";
+import type { Kind, Query } from "./types";
 @Component({
   selector: "nx-query-controls",
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [...UI, Icon],
   styleUrl: "./query-controls.component.scss",
-  template: ` <div class="period-summary">
+  template: ` @if (!dayMode()) {
+    <div class="period-summary">
       <div class="period-control">
         <div class="month-navigation">
           <button
@@ -89,6 +91,7 @@ import type { Kind } from "./types";
       </div>
       <ng-content select="nx-financial-summary" />
     </div>
+    }
     <div class="query-toolbar">
       <form
         class="search-form"
@@ -134,7 +137,7 @@ import type { Kind } from "./types";
         }</button
       ><ng-content />
     </div>
-    @if (period() === "specific" || period() === "range") {
+    @if (!dayMode() && (period() === "specific" || period() === "range")) {
       <div class="period-details">
         <span class="sr-only"
           >Editando un periodo. El selector de periodo indica las fechas aplicadas.</span
@@ -240,7 +243,9 @@ import type { Kind } from "./types";
 })
 export class QueryControlsComponent {
   store = inject(BookService);
-  private readonly periodSelect = viewChild.required<MatSelect>("periodSelect");
+  readonly dayMode = input(false);
+  readonly blocked = input(false);
+  private readonly periodSelect = viewChild<MatSelect>("periodSelect");
   private readonly filterButton = viewChild.required("filterButton", { read: MatButton });
   dateLabel = dateLabel;
   readonly minDate = MIN_BOOK_DATE;
@@ -301,8 +306,8 @@ export class QueryControlsComponent {
   }
   openPeriodSelector() {
     const select = this.periodSelect();
-    select.focus();
-    select.open();
+    select?.focus();
+    select?.open();
   }
   focusFilters() {
     this.filterButton().focus();
@@ -324,6 +329,7 @@ export class QueryControlsComponent {
     let navigation = this.store.navigation();
     let periodNavigation = this.store.periodNavigation();
     effect(() => {
+      if (this.blocked()) return;
       const n = this.store.navigation();
       const p = this.store.periodNavigation();
       if (n === navigation) return;
@@ -406,7 +412,7 @@ export class QueryControlsComponent {
     this.rangeError.set("");
     await this.store.load(monthRange(month));
   }
-  syncFields(q: import("./types").Query) {
+  syncFields(q: Query) {
     this.form.setValue(
       {
         text: q.text,
@@ -419,7 +425,7 @@ export class QueryControlsComponent {
     );
   }
   range() {
-    if (this.period() !== "range") return;
+    if (this.dayMode() || this.blocked() || this.period() !== "range") return;
     this.editingPeriod = true;
     const from = this.from.value,
       to = this.to.value;
@@ -443,6 +449,20 @@ export class QueryControlsComponent {
     void this.store.load({ from, to });
   }
   applyFilters() {
+    if (this.blocked()) return;
+    const filters = this.readFilterDraft();
+    if (!filters) return;
+    this.form.markAsPristine();
+    const requested = this.store.requestedQuery();
+    const keys = Object.keys(filters) as (keyof typeof filters)[];
+    if (!this.store.error() && keys.every((key) => filters[key] === requested[key]))
+      return;
+    void this.store.load(filters);
+  }
+  filtersForDayChange() {
+    return this.form.dirty ? this.readFilterDraft() : null;
+  }
+  private readFilterDraft(): Pick<Query, "text" | "kind" | "category" | "min_cents" | "max_cents"> | null {
     const v = this.form.getRawValue();
     this.form.controls.min.setErrors(null, { emitEvent: false });
     this.form.controls.max.setErrors(null, { emitEvent: false });
@@ -473,16 +493,13 @@ export class QueryControlsComponent {
       this.form.controls.max.markAsTouched();
       valid = false;
     }
-    if (valid) {
-      this.form.markAsPristine();
-      void this.store.load({
-        text: v.text,
-        kind: v.kind,
-        category: v.category,
-        min_cents: min,
-        max_cents: max,
-      });
-    }
+    return valid ? {
+      text: v.text,
+      kind: v.kind,
+      category: v.category,
+      min_cents: min,
+      max_cents: max,
+    } : null;
   }
   box(id: string) {
     const boxes = this.store.requestedQuery().boxes;

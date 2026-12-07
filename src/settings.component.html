@@ -1,17 +1,19 @@
 <header class="panel-header">
   <div>
     <h2 id="settings-title">Ajustes</h2>
-    <p class="save-state" [class.unsaved]="hasChanges()" role="status">
-      {{
-        checkingBackup()
-          ? "Comprobando copia…"
-          : busy()
-            ? "Guardando…"
-            : hasChanges()
-            ? "Cambios sin guardar"
-            : "Todo guardado"
-      }}
-    </p>
+    @if (!restorePending()) {
+      <p class="save-state" [class.unsaved]="hasChanges()" role="status">
+        {{
+          checkingBackup()
+            ? "Comprobando copia…"
+            : busy()
+              ? "Guardando…"
+              : hasChanges()
+              ? "Cambios sin guardar"
+              : "Todo guardado"
+        }}
+      </p>
+    }
   </div>
   <button
     mat-icon-button
@@ -23,40 +25,58 @@
     <nx-icon name="close" />
   </button>
 </header>
-<div class="settings-layout" [class.show-index]="showIndex()">
-  <nav class="settings-nav" aria-label="Secciones de ajustes">
-    @for (t of tabs; track t[0]) {
-      <button
-        mat-button
-        type="button"
-        [disabled]="busy() || updater.locked()"
-        [class.active]="tab() === t[0]"
-        [class.has-draft]="hasSectionChanges(t[0])"
-        [attr.aria-current]="tab() === t[0] ? 'page' : null"
-        [attr.aria-description]="
-          hasSectionChanges(t[0]) ? 'Cambios sin guardar' : null
-        "
-        (click)="selectSection(t[0])"
-      >
-        <span class="nav-label">
-          <nx-icon [name]="t[2]" />
-          <span>{{ t[1] }}</span>
-        </span>
+<div
+  class="settings-layout"
+  [class.show-index]="showIndex() && !restorePending()"
+  [class.restore-pending]="restorePending()"
+>
+  @if (!restorePending()) {
+    <nav class="settings-nav" aria-label="Secciones de ajustes">
+      @for (t of tabs; track t[0]) {
+        <button
+          mat-button
+          type="button"
+          [disabled]="busy() || updater.locked()"
+          [class.active]="tab() === t[0]"
+          [class.has-draft]="hasSectionChanges(t[0])"
+          [attr.aria-current]="tab() === t[0] ? 'page' : null"
+          [attr.aria-description]="
+            hasSectionChanges(t[0]) ? 'Cambios sin guardar' : null
+          "
+          (click)="selectSection(t[0])"
+        >
+          <span class="nav-label">
+            <nx-icon [name]="t[2]" />
+            <span>{{ t[1] }}</span>
+          </span>
+        </button>
+      }
+    </nav>
+  }
+  <section class="settings-body" aria-labelledby="settings-section-title">
+    @if (!restorePending()) {
+      <button mat-button type="button" class="back-to-settings" [disabled]="busy() || updater.locked()" (click)="backToIndex()">
+        <nx-icon name="chevron" /> Volver a Ajustes
       </button>
     }
-  </nav>
-  <section class="settings-body" aria-labelledby="settings-section-title">
-    <button mat-button type="button" class="back-to-settings" [disabled]="busy() || updater.locked()" (click)="backToIndex()">
-      <nx-icon name="chevron" /> Volver a Ajustes
-    </button>
-    <h3 id="settings-section-title" tabindex="-1">{{ sectionTitle() }}</h3>
-    <nx-error [message]="error()" />
-    @if (store.refreshRequired()) {
-      <button mat-stroked-button [disabled]="busy()" (click)="refreshBook()">
+    <h3 id="settings-section-title" tabindex="-1">{{ restorePending() ? "Copia restaurada" : sectionTitle() }}</h3>
+    <nx-error
+      [heading]="restorePending() ? 'No se ha podido actualizar el libro' : 'No se ha completado la operación'"
+      [message]="error()"
+    />
+    @if (store.refreshRequired() || restorePending()) {
+      <button
+        id="settings-refresh-book"
+        mat-stroked-button
+        type="button"
+        disabledInteractive
+        [disabled]="busy() || updater.locked()"
+        (click)="refreshBook()"
+      >
         Actualizar libro
       </button>
     }
-    @if (message()) {
+    @if (message() && !restorePending()) {
       <p class="success" role="status">
         <nx-icon name="check" />{{ message() }}
       </p>
@@ -64,7 +84,7 @@
     @if (busy() && !checkingBackup()) {
       <mat-progress-bar mode="indeterminate" />
     }
-    @switch (tab()) {
+    @switch (restorePending() ? "restore" : tab()) {
       @case ("general") {
         <form
           class="settings-form"
@@ -371,6 +391,7 @@
                 <button
                   mat-button
                   type="button"
+                  disabledInteractive
                   [disabled]="busy()"
                   (click)="inspectRecentCopy()"
                 >
@@ -394,12 +415,13 @@
               <button
                 mat-stroked-button
                 type="button"
+                disabledInteractive
                 [disabled]="busy() || updater.locked()"
                 (click)="pickRestore()"
               >
                 Elegir copia para restaurar
               </button>
-              <button mat-button type="button" [disabled]="busy() || updater.locked()" (click)="pickRecentRestore()">
+              <button mat-button type="button" disabledInteractive [disabled]="busy() || updater.locked()" (click)="pickRecentRestore()">
                 Ver copias recientes
               </button>
             </div>
@@ -409,7 +431,7 @@
                 <mat-label>Ruta de copia</mat-label>
                 <input matInput [formControl]="restorePath" [readOnly]="busy() && !checkingBackup()" />
               </mat-form-field>
-              <button mat-stroked-button type="submit" [disabled]="busy() || !restorePath.value.trim()">Comprobar copia</button>
+              <button mat-stroked-button type="submit" disabledInteractive [disabled]="busy() || !restorePath.value.trim()">Comprobar copia</button>
             </form>
           }
           @if (checkingBackup(); as checkingFile) {
@@ -423,9 +445,9 @@
               [heading]="problem.heading"
               [message]="problem.message"
             />
-            @if (desktop && problem.canRetry) {
+            @if (problem.canRetry) {
               <div class="action-row">
-                <button mat-button type="button" [disabled]="busy() || updater.locked()" (click)="inspect()">Comprobar de nuevo</button>
+                <button id="backup-retry" mat-button type="button" disabledInteractive [disabled]="busy() || updater.locked()" (click)="inspect()">Comprobar de nuevo</button>
               </div>
             }
           }
@@ -636,6 +658,22 @@
         >
           <section class="settings-group" aria-labelledby="appearance-title">
             <h4 id="appearance-title">Visualización</h4>
+            <mat-form-field appearance="outline" subscriptSizing="dynamic">
+              <mat-label>Tema</mat-label>
+              <mat-select
+                #themePicker
+                panelClass="theme-picker-panel"
+                [value]="appearance.preference()"
+                (selectionChange)="appearance.setPreference($event.value, themePicker.trigger.nativeElement)"
+              >
+                <mat-option value="system">Sistema</mat-option>
+                <mat-option value="light">Claro</mat-option>
+                <mat-option value="dark">Oscuro</mat-option>
+              </mat-select>
+              <mat-hint [attr.role]="appearance.sessionOnly() ? 'status' : null">
+                {{ appearance.sessionOnly() ? "El tema se conservará durante esta sesión." : "Se aplica al instante en este equipo." }}
+              </mat-hint>
+            </mat-form-field>
             <mat-form-field appearance="outline" subscriptSizing="dynamic">
               <mat-label>Densidad del libro</mat-label>
               <mat-select formControlName="density">

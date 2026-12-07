@@ -176,9 +176,78 @@ test("Ajustes deja espacio entre los campos y sus etiquetas flotantes", async ({
   }
 });
 
+test("la rueda alcanza los resultados con el resumen y los filtros abiertos", async ({ page }) => {
+  await page.setViewportSize({ width: 760, height: 640 });
+  await page.goto("http://127.0.0.1:1422");
+  await page.getByRole("button", { name: "Filtros", exact: true }).click();
+  await page.getByRole("checkbox", { name: "Caja 1", exact: true }).check();
+  await page.getByRole("button", { name: "Ver desglose", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "No hay coincidencias" })).toBeVisible();
+  await expect(page.getByText("Para reordenar", { exact: false })).toHaveCount(0);
+
+  await page.mouse.move(380, 550);
+  await page.mouse.wheel(0, 620);
+  const changePeriod = page.getByRole("button", { name: "Cambiar periodo" });
+  await expect(changePeriod).toBeInViewport({ ratio: 0.98, timeout: 3000 });
+  await expect(page.getByRole("radio", { name: "Resumen diario" })).toBeInViewport();
+  await changePeriod.press("Enter");
+  await expect(page.getByRole("listbox")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("combobox", { name: "Periodo", exact: true })).toBeFocused();
+});
+
+test("quitar filtros con el teclado mantiene el foco en el siguiente control", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("http://127.0.0.1:1422");
+  const filters = page.getByRole("button", { name: "Filtros", exact: true });
+  await filters.click();
+  for (const name of ["Caja 1", "Caja 2", "Caja 3"]) {
+    await page.getByRole("checkbox", { name, exact: true }).check();
+  }
+  const remove = (box: string) => page.getByRole("button", { name: `Quitar filtro ${box}`, exact: true });
+  await expect(remove("Caja 3")).toBeVisible();
+  await remove("Caja 2").press("Enter");
+  await expect(remove("Caja 2")).toHaveCount(0);
+  await expect(remove("Caja 3")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(remove("Caja 3")).toHaveCount(0);
+  await expect(remove("Caja 1")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(filters).toBeFocused();
+  await expect(remove("Caja 1")).toHaveCount(0);
+});
+
+test("Escape cierra el selector y permite decidir si se descarta el movimiento", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("http://127.0.0.1:1422");
+  const trigger = page.getByRole("button", { name: "Salida", exact: true });
+  await trigger.press("Enter");
+  const entry = page.getByRole("dialog", { name: "Nueva salida" });
+  const kind = entry.getByRole("combobox", { name: "Clase", exact: true });
+  await kind.press("Enter");
+  await expect(page.getByRole("listbox")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("listbox")).toHaveCount(0);
+  await expect(entry).toBeVisible();
+  const amount = entry.getByLabel("Importe", { exact: true });
+  await amount.fill("12,00");
+  await entry.getByRole("button", { name: "Cerrar ventana", exact: true }).hover();
+  await page.keyboard.press("Escape");
+  const discard = page.getByRole("dialog").filter({
+    has: page.getByRole("heading", { name: "¿Descartar los cambios?" }),
+  });
+  await discard.getByRole("button", { name: "Cancelar", exact: true }).press("Enter");
+  await expect(amount).toHaveValue("12,00");
+  await page.keyboard.press("Escape");
+  await discard.getByRole("button", { name: "Descartar", exact: true }).press("Enter");
+  await expect(entry).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+});
+
 test("el worker genera PDF y Excel extensos con la política de producción", async ({
   page,
 }) => {
+  await page.emulateMedia({ colorScheme: "light" });
   const violations: string[] = [];
   await page.exposeFunction("cspViolation", (value: string) =>
     violations.push(value),
@@ -309,10 +378,46 @@ test("el worker genera PDF y Excel extensos con la política de producción", as
   await expect(pageNumber).toHaveValue(last);
   await expect(textLayer).toContainText("Efectivo de apertura");
   await expect(textLayer).toContainText("610,00 €");
+  const reader = viewer.getByRole("group", { name: "Contenido de la página" });
+  const zoomIn = viewer.getByRole("button", { name: "Ampliar zoom" });
+  await zoomIn.press("Enter");
+  await expect(canvas).toBeVisible();
+  await reader.evaluate((element) => {
+    element.scrollTop = 200;
+    element.scrollLeft = 60;
+  });
+  await expect.poll(() => reader.evaluate((element) => element.scrollTop)).toBeGreaterThan(100);
+  const beforeZoom = await reader.evaluate(({ scrollTop, scrollLeft }) => ({ scrollTop, scrollLeft }));
+  expect(beforeZoom.scrollLeft).toBeGreaterThan(0);
+  await zoomIn.press("Enter");
+  await expect(canvas).toBeVisible();
+  await expect.poll(() => reader.evaluate((element) => element.scrollTop), { timeout: 3000 })
+    .toBeGreaterThan(beforeZoom.scrollTop);
+  await expect.poll(() => reader.evaluate((element) => element.scrollLeft))
+    .toBeGreaterThan(beforeZoom.scrollLeft);
+  await expect(zoomIn).toBeFocused();
+  const beforeTheme = await reader.evaluate(({ scrollTop, scrollLeft }) => ({ scrollTop, scrollLeft }));
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect(viewer.locator(".report-preview-paper")).toHaveCSS("background-color", "rgb(255, 255, 255)");
+  await expect(pageNumber).toHaveValue(last);
+  await expect(zoomIn).toBeFocused();
+  expect(await reader.evaluate(({ scrollTop, scrollLeft }) => ({ scrollTop, scrollLeft }))).toEqual(beforeTheme);
+  const wideCanvas = (await canvas.boundingBox())!.width;
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await expect.poll(async () => (await canvas.boundingBox())?.width ?? wideCanvas)
+    .toBeLessThan(wideCanvas);
+  await expect(canvas).toBeVisible();
+  await expect(pageNumber).toHaveValue(last);
+  await expect(reader).toBeInViewport();
+  await expect.poll(() => reader.evaluate((element) => element.scrollTop)).toBeGreaterThan(100);
   await pageNumber.fill("1");
   await pageNumber.press("Enter");
   await expect(pageNumber).toHaveValue("1");
   await expect(canvas).toBeVisible();
+  await expect.poll(() => reader.evaluate(({ scrollTop, scrollLeft }) => ({ scrollTop, scrollLeft })))
+    .toEqual({ scrollTop: 0, scrollLeft: 0 });
+  await viewer.getByRole("button", { name: "Zoom 150 por ciento. Ajustar al ancho" }).press("Enter");
   await page.setViewportSize({ width: 390, height: 600 });
   await page.getByRole("radio", { name: "Vista previa" }).click();
   await expect(canvas).toBeVisible();
@@ -320,6 +425,13 @@ test("el worker genera PDF y Excel extensos con la política de producción", as
   const width = (await canvas.boundingBox())!.width;
   await viewer.getByRole("button", { name: "Ampliar zoom" }).press("Enter");
   await expect.poll(async () => (await canvas.boundingBox())?.width ?? 0).toBeGreaterThan(width);
+  await reader.evaluate((element) => { element.scrollTop = 100; });
+  await page.getByRole("radio", { name: "Opciones", exact: true }).click();
+  await expect(canvas).not.toBeVisible();
+  await page.getByRole("radio", { name: "Vista previa", exact: true }).click();
+  await expect(canvas).toBeVisible();
+  await expect(pageNumber).toHaveValue("1");
+  await expect.poll(() => reader.evaluate((element) => element.scrollTop)).toBeGreaterThan(50);
   await viewer.getByRole("button", { name: "Zoom 125 por ciento. Ajustar al ancho" }).press("Enter");
   await expect.poll(async () => Math.round((await canvas.boundingBox())?.width ?? 0)).toBe(Math.round(width));
   await expect(page.getByRole("button", { name: "Guardar PDF", exact: true })).toBeInViewport({ ratio: 0.98 });

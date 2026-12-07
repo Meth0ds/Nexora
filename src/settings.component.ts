@@ -20,8 +20,9 @@ import { firstValueFrom } from "rxjs";
 import { UI, Icon, ErrorMessage } from "./ui";
 import { BookService, errorText } from "./book.service";
 import { UpdaterService } from "./updater.service";
+import { AppearanceService } from "./appearance.service";
 import { ConfirmComponent } from "./confirm.component";
-import { api, chooseDirectory, desktop } from "./api";
+import { api, chooseDirectory, currentBookSession, desktop } from "./api";
 import {
   inputMoney,
   parseMoney,
@@ -46,6 +47,7 @@ interface SettingsDialogData {
   section?: SettingsSection;
   setDensity: (value: string) => void;
   revealHistoryEntry?: (entry: Entry) => void;
+  restoredBook?: () => void;
 }
 
 function acceptSavedValue<T>(control: FormControl<T>, submitted: T, saved: T) {
@@ -64,8 +66,9 @@ export class SettingsComponent {
   private injector = inject(Injector);
   private readonly destroyRef = inject(DestroyRef);
   private inspectionRevision = 0;
-  private restoreCommitted = false;
+  readonly restorePending = signal(false);
   store = inject(BookService);
+  readonly appearance = inject(AppearanceService);
   readonly security = inject(BookSecurity);
   readonly autoLockForm = new FormGroup({
     enabled: new FormControl(this.savedAutoLock().enabled, { nonNullable: true }),
@@ -224,6 +227,10 @@ export class SettingsComponent {
   }
   async close(afterClose?: () => void) {
     if (this.busy() || this.updater.locked()) return;
+    if (this.restorePending()) {
+      this.ref.close("restored");
+      return;
+    }
     if (
       this.hasChanges() &&
       !(await this.confirm(
@@ -358,10 +365,14 @@ export class SettingsComponent {
     this.busy.set(true);
     this.error.set("");
     this.message.set("");
+    const session = currentBookSession();
+    const isCurrent = () => !this.destroyRef.destroyed && session === currentBookSession();
     try {
       await fn();
+      if (!isCurrent()) return false;
       if (refresh !== "none") {
         const result = await this.store.refresh();
+        if (!isCurrent()) return false;
         if (result !== "applied") {
           this.message.set(success);
           this.error.set(
@@ -375,7 +386,7 @@ export class SettingsComponent {
       this.message.set(success);
       return true;
     } catch (e) {
-      this.error.set(errorText(e));
+      if (isCurrent()) this.error.set(errorText(e));
       return false;
     } finally {
       this.busy.set(false);
@@ -393,7 +404,8 @@ export class SettingsComponent {
       "Libro actualizado.",
       "none",
     );
-    if (refreshed && this.restoreCommitted) this.ref.close("restored");
+    if (refreshed && this.restorePending() && !this.destroyRef.destroyed)
+      this.ref.close("restored");
   }
   private invalidField(
     name: "business" | "opening_date" | "opening" | "backup_dir" | "retention",
@@ -679,7 +691,6 @@ export class SettingsComponent {
     this.busy.set(true);
     this.error.set("");
     this.message.set("");
-    this.backupError.set(null);
     try {
       const inspected = desktop
         ? await inspectBackup(this.dialogs, path)
@@ -689,6 +700,7 @@ export class SettingsComponent {
         if (desktop) void discardBackup(inspected);
         return;
       }
+      this.backupError.set(null);
       this.candidate.set(inspected);
       this.focusRestoreResult("#backup-review-title");
     } catch (error) {
@@ -708,7 +720,7 @@ export class SettingsComponent {
   }
   private showBackupError(heading: string, message: string, canRetry: boolean) {
     this.backupError.set({ heading, message, canRetry });
-    this.focusRestoreResult("#backup-operation-error");
+    this.focusRestoreResult(canRetry ? "#backup-retry" : "#backup-operation-error");
   }
   private focusRestoreResult(selector: string) {
     afterNextRender(() => {
@@ -739,14 +751,20 @@ export class SettingsComponent {
       c.path !== this.restorePath.value
     )
       return;
+    let applied = false;
     const restored = await this.work(async () => {
       this.candidate.set(null);
       await api.restore(c.token);
-      this.restoreCommitted = true;
+      applied = true;
       this.store.selected.set(new Set());
+      this.data?.restoredBook?.();
     }, "Copia restaurada.");
+    if (this.destroyRef.destroyed) return;
     if (restored) this.ref.close("restored");
-    else if (!this.destroyRef.destroyed && !this.restoreCommitted && this.error()) {
+    else if (applied) {
+      this.restorePending.set(true);
+      this.focusRestoreResult("#settings-refresh-book");
+    } else if (this.error()) {
       this.showBackupError(
         "No se ha podido restaurar " + backupFileName(c.path),
         this.error(),
