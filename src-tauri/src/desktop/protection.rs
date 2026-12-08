@@ -38,6 +38,7 @@ pub struct Snapshot {
     phase: Phase,
     pub(super) protected: bool,
     revision: u64,
+    lock_revision: u64,
     session: Option<Uuid>,
     operation: Option<Uuid>,
     step: Option<&'static str>,
@@ -49,6 +50,7 @@ pub struct Snapshot {
     auto_lock: Preference,
     auto_lock_error: Option<&'static str>,
     auto_locked: bool,
+    system_locked: bool,
 }
 
 struct PendingCode {
@@ -63,6 +65,9 @@ pub(super) struct Security {
     idle_timer: Mutex<Timer>,
     pub(super) exclusive: tokio::sync::Mutex<()>,
     pub(super) closing: AtomicBool,
+    system_lock_requested: AtomicBool,
+    system_lock_running: AtomicBool,
+    system_lock_signal: tokio::sync::Notify,
     cancelled: AtomicBool,
     attempt: Mutex<Option<(u32, Instant)>>,
     pending_code: Mutex<Option<PendingCode>>,
@@ -99,6 +104,7 @@ impl Security {
                 phase,
                 protected,
                 revision: 0,
+                lock_revision: 0,
                 session: (phase == Phase::Plain).then(Uuid::new_v4),
                 operation: None,
                 step: None,
@@ -110,10 +116,14 @@ impl Security {
                 auto_lock,
                 auto_lock_error,
                 auto_locked: false,
+                system_locked: false,
             }),
             idle_timer: Mutex::default(),
             exclusive: tokio::sync::Mutex::new(()),
             closing: AtomicBool::new(false),
+            system_lock_requested: AtomicBool::new(false),
+            system_lock_running: AtomicBool::new(false),
+            system_lock_signal: tokio::sync::Notify::new(),
             cancelled: AtomicBool::new(false),
             attempt: Mutex::new(None),
             pending_code: Mutex::new(None),
@@ -132,7 +142,9 @@ impl Security {
     }
 
     pub(super) fn recovery_allowed(&self) -> bool {
-        self.snapshot().phase == Phase::Recovery && !self.closing.load(Ordering::SeqCst)
+        self.snapshot().phase == Phase::Recovery
+            && !self.closing.load(Ordering::SeqCst)
+            && !self.system_lock_pending()
     }
 
     pub(super) fn admit(&self) -> Result<Uuid> {
@@ -148,6 +160,9 @@ impl Security {
             return Err(security::LOCKED.into());
         }
         let state = self.current.lock().unwrap();
+        if state.protected && self.system_lock_pending() {
+            return Err(security::LOCKED.into());
+        }
         let session = state
             .session
             .filter(|_| matches!(state.phase, Phase::Plain | Phase::Unlocked))
@@ -162,6 +177,16 @@ impl Security {
             return Err(security::LOCKED.into());
         }
         Ok(session)
+    }
+
+    fn system_lock_pending(&self) -> bool {
+        self.system_lock_requested.load(Ordering::SeqCst)
+            || self.system_lock_running.load(Ordering::SeqCst)
+    }
+
+    pub(super) fn request_system_lock(&self) {
+        self.system_lock_requested.store(true, Ordering::SeqCst);
+        self.system_lock_signal.notify_one();
     }
 
     fn idle_expired(&self, state: &Snapshot, now: Moment) -> bool {
@@ -200,6 +225,10 @@ impl Security {
 
     fn start_transition(&self, snapshot: &mut Snapshot, phase: Phase, step: &'static str) {
         self.cancelled.store(false, Ordering::SeqCst);
+        if phase == Phase::Locking {
+            // Preserve the boundary even when the WebView misses the locked snapshot.
+            snapshot.lock_revision += 1;
+        }
         snapshot.phase = phase;
         snapshot.operation = Some(Uuid::new_v4());
         snapshot.step = Some(step);
@@ -260,6 +289,7 @@ impl Security {
             }
             if let Some(session) = s.session.filter(|_| phase == Phase::Unlocked) {
                 s.auto_locked = false;
+                s.system_locked = false;
                 self.idle_timer
                     .lock()
                     .unwrap()
@@ -371,10 +401,10 @@ pub async fn security_status(
 pub async fn security_new_code(
     state: State<'_, AppState>,
     change: ProtectionAction,
-    current: Option<String>,
+    current: Option<Zeroizing<String>>,
 ) -> CommandResult<String> {
     let at = chrono::Utc::now();
-    let result = prepare_code(&state, change, current.map(Zeroizing::new)).await;
+    let result = prepare_code(&state, change, current).await;
     if change == ProtectionAction::RecoverPassword {
         state
             .security
@@ -451,9 +481,8 @@ pub(super) async fn unlock_key(
 pub async fn security_unlock(
     app: AppHandle,
     state: State<'_, AppState>,
-    credential: String,
+    credential: Zeroizing<String>,
 ) -> CommandResult<()> {
-    let credential = Zeroizing::new(credential);
     let at = chrono::Utc::now();
     let result = async {
         let _transition = state
@@ -462,6 +491,9 @@ pub async fn security_unlock(
             .try_lock()
             .map_err(|_| security::BUSY)?;
         let previous = state.security.snapshot().phase;
+        if state.security.system_lock_pending() {
+            return Err(security::BUSY.into());
+        }
         if previous == Phase::Unlocked {
             return Ok(());
         }
@@ -527,16 +559,21 @@ pub async fn security_unlock(
 }
 
 pub(super) async fn lock(state: &AppState, app: &AppHandle, closing: bool) -> Result<()> {
-    lock_with_reason(state, app, closing, false).await
+    let reason = if closing { LockReason::Closing } else { LockReason::Manual };
+    lock_with_reason(state, app, reason).await
 }
 
-async fn lock_with_reason(
-    state: &AppState,
-    app: &AppHandle,
-    closing: bool,
-    automatic: bool,
-) -> Result<()> {
-    let _transition = if closing {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LockReason {
+    Manual,
+    Idle,
+    System,
+    Closing,
+}
+
+async fn lock_with_reason(state: &AppState, app: &AppHandle, reason: LockReason) -> Result<()> {
+    let forced = matches!(reason, LockReason::System | LockReason::Closing);
+    let _transition = if forced {
         state.security.exclusive.lock().await
     } else {
         state
@@ -545,7 +582,7 @@ async fn lock_with_reason(
             .try_lock()
             .map_err(|_| security::BUSY)?
     };
-    if automatic {
+    if reason == LockReason::Idle {
         if state.security.closing.load(Ordering::SeqCst) {
             return Ok(());
         }
@@ -555,6 +592,7 @@ async fn lock_with_reason(
                 return false;
             }
             snapshot.auto_locked = true;
+            snapshot.system_locked = false;
             state
                 .security
                 .start_transition(snapshot, Phase::Locking, "closing");
@@ -565,22 +603,28 @@ async fn lock_with_reason(
     } else {
         let snapshot = state.security.snapshot();
         *state.security.pending_code.lock().unwrap() = None;
-        if !snapshot.protected || snapshot.phase == Phase::Locked {
+        if !snapshot.protected {
             return Ok(());
         }
-        if !closing {
+        if !forced {
             state.writable()?;
         }
-        if snapshot.phase == Phase::Recovery {
+        if matches!(snapshot.phase, Phase::Recovery | Phase::Locked) {
+            state.legacy_backups.lock().await.clear();
             *state.restore_candidate.lock().await = None;
             return Ok(());
         }
-        state.security.begin(app, Phase::Locking, "closing");
+        state.security.update(app, |snapshot| {
+            snapshot.auto_locked = false;
+            snapshot.system_locked = reason == LockReason::System;
+            state.security.start_transition(snapshot, Phase::Locking, "closing");
+        });
     }
-    if automatic {
+    if reason == LockReason::Idle {
         *state.security.pending_code.lock().unwrap() = None;
     }
     let mut store = state.store.lock().await;
+    state.legacy_backups.lock().await.clear();
     *state.restore_candidate.lock().await = None;
     let result = if let Some(store) = store.take() {
         store.close().await
@@ -606,6 +650,19 @@ pub(super) async fn monitor_idle_lock(app: AppHandle) {
     }
 }
 
+pub(super) async fn monitor_system_lock(app: AppHandle) {
+    let state = app.state::<AppState>();
+    let security = &state.security;
+    loop {
+        security.system_lock_signal.notified().await;
+        security.system_lock_running.store(true, Ordering::SeqCst);
+        while security.system_lock_requested.swap(false, Ordering::SeqCst) {
+            let _ = lock_with_reason(&state, &app, LockReason::System).await;
+        }
+        security.system_lock_running.store(false, Ordering::SeqCst);
+    }
+}
+
 async fn check_idle_lock(state: &AppState, app: &AppHandle) {
     if state
         .security
@@ -613,7 +670,7 @@ async fn check_idle_lock(state: &AppState, app: &AppHandle) {
     {
         // A busy transition is retried by the next tick. The lock reports
         // closing errors through the normal security snapshot.
-        let _ = lock_with_reason(state, app, false, true).await;
+        let _ = lock_with_reason(state, app, LockReason::Idle).await;
     }
 }
 
@@ -763,10 +820,10 @@ async fn authorize_change(
 #[serde(rename_all = "camelCase")]
 pub struct ChangeRequest {
     change: ProtectionAction,
-    current: Option<String>,
-    password: Option<String>,
-    recovery: Option<String>,
-    confirmation: Option<String>,
+    current: Option<Zeroizing<String>>,
+    password: Option<Zeroizing<String>>,
+    recovery: Option<Zeroizing<String>>,
+    confirmation: Option<Zeroizing<String>>,
 }
 
 #[derive(Deserialize)]
@@ -775,9 +832,9 @@ pub struct ProtectedSetupRequest {
     settings: Settings,
     boxes: Vec<CashBox>,
     confirm_zero: bool,
-    password: String,
-    recovery: String,
-    confirmation: String,
+    password: Zeroizing<String>,
+    recovery: Zeroizing<String>,
+    confirmation: Zeroizing<String>,
 }
 
 #[tauri::command]
@@ -824,13 +881,18 @@ async fn apply_security_change(
     request: ChangeRequest,
     initialization: Option<(Uuid, Action)>,
 ) -> CommandResult<()> {
-    let current = request.current.map(Zeroizing::new);
-    let password = request.password.map(Zeroizing::new);
-    let recovery = request.recovery.map(Zeroizing::new);
-    let confirmation = request.confirmation.map(Zeroizing::new);
-    let change = request.change;
+    let ChangeRequest {
+        change,
+        current,
+        password,
+        recovery,
+        confirmation,
+    } = request;
     let at = chrono::Utc::now();
     let result = async {
+        if initialization.is_some() {
+            state.licensing.admit_edit(&app).await?;
+        }
         let _transition = state
             .security
             .exclusive
@@ -841,6 +903,7 @@ async fn apply_security_change(
             return Err(security::LOCKED.into());
         }
         if let Some((session, _)) = &initialization {
+            state.licensing.require_edit()?;
             state.security.admit_webview(Some(*session))?;
         }
         if change == ProtectionAction::Enable {
@@ -923,6 +986,7 @@ async fn apply_security_change(
                 .map_err(security::storage_error)?;
             let ready = async {
                 if let Some((_, action)) = initialization {
+                    state.licensing.require_edit()?;
                     candidate.initialize_protected_candidate(action).await?;
                 } else if candidate.settings().await?.is_some() {
                     candidate.stamp_backup_revision().await?;
@@ -1016,6 +1080,38 @@ async fn apply_security_change(
 mod tests {
     use super::*;
 
+    #[test]
+    fn security_snapshots_remember_a_lock_after_unlocking_begins() {
+        let directory = tempfile::tempdir().unwrap();
+        let security = Security::new(directory.path());
+        let mut snapshot = security.snapshot();
+        security.start_transition(&mut snapshot, Phase::Working, "converting");
+        assert_eq!(snapshot.lock_revision, 0);
+        security.start_transition(&mut snapshot, Phase::Locking, "closing");
+        assert_eq!(snapshot.lock_revision, 1);
+        security.start_transition(&mut snapshot, Phase::Unlocking, "opening");
+        assert_eq!(snapshot.lock_revision, 1);
+    }
+
+    #[test]
+    fn a_system_lock_closes_admission_even_with_the_idle_timer_disabled() {
+        let directory = tempfile::tempdir().unwrap();
+        let security = Security::new(directory.path());
+        let session = {
+            let mut snapshot = security.current.lock().unwrap();
+            snapshot.phase = Phase::Unlocked;
+            snapshot.protected = true;
+            snapshot.auto_lock.enabled = false;
+            snapshot.session
+        };
+        assert!(security.admit_webview(session).is_ok());
+        security.request_system_lock();
+        assert_eq!(
+            security.admit_webview(session).unwrap_err(),
+            crate::security::LOCKED
+        );
+    }
+
     #[tokio::test]
     async fn recovery_and_renewal_require_the_books_credential_before_issuing_a_key() {
         let root = tempfile::tempdir().unwrap();
@@ -1034,12 +1130,14 @@ mod tests {
         legacy.close().await.unwrap();
         generation.cleanup(&directory).unwrap();
         let state = AppState {
+            licensing: Default::default(),
             security: Security::new(&directory),
             store: tokio::sync::Mutex::new(None),
             data_dir: directory,
             updating: AtomicBool::new(false),
             first_query_logged: AtomicBool::new(false),
             restore_candidate: tokio::sync::Mutex::new(None),
+            legacy_backups: tokio::sync::Mutex::default(),
             backup_mirror: tokio::sync::Mutex::new(()),
         };
 
@@ -1105,12 +1203,14 @@ mod tests {
         legacy.close().await.unwrap();
         generation.cleanup(&path).unwrap();
         let state = AppState {
+            licensing: Default::default(),
             security: Security::new(&path),
             store: tokio::sync::Mutex::new(None),
             data_dir: path,
             updating: AtomicBool::new(false),
             first_query_logged: AtomicBool::new(false),
             restore_candidate: tokio::sync::Mutex::new(None),
+            legacy_backups: tokio::sync::Mutex::default(),
             backup_mirror: tokio::sync::Mutex::new(()),
         };
         let recover = ProtectionAction::RecoverPassword;

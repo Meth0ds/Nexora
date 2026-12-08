@@ -56,12 +56,52 @@
     </div>
   </main>
 } @else if (!store.book()!.settings) {
-  @defer (on immediate) {
-    <nx-setup />
-  } @placeholder {
+  @if (licensing.startupCheck() || licensing.readOnly()) {
     <main class="boot-screen">
-      <p class="boot-status" role="status">Abriendo el asistente de apertura…</p>
+      <section class="boot-panel" aria-labelledby="license-opening-title">
+        <div class="boot-brand">
+          <img src="/app-icon.png" alt="" width="42" height="42" />
+          <h1 class="license-opening-title" id="license-opening-title">Licencia de Nexora</h1>
+        </div>
+        @switch (licensing.startupCheck()) {
+          @case ("checking") {
+            <p class="boot-status" id="license-opening-status" role="status" tabindex="-1">
+              Comprobando la licencia…
+            </p>
+            <div class="boot-progress">
+              <mat-progress-bar mode="indeterminate" aria-label="Comprobación de licencia" />
+              <div class="boot-track boot-track-reduced" aria-hidden="true"></div>
+            </div>
+          }
+          @case ("error") {
+            <nx-error heading="No se pudo comprobar la licencia"
+              message="Vuelve a intentarlo para continuar con la apertura del libro." />
+          }
+          @default {
+            @defer (on immediate) {
+              <nx-license [opening]="true" />
+            }
+          }
+        }
+        <div class="boot-actions">
+          @if (licensing.startupCheck() === "error") {
+            <button mat-flat-button type="button" id="retry-license-startup"
+              (click)="retryLicenseStartup()">Volver a intentar</button>
+          }
+          <button mat-button type="button" [disabled]="restoringBook()" (click)="recover()">
+            Recuperar libro
+          </button>
+        </div>
+      </section>
     </main>
+  } @else {
+    @defer (on immediate) {
+      <nx-setup />
+    } @placeholder {
+      <main class="boot-screen">
+        <p class="boot-status" role="status">Abriendo el asistente de apertura…</p>
+      </main>
+    }
   }
 } @else {
   <a class="skip-link" href="#main-book">Ir al libro</a>
@@ -168,7 +208,7 @@
               Ajustar el fondo</button
             >@if (!previewOnly) {
               <button mat-menu-item (click)="movementTemplates()">Plantillas de movimientos</button>
-              <button mat-menu-item [disabled]="queryUnconfirmed()" (click)="cashCount()">Cuadrar efectivo</button>
+              <button mat-menu-item [disabled]="queryUnconfirmed() || licensing.readOnly()" (click)="cashCount()">Cuadrar efectivo</button>
               <button mat-menu-item (click)="cashCount(true)">Historial de arqueos</button>
             }<button mat-menu-item (click)="history(null, bookMenuButton)">
               Historial del libro
@@ -190,6 +230,27 @@
         <p class="notice demo-notice">
           Vista de demostración · Los datos son ficticios.
         </p>
+      }
+      @if (licensing.status(); as license) {
+        @if (licensing.readOnly() || license.state === "renew_soon" || licensing.licenseExpiry()) {
+          <div class="notice license-notice" [class.license-notice-current]="license.state === 'active'">
+            <div class="license-notice-message" role="status">
+              @if (license.state === "license_expired") {
+                <span>Libro en solo lectura.</span>
+              } @else if (license.state === "pending_seat") {
+                <span>Libro en solo lectura. Todas las plazas de la licencia están ocupadas.</span>
+              } @else if (licensing.readOnly()) {
+                <span>Libro en solo lectura. Activa o actualiza la licencia para editar.</span>
+              } @else if (license.state === "renew_soon" && (!license.licenseExpiresAt || license.expires !== license.licenseExpiresAt)) {
+                <span>La autorización sin conexión está próxima a vencer.</span>
+              }
+              @if (licensing.licenseExpiry(); as expiry) {
+                <span>{{ license.state === "license_expired" ? "La licencia caducó el" : "La licencia caduca el" }} {{ expiry }}.</span>
+              }
+            </div>
+            <button mat-button type="button" (click)="settings('license')">Gestionar licencia</button>
+          </div>
+        }
       }
       @if (store.book()!.backup_error) {
         <nx-error

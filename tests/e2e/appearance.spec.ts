@@ -127,6 +127,8 @@ async function installBook(
                 return 1;
               case "plugin:event|unlisten":
                 return;
+              case "license_status":
+                return { required: false, state: "disabled", canWrite: true };
               case "security_status":
                 return {
                   phase: locked ? "locked" : "plain",

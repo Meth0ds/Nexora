@@ -10,14 +10,18 @@ import {
   signal,
 } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
-import { MAT_DIALOG_DATA, MatDialogRef } from "@angular/material/dialog";
+import {
+  MAT_DIALOG_DATA,
+  MatDialogRef,
+  MatDialogState,
+} from "@angular/material/dialog";
 import { call } from "./api";
 import {
   BookSecurity,
   ProtectionChange,
   protectionSteps,
 } from "./book-security.service";
-import { errorCode, errorText } from "./ipc-error";
+import { errorCode, errorText, writeCommitted } from "./ipc-error";
 import { ErrorMessage, Icon, UI } from "./ui";
 import {
   newPasswordIssue,
@@ -42,7 +46,9 @@ const labels: Record<ProtectionChange, string> = {
     </h2>
     <mat-dialog-content class="security-content">
       <nx-error heading="Revisa esta operación" [message]="error()" />
-      @if (stage() === "credentials") {
+      @if (committed()) {
+        <p>El cambio de protección está guardado.</p>
+      } @else if (stage() === "credentials") {
         @switch (change) {
           @case ("enable") {
             <p>
@@ -142,7 +148,9 @@ const labels: Record<ProtectionChange, string> = {
       }
     </mat-dialog-content>
     <mat-dialog-actions align="end" class="security-actions">
-      @if (busy() && canCancel()) {
+      @if (committed()) {
+        <button mat-flat-button type="button" (click)="ref.close(true)">Cerrar</button>
+      } @else if (busy() && canCancel()) {
         <button
           mat-button
           type="button"
@@ -161,23 +169,25 @@ const labels: Record<ProtectionChange, string> = {
           Cancelar
         </button>
       }
-      @if (stage() === "code") {
-        <button mat-button type="button" (click)="back()" [disabled]="busy()">
-          Atrás
+      @if (!committed()) {
+        @if (stage() === "code") {
+          <button mat-button type="button" (click)="back()" [disabled]="busy()">
+            Atrás
+          </button>
+        }
+        <button
+          mat-flat-button
+          type="submit"
+          form="security-change-form"
+          [disabled]="busy()"
+        >
+          {{
+            stage() === "credentials" && change !== "disable"
+              ? "Continuar"
+              : title
+          }}
         </button>
       }
-      <button
-        mat-flat-button
-        type="submit"
-        form="security-change-form"
-        [disabled]="busy()"
-      >
-        {{
-          stage() === "credentials" && change !== "disable"
-            ? "Continuar"
-            : title
-        }}
-      </button>
     </mat-dialog-actions>
   `,
   styleUrl: "./security-dialog.scss",
@@ -200,6 +210,7 @@ export class SecurityChangeComponent {
   readonly repeated = signal("");
   readonly code = signal("");
   readonly confirmation = signal("");
+  readonly committed = signal(false);
   readonly stage = signal<"credentials" | "code">("credentials");
   readonly busy = signal(false);
   readonly cancelling = signal(false);
@@ -215,13 +226,16 @@ export class SecurityChangeComponent {
 
   constructor() {
     this.destroy.onDestroy(() => this.clear());
+    this.ref.beforeClosed().pipe(takeUntilDestroyed()).subscribe(() => {
+      this.clear();
+    });
     this.ref
       .keydownEvents()
       .pipe(takeUntilDestroyed())
       .subscribe((event) => {
         if (event.key !== "Escape" || event.defaultPrevented || this.busy()) return;
         event.preventDefault();
-        this.ref.close();
+        this.ref.close(this.committed() || undefined);
       });
   }
 
@@ -258,12 +272,13 @@ export class SecurityChangeComponent {
         change: this.change,
         current: this.change === "enable" ? null : this.current(),
       });
-      if (this.destroy.destroyed) return;
+      if (this.ref.getState() !== MatDialogState.OPEN) return;
+      this.repeated.set("");
       this.code.set(code);
       this.stage.set("code");
       this.focusInput();
     } catch (error) {
-      if (this.destroy.destroyed) return;
+      if (this.ref.getState() !== MatDialogState.OPEN) return;
       this.showCredentialError(error);
     } finally {
       this.busy.set(false);
@@ -296,11 +311,15 @@ export class SecurityChangeComponent {
 
   async commit(event?: Event) {
     event?.preventDefault();
-    if (this.busy()) return;
+    if (
+      this.busy() ||
+      this.committed() ||
+      (this.stage() === "code" && !this.confirmation())
+    ) return;
     this.error.set("");
     this.busy.set(true);
     try {
-      await this.security.run("security_change", {
+      const change = this.security.run("security_change", {
         request: {
           change: this.change,
           current: this.current(),
@@ -309,11 +328,25 @@ export class SecurityChangeComponent {
           confirmation: this.confirmation(),
         },
       });
+      this.confirmation.set("");
+      await change;
+      if (this.ref.getState() !== MatDialogState.OPEN) return;
       this.clear();
       this.ref.close(true);
     } catch (error) {
-      if (this.destroy.destroyed) return;
+      if (this.ref.getState() !== MatDialogState.OPEN) return;
+      if (writeCommitted(error)) {
+        this.clear();
+        this.committed.set(true);
+        this.error.set(errorText(error));
+        afterNextRender(
+          () => this.element.nativeElement.querySelector<HTMLElement>("mat-dialog-actions button")?.focus(),
+          { injector: this.injector },
+        );
+        return;
+      }
       this.showCredentialError(error);
+      if (this.stage() === "code") this.focusInput();
     } finally {
       this.cancelling.set(false);
       this.busy.set(false);

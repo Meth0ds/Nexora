@@ -16,7 +16,7 @@ import { SafeResourceUrl } from "@angular/platform-browser";
 import { MatButtonModule } from "@angular/material/button";
 import { MatProgressBarModule } from "@angular/material/progress-bar";
 import { MatTooltipModule } from "@angular/material/tooltip";
-import type { PDFDocumentLoadingTask, PDFDocumentProxy, RenderTask, TextLayer } from "pdfjs-dist";
+import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFPageProxy, RenderTask, TextLayer } from "pdfjs-dist";
 import { Icon } from "./ui";
 
 type PdfEngine = typeof import("pdfjs-dist/legacy/build/pdf.mjs");
@@ -104,8 +104,14 @@ export class ReportPreviewComponent {
       const observer = new ResizeObserver(([entry]) => {
         this.width.set(Math.floor(entry.contentRect.width));
       });
+      const canvas = this.canvas().nativeElement;
+      const text = this.textLayer().nativeElement;
       observer.observe(this.viewport().nativeElement);
-      this.destroy.onDestroy(() => observer.disconnect());
+      this.destroy.onDestroy(() => {
+        observer.disconnect();
+        canvas.width = canvas.height = 0;
+        text.replaceChildren();
+      });
     });
 
     effect((onCleanup) => {
@@ -120,14 +126,16 @@ export class ReportPreviewComponent {
         if (task) void task.destroy().catch(() => {});
       });
       void (async () => {
-        const [engine, bytes] = await Promise.all([
-          import("pdfjs-dist/legacy/build/pdf.mjs"),
-          blob.arrayBuffer(),
-        ]);
+        const engine = await import("pdfjs-dist/legacy/build/pdf.mjs");
         if (disposed) return;
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        if (disposed) {
+          bytes.fill(0);
+          return;
+        }
         engine.GlobalWorkerOptions.workerSrc = "/pdf-preview/pdf.worker.min.mjs";
         task = engine.getDocument({
-          data: new Uint8Array(bytes),
+          data: bytes,
           disableFontFace: true,
           disableWorkerRendering: true,
           standardFontDataUrl: new URL("/pdf-preview/standard-fonts/", document.baseURI).href,
@@ -155,14 +163,17 @@ export class ReportPreviewComponent {
       let disposed = false;
       let painting: RenderTask | undefined;
       let text: TextLayer | undefined;
+      let renderedPage: PDFPageProxy | undefined;
       onCleanup(() => {
         disposed = true;
         painting?.cancel();
         text?.cancel();
+        if (this.pageNumber() !== pageNumber) renderedPage?.cleanup();
       });
       void (async () => {
         const page = await document.getPage(pageNumber);
         if (disposed) return;
+        renderedPage = page;
         const natural = page.getViewport({ scale: 1 });
         const viewport = page.getViewport({ scale: Math.min(width / natural.width, 4 / 3) * zoom / 100 });
         const pixelRatio = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(5_000_000 / (viewport.width * viewport.height)));
@@ -197,6 +208,7 @@ export class ReportPreviewComponent {
   goToPage(value: number) {
     if (value < 1 || value > this.pageCount() || value === this.pageNumber()) return;
     this.viewport().nativeElement.scrollTo({ top: 0, left: 0 });
+    this.drawing.set(true);
     this.pageNumber.set(value);
   }
 
@@ -207,6 +219,8 @@ export class ReportPreviewComponent {
   }
 
   setZoom(value: number) {
-    if (value >= 100 && value <= 200) this.zoom.set(value);
+    if (value < 100 || value > 200 || value === this.zoom()) return;
+    this.drawing.set(true);
+    this.zoom.set(value);
   }
 }

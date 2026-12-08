@@ -720,6 +720,40 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_published_startup_restore_retries_cleanup_without_replacing_the_book_again() {
+        let root = tempfile::tempdir().unwrap();
+        let original = root.path().join("original");
+        let copies = root.path().join("copies");
+        let mut store = Store::open(original).await.unwrap();
+        initialize(&mut store, &copies).await;
+        store.mutate(movement("125")).await.unwrap();
+        let source = store.backup(copies, false).await.unwrap();
+        store.close().await.unwrap();
+
+        let data = root.path().join("destination");
+        let candidate = backups::PreparedRestore::new(&data, Path::new(&source.path))
+            .await
+            .unwrap();
+        let blocked_marker = data.join("restore-local-backup.json");
+        fs::create_dir(&blocked_marker).unwrap();
+        let failure = Store::recover_startup(&data, candidate).await.unwrap_err();
+        assert!(failure.starts_with("NEXORA_WRITE_COMMITTED:"));
+        let installed = data.join("nexora.sqlite");
+        let restored_bytes = fs::read(&installed).unwrap();
+        assert!(data.join("startup-recovery.json").is_file());
+
+        fs::remove_dir(blocked_marker).unwrap();
+        Store::resume_startup_recovery(&data).unwrap();
+        Store::resume_startup_recovery(&data).unwrap();
+        assert_eq!(fs::read(installed).unwrap(), restored_bytes);
+        assert!(!data.join("startup-recovery.json").exists());
+        let mut reopened = Store::open(data).await.unwrap();
+        let entries = reopened.entries().await.unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].cents, "125");
+    }
+
+    #[tokio::test]
     async fn a_missing_legacy_book_is_detected_from_its_backup_status() {
         let root = tempfile::tempdir().unwrap();
         let data = root.path().join("libro");

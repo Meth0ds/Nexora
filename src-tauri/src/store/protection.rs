@@ -5,8 +5,9 @@ use crate::{
     domain::Result,
     security::{self, Envelope, Key},
 };
+use libsqlite3_sys as sqlite;
 use sqlx::{sqlite::SqliteConnectOptions, ConnectOptions, Connection, SqliteConnection};
-use std::path::Path;
+use std::{path::Path, ptr};
 
 #[derive(Clone)]
 pub(crate) struct Protection {
@@ -38,20 +39,21 @@ pub(super) async fn open_connection(
         .await
         .map_err(err)?;
     if let Some(key) = key {
-        let value = security::sqlcipher_key(key);
-        let mut handle = conn.lock_handle().await.map_err(err)?;
-        // The guarded connection is idle and the key bytes outlive this call.
-        let code = unsafe {
-            libsqlite3_sys::sqlite3_key(
-                handle.as_raw_handle().as_ptr(),
-                value.as_ptr().cast(),
-                value.len() as i32,
-            )
+        let code = {
+            let mut handle = conn.lock_handle().await.map_err(err)?;
+            let value = security::sqlcipher_key(key);
+            // The guarded connection is idle and the key bytes outlive this call.
+            unsafe {
+                sqlite::sqlite3_key(
+                    handle.as_raw_handle().as_ptr(),
+                    value.as_ptr().cast(),
+                    value.len() as i32,
+                )
+            }
         };
-        if code != libsqlite3_sys::SQLITE_OK {
+        if code != sqlite::SQLITE_OK {
             return Err(security::DAMAGED.into());
         }
-        drop(handle);
         let version: Option<String> = sqlx::query_scalar("PRAGMA cipher_version")
             .fetch_optional(&mut conn)
             .await
@@ -88,14 +90,81 @@ pub(super) async fn attach(
     alias: &'static str,
     key: Option<&Key>,
 ) -> Result<()> {
-    let value = key.map(security::sqlcipher_key).unwrap_or_default();
-    sqlx::query(&format!("ATTACH DATABASE ? AS {alias} KEY ?"))
-        .bind(path.to_str().ok_or("La ruta seleccionada no es válida.")?)
-        .bind(value.as_str())
-        .execute(conn)
-        .await
-        .map_err(err)?;
-    Ok(())
+    let path = path
+        .to_str()
+        .filter(|value| !value.contains('\0'))
+        .ok_or("La ruta seleccionada no es válida.")?;
+    let path_len =
+        i32::try_from(path.len()).map_err(|_| "La ruta seleccionada es demasiado larga.")?;
+    let mut handle = conn.lock_handle().await.map_err(err)?;
+    let mut execute = || {
+        let encoded = key.map(security::sqlcipher_key);
+        // An empty key explicitly selects plaintext, even on an encrypted connection.
+        let key = encoded.as_ref().map_or(&[][..], |bytes| bytes.as_slice());
+        let db = handle.as_raw_handle().as_ptr();
+        // The guard excludes SQLx's worker. The buffers outlive finalize, so
+        // SQLite can borrow the key without making a transient binding copy.
+        let code = unsafe {
+            let mut statement = ptr::null_mut();
+            let mut code = sqlite::sqlite3_prepare_v2(
+                db,
+                c"ATTACH DATABASE ? AS ? KEY ?".as_ptr(),
+                -1,
+                &mut statement,
+                ptr::null_mut(),
+            );
+            if code == sqlite::SQLITE_OK {
+                code = sqlite::sqlite3_bind_text(
+                    statement,
+                    1,
+                    path.as_ptr().cast(),
+                    path_len,
+                    sqlite::SQLITE_STATIC(),
+                );
+            }
+            if code == sqlite::SQLITE_OK {
+                code = sqlite::sqlite3_bind_text(
+                    statement,
+                    2,
+                    alias.as_ptr().cast(),
+                    alias.len() as i32,
+                    sqlite::SQLITE_STATIC(),
+                );
+            }
+            if code == sqlite::SQLITE_OK {
+                code = sqlite::sqlite3_bind_blob(
+                    statement,
+                    3,
+                    key.as_ptr().cast(),
+                    key.len() as i32,
+                    sqlite::SQLITE_STATIC(),
+                );
+            }
+            if code == sqlite::SQLITE_OK {
+                code = sqlite::sqlite3_step(statement);
+            }
+            let finalized = sqlite::sqlite3_finalize(statement);
+            if code == sqlite::SQLITE_DONE {
+                finalized
+            } else {
+                code
+            }
+        };
+        if code == sqlite::SQLITE_OK {
+            Ok(())
+        } else {
+            Err(handle
+                .last_error()
+                .map_or_else(|| err(format!("SQLite ({code})")), err))
+        }
+    };
+    if tokio::runtime::Handle::try_current()
+        .is_ok_and(|runtime| runtime.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread)
+    {
+        tokio::task::block_in_place(execute)
+    } else {
+        execute()
+    }
 }
 
 pub(super) async fn export_database(
@@ -124,10 +193,12 @@ pub(super) async fn export_database(
             .execute(&mut *conn)
             .await
             .map_err(err)?;
-        sqlx::query(&format!("PRAGMA nexora_snapshot.user_version={version}"))
-            .execute(&mut *conn)
-            .await
-            .map_err(err)?;
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "PRAGMA nexora_snapshot.user_version={version}"
+        )))
+        .execute(&mut *conn)
+        .await
+        .map_err(err)?;
         Ok(())
     }
     .await;
@@ -153,10 +224,12 @@ pub(super) async fn import_plain_backup(source: &Path, target: &Path, key: &Key)
         .execute(&mut conn)
         .await
         .map_err(err)?;
-    sqlx::query(&format!("PRAGMA main.user_version={version}"))
-        .execute(&mut conn)
-        .await
-        .map_err(err)?;
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "PRAGMA main.user_version={version}"
+    )))
+    .execute(&mut conn)
+    .await
+    .map_err(err)?;
     conn.close().await.map_err(err)
 }
 
@@ -381,6 +454,48 @@ mod tests {
             "{}",
             path.display()
         );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn encrypted_attachment_can_be_retried_on_the_same_connection() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut source = open_connection(
+            &directory.path().join("origen.sqlite"),
+            None,
+            true,
+            false,
+            false,
+        )
+        .await
+        .unwrap();
+        sqlx::query("CREATE TABLE fixture (value INTEGER); INSERT INTO fixture VALUES (42)")
+            .execute(&mut source)
+            .await
+            .unwrap();
+        let target = directory.path().join("copia de l'área.sqlite");
+        let key = zeroize::Zeroizing::new(std::array::from_fn(|index| index as u8));
+        assert_eq!(
+            security::sqlcipher_key(&key).as_slice(),
+            b"x'000102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F'"
+        );
+        export_database(&mut source, &target, Some(&key))
+            .await
+            .unwrap();
+        encrypted(&target);
+
+        let wrong_key = zeroize::Zeroizing::new([0xff; 32]);
+        assert!(attach(&mut source, &target, "recovery", Some(&wrong_key))
+            .await
+            .is_err());
+        attach(&mut source, &target, "recovery", Some(&key))
+            .await
+            .unwrap();
+        let value: i64 = sqlx::query_scalar("SELECT value FROM recovery.fixture")
+            .fetch_one(&mut source)
+            .await
+            .unwrap();
+        assert_eq!(value, 42);
+        source.close().await.unwrap();
     }
 
     #[tokio::test]

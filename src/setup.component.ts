@@ -441,6 +441,7 @@ export class SetupComponent {
       });
       if (this.destroy.destroyed) return;
       this.clearRecovery();
+      this.repeated.set("");
       this.recovery.set(code);
       this.protectionStage.set("recovery");
       this.focusAfterRender("#setup-start-title");
@@ -585,7 +586,7 @@ export class SetupComponent {
         const session = currentBookSession();
         if (!session)
           throw Error("No se pudo comprobar la sesión. Vuelve a intentarlo.");
-        await this.security.run("security_initialize_book", {
+        const initialize = this.security.run("security_initialize_book", {
           session,
           request: {
             settings,
@@ -596,6 +597,8 @@ export class SetupComponent {
             confirmation: this.confirmation(),
           },
         });
+        this.confirmation.set("");
+        await initialize;
       } else {
         await api.mutate({
           type: "initialize",
@@ -613,6 +616,8 @@ export class SetupComponent {
         if (writeCommitted(e)) {
           this.initialized.set(true);
           this.clearCredentials();
+        } else if (this.protectionStage() === "recovery") {
+          this.focusAfterRender('input[name="recovery-confirmation"]');
         }
         this.error.set(errorText(e));
       }

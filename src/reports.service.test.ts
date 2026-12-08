@@ -33,6 +33,7 @@ it("congela la instantánea sin cargar ni esperar al motor PDF", async () => {
   mocks.snapshot.mockResolvedValue(book);
   const service = new ReportsService();
   const report = await service.prepare(query, null, options);
+  expect(mocks.snapshot).toHaveBeenCalledWith(query, null, "detailed", false);
   expect(report.snapshot).toBe(book);
   expect(report.options).toEqual(options);
   expect(report.options).not.toBe(options);
@@ -44,7 +45,10 @@ it("exporta datos sin una vista PDF y conserva la instantánea elegida", async (
   const report = { snapshot: book, options };
   const bytes = new Uint8Array([1, 2, 3]);
   mocks.render.mockResolvedValue(bytes);
-  mocks.saveFile.mockResolvedValue(true);
+  mocks.saveFile.mockImplementation(async (_name, content) => {
+    expect(Array.from(content)).toEqual([1, 2, 3]);
+    return true;
+  });
   expect(await new ReportsService().export(report, "csv")).toBe(true);
   expect(mocks.render).toHaveBeenCalledWith(
     {
@@ -58,6 +62,7 @@ it("exporta datos sin una vista PDF y conserva la instantánea elegida", async (
     expect.stringMatching(/\.csv$/),
     bytes,
   );
+  expect(Array.from(bytes)).toEqual([0, 0, 0]);
 });
 it("impide guardar o imprimir PDF antes de preparar ese documento", async () => {
   const report = { snapshot: preview(emptyQuery()), options };
@@ -85,8 +90,10 @@ it("cancelar durante la generación evita abrir el diálogo de guardado", async 
     enteringSave,
   );
   controller.abort();
-  finish(new Uint8Array([1]));
+  const bytes = new Uint8Array([1]);
+  finish(bytes);
   await expect(pending).rejects.toMatchObject({ name: "AbortError" });
   expect(enteringSave).not.toHaveBeenCalled();
   expect(mocks.saveFile).not.toHaveBeenCalled();
+  expect(Array.from(bytes)).toEqual([0]);
 });

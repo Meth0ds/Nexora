@@ -17,7 +17,9 @@ const PASSWORD_ERROR: &str =
 const PDF_ERROR: &str =
     "No se ha podido cifrar este PDF. Vuelve a preparar el informe e inténtalo.";
 
-pub(crate) fn protected_pdf_request(payload: &[u8]) -> Result<(Zeroizing<String>, Vec<u8>)> {
+pub(crate) fn protected_pdf_request(
+    payload: &[u8],
+) -> Result<(Zeroizing<String>, Zeroizing<Vec<u8>>)> {
     let (&length, contents) = payload.split_first().ok_or(PDF_ERROR)?;
     let (password, pdf) = contents
         .split_at_checked(length as usize)
@@ -27,7 +29,7 @@ pub(crate) fn protected_pdf_request(payload: &[u8]) -> Result<(Zeroizing<String>
     if !pdf.starts_with(b"%PDF-") {
         return Err(PDF_ERROR.into());
     }
-    Ok((Zeroizing::new(password.to_owned()), pdf.to_vec()))
+    Ok((Zeroizing::new(password.to_owned()), Zeroizing::new(pdf.to_vec())))
 }
 
 fn validate_password(password: &str) -> Result<()> {
@@ -197,6 +199,6 @@ mod tests {
         input.extend_from_slice(b"%PDF-prueba");
         let (password, bytes) = protected_pdf_request(&input).unwrap();
         assert_eq!(password.as_str(), PASSWORD);
-        assert_eq!(bytes, b"%PDF-prueba");
+        assert_eq!(bytes.as_slice(), b"%PDF-prueba");
     }
 }

@@ -32,7 +32,7 @@
 >
   @if (!restorePending()) {
     <nav class="settings-nav" aria-label="Secciones de ajustes">
-      @for (t of tabs; track t[0]) {
+      @for (t of tabs(); track t[0]) {
         <button
           mat-button
           type="button"
@@ -85,6 +85,9 @@
       <mat-progress-bar mode="indeterminate" />
     }
     @switch (restorePending() ? "restore" : tab()) {
+      @case ("license") {
+        <nx-license />
+      }
       @case ("general") {
         <form
           class="settings-form"
@@ -401,6 +404,15 @@
             </div>
           }
         </section>
+        @if (desktop && security.state()?.protected) {
+          <section class="settings-group" aria-labelledby="legacy-backups-title">
+            <h4 id="legacy-backups-title">Copias antiguas sin cifrar</h4>
+            <nx-legacy-backups
+              [savedDirectory]="original.backup_dir"
+              [blocked]="busy() || updater.locked()"
+            />
+          </section>
+        }
         <section
           class="settings-group restore-section"
           aria-labelledby="restore-section-title"
@@ -410,6 +422,9 @@
             Antes de restaurar, Nexora comprobará la copia y protegerá el estado
             actual.
           </p>
+          @if (licensing.readOnly()) {
+            <p class="help">Activa o actualiza la licencia para sustituir el libro actual.</p>
+          }
           @if (desktop) {
             <div class="action-row">
               <button
@@ -485,6 +500,7 @@
                 [disabled]="
                   busy() ||
                   updater.locked() ||
+                  licensing.readOnly() ||
                   store.refreshRequired() ||
                   c.path !== restorePath.value
                 "

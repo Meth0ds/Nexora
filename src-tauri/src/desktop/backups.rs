@@ -19,7 +19,7 @@ pub async fn recover_book(
     app: AppHandle,
     state: State<'_, AppState>,
     token: String,
-    credential: Option<String>,
+    credential: Option<Zeroizing<String>>,
     recovery: Option<bool>,
 ) -> CommandResult<()> {
     let method = credential.as_ref().map(|_| {
@@ -30,7 +30,6 @@ pub async fn recover_book(
         }
     });
     let at = chrono::Utc::now();
-    let credential = credential.map(Zeroizing::new);
     let result: Result<_> = async {
         let _exclusive = state.security.exclusive.try_lock().map_err(|_| security::BUSY)?;
         state.writable()?;
@@ -99,12 +98,8 @@ pub async fn recover_book(
             state.security.end(&app, if published { Phase::Locked } else { Phase::Recovery }, true, true, &result);
             return result;
         }
+        Store::guard_plain_startup_recovery(&state.data_dir, generation.as_ref(), slot.as_mut()).await?;
         let mut prepared = state.restore_candidate.lock().await;
-        if let Some(store) = slot.as_mut() {
-            if store.validate_book().await.is_ok() {
-                return Err("El libro ya está abierto. Utiliza Restaurar copia desde Ajustes.".into());
-            }
-        }
         let candidate = PreparedRestore::take(&mut prepared, &token)?;
         drop(prepared);
         if let Some(store) = slot.as_mut() {
@@ -147,12 +142,20 @@ pub async fn create_backup(
     result.map_err(CommandError::from)
 }
 
+fn admit_backup_read(state: &AppState, session: Option<Uuid>) -> Result<Option<Uuid>> {
+    if session.is_none() && state.security.recovery_allowed() {
+        Ok(None)
+    } else {
+        state.security.admit_webview(session).map(Some)
+    }
+}
+
 #[tauri::command]
 pub async fn inspect_backup(
     state: State<'_, AppState>,
     path: String,
     session: Option<Uuid>,
-    credential: Option<String>,
+    credential: Option<Zeroizing<String>>,
     recovery: Option<bool>,
 ) -> CommandResult<RestorePreview> {
     let method = credential.as_ref().map(|_| {
@@ -163,28 +166,19 @@ pub async fn inspect_backup(
         }
     });
     let at = chrono::Utc::now();
-    let credential = credential.map(|secret| (Zeroizing::new(secret), recovery.unwrap_or(false)));
+    let credential = credential.map(|secret| (secret, recovery.unwrap_or(false)));
     let result: Result<_> = async {
         let _exclusive = state
             .security
             .exclusive
             .try_lock()
             .map_err(|_| security::BUSY)?;
-        if !state.security.recovery_allowed() {
-            state.security.admit_webview(session)?;
-        } else if session.is_some() {
-            return Err(security::LOCKED.into());
-        }
+        let admitted = admit_backup_read(&state, session)?;
         if credential.is_some() {
             state.security.check_delay()?;
         }
-        let slot = state.store.lock().await;
-        let mut prepared = state.restore_candidate.lock().await;
-        *prepared = None;
-        let scratch = match slot.as_ref().and_then(Store::protection) {
-            Some(protection) => protection.key.clone(),
-            None => security::random::<32>()?,
-        };
+        *state.restore_candidate.lock().await = None;
+        let scratch = security::random::<32>()?;
         let uses_credential = credential.is_some();
         let candidate = PreparedRestore::with_credentials(
             &state.data_dir,
@@ -193,10 +187,19 @@ pub async fn inspect_backup(
             Some(&scratch),
         )
         .await;
-        if uses_credential {
+        if uses_credential
+            && match &candidate {
+                Ok(candidate) => candidate.is_encrypted(),
+                Err(error) => error == security::BAD_CREDENTIAL,
+            }
+        {
             state.security.result_of_credential(&candidate);
         }
         let candidate = candidate?;
+        let mut prepared = state.restore_candidate.lock().await;
+        if admit_backup_read(&state, session)? != admitted {
+            return Err(security::LOCKED.into());
+        }
         let preview = candidate.preview();
         *prepared = Some(candidate);
         Ok(preview)
@@ -224,13 +227,16 @@ pub async fn discard_backup_preview(
 
 #[tauri::command]
 pub async fn restore_backup(
+    app: AppHandle,
     state: State<'_, AppState>,
     token: String,
     session: Option<Uuid>,
 ) -> CommandResult<()> {
     let result: Result<_> = async {
+        state.licensing.admit_edit(&app).await?;
         let mut store = state.store_for(session).await?;
         state.writable()?;
+        state.licensing.require_edit()?;
         let candidate = PreparedRestore::take(&mut *state.restore_candidate.lock().await, &token)?;
         store.restore_prepared(&candidate).await
     }
@@ -279,21 +285,13 @@ pub(super) async fn recent_book_backups(
     session: Option<Uuid>,
 ) -> CommandResult<Vec<RecentBackup>> {
     let result: Result<_> = async {
-        let admitted = if state.security.recovery_allowed() && session.is_none() {
-            None
-        } else {
-            Some(state.security.admit_webview(session)?)
-        };
+        let admitted = admit_backup_read(&state, session)?;
         let directory = state.data_dir.clone();
         let copies = tokio::task::spawn_blocking(move || Store::recent_backups(&directory))
             .await
             .map_err(|error| error.to_string())?;
-        match admitted {
-            Some(admitted) if state.security.admit_webview(session)? != admitted => {
-                return Err(security::LOCKED.into())
-            }
-            None if !state.security.recovery_allowed() => return Err(security::LOCKED.into()),
-            _ => {}
+        if admit_backup_read(&state, session)? != admitted {
+            return Err(security::LOCKED.into());
         }
         Ok(copies)
     }

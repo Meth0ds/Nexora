@@ -36,6 +36,7 @@ import {
 } from "./book.service";
 import { api, previewOnly } from "./api";
 import { errorCode } from "./ipc-error";
+import { LicensingService } from "./licensing.service";
 import { UpdaterService } from "./updater.service";
 import { kindLabels, sign } from "./domain";
 import {
@@ -666,7 +667,9 @@ export class EntryComponent implements OnDestroy {
   collection = () => this.form.controls.kind.value === "collection";
   adjustment = () => this.form.controls.kind.value.startsWith("adjustment");
   grouped = () => this.collection() && this.boxes().length > 1;
+  private readonly licensing = inject(LicensingService);
   updaterLocked = () =>
+    this.licensing.readOnly() ||
     this.committed() ||
     this.allocationConflict() ||
     this.store.refreshRequired() ||

@@ -2,6 +2,7 @@ import {
   afterNextRender,
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
   ElementRef,
   Injector,
   Signal,
@@ -42,6 +43,8 @@ import { errorText } from "./ipc-error";
         </p>
         @if (security.state()?.autoLocked) {
           <p role="status">El libro se ha bloqueado por inactividad.</p>
+        } @else if (security.state()?.systemLocked) {
+          <p role="status">Nexora ha protegido el libro al bloquearse o suspenderse el equipo.</p>
         }
         @if (security.state()?.notice; as notice) {
           <p role="status">{{ notice }}</p>
@@ -131,6 +134,7 @@ export class SecurityLockComponent {
   private readonly injector = inject(Injector);
 
   constructor() {
+    inject(DestroyRef).onDestroy(() => this.password.set(""));
     this.focus();
   }
 

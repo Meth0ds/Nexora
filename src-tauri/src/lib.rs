@@ -25,6 +25,19 @@ impl From<String> for CommandError {
             ("NEXORA_SECURITY_DAMAGED:", "SECURITY_DAMAGED", false),
             ("NEXORA_SECURITY_IO:", "SECURITY_IO", false),
             ("NEXORA_SECURITY_CANCELLED:", "SECURITY_CANCELLED", false),
+            ("NEXORA_LEGACY_BACKUP_CHANGED:", "LEGACY_BACKUP_CHANGED", false),
+            ("NEXORA_LICENSE_REQUIRED:", "LICENSE_REQUIRED", false),
+            ("NEXORA_LICENSE_CONFIG:", "LICENSE_CONFIG", false),
+            ("NEXORA_LICENSE_NETWORK:", "LICENSE_NETWORK", false),
+            ("NEXORA_LICENSE_DEVICE:", "LICENSE_DEVICE", false),
+            ("NEXORA_LICENSE_STORAGE:", "LICENSE_STORAGE", false),
+            ("NEXORA_LICENSE_RESPONSE:", "LICENSE_RESPONSE", false),
+            ("NEXORA_LICENSE_CODE:", "LICENSE_CODE", false),
+            ("NEXORA_LICENSE_UNLINKED:", "LICENSE_UNLINKED", false),
+            ("NEXORA_LICENSE_APPROVAL:", "LICENSE_APPROVAL", false),
+            ("NEXORA_LICENSE_EXPIRED:", "LICENSE_EXPIRED", false),
+            ("NEXORA_LICENSE_SEATS:", "LICENSE_SEATS", false),
+            ("NEXORA_LICENSE_BUSY:", "LICENSE_BUSY", false),
         ] {
             if let Some(message) = value.strip_prefix(prefix) {
                 return Self {

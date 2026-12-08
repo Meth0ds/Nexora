@@ -37,6 +37,7 @@ import type {
   TemplateKind,
 } from "./types";
 import { ErrorMessage, Icon, UI } from "./ui";
+import { LicensingService } from "./licensing.service";
 import { UpdaterService } from "./updater.service";
 
 export interface MovementTemplatesData {
@@ -89,8 +90,10 @@ export class MovementTemplatesComponent {
   readonly editingExisting = signal(false);
   readonly search = signal("");
   readonly filterKind = signal<TemplateKind | "">("");
+  private readonly licensing = inject(LicensingService);
   readonly writesBlocked = computed(
     () =>
+      this.licensing.readOnly() ||
       this.busy() ||
       this.loading() ||
       this.reloadRequired() ||

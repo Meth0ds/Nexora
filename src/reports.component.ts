@@ -309,7 +309,8 @@ export class ReportsComponent implements OnDestroy {
   private exportAbort?: AbortController;
   readonly canCancelExport = signal(false);
   private queued = false;
-  private destroyed = false;
+  private disposed = false;
+  private readonly session = currentBookSession();
   private closing = false;
   private sub = this.form.valueChanges.subscribe(() => {
     this.changed.set(true);
@@ -319,6 +320,7 @@ export class ReportsComponent implements OnDestroy {
     this.timer = setTimeout(() => void this.generate(), 500);
   });
   constructor() {
+    this.ref.beforeClosed().subscribe(() => this.dispose());
     this.ref.keydownEvents().subscribe((event) => {
       if (event.key === "Escape" && !event.defaultPrevented) {
         event.preventDefault();
@@ -327,10 +329,13 @@ export class ReportsComponent implements OnDestroy {
     });
     void this.initialize();
   }
+  private sessionCurrent(): boolean {
+    return !this.disposed && this.session === currentBookSession();
+  }
   async initialize() {
     try {
       const p = await call<Partial<ReportOptions> | null>("report_preferences");
-      if (p && !this.destroyed && this.form.pristine) {
+      if (p && this.sessionCurrent() && this.form.pristine) {
         const { kind, paper, landscape, corporate, notes, breakdown } = p;
         this.form.patchValue(
           {
@@ -349,7 +354,7 @@ export class ReportsComponent implements OnDestroy {
     } catch {
       /* preferences are optional */
     }
-    if (!this.destroyed) await this.generate();
+    await this.generate();
   }
   readonly reportDates = computed(() => {
     const entries = this.report()?.snapshot.entries ?? [];
@@ -378,7 +383,7 @@ export class ReportsComponent implements OnDestroy {
     return `Consulta completa · ${q.from ? dateLabel(q.from) : "Inicio del libro"} — ${q.to ? dateLabel(q.to) : "Último movimiento"}`;
   }
   async generate() {
-    if (this.destroyed) return;
+    if (!this.sessionCurrent()) return;
     if (this.exporting()) {
       this.queued = true;
       return;
@@ -419,7 +424,7 @@ export class ReportsComponent implements OnDestroy {
         v.scope === "selection" ? this.selected : null,
         options,
       );
-      if (id !== this.generation || this.destroyed) return;
+      if (id !== this.generation || !this.sessionCurrent()) return;
       this.report.set(r);
       this.busy.set(false);
       this.changed.set(
@@ -429,12 +434,12 @@ export class ReportsComponent implements OnDestroy {
       generatingPdf = true;
       this.pdfAbort = new AbortController();
       const blob = await this.service.pdf(r, this.pdfAbort.signal);
-      if (id !== this.generation || this.destroyed) return;
+      if (id !== this.generation || !this.sessionCurrent()) return;
       this.url = URL.createObjectURL(blob);
       this.safeUrl.set(this.sanitizer.bypassSecurityTrustResourceUrl(this.url));
       this.report.set({ ...r, blob });
     } catch (e) {
-      if (id === this.generation && !this.destroyed) {
+      if (id === this.generation && this.sessionCurrent()) {
         if (generatingPdf)
           this.errorTitle.set("No se ha preparado la vista previa PDF");
         this.error.set(errorText(e));
@@ -443,7 +448,7 @@ export class ReportsComponent implements OnDestroy {
       this.rendering = false;
       this.busy.set(false);
       this.previewBusy.set(false);
-      if (this.queued && !this.destroyed) {
+      if (this.queued && this.sessionCurrent()) {
         this.queued = false;
         void this.generate();
       }
@@ -487,6 +492,7 @@ export class ReportsComponent implements OnDestroy {
     const r = this.report();
     if (
       !r ||
+      !this.sessionCurrent() ||
       this.busy() ||
       this.exporting() ||
       this.changed() ||
@@ -494,7 +500,7 @@ export class ReportsComponent implements OnDestroy {
     )
       return;
     this.exporting.set(true);
-    const session = currentBookSession();
+    const session = this.session;
     const controller = new AbortController();
     this.exportAbort = controller;
     this.errorTitle.set(
@@ -520,10 +526,10 @@ export class ReportsComponent implements OnDestroy {
       } else if (type !== "print" && protectedBook && !(await this.confirmUnencryptedExport())) {
         return;
       }
-      if (this.destroyed || session !== currentBookSession()) return;
+      if (!this.sessionCurrent()) return;
       if (type === "print") {
         const printed = await this.service.print(r, this.url, session, controller.signal);
-        if (printed && !this.destroyed)
+        if (printed && this.sessionCurrent())
           this.snack.open("Trabajo de impresión enviado.", "", { duration: 4000 });
         return;
       }
@@ -537,7 +543,7 @@ export class ReportsComponent implements OnDestroy {
           session,
           pdfPassword,
         )) &&
-        !this.destroyed
+        this.sessionCurrent()
       )
         this.snack.open(
           pdfPassword === undefined
@@ -547,7 +553,7 @@ export class ReportsComponent implements OnDestroy {
           { duration: 3500 },
         );
     } catch (e) {
-      if (!controller.signal.aborted && !this.destroyed)
+      if (!controller.signal.aborted && this.sessionCurrent())
         this.error.set(errorText(e));
     } finally {
       this.exportAbort = undefined;
@@ -559,7 +565,7 @@ export class ReportsComponent implements OnDestroy {
           trigger.focus(undefined, { preventScroll: true });
         }
       }
-      if (this.queued && !this.destroyed) {
+      if (this.queued && this.sessionCurrent()) {
         this.queued = false;
         void this.generate();
       }
@@ -576,7 +582,7 @@ export class ReportsComponent implements OnDestroy {
     this.closing = true;
     const { scope, ...preferences } = this.form.getRawValue();
     try {
-      if (this.form.dirty)
+      if (this.form.dirty && this.sessionCurrent())
         await api.mutate({ type: "save_report_preferences", preferences });
     } catch {
       /* optional presentation preference */
@@ -588,12 +594,17 @@ export class ReportsComponent implements OnDestroy {
     this.url = "";
   }
   ngOnDestroy() {
-    this.destroyed = true;
+    this.dispose();
+  }
+  private dispose() {
+    if (this.disposed) return;
+    this.disposed = true;
     clearTimeout(this.timer);
     ++this.generation;
     this.pdfAbort?.abort();
     this.exportAbort?.abort();
     this.report.set(null);
+    this.safeUrl.set(null);
     this.releaseUrl();
     this.sub.unsubscribe();
   }

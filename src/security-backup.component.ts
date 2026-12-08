@@ -13,6 +13,7 @@ import {
   MAT_DIALOG_DATA,
   MatDialog,
   MatDialogRef,
+  MatDialogState,
 } from "@angular/material/dialog";
 import { firstValueFrom } from "rxjs";
 import { api, call } from "./api";
@@ -117,6 +118,9 @@ export class SecurityBackupComponent {
 
   constructor() {
     this.destroy.onDestroy(() => this.secret.set(""));
+    this.ref.beforeClosed().pipe(takeUntilDestroyed()).subscribe(() => {
+      this.secret.set("");
+    });
     this.ref
       .keydownEvents()
       .pipe(takeUntilDestroyed())
@@ -169,7 +173,7 @@ export class SecurityBackupComponent {
           credential: credential.secret,
           recovery: credential.recovery,
         });
-        this.ref.close(true);
+        if (this.ref.getState() === MatDialogState.OPEN) this.ref.close(true);
         return;
       }
       const preview = await api.inspect(
@@ -177,9 +181,10 @@ export class SecurityBackupComponent {
         credential.secret,
         credential.recovery,
       );
-      if (this.destroy.destroyed) await discardBackup(preview);
+      if (this.ref.getState() !== MatDialogState.OPEN) await discardBackup(preview);
       else this.ref.close(preview);
     } catch (error) {
+      if (this.ref.getState() !== MatDialogState.OPEN) return;
       if (this.data.kind === "book" && errorCode(error) !== "BAD_CREDENTIAL") {
         this.ref.close({ failure: error });
       } else {

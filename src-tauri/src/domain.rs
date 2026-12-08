@@ -160,6 +160,15 @@ pub struct BookView {
     pub box_totals: Vec<BoxTotal>,
     pub months: Vec<MonthTotal>,
 }
+impl BookView {
+    pub fn discard_notes(&mut self) {
+        use zeroize::Zeroize;
+
+        for entry in &mut self.entries {
+            entry.entry.notes.zeroize();
+        }
+    }
+}
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Audit {
     pub id: i64,

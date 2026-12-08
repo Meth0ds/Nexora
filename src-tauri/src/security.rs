@@ -1,8 +1,8 @@
 use crate::domain::Result;
 use argon2::{Algorithm, Argon2, Block, Params, Version};
 use chacha20poly1305::{
-    aead::{Aead, KeyInit, Payload},
-    XChaCha20Poly1305, XNonce,
+    aead::{AeadInPlace, KeyInit},
+    Tag, XChaCha20Poly1305, XNonce,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -11,7 +11,7 @@ use std::{
     io::{self, Read, Write},
     path::{Path, PathBuf},
 };
-use unicode_normalization::UnicodeNormalization;
+use unicode_normalization::{is_nfc_quick, is_nfd_quick, IsNormalized, UnicodeNormalization};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -19,6 +19,10 @@ pub(crate) type Key = Zeroizing<[u8; 32]>;
 const VERSION: u8 = 1;
 const NFC_ENVELOPE: u8 = 2;
 const MAX_PASSWORD_BYTES: usize = 1024;
+const MAX_PASSWORD_INPUT_BYTES: usize = MAX_PASSWORD_BYTES * 4;
+#[cfg(any(feature = "desktop", test))]
+const PASSWORD_LENGTH: &str =
+    "La contraseña debe tener al menos 15 caracteres y ocupar como máximo 1024 bytes.";
 const ACTIVE: &str = "book-protection.json";
 #[cfg(any(feature = "desktop", test))]
 const INTENT: &str = "book-protection-pending.json";
@@ -66,17 +70,35 @@ pub(crate) fn storage_error(error: String) -> String {
     if error.starts_with("NEXORA_") {
         return error;
     }
-    let sqlite_code = error
-        .split_once("(code: ")
-        .and_then(|(_, rest)| rest.split_once(')'))
-        .and_then(|(code, _)| code.parse::<u32>().ok())
-        .map(|code| code & 0xff);
-    match sqlite_code {
+    match sqlite_primary_code(&error) {
         Some(13) => "NEXORA_SECURITY_IO:Libera espacio en el disco y vuelve a intentarlo.",
         Some(5 | 6) => "NEXORA_SECURITY_IO:Otro proceso está utilizando el libro. Cierra la otra aplicación y vuelve a intentarlo.",
         Some(3 | 8 | 10 | 14) => "NEXORA_SECURITY_IO:Revisa los permisos, el espacio y la carpeta de datos.",
         _ => DAMAGED,
     }.into()
+}
+
+fn sqlite_primary_code(error: &str) -> Option<u32> {
+    error
+        .split_once("(code: ")
+        .and_then(|(_, rest)| rest.split_once(')'))
+        .and_then(|(code, _)| code.parse::<u32>().ok())
+        .map(|code| code & 0xff)
+}
+
+#[cfg(feature = "desktop")]
+pub(crate) fn confirms_book_damage(error: &str) -> bool {
+    error == DAMAGED
+        || error.starts_with("NEXORA_INVALID_DATA:")
+        || matches!(sqlite_primary_code(error), Some(11 | 26))
+}
+
+#[cfg(feature = "desktop")]
+pub(crate) fn recovery_read_error(error: String) -> String {
+    match storage_error(error) {
+        error if error == DAMAGED => "NEXORA_SECURITY_IO:No se pudo comprobar el libro actual. Revisa el acceso a la carpeta y vuelve a intentarlo.".into(),
+        error => error,
+    }
 }
 
 #[cfg(any(feature = "desktop", test))]
@@ -87,23 +109,24 @@ pub(crate) fn random<const N: usize>() -> Result<Zeroizing<[u8; N]>> {
     Ok(value)
 }
 
-fn normalized_password(value: &str) -> Result<Zeroizing<String>> {
-    // Bound the input before allocating, including decomposed Unicode from older clients.
-    if value.len() > MAX_PASSWORD_BYTES * 4 {
-        return Err(BAD_CREDENTIAL.into());
+fn write_password(
+    characters: impl Iterator<Item = char>,
+    buffer: &mut [u8; MAX_PASSWORD_BYTES],
+) -> Option<&str> {
+    let mut length = 0;
+    for character in characters {
+        let next = length + character.len_utf8();
+        character.encode_utf8(buffer.get_mut(length..next)?);
+        length = next;
     }
-    Ok(Zeroizing::new(value.nfc().collect()))
+    std::str::from_utf8(&buffer[..length]).ok()
 }
 
-#[cfg(any(feature = "desktop", test))]
-fn password_valid(value: &str) -> Result<()> {
-    if value.len() > MAX_PASSWORD_BYTES || value.chars().count() < 15 {
-        return Err(
-            "La contraseña debe tener al menos 15 caracteres y ocupar como máximo 1024 bytes."
-                .into(),
-        );
+fn nfc_password<'a>(value: &'a str, buffer: &'a mut [u8; MAX_PASSWORD_BYTES]) -> Option<&'a str> {
+    if is_nfc_quick(value.chars()) == IsNormalized::Yes {
+        return (value.len() <= MAX_PASSWORD_BYTES).then_some(value);
     }
-    Ok(())
+    write_password(value.nfc(), buffer)
 }
 
 fn password_key(value: &str, salt: &[u8; 16]) -> Result<Key> {
@@ -125,6 +148,7 @@ fn password_key(value: &str, salt: &[u8; 16]) -> Result<Key> {
     Ok(key)
 }
 
+#[cfg(any(feature = "desktop", test))]
 fn hex(bytes: &[u8]) -> Zeroizing<String> {
     use std::fmt::Write as _;
     let mut encoded = Zeroizing::new(String::with_capacity(bytes.len() * 2));
@@ -134,12 +158,21 @@ fn hex(bytes: &[u8]) -> Zeroizing<String> {
     encoded
 }
 
-pub(crate) fn sqlcipher_key(key: &Key) -> Zeroizing<String> {
-    let mut result = Zeroizing::new(String::with_capacity(67));
-    result.push_str("x'");
-    result.push_str(&hex(&**key));
-    result.push('\'');
-    result
+pub(crate) fn sqlcipher_key(key: &Key) -> Zeroizing<[u8; 67]> {
+    const DIGITS: &[u8; 16] = b"0123456789ABCDEF";
+    let mut encoded = Zeroizing::new([0; 67]);
+    encoded[..2].copy_from_slice(b"x'");
+    encoded[66] = b'\'';
+    for (pair, &byte) in encoded[2..66]
+        .as_chunks_mut::<2>()
+        .0
+        .iter_mut()
+        .zip(key.iter())
+    {
+        pair[0] = DIGITS[usize::from(byte >> 4)];
+        pair[1] = DIGITS[usize::from(byte & 0x0f)];
+    }
+    encoded
 }
 
 fn recovery_checksum(key: &[u8; 32]) -> [u8; 2] {
@@ -243,9 +276,15 @@ impl Envelope {
 
     #[cfg(any(feature = "desktop", test))]
     pub(crate) fn new(password: &str, code: &str) -> Result<(Self, Key)> {
-        let normalized = normalized_password(password)?;
-        password_valid(&normalized)?;
-        Self::seal(&normalized, code, NFC_ENVELOPE)
+        if password.len() > MAX_PASSWORD_INPUT_BYTES {
+            return Err(BAD_CREDENTIAL.into());
+        }
+        let mut buffer = Zeroizing::new([0; MAX_PASSWORD_BYTES]);
+        let password = nfc_password(password, &mut buffer).ok_or(PASSWORD_LENGTH)?;
+        if password.chars().count() < 15 {
+            return Err(PASSWORD_LENGTH.into());
+        }
+        Self::seal(password, code, NFC_ENVELOPE)
     }
 
     #[cfg(any(feature = "desktop", test))]
@@ -274,15 +313,13 @@ impl Envelope {
             } else {
                 &mut envelope.password
             };
-            slot.wrapped = XChaCha20Poly1305::new((&*wrapping).into())
-                .encrypt(
-                    XNonce::from_slice(&slot.nonce),
-                    Payload {
-                        msg: &*key,
-                        aad: &aad,
-                    },
-                )
+            let mut encrypted = key.clone();
+            let tag = XChaCha20Poly1305::new((&*wrapping).into())
+                .encrypt_in_place_detached(XNonce::from_slice(&slot.nonce), &aad, &mut *encrypted)
                 .map_err(|_| "No se ha podido proteger la clave del libro.")?;
+            slot.wrapped.reserve_exact(encrypted.len() + tag.len());
+            slot.wrapped.extend_from_slice(&*encrypted);
+            slot.wrapped.extend_from_slice(&tag);
         }
         Ok((envelope, key))
     }
@@ -302,10 +339,14 @@ impl Envelope {
         if recovery {
             return self.unwrap_key(recovery_key(credential)?, true);
         }
+        if credential.len() > MAX_PASSWORD_INPUT_BYTES {
+            return Err(BAD_CREDENTIAL.into());
+        }
 
         if self.version == NFC_ENVELOPE {
-            let normalized = normalized_password(credential)?;
-            return self.unwrap_key(password_key(&normalized, &self.salt)?, false);
+            let mut buffer = Zeroizing::new([0; MAX_PASSWORD_BYTES]);
+            let password = nfc_password(credential, &mut buffer).ok_or(BAD_CREDENTIAL)?;
+            return self.unwrap_key(password_key(password, &self.salt)?, false);
         }
 
         // Version 1 used raw input. Try it first to preserve all existing passwords,
@@ -319,9 +360,11 @@ impl Envelope {
         {
             return exact;
         }
-        let nfc = normalized_password(credential)?;
-        if nfc.as_str() != credential {
-            let result = password_key(&nfc, &self.salt).and_then(|key| self.unwrap_key(key, false));
+        let mut nfc_buffer = Zeroizing::new([0; MAX_PASSWORD_BYTES]);
+        let nfc = nfc_password(credential, &mut nfc_buffer);
+        if let Some(password) = nfc.filter(|password| *password != credential) {
+            let result =
+                password_key(password, &self.salt).and_then(|key| self.unwrap_key(key, false));
             if result
                 .as_ref()
                 .err()
@@ -330,9 +373,13 @@ impl Envelope {
                 return result;
             }
         }
-        let nfd = Zeroizing::new(credential.nfd().collect::<String>());
-        if nfd.as_str() != credential && nfd != nfc {
-            return self.unwrap_key(password_key(&nfd, &self.salt)?, false);
+        if is_nfd_quick(credential.chars()) != IsNormalized::Yes {
+            let mut nfd_buffer = Zeroizing::new([0; MAX_PASSWORD_BYTES]);
+            if let Some(password) = write_password(credential.nfd(), &mut nfd_buffer)
+                .filter(|password| *password != credential && Some(*password) != nfc)
+            {
+                return self.unwrap_key(password_key(password, &self.salt)?, false);
+            }
         }
         exact
     }
@@ -343,21 +390,19 @@ impl Envelope {
         } else {
             &self.password
         };
-        let mut key = Zeroizing::new(
-            XChaCha20Poly1305::new((&*wrapping).into())
-                .decrypt(
-                    XNonce::from_slice(&slot.nonce),
-                    Payload {
-                        msg: &slot.wrapped,
-                        aad: &self.aad(recovery),
-                    },
-                )
-                .map_err(|_| BAD_CREDENTIAL)?,
-        );
-        let mut value = Zeroizing::new([0; 32]);
-        value.copy_from_slice(&key);
-        zeroize::Zeroize::zeroize(&mut *key);
-        Ok(value)
+        let mut key = Zeroizing::new([0; 32]);
+        // The envelope was validated before either slot reached this method.
+        let (ciphertext, tag) = slot.wrapped.split_at(key.len());
+        key.copy_from_slice(ciphertext);
+        XChaCha20Poly1305::new((&*wrapping).into())
+            .decrypt_in_place_detached(
+                XNonce::from_slice(&slot.nonce),
+                &self.aad(recovery),
+                &mut *key,
+                Tag::from_slice(tag),
+            )
+            .map_err(|_| BAD_CREDENTIAL)?;
+        Ok(key)
     }
 }
 
@@ -654,7 +699,6 @@ pub(crate) fn sync_directory(_: &Path) -> io::Result<()> {
     Ok(())
 }
 
-#[cfg(any(feature = "desktop", test))]
 pub(crate) fn replace(directory: &Path, target: &Path, bytes: &[u8]) -> Result<()> {
     let mut temporary = tempfile::NamedTempFile::new_in(directory).map_err(io_error)?;
     temporary
@@ -669,11 +713,11 @@ pub(crate) fn replace(directory: &Path, target: &Path, bytes: &[u8]) -> Result<(
 }
 
 #[cfg(not(windows))]
-fn move_file(source: &Path, target: &Path) -> Result<()> {
+pub(crate) fn move_file(source: &Path, target: &Path) -> Result<()> {
     fs::rename(source, target).map_err(io_error)
 }
 #[cfg(windows)]
-fn move_file(source: &Path, target: &Path) -> Result<()> {
+pub(crate) fn move_file(source: &Path, target: &Path) -> Result<()> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Storage::FileSystem::{
         MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
@@ -727,7 +771,77 @@ pub(crate) fn pack_backup(
     destination: &Path,
     envelope: &Envelope,
 ) -> Result<()> {
-    let snapshot = stage.path().join("snapshot.sqlite");
+    let header = backup_header(envelope)?;
+    let packed = write_backup(&stage, destination, &header)?;
+    move_file(packed.path(), destination)?;
+    sync_directory(destination.parent().unwrap()).map_err(io_error)
+}
+
+#[cfg(feature = "desktop")]
+pub(crate) fn content_hash(reader: &mut impl Read) -> Result<[u8; 32]> {
+    let mut digest = Sha256::new();
+    let mut buffer = Zeroizing::new(vec![0; 64 * 1024]);
+    loop {
+        let count = reader.read(&mut buffer).map_err(io_error)?;
+        if count == 0 {
+            return Ok(digest.finalize().into());
+        }
+        digest.update(&buffer[..count]);
+    }
+}
+
+#[cfg(feature = "desktop")]
+pub(crate) struct VerifiedBackup {
+    file: tempfile::NamedTempFile,
+    destination: PathBuf,
+    hash: [u8; 32],
+}
+
+#[cfg(feature = "desktop")]
+impl VerifiedBackup {
+    pub(crate) fn publish(self) -> Result<[u8; 32]> {
+        self.file
+            .persist_noclobber(&self.destination)
+            .map_err(|error| io_error(error.error))?;
+        sync_directory(self.destination.parent().unwrap()).map_err(io_error)?;
+        Ok(self.hash)
+    }
+}
+
+#[cfg(feature = "desktop")]
+pub(crate) fn prepare_verified_backup(
+    stage: tempfile::TempDir,
+    destination: PathBuf,
+    envelope: &Envelope,
+) -> Result<VerifiedBackup> {
+    let header = backup_header(envelope)?;
+    let file = write_backup(&stage, &destination, &header)?;
+    let hash = content_hash(&mut file.reopen().map_err(io_error)?)?;
+    let image = File::open(stage.path().join("snapshot.sqlite")).map_err(io_error)?;
+    if hash != content_hash(&mut header.as_slice().chain(image))? {
+        return Err(DAMAGED.into());
+    }
+    Ok(VerifiedBackup {
+        file,
+        destination,
+        hash,
+    })
+}
+
+fn backup_header(envelope: &Envelope) -> Result<Vec<u8>> {
+    let metadata = serde_json::to_vec(envelope).map_err(|_| DAMAGED)?;
+    let mut header = Vec::with_capacity(MAGIC.len() + 4 + metadata.len());
+    header.extend_from_slice(MAGIC);
+    header.extend_from_slice(&(metadata.len() as u32).to_le_bytes());
+    header.extend_from_slice(&metadata);
+    Ok(header)
+}
+
+fn write_backup(
+    stage: &tempfile::TempDir,
+    destination: &Path,
+    header: &[u8],
+) -> Result<tempfile::NamedTempFile> {
     for filename in ["snapshot.sqlite-wal", "snapshot.sqlite-journal"] {
         if stage.path().join(filename).try_exists().map_err(io_error)? {
             return Err(
@@ -735,20 +849,16 @@ pub(crate) fn pack_backup(
             );
         }
     }
-    let mut source = File::open(snapshot).map_err(io_error)?;
+    let mut source = File::open(stage.path().join("snapshot.sqlite")).map_err(io_error)?;
     let mut packed =
         tempfile::NamedTempFile::new_in(destination.parent().expect("backup directory"))
             .map_err(io_error)?;
-    let metadata = serde_json::to_vec(envelope).map_err(|_| DAMAGED)?;
     packed
-        .write_all(MAGIC)
-        .and_then(|_| packed.write_all(&(metadata.len() as u32).to_le_bytes()))
-        .and_then(|_| packed.write_all(&metadata))
+        .write_all(header)
         .and_then(|_| io::copy(&mut source, &mut packed))
         .and_then(|_| sync_file_durable(packed.as_file()))
         .map_err(io_error)?;
-    move_file(packed.path(), destination)?;
-    sync_directory(destination.parent().unwrap()).map_err(io_error)
+    Ok(packed)
 }
 
 #[cfg(test)]
@@ -811,6 +921,39 @@ mod tests {
             BAD_CREDENTIAL
         );
         assert!(Envelope::new(&"n\u{303}".repeat(14), &code).is_err());
+    }
+
+    #[test]
+    fn canonical_password_limit_uses_normalized_bytes_and_preserves_wrapped_key_format() {
+        use chacha20poly1305::aead::{Aead, Payload};
+
+        let composed = "ñ".repeat(MAX_PASSWORD_BYTES / 2);
+        let decomposed: String = composed.nfd().collect();
+        assert!(decomposed.len() > MAX_PASSWORD_BYTES);
+        let code = recovery_code().unwrap();
+        let (envelope, key) = Envelope::new(&decomposed, &code).unwrap();
+        assert_eq!(envelope.unlock(&composed, false).unwrap(), key);
+        assert_eq!(envelope.unlock(&decomposed, false).unwrap(), key);
+        let too_long = format!("{decomposed}n\u{303}");
+        assert!(matches!(Envelope::new(&too_long, &code), Err(error) if error == PASSWORD_LENGTH));
+        assert_eq!(
+            envelope.unlock(&too_long, false).unwrap_err(),
+            BAD_CREDENTIAL
+        );
+
+        let recovery = &envelope.recovery;
+        let wrapping = recovery_key(&code).unwrap();
+        let previous_format = XChaCha20Poly1305::new((&*wrapping).into())
+            .encrypt(
+                XNonce::from_slice(&recovery.nonce),
+                Payload {
+                    msg: &*key,
+                    aad: &envelope.aad(true),
+                },
+            )
+            .unwrap();
+        assert_eq!(recovery.wrapped, previous_format);
+        assert_eq!(envelope.unlock(&code, true).unwrap(), key);
     }
 
     #[test]

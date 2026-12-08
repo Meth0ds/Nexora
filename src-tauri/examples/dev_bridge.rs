@@ -93,8 +93,8 @@ async fn handle(
                 store.restore_prepared(&candidate).await?;
                 Ok(Value::Null)
             }
-            "report_snapshot" => Ok(json!(
-                store
+            "report_snapshot" => {
+                let mut book = store
                     .report(
                         serde_json::from_value(parse("query")?).map_err(|e| e.to_string())?,
                         serde_json::from_value(args.get("ids").cloned().unwrap_or(Value::Null))
@@ -104,8 +104,12 @@ async fn handle(
                             .and_then(Value::as_str)
                             .unwrap_or("detailed")
                     )
-                    .await?
-            )),
+                    .await?;
+                if args.get("includeNotes").and_then(Value::as_bool) == Some(false) {
+                    book.discard_notes();
+                }
+                Ok(json!(book))
+            }
             "update_configured" => Ok(json!(false)),
             "report_preferences" => Ok(json!(store.report_preferences().await?)),
             "cash_count_snapshot" => Ok(json!(store.cash_count_snapshot().await?)),

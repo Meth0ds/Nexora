@@ -1,7 +1,7 @@
 use super::AppState;
 use crate::{domain::Result, CommandError, CommandResult};
 use std::path::PathBuf;
-use tauri::State;
+use tauri::{Manager, State};
 use uuid::Uuid;
 
 async fn document_session<'a>(
@@ -20,9 +20,6 @@ fn session_header(request: &tauri::ipc::Request<'_>) -> Option<Uuid> {
         .and_then(|h| h.to_str().ok())
         .and_then(|s| Uuid::parse_str(s).ok())
 }
-#[cfg(not(target_os = "macos"))]
-use tauri::Manager;
-
 #[tauri::command]
 pub async fn write_export(
     state: State<'_, AppState>,
@@ -133,11 +130,12 @@ pub async fn print_pdf_binary(
     state: State<'_, AppState>,
     request: tauri::ipc::Request<'_>,
 ) -> CommandResult<bool> {
-    let bytes = raw_bytes(&request).map_err(CommandError::from)?;
-    let _store = document_session(&state, session_header(&request))
-        .await
-        .map_err(CommandError::from)?;
-    run_print(app, bytes).await.map_err(CommandError::from)
+    let result: Result<bool> = async {
+        let session = session_header(&request);
+        state.security.admit_webview(session)?;
+        run_print(app, raw_bytes(&request)?, session).await
+    }.await;
+    result.map_err(CommandError::from)
 }
 
 #[tauri::command]
@@ -147,20 +145,22 @@ pub async fn print_pdf(
     bytes: Vec<u8>,
     session: Option<Uuid>,
 ) -> Result<bool> {
-    let _store = document_session(&state, session).await?;
-    run_print(app, bytes).await
+    state.security.admit_webview(session)?;
+    run_print(app, bytes, session).await
 }
 
-async fn run_print(app: tauri::AppHandle, bytes: Vec<u8>) -> Result<bool> {
+async fn run_print(app: tauri::AppHandle, bytes: Vec<u8>, session: Option<Uuid>) -> Result<bool> {
+    let bytes = zeroize::Zeroizing::new(bytes);
     #[cfg(target_os = "macos")]
     {
         let (sender, receiver) = tokio::sync::oneshot::channel();
+        let current = app.clone();
         app.run_on_main_thread(move || {
-            let _ = sender.send(crate::printing::print_pdf(
-                std::path::Path::new(""),
-                &bytes,
-                0,
-            ));
+            let state = current.state::<AppState>();
+            let result = state.security.admit_webview(session).and_then(|_| {
+                crate::printing::print_pdf(std::path::Path::new(""), &bytes, 0)
+            });
+            let _ = sender.send(result);
         })
         .map_err(|e| format!("No se ha podido abrir la impresión: {e}"))?;
         receiver
@@ -178,6 +178,7 @@ async fn run_print(app: tauri::AppHandle, bytes: Vec<u8>) -> Result<bool> {
         #[cfg(not(target_os = "windows"))]
         let owner = 0;
         tauri::async_runtime::spawn_blocking(move || {
+            app.state::<AppState>().security.admit_webview(session)?;
             crate::printing::print_pdf(&resource, &bytes, owner)
         })
         .await

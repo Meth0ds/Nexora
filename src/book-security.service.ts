@@ -26,6 +26,7 @@ export interface ProtectionSnapshot {
   phase: ProtectionPhase;
   protected: boolean;
   revision: number;
+  lockRevision?: number;
   session: string | null;
   operation: string | null;
   step: string | null;
@@ -37,6 +38,7 @@ export interface ProtectionSnapshot {
   autoLock: AutoLockPreference;
   autoLockError: string | null;
   autoLocked: boolean;
+  systemLocked?: boolean;
 }
 export const protectionSteps: Record<string, string> = {
   checking_credential: "Comprobando credenciales…",

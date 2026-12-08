@@ -380,7 +380,10 @@ test("el worker genera PDF y Excel extensos con la política de producción", as
   await expect(textLayer).toContainText("610,00 €");
   const reader = viewer.getByRole("group", { name: "Contenido de la página" });
   const zoomIn = viewer.getByRole("button", { name: "Ampliar zoom" });
+  const fittedWidth = (await canvas.boundingBox())!.width;
   await zoomIn.press("Enter");
+  await expect.poll(async () => (await canvas.boundingBox())?.width ?? 0)
+    .toBeGreaterThan(fittedWidth);
   await expect(canvas).toBeVisible();
   await reader.evaluate((element) => {
     element.scrollTop = 200;
@@ -541,6 +544,8 @@ test.describe("arranque de Nexora en la ventana principal", () => {
                   args: Record<string, unknown>,
                 ) => {
                   if (command === "plugin:event|listen") return 1;
+                  if (command === "license_status")
+                    return { required: false, state: "disabled", canWrite: true };
                   if (command === "security_status") return plainSecurity;
                   if (command === "get_book") {
                     if (++reads === 1) {

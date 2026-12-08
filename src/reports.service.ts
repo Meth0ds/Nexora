@@ -19,14 +19,16 @@ export class ReportsService {
     ids: string[] | null,
     options: ReportOptions,
   ): Promise<PreparedReport> {
-    const snapshot = await api.snapshot(query, ids, options.kind);
+    const snapshot = await api.snapshot(query, ids, options.kind, options.notes);
     return { snapshot, options: { ...options } };
   }
   async pdf(report: PreparedReport, signal?: AbortSignal): Promise<Blob> {
     const bytes = await renderReport({ ...report, format: "pdf" }, signal);
-    return new Blob([bytes.slice().buffer as ArrayBuffer], {
-      type: "application/pdf",
-    });
+    try {
+      return new Blob([bytes], { type: "application/pdf" });
+    } finally {
+      bytes.fill(0);
+    }
   }
   async export(
     report: PreparedReport,
@@ -50,12 +52,16 @@ export class ReportsService {
             },
             signal,
           );
-    signal?.throwIfAborted();
-    onSaving?.();
-    const filename = `Nexora-${report.options.kind}-${today()}.${type}`;
-    if (type === "pdf" && pdfPassword !== undefined)
-      return savePdfWithPassword(filename, bytes, pdfPassword, session ?? null);
-    return session === undefined ? saveFile(filename, bytes) : saveFile(filename, bytes, session);
+    try {
+      signal?.throwIfAborted();
+      onSaving?.();
+      const filename = `Nexora-${report.options.kind}-${today()}.${type}`;
+      if (type === "pdf" && pdfPassword !== undefined)
+        return await savePdfWithPassword(filename, bytes, pdfPassword, session ?? null);
+      return await (session === undefined ? saveFile(filename, bytes) : saveFile(filename, bytes, session));
+    } finally {
+      bytes.fill(0);
+    }
   }
   async print(
     report: PreparedReport,
@@ -67,12 +73,16 @@ export class ReportsService {
       throw new Error("Espera a que termine la vista previa PDF.");
     if (desktop) {
       const bytes = new Uint8Array(await report.blob.arrayBuffer());
-      signal?.throwIfAborted();
-      return callBinary<boolean>(
-        "print_pdf_binary",
-        bytes,
-        ...(session ? [{ "x-nexora-session": session }] : []),
-      );
+      try {
+        signal?.throwIfAborted();
+        return await callBinary<boolean>(
+          "print_pdf_binary",
+          bytes,
+          session ? { "x-nexora-session": session } : undefined,
+        );
+      } finally {
+        bytes.fill(0);
+      }
     }
     if (!window.open(url, "_blank"))
       throw Error("Permite abrir la vista PDF para imprimir.");

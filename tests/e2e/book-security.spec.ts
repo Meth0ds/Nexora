@@ -42,6 +42,8 @@ test("muestra la hora exacta de Seguridad y permite reintentar y comprobar copia
     };
     const plainCopy = "/Volumes/Copias/Nexora-diciembre.sqlite";
     let attemptsToRead = 0;
+    let encryptions = 0;
+    let retirements = 0;
     Object.assign(window, {
       isTauri: true,
       __TAURI_INTERNALS__: {
@@ -72,7 +74,11 @@ test("muestra la hora exacta de Seguridad y permite reintentar y comprobar copia
                 metadataAvailable: true,
               };
             case "get_book":
-              return { ...fixture, backup_health: active };
+              return {
+                ...fixture,
+                settings: fixture.settings && { ...fixture.settings, backup_dir: "/Volumes/Copias" },
+                backup_health: active,
+              };
             case "history":
               return { items: [], next_before: null, current: null };
             case "security_history": {
@@ -129,6 +135,18 @@ test("muestra la hora exacta de Seguridad y permite reintentar y comprobar copia
               };
             case "restore_backup":
               throw new Error("No se pudo escribir la copia de recuperación.");
+            case "find_legacy_backups":
+              if (args.session !== "test" || !args.directory) throw new Error("Falta la sesión");
+              return [{ path: plainCopy, modified: attempt.occurred_at }];
+            case "encrypt_legacy_backup":
+              if (args.path !== plainCopy || args.session !== "test") throw new Error("Copia incorrecta");
+              return { path: "/Volumes/Copias/Nexora-cifrada.nexora", token: `verified-copy-${++encryptions}` };
+            case "trash_legacy_backup":
+              if (args.token !== `verified-copy-${encryptions}` || args.session !== "test")
+                throw new Error("Falta la comprobación de la copia");
+              if (++retirements === 1)
+                throw { code: "LEGACY_BACKUP_CHANGED", message: "La copia cifrada ha cambiado." };
+              return;
             case "discard_backup_preview":
               return;
             default:
@@ -196,6 +214,27 @@ test("muestra la hora exacta de Seguridad y permite reintentar y comprobar copia
   const external = settings.locator(".backup-status-item").filter({ hasText: "Copia en la carpeta configurada" });
   await expect(local.getByText("Al día", { exact: true })).toBeVisible();
   await expect(external.getByText("Requiere atención", { exact: true })).toBeVisible();
+  await settings.getByRole("button", { name: "Revisar carpeta de copias" }).click();
+  const legacy = settings.getByRole("list", { name: "Copias de Nexora sin cifrar" });
+  const encrypt = legacy.getByRole("button", { name: "Cifrar Nexora-diciembre.sqlite" });
+  const retire = legacy.getByRole("button", { name: "Enviar a la papelera Nexora-diciembre.sqlite" });
+  await expect(retire).toHaveCount(0);
+  await encrypt.click();
+  await expect(legacy.getByText("Copia cifrada y verificada")).toBeVisible();
+  await retire.click();
+  const confirmation = page.getByRole("dialog", { name: "¿Enviar el original a la papelera?" });
+  await confirmation.getByRole("button", { name: "Cancelar" }).click();
+  await expect(confirmation).toBeHidden();
+  await expect(legacy.getByText("Copia cifrada y verificada")).toBeVisible();
+  await retire.click();
+  await confirmation.getByRole("button", { name: "Enviar a la papelera" }).click();
+  await expect(settings.getByText("La copia cifrada ha cambiado.")).toBeVisible();
+  await expect(retire).toHaveCount(0);
+  await encrypt.click();
+  await retire.click();
+  await confirmation.getByRole("button", { name: "Enviar a la papelera" }).click();
+  await expect(legacy).toHaveCount(0);
+  await expect(settings.getByText("Nexora-diciembre.sqlite se ha enviado a la papelera.")).toBeVisible();
   await page.getByRole("button", { name: "Ver copias recientes" }).click();
   const copies = page.getByRole("dialog", {
     name: "Copias recientes del equipo",
@@ -264,13 +303,16 @@ test("guarda el bloqueo del equipo y cierra los ajustes cuando vence la sesión"
     let securityListener = 0;
     let locked = false;
     let revision = 1;
+    let lockRevision = 0;
     let session = "protected-session";
+    let delayedBook: Promise<typeof fixture> | undefined;
+    let finishBook: (() => void) | undefined;
     let preference = { enabled: false, minutes: 5 };
     let failSave = true;
     const activity: unknown[] = [];
     const state = () => ({
       phase: locked ? "locked" : "unlocked",
-      protected: true, session: locked ? null : session, revision,
+      protected: true, session: locked ? null : session, revision, lockRevision,
       operation: null, step: null, cancellable: false, message: null,
       errorCode: null, notice: null, metadataAvailable: true,
       autoLock: preference, autoLockError: null, autoLocked: locked,
@@ -283,7 +325,19 @@ test("guarda el bloqueo del equipo y cierra los ajustes cuando vence la sesión"
       isTauri: true,
       expireIdleSession() {
         locked = true;
+        lockRevision++;
         publish();
+      },
+      replaceIdleSession() {
+        lockRevision++;
+        session = "session-after-missed-lock";
+        delayedBook = new Promise((resolve) => {
+          finishBook = () => resolve(fixture);
+        });
+        publish();
+      },
+      resumeBookRead() {
+        finishBook?.();
       },
       lastIdleActivity: () => activity.at(-1),
       __TAURI_INTERNALS__: {
@@ -302,7 +356,9 @@ test("guarda el bloqueo del equipo y cierra los ajustes cuando vence la sesión"
             case "plugin:app|version": return "1.5.13";
             case "update_configured": return false;
             case "security_status": return state();
-            case "get_book": return fixture;
+            case "get_book": return delayedBook ?? fixture;
+            case "report_preferences": return null;
+            case "report_snapshot": return fixture;
             case "security_activity":
               activity.push(args.session);
               return;
@@ -370,6 +426,35 @@ test("guarda el bloqueo del equipo y cierra los ajustes cuando vence la sesión"
   await expect(save).toBeDisabled();
   await toggle.click();
   await expect(minutes).toHaveValue("12");
+  await page.evaluate(() => (window as any).replaceIdleSession());
+  await expect(settings).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Libro de caja" })).toHaveCount(0);
+  await expect(page.getByText("Abriendo tu libro…", { exact: true })).toBeVisible();
+  await page.evaluate(() => (window as any).resumeBookRead());
+  await expect(page.getByRole("heading", { name: "Libro de caja" })).toBeVisible();
+  await page.evaluate(() => {
+    let started = 0;
+    let terminated = 0;
+    Object.assign(window, {
+      reportWorkerCounts: () => ({ started, terminated }),
+      Worker: class {
+        postMessage() { started++; }
+        terminate() { terminated++; }
+      },
+    });
+  });
+  await page.getByRole("button", { name: "Preparar informe", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => (window as any).reportWorkerCounts())).toEqual({
+    started: 1,
+    terminated: 0,
+  });
+  await page.evaluate(() => (window as any).replaceIdleSession());
+  await expect.poll(() => page.evaluate(() => (window as any).reportWorkerCounts())).toEqual({
+    started: 1,
+    terminated: 1,
+  });
+  await page.evaluate(() => (window as any).resumeBookRead());
+  await expect(page.getByRole("heading", { name: "Libro de caja" })).toBeVisible();
 });
 
 for (const setup of ["encrypted", "plain"] as const) {
@@ -430,6 +515,8 @@ for (const setup of ["encrypted", "plain"] as const) {
                   return;
                 case "default_backup_dir":
                   return "C:\\Copias";
+                case "license_status":
+                  return { required: false, state: "disabled", canWrite: true };
                 case "security_status":
                   return state;
                 case "get_book":
@@ -579,6 +666,8 @@ for (const setup of ["encrypted", "plain"] as const) {
     await expect(
       page.getByText("La clave de emergencia no coincide."),
     ).toBeVisible();
+    await expect(confirmation).toHaveValue("");
+    await expect(confirmation).toBeFocused();
     expect(await probe()).toMatchObject({ writes: 0, generated: 1 });
     await page.getByRole("button", { name: "Generar otra clave" }).click();
     await expect(
@@ -706,6 +795,12 @@ test("cifra desde Ajustes y bloquea el libro sin mostrar datos ni aceptar evento
                     code: "OPERATION_FAILED",
                     message: "La clave de emergencia no coincide.",
                   };
+                if ((args.request as { change: string }).change === "renew_recovery")
+                  throw {
+                    code: "WRITE_COMMITTED",
+                    committed: true,
+                    message: "La limpieza de la generación anterior sigue pendiente.",
+                  };
                 change({
                   phase: "unlocked",
                   protected: true,
@@ -778,9 +873,19 @@ test("cifra desde Ajustes y bloquea el libro sin mostrar datos ni aceptar evento
   await repeatedPassword.fill(password.normalize("NFD"));
   await dialog.getByRole("button", { name: "Continuar" }).click();
   await expect(dialog.getByText(recovery, { exact: true })).toBeVisible();
-  await dialog
-    .getByLabel("Introduce la clave que has guardado", { exact: true })
-    .fill(recovery);
+  await dialog.getByRole("button", { name: "Atrás", exact: true }).click();
+  await expect(newPassword).toHaveValue(password);
+  await expect(repeatedPassword).toHaveValue("");
+  await repeatedPassword.fill(password);
+  await dialog.getByRole("button", { name: "Continuar" }).click();
+  const confirmation = dialog.getByLabel("Introduce la clave que has guardado", { exact: true });
+  const encrypt = dialog.getByRole("button", { name: "Cifrar el libro", exact: true });
+  await confirmation.fill("Una clave equivocada");
+  await encrypt.click();
+  await expect(dialog.getByRole("alert")).toContainText("La clave de emergencia no coincide.");
+  await expect(confirmation).toHaveValue("");
+  await expect(confirmation).toBeFocused();
+  await confirmation.fill(recovery);
   await dialog
     .getByRole("button", { name: "Cifrar el libro", exact: true })
     .click();
@@ -809,7 +914,22 @@ test("cifra desde Ajustes y bloquea el libro sin mostrar datos ni aceptar evento
     .getByLabel("Introduce la clave que has guardado", { exact: true })
     .press("Escape");
   await expect(renewal).toHaveCount(0);
-  await expect(settings.getByRole("button", { name: "Renovar clave de emergencia", exact: true })).toBeFocused();
+  const renewTrigger = settings.getByRole("button", { name: "Renovar clave de emergencia", exact: true });
+  await expect(renewTrigger).toBeFocused();
+  await renewTrigger.click();
+  await renewal.getByLabel("Contraseña actual", { exact: true }).fill(password);
+  await renewal.getByRole("button", { name: "Continuar" }).click();
+  await renewal.getByLabel("Introduce la clave que has guardado", { exact: true }).fill(recovery);
+  const saveRenewal = renewal.getByRole("button", { name: "Renovar clave de emergencia", exact: true });
+  await saveRenewal.click();
+  await expect(renewal.getByRole("alert")).toContainText("La limpieza de la generación anterior sigue pendiente.");
+  await expect(renewal.getByText("El cambio de protección está guardado.")).toBeVisible();
+  await expect(renewal.locator("input, .recovery-code")).toHaveCount(0);
+  await expect(saveRenewal).toHaveCount(0);
+  const closeRenewal = renewal.getByRole("button", { name: "Cerrar", exact: true });
+  await expect(closeRenewal).toBeFocused();
+  await closeRenewal.click();
+  await expect(renewal).toHaveCount(0);
   await settings.getByRole("button", { name: "Cerrar ventana" }).click();
 
   await page

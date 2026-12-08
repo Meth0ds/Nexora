@@ -45,6 +45,7 @@ nx-icon {
 strong,
 dd {
   margin: 0;
+  color: var(--text);
   font-size: clamp(15px, 1.5vw, 21px);
   line-height: 1.25;
   font-weight: 600;

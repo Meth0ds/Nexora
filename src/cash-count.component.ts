@@ -26,6 +26,7 @@ import type {
   CashDenomination,
 } from "./types";
 import { ErrorMessage, UI } from "./ui";
+import { LicensingService } from "./licensing.service";
 import { UpdaterService } from "./updater.service";
 
 const groups = [
@@ -72,8 +73,10 @@ export class CashCountComponent {
   readonly dateLabel = dateLabel;
   readonly time = (stamp: string) =>
     new Date(stamp).toLocaleTimeString("es-ES");
+  private readonly licensing = inject(LicensingService);
   readonly blocked = computed(
     () =>
+      this.licensing.readOnly() ||
       this.store.backupBlocked() ||
       this.store.refreshRequired() ||
       this.store.saving() ||

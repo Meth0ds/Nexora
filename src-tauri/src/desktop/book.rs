@@ -10,7 +10,7 @@ use crate::{
     CommandError, CommandResult,
 };
 use std::sync::atomic::Ordering;
-use tauri::State;
+use tauri::{AppHandle, State};
 use tokio::io::AsyncWriteExt;
 use uuid::Uuid;
 
@@ -74,7 +74,9 @@ pub async fn get_book(
                     .await;
             }
         }
-        result
+        let book = result?;
+        state.security.admit_webview(session)?;
+        Ok(book)
     }
     .await;
     result.map_err(CommandError::from)
@@ -82,13 +84,16 @@ pub async fn get_book(
 
 #[tauri::command]
 pub async fn mutate(
+    app: AppHandle,
     state: State<'_, AppState>,
     action: Action,
     session: Option<Uuid>,
 ) -> CommandResult<String> {
     let result: Result<_> = async {
+        state.licensing.admit_edit(&app).await?;
         let mut store = state.store_for(session).await?;
         state.writable()?;
+        state.licensing.require_edit()?;
         store.mutate(action).await
     }
     .await;
@@ -97,14 +102,17 @@ pub async fn mutate(
 
 #[tauri::command]
 pub async fn mutate_and_get_book(
+    app: AppHandle,
     state: State<'_, AppState>,
     session: Option<Uuid>,
     action: Action,
     query: Query,
 ) -> CommandResult<BookView> {
     let result: Result<_> = async {
+        state.licensing.admit_edit(&app).await?;
         let mut store = state.store_for(session).await?;
         state.writable()?;
+        state.licensing.require_edit()?;
         store.mutate_and_view(action, query).await
     }
     .await;
@@ -173,13 +181,19 @@ pub async fn report_snapshot(
     query: Query,
     ids: Option<Vec<String>>,
     report_kind: ReportKind,
+    include_notes: Option<bool>,
 ) -> CommandResult<BookView> {
     let result: Result<_> = async {
-        state
+        let mut book = state
             .store_for(session)
             .await?
             .report_with_kind(query, ids, report_kind)
-            .await
+            .await?;
+        if include_notes == Some(false) {
+            book.discard_notes();
+        }
+        state.security.admit_webview(session)?;
+        Ok(book)
     }
     .await;
     result.map_err(CommandError::from)

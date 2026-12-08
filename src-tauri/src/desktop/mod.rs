@@ -2,8 +2,11 @@ mod backups;
 mod book;
 mod documents;
 mod idle_lock;
+mod legacy_backups;
+mod licensing;
 mod protection;
 mod security_audit;
+mod system_lock;
 mod updates;
 
 use super::{
@@ -22,7 +25,9 @@ pub struct AppState {
     updating: AtomicBool,
     first_query_logged: AtomicBool,
     restore_candidate: Mutex<Option<PreparedRestore>>,
+    legacy_backups: Mutex<legacy_backups::VerifiedCopies>,
     backup_mirror: Mutex<()>,
+    licensing: licensing::Licensing,
 }
 impl AppState {
     fn writable(&self) -> Result<()> {
@@ -141,7 +146,8 @@ fn install_macos_menu(app: &tauri::App) -> tauri::Result<()> {
 }
 pub fn run() {
     let context = tauri::generate_context!();
-    let has_updater = context.config().plugins.0.contains_key("updater");
+    let has_updater =
+        !cfg!(feature = "license-pilot") && context.config().plugins.0.contains_key("updater");
     let mut builder = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             show_main_window(app);
@@ -155,15 +161,24 @@ pub fn run() {
             let data_dir = app.path().app_data_dir()?;
             app.manage(AppState {
                 security: protection::Security::new(&data_dir),
+                #[cfg(feature = "license-pilot")]
+                licensing: licensing::Licensing::new(&app.config().identifier, data_dir.clone()),
+                #[cfg(not(feature = "license-pilot"))]
+                licensing: licensing::Licensing,
                 store: Mutex::new(None),
                 data_dir,
                 updating: AtomicBool::new(false),
                 first_query_logged: AtomicBool::new(false),
                 restore_candidate: Mutex::new(None),
+                legacy_backups: Mutex::default(),
                 backup_mirror: Mutex::new(()),
             });
+            #[cfg(feature = "license-pilot")]
+            tauri::async_runtime::spawn(licensing::monitor(app.handle().clone()));
             tauri::async_runtime::spawn(backups::monitor_backups(app.handle().clone()));
             tauri::async_runtime::spawn(protection::monitor_idle_lock(app.handle().clone()));
+            system_lock::install(app.handle());
+            tauri::async_runtime::spawn(protection::monitor_system_lock(app.handle().clone()));
             #[cfg(target_os = "macos")]
             {
                 install_macos_menu(app)?;
@@ -214,6 +229,11 @@ pub fn run() {
             _ => {}
         })
         .invoke_handler(tauri::generate_handler![
+            licensing::license_status,
+            licensing::license_activate,
+            licensing::license_refresh,
+            licensing::license_deactivate,
+            licensing::license_transfer_code,
             protection::security_status,
             protection::security_new_code,
             protection::security_unlock,
@@ -241,6 +261,9 @@ pub fn run() {
             book::preview_history_recovery,
             book::report_preferences,
             backups::create_backup,
+            legacy_backups::find_legacy_backups,
+            legacy_backups::encrypt_legacy_backup,
+            legacy_backups::trash_legacy_backup,
             backups::inspect_backup,
             backups::restore_backup,
             backups::default_backup_dir,
@@ -257,6 +280,13 @@ pub fn run() {
         .build(context)
         .expect("No se ha podido iniciar Nexora. Conserva tus datos y revisa el registro.");
     app.run(|app_handle, event| {
+        #[cfg(feature = "license-pilot")]
+        if matches!(event, tauri::RunEvent::Exit) {
+            app_handle
+                .state::<AppState>()
+                .licensing
+                .checkpoint_on_exit();
+        }
         #[cfg(target_os = "macos")]
         if let tauri::RunEvent::Reopen { .. } = event {
             show_main_window(app_handle);

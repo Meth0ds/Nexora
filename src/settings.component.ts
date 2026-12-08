@@ -21,6 +21,9 @@ import { UI, Icon, ErrorMessage } from "./ui";
 import { BookService, errorText } from "./book.service";
 import { UpdaterService } from "./updater.service";
 import { AppearanceService } from "./appearance.service";
+import { LicenseComponent } from "./license.component";
+import { LegacyBackupsComponent } from "./legacy-backups.component";
+import { LicensingService } from "./licensing.service";
 import { ConfirmComponent } from "./confirm.component";
 import { api, chooseDirectory, currentBookSession, desktop } from "./api";
 import {
@@ -41,7 +44,7 @@ import {
 import { SecurityChangeComponent } from "./security-change.component";
 import { discardBackup, inspectBackup } from "./security-backup.component";
 import { backupFileName, backupReviewDetails, backupTimestamp } from "./backup-display";
-type SettingsSection = "general" | "boxes" | "backups" | "app" | "security";
+type SettingsSection = "general" | "boxes" | "backups" | "app" | "security" | "license";
 type SaveSection = "general" | "backups" | "app";
 interface SettingsDialogData {
   section?: SettingsSection;
@@ -56,7 +59,7 @@ function acceptSavedValue<T>(control: FormControl<T>, submitted: T, saved: T) {
 
 @Component({
   standalone: true,
-  imports: [...UI, Icon, ErrorMessage, MatSlideToggleModule],
+  imports: [...UI, Icon, ErrorMessage, MatSlideToggleModule, LicenseComponent, LegacyBackupsComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: "./settings.component.html",
   styleUrl: "./settings.component.scss",
@@ -70,6 +73,7 @@ export class SettingsComponent {
   store = inject(BookService);
   readonly appearance = inject(AppearanceService);
   readonly security = inject(BookSecurity);
+  readonly licensing = inject(LicensingService);
   readonly autoLockForm = new FormGroup({
     enabled: new FormControl(this.savedAutoLock().enabled, { nonNullable: true }),
     minutes: new FormControl<number | null>(
@@ -148,17 +152,18 @@ export class SettingsComponent {
     }),
     density: new FormControl(this.store.density(), { nonNullable: true }),
   });
-  readonly tabs = [
+  readonly tabs = computed(() => [
     ["general", "Negocio y apertura", "book"],
     ["boxes", "Cajas", "folder"],
     ["backups", "Copias de seguridad", "shield"],
     ...(desktop ? [["security", "Seguridad", "lock"] as const] : []),
+    ...(this.licensing.status()?.required ? [["license", "Licencia", "check"] as const] : []),
     ["app", "Aplicación", "settings"],
-  ] as const;
+  ] as const);
 
   sectionTitle() {
     return (
-      this.tabs.find(([section]) => section === this.tab())?.[1] ?? "Ajustes"
+      this.tabs().find(([section]) => section === this.tab())?.[1] ?? "Ajustes"
     );
   }
 
@@ -246,7 +251,7 @@ export class SettingsComponent {
   originalBoxes = this.boxes().map((b) => ({ ...b }));
 
   hasChanges() {
-    return this.tabs.some(([section]) => this.hasSectionChanges(section));
+    return this.tabs().some(([section]) => this.hasSectionChanges(section));
   }
 
   hasSectionChanges(section: SettingsSection) {
@@ -731,7 +736,7 @@ export class SettingsComponent {
   async restore() {
     const c = this.candidate();
     if (
-      !c || this.busy() || this.updater.locked() || this.store.refreshRequired() ||
+      !c || this.busy() || this.updater.locked() || this.store.refreshRequired() || this.licensing.readOnly() ||
       c.path !== this.restorePath.value ||
       !(await this.confirm(
         "¿Restaurar esta copia?",
@@ -747,6 +752,7 @@ export class SettingsComponent {
       return;
     if (
       this.destroyRef.destroyed ||
+      this.licensing.readOnly() ||
       this.candidate()?.token !== c.token ||
       c.path !== this.restorePath.value
     )

@@ -1,5 +1,5 @@
 use super::{
-    err,
+    err, invalid_book_data,
     protection::{
         attach, export_database, import_plain_backup, open_connection, snapshot_to, verify_cipher,
     },
@@ -54,6 +54,22 @@ pub struct PreparedRestore {
 }
 
 impl PreparedRestore {
+    #[cfg(feature = "desktop")]
+    pub(crate) fn take_encrypted_snapshot(
+        self,
+        protection: &super::Protection,
+    ) -> Result<(tempfile::TempDir, Envelope)> {
+        if self.encrypted || self.key.as_ref() != Some(&protection.key) {
+            return Err(security::DAMAGED.into());
+        }
+        Ok((self.directory, protection.envelope.clone()))
+    }
+
+    #[cfg(feature = "desktop")]
+    pub(crate) fn is_encrypted(&self) -> bool {
+        self.encrypted
+    }
+
     pub async fn new(data_dir: &Path, source: &Path) -> Result<Self> {
         Self::with_credentials(data_dir, source, None, None).await
     }
@@ -64,14 +80,44 @@ impl PreparedRestore {
         credential: Option<(zeroize::Zeroizing<String>, bool)>,
         destination_key: Option<&Key>,
     ) -> Result<Self> {
+        let input_path = source.to_path_buf();
+        let (file, envelope, created_at) = tokio::task::spawn_blocking(move || {
+            if !std::fs::metadata(&input_path)
+                .map_err(security::io_error)?
+                .is_file()
+            {
+                return Err("Selecciona un archivo de copia de Nexora.".to_owned());
+            }
+            let mut options = std::fs::OpenOptions::new();
+            options.read(true);
+            #[cfg(target_os = "macos")]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                // Open without waiting on a special file if the path changes after the check.
+                options.custom_flags(libc::O_NONBLOCK);
+            }
+            let mut file = options.open(&input_path).map_err(security::io_error)?;
+            let metadata = file.metadata().map_err(security::io_error)?;
+            if !metadata.is_file() {
+                return Err("Selecciona un archivo de copia de Nexora.".to_owned());
+            }
+            let envelope = security::read_backup(&mut file)?;
+            let created_at = envelope
+                .as_ref()
+                .map(|_| metadata.modified())
+                .transpose()
+                .map_err(security::io_error)?
+                .map(|modified| chrono::DateTime::<Utc>::from(modified).to_rfc3339());
+            Ok((file, envelope, created_at))
+        })
+        .await
+        .map_err(err)??;
         std::fs::create_dir_all(data_dir).map_err(security::io_error)?;
         let directory = tempfile::Builder::new()
             .prefix(".nexora-restore-")
             .tempdir_in(data_dir)
             .map_err(security::io_error)?;
         let snapshot = directory.path().join("snapshot.sqlite");
-        let mut file = std::fs::File::open(source).map_err(security::io_error)?;
-        let envelope = security::read_backup(&mut file)?;
         let encrypted = envelope.is_some();
         let key = if let Some(envelope) = envelope.clone() {
             let (secret, recovery) = credential.ok_or(security::CREDENTIAL_REQUIRED)?;
@@ -88,6 +134,7 @@ impl PreparedRestore {
             output.sync_all().await.map_err(security::io_error)?;
             Some(key)
         } else {
+            drop(file);
             if let Some(key) = destination_key {
                 import_plain_backup(source, &snapshot, key).await?;
             } else {
@@ -109,7 +156,10 @@ impl PreparedRestore {
                 }
             })?;
         info.path = source.to_string_lossy().into();
-        info.created_at = Store::backup_date(source)?;
+        info.created_at = match created_at {
+            Some(created_at) => created_at,
+            None => Store::backup_date(source)?,
+        };
         Ok(Self {
             directory,
             info,
@@ -284,6 +334,63 @@ pub(super) async fn prune_backups(
 }
 
 impl Store {
+    #[cfg(feature = "desktop")]
+    pub(crate) async fn matches_legacy_backup(path: &Path) -> bool {
+        use sqlx::{sqlite::SqliteConnectOptions, ConnectOptions};
+
+        let Ok(mut connection) = SqliteConnectOptions::new()
+            .filename(path)
+            .read_only(true)
+            .immutable(true)
+            .pragma("trusted_schema", "OFF")
+            .disable_statement_logging()
+            .connect()
+            .await
+        else {
+            return false;
+        };
+        let checksum = sqlx::query_scalar::<_, Vec<u8>>(
+            "SELECT checksum FROM _sqlx_migrations WHERE version=1 AND success=1",
+        )
+        .fetch_optional(&mut connection)
+        .await;
+        let _ = connection.close().await;
+        checksum.ok().flatten().is_some_and(|checksum| {
+            sqlx::migrate!("./migrations")
+                .iter()
+                .any(|migration| migration.version == 1 && migration.checksum.as_ref() == checksum)
+        })
+    }
+
+    #[cfg(feature = "desktop")]
+    pub(crate) async fn guard_plain_startup_recovery(
+        data_dir: &Path,
+        generation: Option<&security::Generation>,
+        store: Option<&mut Self>,
+    ) -> Result<()> {
+        let checked = if let Some(store) = store {
+            store.validate_book().await
+        } else {
+            let path = generation.map_or_else(
+                || data_dir.join(BOOK_FILES[0]),
+                |generation| generation.path(data_dir),
+            );
+            match std::fs::metadata(&path) {
+                Ok(metadata) if metadata.is_file() => Self::inspect(&path).await.map(|_| ()),
+                Ok(_) => return Err("NEXORA_SECURITY_IO:La ruta del libro no apunta a un archivo. Revisa la carpeta de datos.".into()),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+                Err(error) => return Err(security::io_error(error)),
+            }
+        };
+        match checked {
+            Ok(()) => {
+                Err("El libro está en buen estado. Utiliza Restaurar copia desde Ajustes.".into())
+            }
+            Err(error) if security::confirms_book_damage(&error) => Ok(()),
+            Err(error) => Err(security::recovery_read_error(error)),
+        }
+    }
+
     pub async fn recover_unopened(data_dir: &Path, source: &Path) -> Result<()> {
         Self::recover_startup(data_dir, PreparedRestore::new(data_dir, source).await?).await
     }
@@ -318,15 +425,14 @@ impl Store {
             return Err(security::LOCKED.into());
         }
         Self::resume_startup_recovery(data_dir)?;
-        let id = Uuid::new_v4();
-        let rescue = data_dir
-            .join("recovery")
-            .join(format!("previo-arranque-{id}"));
-        std::fs::create_dir_all(&rescue).map_err(err)?;
-        let staged = rescue.join("candidate.sqlite");
         if candidate.key.is_some() {
             return Err(security::LOCKED.into());
         }
+        let id = Uuid::new_v4();
+        let recovery = data_dir.join("recovery");
+        let rescue = recovery.join(format!("previo-arranque-{id}"));
+        std::fs::create_dir_all(&rescue).map_err(err)?;
+        let staged = rescue.join("candidate.sqlite");
         let legacy = candidate.directory.path().join("legacy.sqlite");
         std::fs::copy(
             if legacy.is_file() {
@@ -340,20 +446,42 @@ impl Store {
         std::fs::OpenOptions::new()
             .write(true)
             .open(&staged)
-            .and_then(|file| file.sync_all())
+            .and_then(|file| security::sync_file_durable(&file))
+            .and_then(|_| security::sync_directory(&rescue))
+            .and_then(|_| security::sync_directory(&recovery))
             .map_err(err)?;
-        write_status(&data_dir.join(RECOVERY_INTENT), &id)?;
-        let result = (|| -> std::io::Result<()> {
+        security::replace(
+            data_dir,
+            &data_dir.join(RECOVERY_INTENT),
+            &serde_json::to_vec(&id).map_err(err)?,
+        )
+        .map_err(|error| {
+            if error.starts_with("NEXORA_WRITE_COMMITTED:") {
+                // Only the intent is visible. The book has not been installed.
+                "No se pudo confirmar el registro de recuperación. Reinicia Nexora para comprobar el estado del libro.".into()
+            } else {
+                error
+            }
+        })?;
+        let install = (|| -> Result<()> {
             for name in BOOK_FILES {
                 let original = data_dir.join(name);
-                if original.try_exists()? {
-                    std::fs::rename(original, rescue.join(name))?;
+                if original.try_exists().map_err(err)? {
+                    security::move_file(&original, &rescue.join(name))?;
                 }
             }
-            std::fs::rename(staged, data_dir.join(BOOK_FILES[0]))
+            // Confirm the rescue names are durable before publishing the replacement.
+            security::sync_directory(&rescue).map_err(err)?;
+            security::sync_directory(data_dir).map_err(err)?;
+            security::move_file(&staged, &data_dir.join(BOOK_FILES[0]))
         })();
-        Self::resume_startup_recovery(data_dir)?;
-        result.map_err(err)
+        if let Err(error) = install {
+            Self::resume_startup_recovery(data_dir)?;
+            return Err(error);
+        }
+        Self::resume_startup_recovery(data_dir).map_err(|_| {
+            "NEXORA_WRITE_COMMITTED:El libro se recuperó. Reinicia Nexora para completar la recuperación.".into()
+        })
     }
 
     pub(super) fn resume_startup_recovery(data_dir: &Path) -> Result<()> {
@@ -372,24 +500,36 @@ impl Store {
             for name in BOOK_FILES {
                 let preserved = rescue.join(name);
                 if preserved.try_exists().map_err(err)? {
-                    std::fs::rename(preserved, data_dir.join(name)).map_err(err)?;
+                    security::move_file(&preserved, &data_dir.join(name))?;
                 }
             }
+            security::sync_directory(data_dir).map_err(err)?;
+            security::sync_directory(&rescue).map_err(err)?;
             // Remove the intent first so interruption during cleanup cannot be mistaken for a commit.
             std::fs::remove_file(&intent).map_err(err)?;
+            security::sync_directory(data_dir).map_err(err)?;
             let _ = std::fs::remove_file(staged);
             return Ok(());
         }
         if !data_dir.join(BOOK_FILES[0]).is_file() {
             return Err("La recuperación quedó incompleta. Selecciona una copia comprobada antes de abrir el libro.".into());
         }
+        security::sync_directory(data_dir).map_err(err)?;
+        security::sync_directory(&rescue).map_err(err)?;
         // Completing a startup rescue must never import another computer's backup path.
-        write_status(
+        security::replace(
+            data_dir,
             &data_dir.join("restore-local-backup.json"),
-            &data_dir.join("backups"),
+            &serde_json::to_vec(&data_dir.join("backups")).map_err(err)?,
         )?;
-        let _ = std::fs::remove_file(data_dir.join("backup-status.json"));
-        std::fs::remove_file(intent).map_err(err)
+        match std::fs::remove_file(data_dir.join("backup-status.json")) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(err(error)),
+        }
+        security::sync_directory(data_dir).map_err(err)?;
+        std::fs::remove_file(intent).map_err(err)?;
+        security::sync_directory(data_dir).map_err(err)
     }
     pub(super) async fn set_restored_backup_dir(&mut self, destination: String) -> Result<()> {
         let mut settings = self
@@ -590,11 +730,7 @@ impl Store {
         if !path.is_file() {
             return Err("No se encuentra el archivo de copia.".into());
         }
-        open_connection(path, None, false, true, false)
-            .await
-            .map_err(|_| {
-                "No se puede abrir la copia. Selecciona una copia SQLite de Nexora.".to_string()
-            })
+        open_connection(path, None, false, true, false).await
     }
     fn backup_date(path: &Path) -> Result<String> {
         std::fs::metadata(path)
@@ -635,7 +771,10 @@ impl Store {
         }
         source.close().await.map_err(err)?;
         let mut upgraded = open_connection(path, key, false, false, false).await?;
-        migrator.run_direct(&mut upgraded).await.map_err(err)?;
+        migrator
+            .run_direct(None, &mut upgraded, false)
+            .await
+            .map_err(err)?;
         if Self::copy_needs_migration(&mut upgraded, migrator).await? {
             return Err("La copia no se ha podido migrar por completo.".into());
         }
@@ -663,17 +802,21 @@ impl Store {
             return Err(security::FORMAT.into());
         }
         if integrity != "ok" || version < 1 {
-            return Err("La copia está dañada o pertenece a una versión incompatible.".into());
+            return Err(security::DAMAGED.into());
         }
         let applied = conn
-            .list_applied_migrations()
+            .list_applied_migrations("_sqlx_migrations")
             .await
-            .map_err(|_| "La copia carece del historial de migraciones de Nexora.")?;
+            .map_err(err)?;
         let known: Vec<_> = migrator
             .iter()
             .filter(|migration| !migration.migration_type.is_down_migration())
             .collect();
-        if conn.dirty_version().await.map_err(err)?.is_some()
+        if conn
+            .dirty_version("_sqlx_migrations")
+            .await
+            .map_err(err)?
+            .is_some()
             || applied.last().map(|migration| migration.version) != Some(version)
             || applied.len() > known.len()
             || applied.iter().zip(&known).any(|(recorded, migration)| {
@@ -704,23 +847,26 @@ impl Store {
                 .map_err(err)?
                 .is_empty()
             {
-                return Err("La copia contiene referencias inválidas.".into());
+                return Err("NEXORA_INVALID_DATA:La copia contiene referencias inválidas.".into());
             }
             let settings = probe
                 .settings()
                 .await?
-                .ok_or("La copia no contiene ajustes.")?;
+                .ok_or("NEXORA_INVALID_DATA:La copia no contiene ajustes.")?;
             Self::book_identity(&mut probe.conn).await?;
-            validate_settings(&settings)?;
+            validate_settings(&settings).map_err(invalid_book_data)?;
             // Validate complete domain data, not just the SQLite file structure.
             let entries = probe.entries().await?;
             let boxes = probe.boxes().await?;
-            validate_boxes(&boxes)?;
+            validate_boxes(&boxes).map_err(invalid_book_data)?;
             probe.report_preferences().await?;
             for template in probe.movement_templates().await? {
-                template.draft.validate(&boxes, false)?;
+                template
+                    .draft
+                    .validate(&boxes, false)
+                    .map_err(invalid_book_data)?;
             }
-            validate_book_entries(&settings, &boxes, &entries)?;
+            validate_book_entries(&settings, &boxes, &entries).map_err(invalid_book_data)?;
             Ok(BackupInfo {
                 path: path.to_string_lossy().into(),
                 created_at: Self::backup_date(path)?,
@@ -803,7 +949,7 @@ impl Store {
             "report_profiles",
             "book_identity",
         ] {
-            sqlx::query(&format!("DELETE FROM main.{table}"))
+            sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM main.{table}")))
                 .execute(&mut transaction.conn)
                 .await
                 .map_err(err)?;
@@ -820,9 +966,9 @@ impl Store {
             "report_profiles",
             "book_identity",
         ] {
-            sqlx::query(&format!(
+            sqlx::query(sqlx::AssertSqlSafe(format!(
                 "INSERT INTO main.{table} SELECT * FROM recovery.{table}"
-            ))
+            )))
             .execute(&mut transaction.conn)
             .await
             .map_err(err)?;
@@ -841,6 +987,166 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "desktop")]
+    #[tokio::test]
+    async fn legacy_copy_round_trip_verifies_encryption_and_preserves_original() {
+        use std::fs;
+
+        let root = tempfile::tempdir().unwrap();
+        let directory = root.path().join("data");
+        let copies = root.path().join("Copias con ñ");
+        let mut store = Store::open(directory.clone()).await.unwrap();
+        store
+            .mutate(super::super::Action::Initialize {
+                settings: Settings {
+                    business: "Libro histórico".into(),
+                    opening_date: "2026-01-01".into(),
+                    opening_cents: "100".into(),
+                    backup_dir: copies.to_string_lossy().into(),
+                    retention: 2,
+                    check_updates: false,
+                },
+                boxes: default_boxes(),
+                confirm_zero: false,
+            })
+            .await
+            .unwrap();
+        let backup = store.backup(copies.clone(), false).await.unwrap();
+        let original = PathBuf::from(&backup.path);
+        assert!(Store::matches_legacy_backup(&original).await);
+        let plaintext = fs::read(&original).unwrap();
+        let password = "Contraseña de prueba de Nexora";
+        let (envelope, key) = Envelope::new(password, &security::recovery_code().unwrap()).unwrap();
+        let protection = super::super::Protection::new(envelope, key);
+        let prepare = || {
+            PreparedRestore::with_credentials(&directory, &original, None, Some(&protection.key))
+        };
+        let encrypted = copies.join("Verificación local.nexora");
+        let (snapshot, envelope) = prepare()
+            .await
+            .unwrap()
+            .take_encrypted_snapshot(&protection)
+            .unwrap();
+        let verified =
+            security::prepare_verified_backup(snapshot, encrypted.clone(), &envelope).unwrap();
+        assert!(!encrypted.exists());
+        let hash = verified.publish().unwrap();
+        let mut file = fs::File::open(&encrypted).unwrap();
+        assert_eq!(security::content_hash(&mut file).unwrap(), hash);
+        drop(file);
+        assert!(!Store::matches_legacy_backup(&encrypted).await);
+        let (snapshot, envelope) = prepare()
+            .await
+            .unwrap()
+            .take_encrypted_snapshot(&protection)
+            .unwrap();
+        assert!(
+            security::prepare_verified_backup(snapshot, encrypted.clone(), &envelope)
+                .unwrap()
+                .publish()
+                .is_err()
+        );
+        let restored = PreparedRestore::with_credentials(
+            &directory,
+            &encrypted,
+            Some((zeroize::Zeroizing::new(password.to_owned()), false)),
+            None,
+        )
+        .await
+        .unwrap();
+        assert!(restored.is_encrypted());
+        assert_eq!(restored.info.business, backup.business);
+        assert_eq!(restored.info.entries, backup.entries);
+        assert_eq!(fs::read(original).unwrap(), plaintext);
+    }
+
+    #[cfg(feature = "desktop")]
+    #[tokio::test]
+    async fn startup_recovery_cannot_replace_a_healthy_book_even_before_it_is_opened() {
+        let root = tempfile::tempdir().unwrap();
+        let data = root.path().join("data");
+        Store::guard_plain_startup_recovery(&data, None, None)
+            .await
+            .unwrap();
+        let mut store = Store::open(data.clone()).await.unwrap();
+        store
+            .mutate(super::super::Action::Initialize {
+                settings: Settings {
+                    business: "Libro protegido contra sustitución".into(),
+                    opening_date: "2026-11-01".into(),
+                    opening_cents: "100".into(),
+                    backup_dir: root.path().join("copies").to_string_lossy().into(),
+                    retention: 2,
+                    check_updates: false,
+                },
+                boxes: default_boxes(),
+                confirm_zero: false,
+            })
+            .await
+            .unwrap();
+        assert!(
+            Store::guard_plain_startup_recovery(&data, None, Some(&mut store))
+                .await
+                .is_err()
+        );
+        store.close().await.unwrap();
+        assert!(Store::guard_plain_startup_recovery(&data, None, None)
+            .await
+            .is_err());
+        let generation = security::Generation::new(None);
+        std::fs::rename(data.join(BOOK_FILES[0]), generation.path(&data)).unwrap();
+        assert!(
+            Store::guard_plain_startup_recovery(&data, Some(&generation), None)
+                .await
+                .is_err()
+        );
+    }
+
+    #[tokio::test]
+    #[cfg(feature = "desktop")]
+    async fn startup_recovery_requires_damage_rather_than_an_unavailable_book() {
+        let directory = tempfile::tempdir().unwrap();
+        let data = directory.path();
+        let path = data.join(BOOK_FILES[0]);
+        let mut connection = open_connection(&path, None, true, false, false)
+            .await
+            .unwrap();
+        sqlx::query("BEGIN EXCLUSIVE")
+            .execute(&mut connection)
+            .await
+            .unwrap();
+        let busy = Store::guard_plain_startup_recovery(data, None, None)
+            .await
+            .unwrap_err();
+        assert!(busy.contains("Otro proceso"), "{busy}");
+        sqlx::query("ROLLBACK; PRAGMA user_version=99999999")
+            .execute(&mut connection)
+            .await
+            .unwrap();
+        connection.close().await.unwrap();
+        let future = Store::guard_plain_startup_recovery(data, None, None)
+            .await
+            .unwrap_err();
+        assert_eq!(future, security::FORMAT);
+        std::fs::write(&path, b"Nexora synthetic invalid book image").unwrap();
+        Store::guard_plain_startup_recovery(data, None, None)
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn restore_preview_rejects_a_directory_without_creating_a_snapshot() {
+        let directory = tempfile::tempdir().unwrap();
+        let staging = directory.path().join("data");
+        let result = PreparedRestore::new(&staging, directory.path()).await;
+        assert_eq!(
+            result.err().as_deref(),
+            Some("Selecciona un archivo de copia de Nexora.")
+        );
+        assert!(!staging.exists());
+    }
+
     #[tokio::test]
     async fn a_plain_copy_can_be_previewed_encrypted_and_restored_into_a_plain_book() {
         let root = tempfile::tempdir().unwrap();

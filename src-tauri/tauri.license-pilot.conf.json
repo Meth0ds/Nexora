@@ -1,0 +1,15 @@
+{
+  "productName": "Nexora Piloto",
+  "mainBinaryName": "nexora-pilot",
+  "identifier": "com.nexora.cashbook.license-pilot",
+  "app": {
+    "windows": [{
+      "title": "Nexora · Piloto de licencias",
+      "width": 1440,
+      "height": 940,
+      "minWidth": 320,
+      "minHeight": 480,
+      "dragDropEnabled": false
+    }]
+  }
+}

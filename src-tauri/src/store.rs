@@ -18,13 +18,17 @@ use crate::domain::*;
 use chrono::Utc;
 use futures_util::TryStreamExt;
 use serde::{Deserialize, Serialize};
-use sqlx::{Row, SqliteConnection, TransactionManager};
+use sqlx::{AssertSqlSafe, Row, SqlSafeStr, SqliteConnection};
+use sqlx_core::transaction::TransactionManager;
 use std::path::PathBuf;
 use uuid::Uuid;
 
 const BOOK_FILES: [&str; 3] = ["nexora.sqlite", "nexora.sqlite-wal", "nexora.sqlite-shm"];
 fn err(e: impl std::fmt::Display) -> String {
     format!("No se ha guardado la operación: {e}")
+}
+fn invalid_book_data(error: impl std::fmt::Display) -> String {
+    format!("NEXORA_INVALID_DATA:{error}")
 }
 fn now() -> String {
     Utc::now().to_rfc3339()
@@ -143,7 +147,7 @@ impl<'a> StoreTransaction<'a> {
     async fn begin(store: &'a mut Store) -> Result<Self> {
         sqlx::sqlite::SqliteTransactionManager::begin(
             &mut store.conn,
-            Some("BEGIN IMMEDIATE".into()),
+            Some("BEGIN IMMEDIATE".into_sql_str()),
         )
         .await
         .map_err(err)?;
@@ -292,9 +296,12 @@ impl Store {
                 protection::snapshot_to(&mut conn, &target, protection.as_ref()).await?;
             }
         }
-        migrator.run_direct(&mut conn).await.map_err(|e| {
-            format!("No se ha podido migrar el libro. Se ha detenido la apertura: {e}")
-        })?;
+        migrator
+            .run_direct(None, &mut conn, false)
+            .await
+            .map_err(|e| {
+                format!("No se ha podido migrar el libro. Se ha detenido la apertura: {e}")
+            })?;
         let migrations_us = migrations_started.elapsed().as_micros();
         let status = data_dir.join("backup-status.json");
         let previous = std::fs::read(status)
@@ -352,11 +359,11 @@ impl Store {
     }
     pub async fn validate_book(&mut self) -> Result<()> {
         if let Some(settings) = self.settings().await? {
-            validate_settings(&settings)?;
+            validate_settings(&settings).map_err(invalid_book_data)?;
             let boxes = self.boxes().await?;
-            validate_boxes(&boxes)?;
+            validate_boxes(&boxes).map_err(invalid_book_data)?;
             let entries = self.entries().await?;
-            validate_book_entries(&settings, &boxes, &entries)?;
+            validate_book_entries(&settings, &boxes, &entries).map_err(invalid_book_data)?;
         } else {
             let has_history: bool = sqlx::query_scalar(
                 "SELECT EXISTS(SELECT 1 FROM journal_entries)
@@ -379,7 +386,7 @@ impl Store {
             .await
             .map_err(err)?;
         value
-            .map(|s| serde_json::from_str(&s).map_err(err))
+            .map(|s| serde_json::from_str(&s).map_err(invalid_book_data))
             .transpose()
     }
     pub async fn boxes(&mut self) -> Result<Vec<CashBox>> {
@@ -418,37 +425,37 @@ impl Store {
 
     async fn read_entries_matching(
         &mut self,
-        predicate: &str,
+        predicate: &'static str,
         from: Option<&str>,
         to: Option<&str>,
         parameter: Option<&str>,
     ) -> Result<Vec<Entry>> {
         let (from, to) = (from.unwrap_or(""), to.unwrap_or("9999-12-31"));
-        let rows = sqlx::query(&format!(
+        let rows = sqlx::query(AssertSqlSafe(format!(
             "SELECT e.* FROM journal_entries e WHERE {predicate} ORDER BY e.date,e.position,e.id"
-        ))
+        )))
         .bind(from)
         .bind(to)
         .bind(parameter)
         .fetch_all(&mut self.conn)
         .await
         .map_err(err)?;
-        let members = sqlx::query(&format!(
+        let members = sqlx::query(AssertSqlSafe(format!(
             "SELECT m.entry_id,m.box_id FROM entry_box_members m \
              JOIN cash_boxes b ON b.id=m.box_id JOIN journal_entries e ON e.id=m.entry_id \
              WHERE {predicate} ORDER BY (b.id GLOB '*[^0-9]*'), CAST(b.id AS INTEGER), b.rowid"
-        ))
+        )))
         .bind(from)
         .bind(to)
         .bind(parameter)
         .fetch_all(&mut self.conn)
         .await
         .map_err(err)?;
-        let allocations = sqlx::query(&format!(
+        let allocations = sqlx::query(AssertSqlSafe(format!(
             "SELECT a.entry_id,a.box_id,a.cents FROM entry_allocations a \
              JOIN cash_boxes b ON b.id=a.box_id JOIN journal_entries e ON e.id=a.entry_id \
              WHERE {predicate} ORDER BY (b.id GLOB '*[^0-9]*'), CAST(b.id AS INTEGER), b.rowid"
-        ))
+        )))
         .bind(from)
         .bind(to)
         .bind(parameter)

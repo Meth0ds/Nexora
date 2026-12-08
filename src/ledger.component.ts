@@ -27,6 +27,7 @@ import { previewOnly } from "./api";
 import { isTemplateKind } from "./movement-templates";
 import { BookService, errorText } from "./book.service";
 import { CdkScrollable } from "@angular/cdk/scrolling";
+import { LicensingService } from "./licensing.service";
 import { UpdaterService } from "./updater.service";
 import { UI, Icon } from "./ui";
 import { dateLabel, debitMoney, isNegative, money } from "./money";
@@ -63,7 +64,9 @@ export class LedgerComponent {
   store = inject(BookService);
   updater = inject(UpdaterService);
   dialogs = inject(MatDialog);
+  private readonly licensing = inject(LicensingService);
   readonly writesBlocked = computed(() =>
+    this.licensing.readOnly() ||
     this.navigationBlocked() ||
     this.store.saving() ||
     this.store.refreshRequired() ||

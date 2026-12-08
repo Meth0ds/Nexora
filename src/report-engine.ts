@@ -4,7 +4,7 @@ import type { ReportJob } from "./report.worker";
 export function renderReport(
   job: ReportJob,
   signal?: AbortSignal,
-): Promise<Uint8Array> {
+): Promise<Uint8Array<ArrayBuffer>> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
       reject(new DOMException("Generación cancelada.", "AbortError"));

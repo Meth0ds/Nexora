@@ -26,6 +26,8 @@ import { firstValueFrom } from "rxjs";
 import { UI, Icon, ErrorMessage } from "./ui";
 import { BookService, emptyQuery, errorText, resetMovementFilters, SavedRefreshError } from "./book.service";
 import { DayViewComponent } from "./day-view.component";
+import { LicenseComponent } from "./license.component";
+import { LicensingService } from "./licensing.service";
 import { UpdaterService } from "./updater.service";
 import { SetupComponent } from "./setup.component";
 import { EntryComponent, EntryData } from "./entry.component";
@@ -62,6 +64,7 @@ interface ViewNavigation {
     MatChipsModule,
     FinancialSummaryComponent,
     DayViewComponent,
+    LicenseComponent,
     QueryControlsComponent,
     LedgerComponent,
     CdkScrollable,
@@ -73,9 +76,11 @@ export class AppComponent {
   private readonly injector = inject(Injector);
   store = inject(BookService);
   readonly security = inject(BookSecurity);
+  readonly licensing = inject(LicensingService);
   private readonly destroy = inject(DestroyRef);
   private showedProtectionNotice = false;
   private displayedSession: string | null = null;
+  private displayedLockRevision = 0;
   private bookRevision = 0;
   readonly protectedScreen = computed(() => {
     const state = this.security.state();
@@ -111,7 +116,7 @@ export class AppComponent {
   readonly openingDate = computed(() => this.store.book()?.settings?.opening_date ?? today());
   readonly writesBlocked = computed(() =>
     this.updater.locked() || this.store.saving() || this.store.backupBlocked()
-    || this.store.refreshRequired() || this.queryUnconfirmed()
+    || this.store.refreshRequired() || this.queryUnconfirmed() || this.licensing.readOnly()
   );
   readonly queryUnconfirmed = computed(() =>
     !!this.viewPending() || (this.dayMode() && this.store.requestedQuery() !== this.store.query())
@@ -168,25 +173,27 @@ export class AppComponent {
       effect(() => {
         const state = this.security.state();
         if (!state) return;
-        if (this.protectedScreen()) {
-          if (this.displayedSession) {
-            this.displayedSession = null;
-            for (const dialog of this.dialogs.openDialogs) {
-              dialog.addPanelClass("nx-session-closing");
-            }
-            this.dialogs.closeAll();
-            this.snack.dismiss();
-            this.store.clearSession();
-            this.undo.set(null);
-            this.newSet.clear();
-            this.collapsed.set(new Set());
-            this.activeDate.set("");
-            this.resetDayView();
-            this.operationError.set("");
-            this.retryOperation = null;
+        const protectedScreen = this.protectedScreen();
+        const lockRevision = state.lockRevision ?? 0;
+        if (this.displayedSession && (protectedScreen || this.displayedLockRevision !== lockRevision)) {
+          this.displayedSession = null;
+          for (const dialog of this.dialogs.openDialogs) {
+            dialog.addPanelClass("nx-session-closing");
           }
-          return;
+          this.dialogs.closeAll();
+          this.snack.dismiss();
+          this.store.clearSession();
+          this.undo.set(null);
+          this.newSet.clear();
+          this.collapsed.set(new Set());
+          this.activeDate.set("");
+          this.resetDayView();
+          this.operationError.set("");
+          this.retryOperation = null;
+          this.retryingBookError.set("");
         }
+        this.displayedLockRevision = lockRevision;
+        if (protectedScreen) return;
         if (state.session && !["locking", "working", "unlocking"].includes(state.phase)
           && this.displayedSession !== state.session) {
           const focus = !this.store.book();
@@ -766,7 +773,7 @@ export class AppComponent {
       this.retryingBookError.set("");
     }
   }
-  async settings(section?: "general" | "backups" | "app") {
+  async settings(section?: "general" | "backups" | "app" | "license") {
     if (!this.store.book()?.settings || this.dialogs.openDialogs.length) return;
     try {
       const session = currentBookSession();
@@ -864,6 +871,21 @@ export class AppComponent {
       },
       { injector: this.injector },
     );
+  }
+
+  async retryLicenseStartup() {
+    const check = this.licensing.load();
+    afterNextRender(
+      () => document.getElementById("license-opening-status")?.focus(),
+      { injector: this.injector },
+    );
+    await check;
+    if (!this.destroy.destroyed && this.licensing.startupCheck() === "error") {
+      afterNextRender(
+        () => document.getElementById("retry-license-startup")?.focus(),
+        { injector: this.injector },
+      );
+    }
   }
 
   readonly restoringBook = signal(false);

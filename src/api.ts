@@ -35,6 +35,7 @@ const guardedCommands = new Set([
   "history_order", "preview_history_recovery",
   "security_history", "recent_book_backups", "retry_book_backup",
   "security_set_auto_lock",
+  "find_legacy_backups", "encrypt_legacy_backup", "trash_legacy_backup",
   "cash_count_snapshot", "cash_count_history",
   "movement_templates",
 ]);
@@ -109,20 +110,21 @@ export const api = {
   inspect: (path: string, credential?: string, recovery?: boolean) =>
     call<RestorePreview>("inspect_backup", { path, credential, recovery }),
   restore: (token: string) => call<void>("restore_backup", { token }),
-  snapshot: (query: Query, ids: string[] | null, reportKind: ReportKind) =>
+  snapshot: (query: Query, ids: string[] | null, reportKind: ReportKind, includeNotes = true) =>
     call<Book>("report_snapshot", {
       query,
       ids,
       reportKind,
+      includeNotes,
     }),
 };
-export async function chooseDirectory(): Promise<string | null> {
+export async function chooseDirectory(title = "Carpeta para las copias de Nexora"): Promise<string | null> {
   if (!desktop) return null;
   const { open } = await import("@tauri-apps/plugin-dialog");
   const value = await open({
     directory: true,
     multiple: false,
-    title: "Carpeta para las copias de Nexora",
+    title,
   });
   return typeof value === "string" ? value : null;
 }
@@ -183,7 +185,7 @@ export async function savePdfWithPassword(
 
 export async function saveFile(
   name: string,
-  bytes: Uint8Array,
+  bytes: Uint8Array<ArrayBuffer>,
   session = bookSession,
 ): Promise<boolean> {
   if (desktop) {
@@ -197,7 +199,7 @@ export async function saveFile(
     });
     return true;
   }
-  const blob = new Blob([bytes.slice().buffer as ArrayBuffer]);
+  const blob = new Blob([bytes]);
   const link = document.createElement("a");
   link.href = URL.createObjectURL(blob);
   link.download = name;

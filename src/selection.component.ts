@@ -158,6 +158,7 @@ export class SelectionComponent {
         this.store.query(),
         [...this.store.selected()],
         "custom",
+        false,
       );
       if (!this.destroy.destroyed) this.entries.set(entries);
     } catch (e) {
