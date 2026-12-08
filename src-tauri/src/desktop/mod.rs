@@ -146,8 +146,7 @@ fn install_macos_menu(app: &tauri::App) -> tauri::Result<()> {
 }
 pub fn run() {
     let context = tauri::generate_context!();
-    let has_updater =
-        !cfg!(feature = "license-pilot") && context.config().plugins.0.contains_key("updater");
+    let has_updater = licensing::uses_stable_updater(context.config());
     let mut builder = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             show_main_window(app);

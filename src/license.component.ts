@@ -70,13 +70,11 @@ const titles = {
             <p>El código sigue guardado. Libera una plaza en otro equipo o pide al administrador que la libere y vuelve a comprobar.</p>
           } @else if (info.state === "configuration") {
             <p>
-              Usa una compilación del piloto con el servicio de licencias
-              configurado.
+              Instala una versión de Nexora con el servicio de licencias configurado.
             </p>
           } @else if (info.state === "storage_error") {
             <p>
-              Comprueba el acceso al almacenamiento protegido del sistema y
-              vuelve a activar este equipo.
+              Reintenta el acceso al almacenamiento protegido. Si el sistema pregunta, autoriza a Nexora a usar el permiso guardado.
             </p>
           } @else if (info.state === "validation_required") {
             <p>Actualiza la licencia para volver a modificar el libro. Puedes consultar y exportar tus datos.</p>
@@ -163,6 +161,16 @@ const titles = {
               <button type="button" mat-flat-button disabledInteractive
                 [disabled]="busy()" (click)="run('refresh')">
                 {{ info.state === "pending_seat" ? "Comprobar plazas" : "Comprobar aprobación" }}
+              </button>
+              @if (!replacingCode()) {
+                <button type="button" mat-button [disabled]="busy()" (click)="replaceCode()">
+                  Usar otro código
+                </button>
+              }
+            } @else if (info.state === "storage_error") {
+              <button type="button" mat-flat-button disabledInteractive
+                [disabled]="busy()" (click)="run('refresh')">
+                Reintentar acceso
               </button>
               @if (!replacingCode()) {
                 <button type="button" mat-button [disabled]="busy()" (click)="replaceCode()">
@@ -392,8 +400,8 @@ export class LicenseComponent {
     const status = this.licensing.status();
     return (
       !!status &&
-      (["inactive", "transferred", "revoked", "storage_error"].includes(status.state)
-        || (this.licensing.activationPending() && this.replacingCode()))
+      (["inactive", "transferred", "revoked"].includes(status.state)
+        || ((this.licensing.activationPending() || status.state === "storage_error") && this.replacingCode()))
     );
   });
   readonly offlineUntil = this.licensing.offlineUntil;

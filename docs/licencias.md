@@ -1,14 +1,14 @@
-# Piloto de licencias de Nexora
+# Licencias de Nexora
 
 La compilación del piloto se abre como **Nexora Piloto** y utiliza el identificador `com.nexora.cashbook.license-pilot` y un directorio de datos propio. La edición estable sigue usando su actualizador habitual.
 
 ## Servicio de activación en Sites
 
-El origen del piloto es [Nexora · Licencias](https://nexora-licencias-piloto.esteemeditem8.chatgpt.site). El código del Worker está en `licensing/`. Sites conserva el registro de licencias en D1. Una escritura condicional por revisión reserva cada plaza y consume el desafío en la misma operación.
+El origen del piloto es [Nexora · Licencias](https://nexora-licencias-piloto.esteemeditem8.chatgpt.site). El código del Worker y del panel está en su [repositorio privado](https://github.com/Meth0ds/nexora-panel-licencias). Sites conserva el registro de licencias en D1. Una escritura condicional por revisión reserva cada plaza y consume el desafío en la misma operación.
 
 Emitir un desafío solo consulta el registro. El servicio autentica el desafío, lo vincula al equipo, a la operación y al código utilizado, y lo acepta durante dos minutos. Una prueba válida se consume una sola vez, incluso si llegan dos peticiones simultáneas.
 
-1. Ejecuta `npm ci`, `npm test` y `npm run build` dentro de `licensing/`. Las pruebas ejecutan el Worker con un D1 temporal y claves efímeras.
+1. Ejecuta `npm ci`, `npm test` y `npm run build` en el checkout del repositorio del panel. Las pruebas ejecutan el Worker con un D1 temporal y claves efímeras.
 2. Genera las claves del servicio con `node keys.mjs /ruta/privada/nueva nexora-pilot-1`. Conserva `worker-secrets.json` cifrado y con acceso restringido. Usa `public-keys.txt` para configurar el servicio y compilar Nexora.
 3. Genera las credenciales de administración con `node admin-credentials.mjs /ruta/privada/temporal [usuario]`. Guarda el usuario y la contraseña de `panel.txt` en tu gestor de contraseñas y añade la clave de `autenticador.txt` a una aplicación TOTP en otro dispositivo. El generador usa una contraseña aleatoria de 192 bits y produce los archivos con permisos privados. Cuando hayas comprobado el acceso con esos dos factores, retira los archivos temporales, incluido `runtime.json`.
 4. Configura `LEASE_KEY_ID`, `LEASE_PKCS8`, `CODE_HMAC_KEY` y `ADMIN_LOGIN` como secretos de Sites. `ADMIN_LOGIN` recibe el contenido de `runtime.json`. Configura `LEASE_PUBLIC_KEYS` con los pares `id:clave` del archivo público. Si rotas las credenciales administrativas, repite el paso 3 y publica el nuevo valor para invalidar las sesiones anteriores.
@@ -94,7 +94,17 @@ Al activar, Nexora comprueba que puede escribir en el almacenamiento protegido d
 
 Para rotar la clave Ed25519, distribuye primero sus dos claves públicas al piloto, publica las claves públicas correspondientes en `LEASE_PUBLIC_KEYS`, cambia `LEASE_KEY_ID` y `LEASE_PKCS8` juntos, y retira la clave anterior cuando las autorizaciones hayan caducado o se hayan renovado. Conserva `CODE_HMAC_KEY` durante una rotación normal. Si se compromete, rótala y vuelve a emitir los códigos pendientes. Una caída de red conserva los permisos vigentes. A los 30 días, solo las operaciones contables requieren renovar y el acceso de lectura, exportación y recuperación permanece disponible.
 
-Autoriza el canal estable únicamente después de verificar en el piloto el alta, traslado, caducidad offline, liberación, recuperación del servicio y continuidad tras actualizar en equipos reales de Windows y macOS. El módulo de licencias se habilita mediante la característica `license-pilot`. El piloto omite el actualizador del canal estable.
+## Compilación estable con licencias
+
+La configuración `license-stable` utiliza `com.nexora.cashbook`, la carpeta de datos y el actualizador de Nexora. Al actualizar, los libros existentes se pueden consultar y exportar mientras se activa el equipo. La primera edición requiere una autorización válida. Las instalaciones del piloto mantienen su espacio propio. Usa un código nuevo para el canal estable o completa un traslado si tu plaza está ocupada por el piloto.
+
+Configura `NEXORA_LICENSE_URL` y `NEXORA_LICENSE_PUBLIC_KEYS` con el origen y las claves públicas del servicio autorizado. La compilación estable para macOS utiliza firma ad hoc y Secure Enclave. Las referencias de dispositivo y el permiso cifrado quedan en el Llavero de inicio de sesión. macOS puede pedir permiso de acceso al Llavero en la primera apertura de una compilación nueva. La firma de los paquetes para el actualizador sigue verificándose con la clave pública de distribución.
+
+```sh
+npm run desktop:build -- --stable-license
+```
+
+Antes de promocionar el manifiesto público, comprueba los códigos y plazas de los usuarios existentes. Valida en un Mac y un PC la actualización con un libro real de prueba, el alta, el traslado, la revocación, la caducidad sin conexión y la conservación de la identidad del equipo entre dos compilaciones firmadas. Durante ese proceso, el último instalador publicado sigue disponible para todos los usuarios.
 
 ## Validación en equipos reales
 

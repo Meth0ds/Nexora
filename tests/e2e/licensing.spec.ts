@@ -12,6 +12,7 @@ async function fixture(page: Page, {
   approval = false,
   dated = false,
   waitForSeat = false,
+  storageUnavailable = false,
 } = {}) {
   const mock = preview({
     ...monthRange(),
@@ -26,21 +27,21 @@ async function fixture(page: Page, {
   });
   if (empty) mock.settings = null;
   await page.addInitScript(
-    ({ mock, code, pendingTransfer, controlStartup, approval, dated, waitForSeat }) => {
+    ({ mock, code, pendingTransfer, controlStartup, approval, dated, waitForSeat, storageUnavailable }) => {
       const hooks = window as unknown as {
         checkLicenseStartup: () => Promise<boolean>;
         recordLicenseRecovery: () => Promise<void>;
       };
       const status = {
         required: true,
-        state: pendingTransfer ? "transfer_pending" : "inactive",
+        state: storageUnavailable ? "storage_error" : pendingTransfer ? "transfer_pending" : "inactive",
         canWrite: false,
         device: "Equipo-de-prueba",
         licenseId: null as string | null,
         protection: "hardware",
         expires: null as number | null,
         licenseExpiresAt: null as number | null,
-        canRefresh: pendingTransfer,
+        canRefresh: pendingTransfer || storageUnavailable,
         transferAvailable: false,
         seatUsage: null as { total: number; occupied: number } | null,
       };
@@ -125,6 +126,10 @@ async function fixture(page: Page, {
                 else enable();
                 return { ...status };
               case "license_refresh":
+                if (status.state === "storage_error") {
+                  enable();
+                  return { ...status };
+                }
                 if (status.state === "pending_seat") {
                   if (seatReleased) status.state = "pending_approval";
                   return { ...status };
@@ -159,7 +164,7 @@ async function fixture(page: Page, {
         },
       });
     },
-    { mock, code, pendingTransfer, controlStartup, approval, dated, waitForSeat },
+    { mock, code, pendingTransfer, controlStartup, approval, dated, waitForSeat, storageUnavailable },
   );
 }
 
@@ -364,4 +369,20 @@ test("una solicitud pendiente se activa en segundo plano sin volver a pegar el c
   await expect(setup).toHaveCount(0);
   await page.evaluate(() => (window as unknown as { approveFixture: () => void }).approveFixture());
   await expect(setup).toBeVisible();
+});
+
+
+test("recupera un permiso del Llavero sin pedir otro código", async ({ page }) => {
+  await fixture(page, { storageUnavailable: true });
+  await page.goto(origin);
+  const entry = page.getByRole("button", { name: "Entrada", exact: true });
+  await expect(entry).toBeDisabled();
+  await page.getByRole("button", { name: "Gestionar licencia" }).click();
+  const settings = page.getByRole("dialog", { name: "Ajustes", exact: true });
+  await expect(settings.getByRole("heading", { name: "Almacenamiento de licencia no disponible" })).toBeVisible();
+  await expect(settings.getByLabel("Código de activación", { exact: true })).toHaveCount(0);
+  await settings.getByRole("button", { name: "Reintentar acceso" }).click();
+  await expect(settings.getByRole("heading", { name: "Licencia activa" })).toBeVisible();
+  await settings.getByRole("button", { name: "Cerrar ventana", exact: true }).click();
+  await expect(entry).toBeEnabled();
 });

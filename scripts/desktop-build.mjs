@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { readVersion } from "./release-safety.mjs";
+import { stableLicenseConfig } from "./configure-stable-license.mjs";
 readVersion();
 if (!["win32", "darwin"].includes(process.platform))
   throw new Error("Compila en Windows x64 o macOS Apple Silicon.");
@@ -10,6 +11,28 @@ if (
 )
   throw new Error("Esta entrega admite Windows x64 y macOS Apple Silicon.");
 const args = process.argv.slice(2);
+const stable = args.indexOf("--stable-license");
+if (stable !== -1) {
+  args.splice(stable, 1);
+  if (
+    args.some(
+      (arg) =>
+        arg === "--debug" ||
+        arg === "--features" ||
+        arg.startsWith("--features="),
+    )
+  ) {
+    throw new Error(
+      "La compilación estable con licencia utiliza el perfil release y sus propias características de Rust.",
+    );
+  }
+  args.push(
+    "--features",
+    "license-stable",
+    "--config",
+    JSON.stringify(stableLicenseConfig()),
+  );
+}
 if (args.some((arg) => arg === "--target" || arg.startsWith("--target=")))
   throw new Error("El destino se determina por la plataforma soportada.");
 const cli = fileURLToPath(
