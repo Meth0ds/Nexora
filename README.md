@@ -44,7 +44,7 @@ node scripts/npm.mjs run check:versions
 node scripts/npm.mjs run test:scripts
 node scripts/npm.mjs test
 cargo test --manifest-path src-tauri/Cargo.toml --locked --no-default-features --lib --tests
-cargo test --manifest-path src-tauri/Cargo.toml --locked --features license-pilot --lib
+cargo test --manifest-path src-tauri/Cargo.toml --locked --features license-stable --lib
 node scripts/npm.mjs exec -- playwright install chromium
 node scripts/npm.mjs run test:e2e
 ```
@@ -53,7 +53,7 @@ Las pruebas de interfaz usan datos ficticios y un puente local de desarrollo. En
 
 ## Compilación y publicación
 
-`npm run desktop:build` selecciona la arquitectura del equipo. Los paquetes se generan en `src-tauri/target/<destino>/release/bundle/`. El canal público verifica la firma de actualización y el proceso de publicación comprueba los paquetes antes de promocionar el manifiesto. [Guía de publicación](docs/publicacion.md) · [Historial de versiones](https://github.com/Meth0ds/Nexora-releases/releases)
+`npm run desktop:build` selecciona la arquitectura del equipo. Para preparar los instaladores del canal estable con licencia, configura el servicio de activación y la firma del actualizador y ejecuta `npm run desktop:build -- --stable-license`. Los paquetes se generan en `src-tauri/target/<destino>/release/bundle/`. El proceso de publicación comprueba los paquetes antes de promocionar el manifiesto. [Guía de publicación](docs/publicacion.md) · [Historial de versiones](https://github.com/Meth0ds/Nexora-releases/releases)
 
 Puedes verificar la descarga pública mediante el actualizador real sin instalar el paquete:
 
