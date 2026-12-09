@@ -1,3 +1,8 @@
+import { MatProgressBarModule } from "@angular/material/progress-bar";
+import { MatInputModule } from "@angular/material/input";
+import { MatFormFieldModule } from "@angular/material/form-field";
+import { MatButtonToggleModule } from "@angular/material/button-toggle";
+import { MatButtonModule } from "@angular/material/button";
 import {
   afterNextRender,
   ChangeDetectionStrategy,
@@ -10,6 +15,7 @@ import {
   signal,
 } from "@angular/core";
 import {
+  MatDialogModule,
   MAT_DIALOG_DATA,
   MatDialogRef,
   MatDialogState,
@@ -25,8 +31,9 @@ import type {
   CashCountSnapshot,
   CashDenomination,
 } from "./types";
-import { ErrorMessage, UI } from "./ui";
+import { ErrorMessage } from "./ui";
 import { LicensingService } from "./licensing.service";
+import { LicenseWriteNoticeComponent } from "./license-write-notice.component";
 import { UpdaterService } from "./updater.service";
 
 const groups = [
@@ -36,7 +43,16 @@ const groups = [
 const denominations = groups.flatMap((group) => group.values);
 
 @Component({
-  imports: [...UI, ErrorMessage],
+  imports: [
+    MatButtonModule,
+    MatButtonToggleModule,
+    MatDialogModule,
+    MatFormFieldModule,
+    MatInputModule,
+    MatProgressBarModule,
+    ErrorMessage,
+    LicenseWriteNoticeComponent,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: "./cash-count.component.html",
   styleUrl: "./cash-count.component.scss",
@@ -73,7 +89,7 @@ export class CashCountComponent {
   readonly dateLabel = dateLabel;
   readonly time = (stamp: string) =>
     new Date(stamp).toLocaleTimeString("es-ES");
-  private readonly licensing = inject(LicensingService);
+  readonly licensing = inject(LicensingService);
   readonly blocked = computed(
     () =>
       this.licensing.readOnly() ||
@@ -210,14 +226,22 @@ export class CashCountComponent {
 
   async loadHistory(before: number | null) {
     if (this.busy()) return;
+    const trigger = this.host.nativeElement.querySelector("[data-count-history-more]");
     this.busy.set(true);
-    this.error.set("");
-    this.failedHistory.set(false);
     try {
       const page = await api.cashCountHistory(before);
       if (!this.destroy.destroyed) {
+        const firstNew = page.items[0]?.seq;
         if (before !== null) page.items = [...this.page().items, ...page.items];
         this.page.set(page);
+        this.error.set("");
+        this.failedHistory.set(false);
+        if (page.next_before === null && trigger && document.activeElement === trigger) {
+          this.focus(
+            firstNew === undefined ? "#cash-count-title" : `#cash-count-history-${firstNew}`,
+            "#cash-count-title",
+          );
+        }
       }
     } catch (error) {
       if (!this.destroy.destroyed) {
@@ -232,6 +256,8 @@ export class CashCountComponent {
   showHistory() {
     this.history.set(true);
     this.page.set({ items: [], next_before: null });
+    this.error.set("");
+    this.failedHistory.set(false);
     this.focus("#cash-count-title");
     void this.loadHistory(null);
   }

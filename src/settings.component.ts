@@ -1,3 +1,10 @@
+import { MatSelectModule } from "@angular/material/select";
+import { MatTooltipModule } from "@angular/material/tooltip";
+import { MatProgressBarModule } from "@angular/material/progress-bar";
+import { MatInputModule } from "@angular/material/input";
+import { MatFormFieldModule } from "@angular/material/form-field";
+import { MatCheckboxModule } from "@angular/material/checkbox";
+import { MatButtonModule } from "@angular/material/button";
 import {
   afterNextRender,
   Component,
@@ -9,7 +16,7 @@ import {
   signal,
   DestroyRef,
 } from "@angular/core";
-import { FormControl, FormGroup } from "@angular/forms";
+import { ReactiveFormsModule, FormControl, FormGroup } from "@angular/forms";
 import { MatSlideToggleModule } from "@angular/material/slide-toggle";
 import {
   MAT_DIALOG_DATA,
@@ -17,7 +24,7 @@ import {
   MatDialogRef,
 } from "@angular/material/dialog";
 import { firstValueFrom } from "rxjs";
-import { UI, Icon, ErrorMessage } from "./ui";
+import { Icon, ErrorMessage } from "./ui";
 import { BookService, errorText } from "./book.service";
 import { UpdaterService } from "./updater.service";
 import { AppearanceService } from "./appearance.service";
@@ -59,7 +66,21 @@ function acceptSavedValue<T>(control: FormControl<T>, submitted: T, saved: T) {
 
 @Component({
   standalone: true,
-  imports: [...UI, Icon, ErrorMessage, MatSlideToggleModule, LicenseComponent, LegacyBackupsComponent],
+  imports: [
+    MatButtonModule,
+    MatCheckboxModule,
+    MatFormFieldModule,
+    MatInputModule,
+    MatProgressBarModule,
+    MatTooltipModule,
+    MatSelectModule,
+    ReactiveFormsModule,
+    Icon,
+    ErrorMessage,
+    MatSlideToggleModule,
+    LicenseComponent,
+    LegacyBackupsComponent,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: "./settings.component.html",
   styleUrl: "./settings.component.scss",
@@ -95,6 +116,9 @@ export class SettingsComponent {
   error = signal("");
   message = signal("");
   busy = signal(false);
+  readonly bookWriteBlocked = computed(() =>
+    this.busy() || this.updater.locked() || this.store.refreshRequired() || this.licensing.readOnly(),
+  );
   readonly checkingBackup = signal("");
   readonly backupError = signal<{ heading: string; message: string; canRetry: boolean } | null>(null);
   readonly backupDestinations = computed(() => {
@@ -344,9 +368,7 @@ export class SettingsComponent {
 
   canSaveBox(box: CashBox) {
     const saved = this.savedBox(box.id);
-    return !this.busy() &&
-      !this.updater.locked() &&
-      !this.store.refreshRequired() &&
+    return !this.bookWriteBlocked() &&
       !!box.name.trim() &&
       (box.active || !this.lastActive(box)) &&
       (!saved || box.name !== saved.name || box.active !== saved.active);
@@ -362,9 +384,10 @@ export class SettingsComponent {
     refresh: "write" | "backup" | "none" = "write",
   ) {
     if (
+      this.destroyRef.destroyed ||
       this.busy() ||
       this.updater.locked() ||
-      (refresh === "write" && this.store.refreshRequired())
+      (refresh === "write" && this.bookWriteBlocked())
     )
       return false;
     this.busy.set(true);
@@ -433,6 +456,7 @@ export class SettingsComponent {
   async save(section: SaveSection) {
     if (this.busy() || this.updater.locked() || this.store.refreshRequired())
       return;
+    if (section !== "app" && this.licensing.readOnly()) return;
     this.error.set("");
     this.message.set("");
     const v = this.form.getRawValue();
@@ -461,6 +485,7 @@ export class SettingsComponent {
           next.opening_cents !== this.original.opening_cents ||
           next.opening_date !== this.original.opening_date
         ) {
+          const session = currentBookSession();
           this.busy.set(true);
           try {
             if (
@@ -468,7 +493,7 @@ export class SettingsComponent {
                 "¿Modificar la apertura?",
                 "Se recalcularán los saldos. Se conservarán una copia previa y el historial.",
                 "Guardar apertura",
-              ))
+              )) || session !== currentBookSession()
             )
               return;
           } finally {
@@ -497,7 +522,7 @@ export class SettingsComponent {
         next.retention = v.retention;
         break;
       case "app":
-        next.check_updates = v.check_updates;
+        if (!this.licensing.readOnly()) next.check_updates = v.check_updates;
         break;
     }
 
@@ -520,8 +545,8 @@ export class SettingsComponent {
             if (this.data) this.data.setDensity(v.density);
             else this.store.setDensity(v.density);
           }
-          this.form.controls.density.reset(v.density);
-          this.form.controls.check_updates.reset(next.check_updates);
+          acceptSavedValue(this.form.controls.density, v.density, v.density);
+          acceptSavedValue(this.form.controls.check_updates, next.check_updates, next.check_updates);
         }
       },
       "Ajustes guardados.",
@@ -530,9 +555,10 @@ export class SettingsComponent {
   }
 
   async choose() {
+    if (this.bookWriteBlocked()) return;
     try {
       const d = await chooseDirectory();
-      if (d) {
+      if (d && !this.destroyRef.destroyed && !this.bookWriteBlocked()) {
         this.form.controls.backup_dir.setValue(d);
         this.form.markAsDirty();
       }
@@ -736,7 +762,7 @@ export class SettingsComponent {
   async restore() {
     const c = this.candidate();
     if (
-      !c || this.busy() || this.updater.locked() || this.store.refreshRequired() || this.licensing.readOnly() ||
+      !c || this.bookWriteBlocked() ||
       c.path !== this.restorePath.value ||
       !(await this.confirm(
         "¿Restaurar esta copia?",
@@ -752,7 +778,7 @@ export class SettingsComponent {
       return;
     if (
       this.destroyRef.destroyed ||
-      this.licensing.readOnly() ||
+      this.bookWriteBlocked() ||
       this.candidate()?.token !== c.token ||
       c.path !== this.restorePath.value
     )

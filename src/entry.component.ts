@@ -37,6 +37,7 @@ import {
 import { api, previewOnly } from "./api";
 import { errorCode } from "./ipc-error";
 import { LicensingService } from "./licensing.service";
+import { LicenseWriteNoticeComponent } from "./license-write-notice.component";
 import { UpdaterService } from "./updater.service";
 import { kindLabels, sign } from "./domain";
 import {
@@ -68,7 +69,7 @@ export interface EntryData {
 @Component({
   standalone: true,
   host: { class: "entry-panel" },
-  imports: [...UI, Icon, ErrorMessage, NgTemplateOutlet],
+  imports: [...UI, Icon, ErrorMessage, NgTemplateOutlet, LicenseWriteNoticeComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrl: "./entry.component.scss",
   template: ` <header class="panel-header">
@@ -140,6 +141,11 @@ export interface EntryData {
     </ng-template>
     <form [formGroup]="form" (ngSubmit)="save(false)" class="entry-form">
       <div class="panel-scroll">
+        @if (!committed()) {
+          @defer (when licensing.readOnly()) {
+            <nx-license-write-notice />
+          }
+        }
         @if (data.allocationOnly && data.initial) {
           <p class="editing-reference">
             {{ data.initial.concept }} · {{ dateLabel(data.initial.date) }}
@@ -443,7 +449,7 @@ export interface EntryData {
               }}
             </button>
           }
-          <button mat-flat-button [disabled]="busy() || updaterLocked()">
+          <button mat-flat-button data-license-resume [disabled]="busy() || updaterLocked()">
             {{ busy() ? "Guardando…" : "Guardar" }}
           </button>
         </div>
@@ -667,7 +673,7 @@ export class EntryComponent implements OnDestroy {
   collection = () => this.form.controls.kind.value === "collection";
   adjustment = () => this.form.controls.kind.value.startsWith("adjustment");
   grouped = () => this.collection() && this.boxes().length > 1;
-  private readonly licensing = inject(LicensingService);
+  readonly licensing = inject(LicensingService);
   updaterLocked = () =>
     this.licensing.readOnly() ||
     this.committed() ||

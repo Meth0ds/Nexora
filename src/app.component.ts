@@ -873,16 +873,22 @@ export class AppComponent {
     );
   }
 
-  async retryLicenseStartup() {
+  async retryLicenseCheck() {
     const check = this.licensing.load();
     afterNextRender(
       () => document.getElementById("license-opening-status")?.focus(),
       { injector: this.injector },
     );
     await check;
-    if (!this.destroy.destroyed && this.licensing.startupCheck() === "error") {
+    if (!this.destroy.destroyed) {
       afterNextRender(
-        () => document.getElementById("retry-license-startup")?.focus(),
+        () => {
+          if (this.licensing.checkState() === "error") {
+            document.getElementById("retry-license-startup")?.focus();
+          } else if (document.activeElement === document.body) {
+            document.getElementById("main-book")?.focus({ preventScroll: true });
+          }
+        },
         { injector: this.injector },
       );
     }

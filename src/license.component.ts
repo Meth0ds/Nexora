@@ -1,3 +1,7 @@
+import { MatProgressBarModule } from "@angular/material/progress-bar";
+import { MatInputModule } from "@angular/material/input";
+import { MatFormFieldModule } from "@angular/material/form-field";
+import { MatButtonModule } from "@angular/material/button";
 import {
   ChangeDetectionStrategy,
   Component,
@@ -10,11 +14,11 @@ import {
   input,
   signal,
 } from "@angular/core";
-import { FormControl } from "@angular/forms";
+import { ReactiveFormsModule, FormControl } from "@angular/forms";
 import { MatDialog } from "@angular/material/dialog";
 import { firstValueFrom } from "rxjs";
 import { ConfirmComponent } from "./confirm.component";
-import { ErrorMessage, Icon, UI } from "./ui";
+import { ErrorMessage, Icon } from "./ui";
 import { errorText } from "./book.service";
 import { errorCode } from "./ipc-error";
 import { LicensingService } from "./licensing.service";
@@ -40,10 +44,30 @@ const titles = {
 @Component({
   selector: "nx-license",
   standalone: true,
-  imports: [...UI, Icon, ErrorMessage],
+  imports: [
+    MatButtonModule,
+    MatFormFieldModule,
+    MatInputModule,
+    MatProgressBarModule,
+    ReactiveFormsModule,
+    Icon,
+    ErrorMessage,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    @if (licensing.status(); as info) {
+    @let info = licensing.status();
+    @if (licensing.checkState(); as check) {
+      @if (check === "error") {
+        <nx-error heading="No se pudo comprobar la licencia"
+          message="Puedes consultar y exportar el libro mientras recuperas el acceso." />
+      } @else {
+        <p role="status">Comprobando la licencia…</p>
+      }
+      <button type="button" mat-flat-button disabledInteractive
+        data-license-retry [disabled]="check === 'checking'" (click)="retryStatus()">
+        Volver a intentar
+      </button>
+    } @else if (info) {
       <div
         class="license-state"
         [class.ready]="info.canWrite && info.state !== 'renew_soon'"
@@ -433,6 +457,14 @@ export class LicenseComponent {
   replaceCode() {
     this.replacingCode.set(true);
     this.focus("[data-license-input]");
+  }
+
+  async retryStatus() {
+    if (this.licensing.checkState() !== "error") return;
+    await this.licensing.load();
+    if (!this.destroy.destroyed) {
+      this.focus(this.licensing.checkState() ? "[data-license-retry]" : "[data-license-state]");
+    }
   }
 
   async run(action: "activate" | "refresh" | "deactivate", code?: string) {

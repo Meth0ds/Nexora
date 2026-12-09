@@ -23,6 +23,9 @@
     <nx-security-history />
   } @else if (recovery(); as source) {
     <div class="audit-recovery">
+      @if (!committed()) {
+        <nx-license-write-notice />
+      }
       <section class="audit-context" aria-label="Versión elegida">
         <div>
           <strong>{{ page().current?.concept || source.historical.concept || "Movimiento" }}</strong>
@@ -482,7 +485,8 @@
         <button
           mat-flat-button
           type="button"
-          [disabled]="busy()"
+          data-license-resume
+          [disabled]="busy() || licensing.readOnly()"
           (click)="confirm()"
         >
           Confirmar recuperación
