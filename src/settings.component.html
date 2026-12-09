@@ -81,9 +81,6 @@
         <nx-icon name="check" />{{ message() }}
       </p>
     }
-    @if (!restorePending() && licensing.readOnly() && tab() !== 'security' && tab() !== 'license') {
-      <p class="notice" role="status">El libro está en solo lectura. Comprueba la licencia para guardar cambios en el libro.</p>
-    }
     @if (busy() && !checkingBackup()) {
       <mat-progress-bar mode="indeterminate" />
     }
@@ -104,7 +101,6 @@
               <input
                 matInput
                 formControlName="business"
-                [readonly]="licensing.readOnly()"
                 required
                 maxlength="200"
               />
@@ -127,7 +123,6 @@
                   matInput
                   type="date"
                   formControlName="opening_date"
-                  [readonly]="licensing.readOnly()"
                   [min]="minDate"
                   [max]="maxDate"
                   required
@@ -143,7 +138,6 @@
                   matInput
                   inputmode="decimal"
                   formControlName="opening"
-                  [readonly]="licensing.readOnly()"
                   required
                 />
                 <mat-error>{{
@@ -160,7 +154,7 @@
             <button
               mat-flat-button
               type="submit"
-              [disabled]="bookWriteBlocked()"
+              [disabled]="busy() || updater.locked() || store.refreshRequired()"
             >
               Guardar negocio y apertura
             </button>
@@ -184,7 +178,7 @@
               <input
                 matInput
                 [formControl]="newBox"
-                [readonly]="bookWriteBlocked()"
+                [readOnly]="busy() || updater.locked()"
                 maxlength="100"
               />
             </mat-form-field>
@@ -192,7 +186,7 @@
               mat-flat-button
               type="submit"
               [disabled]="
-                bookWriteBlocked() || !newBox.value.trim()
+                busy() || updater.locked() || store.refreshRequired() || !newBox.value.trim()
               "
             >
               Añadir caja
@@ -213,7 +207,7 @@
                   <input
                     matInput
                     [value]="b.name"
-                    [readonly]="bookWriteBlocked()"
+                  [readOnly]="busy() || updater.locked()"
                     (input)="
                       updateBox(b.id, { name: $any($event.target).value })
                     "
@@ -222,7 +216,7 @@
                 </mat-form-field>
                 <mat-checkbox
                   [checked]="b.active"
-                  [disabled]="bookWriteBlocked() || (b.active && lastActive(b))"
+                  [disabled]="busy() || updater.locked() || (b.active && lastActive(b))"
                   [aria-describedby]="
                     lastActive(b) ? 'last-active-' + b.id : ''
                   "
@@ -317,7 +311,7 @@
           >
             <mat-form-field appearance="outline" subscriptSizing="dynamic">
               <mat-label>Carpeta de copias automáticas</mat-label>
-              <input matInput formControlName="backup_dir" [readonly]="licensing.readOnly()" required />
+              <input matInput formControlName="backup_dir" required />
               <mat-error>{{
                 form.controls.backup_dir.getError("message") ??
                   "Indica dónde guardar tus copias."
@@ -327,7 +321,7 @@
               <button
                 mat-button
                 type="button"
-                [disabled]="bookWriteBlocked()"
+                [disabled]="busy()"
                 (click)="choose()"
               >
                 Elegir carpeta
@@ -341,7 +335,6 @@
                 min="1"
                 max="365"
                 formControlName="retention"
-                [readonly]="licensing.readOnly()"
                 step="1"
                 required
               />
@@ -354,7 +347,7 @@
               <button
                 mat-stroked-button
                 type="submit"
-                [disabled]="bookWriteBlocked()"
+                [disabled]="busy() || store.refreshRequired()"
               >
                 Guardar ajustes de copias
               </button>
@@ -451,7 +444,7 @@
             <form class="restore-source" (submit)="$event.preventDefault(); inspect()">
               <mat-form-field appearance="outline" subscriptSizing="dynamic">
                 <mat-label>Ruta de copia</mat-label>
-                <input matInput [formControl]="restorePath" [readonly]="busy() && !checkingBackup()" />
+                <input matInput [formControl]="restorePath" [readOnly]="busy() && !checkingBackup()" />
               </mat-form-field>
               <button mat-stroked-button type="submit" disabledInteractive [disabled]="busy() || !restorePath.value.trim()">Comprobar copia</button>
             </form>
@@ -717,10 +710,7 @@
                 <p>Versión instalada {{ updater.currentVersion() }}</p>
               </div>
             </div>
-            <mat-checkbox
-              [checked]="form.controls.check_updates.value"
-              [disabled]="bookWriteBlocked()"
-              (change)="form.controls.check_updates.setValue($event.checked)"
+            <mat-checkbox formControlName="check_updates"
               >Buscar actualizaciones al abrir</mat-checkbox
             >
             <div class="update-status" aria-live="polite">

@@ -139,5 +139,10 @@ pub async fn update_event(state: State<'_, AppState>, event: String, detail: Str
 
 #[tauri::command]
 pub fn update_configured(app: tauri::AppHandle) -> bool {
-    super::licensing::uses_stable_updater(app.config())
+    !cfg!(feature = "license-pilot")
+        && app.config().plugins.0.get("updater").is_some_and(|v| {
+            v.get("endpoints")
+                .and_then(|v| v.as_array())
+                .is_some_and(|v| !v.is_empty())
+        })
 }

@@ -1,9 +1,3 @@
-import { MatSelectModule } from "@angular/material/select";
-import { MatProgressBarModule } from "@angular/material/progress-bar";
-import { MatInputModule } from "@angular/material/input";
-import { MatFormFieldModule } from "@angular/material/form-field";
-import { MatCheckboxModule } from "@angular/material/checkbox";
-import { MatButtonModule } from "@angular/material/button";
 import {
   afterNextRender,
   ChangeDetectionStrategy,
@@ -18,7 +12,6 @@ import {
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { FormsModule } from "@angular/forms";
 import {
-  MatDialogModule,
   MAT_DIALOG_DATA,
   MatDialog,
   MatDialogRef,
@@ -43,9 +36,8 @@ import type {
   MovementTemplateDraft,
   TemplateKind,
 } from "./types";
-import { ErrorMessage, Icon } from "./ui";
+import { ErrorMessage, Icon, UI } from "./ui";
 import { LicensingService } from "./licensing.service";
-import { LicenseWriteNoticeComponent } from "./license-write-notice.component";
 import { UpdaterService } from "./updater.service";
 
 export interface MovementTemplatesData {
@@ -65,19 +57,7 @@ export const movementTemplatesDialog = {
 
 @Component({
   standalone: true,
-  imports: [
-    MatButtonModule,
-    MatCheckboxModule,
-    MatDialogModule,
-    MatFormFieldModule,
-    MatInputModule,
-    MatProgressBarModule,
-    MatSelectModule,
-    FormsModule,
-    ErrorMessage,
-    Icon,
-    LicenseWriteNoticeComponent,
-  ],
+  imports: [...UI, FormsModule, ErrorMessage, Icon],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: "./movement-templates.component.html",
   styleUrl: "./movement-templates.component.scss",

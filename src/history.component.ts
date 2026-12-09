@@ -1,10 +1,3 @@
-import { MatSelectModule } from "@angular/material/select";
-import { MatProgressBarModule } from "@angular/material/progress-bar";
-import { MatInputModule } from "@angular/material/input";
-import { MatFormFieldModule } from "@angular/material/form-field";
-import { MatCheckboxModule } from "@angular/material/checkbox";
-import { MatButtonToggleModule } from "@angular/material/button-toggle";
-import { MatButtonModule } from "@angular/material/button";
 import {
   afterNextRender,
   ChangeDetectionStrategy,
@@ -16,16 +9,13 @@ import {
   Injector,
   signal,
 } from "@angular/core";
-import { MatDialogModule, MAT_DIALOG_DATA, MatDialogRef } from "@angular/material/dialog";
+import { MAT_DIALOG_DATA, MatDialogRef } from "@angular/material/dialog";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
-import { ErrorMessage, Icon } from "./ui";
+import { UI, ErrorMessage, Icon } from "./ui";
 import { api, desktop } from "./api";
 import { SecurityHistoryComponent } from "./security-history.component";
 import { BookService, errorText, SavedRefreshError } from "./book.service";
 import { kindLabels } from "./domain";
-import { errorCode } from "./ipc-error";
-import { LicenseWriteNoticeComponent } from "./license-write-notice.component";
-import { LicensingService } from "./licensing.service";
 import { dateLabel, isBookDate, money } from "./money";
 import {
   changeDay,
@@ -89,20 +79,7 @@ const emptyPage = (): HistoryPage => ({
 
 @Component({
   standalone: true,
-  imports: [
-    MatButtonModule,
-    MatButtonToggleModule,
-    MatCheckboxModule,
-    MatDialogModule,
-    MatFormFieldModule,
-    MatInputModule,
-    MatProgressBarModule,
-    MatSelectModule,
-    ErrorMessage,
-    Icon,
-    SecurityHistoryComponent,
-    LicenseWriteNoticeComponent,
-  ],
+  imports: [...UI, ErrorMessage, Icon, SecurityHistoryComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrl: "./history.component.scss",
   templateUrl: "./history.component.html",
@@ -114,7 +91,6 @@ export class HistoryComponent {
   private readonly injector = inject(Injector);
   private readonly destroy = inject(DestroyRef);
   private readonly store = inject(BookService);
-  readonly licensing = inject(LicensingService);
   readonly scope = signal(this.data.id);
   readonly desktop = desktop;
   readonly tab = signal<"book" | "security">("book");
@@ -614,7 +590,7 @@ export class HistoryComponent {
   async confirm() {
     const selection = this.selection();
     const preview = this.review()?.preview;
-    if (!selection || !preview || this.busy() || this.committed() || this.licensing.readOnly()) return;
+    if (!selection || !preview || this.busy() || this.committed()) return;
     this.busy.set(true);
     this.recoveryError.set("");
     try {
@@ -628,10 +604,6 @@ export class HistoryComponent {
       if (error instanceof SavedRefreshError) {
         this.committed.set(true);
         this.focus("#audit-refresh");
-      } else if (errorCode(error).startsWith("LICENSE_")) {
-        this.recoveryError.set(errorText(error));
-        this.focusRecoveryError();
-        void this.licensing.load();
       } else {
         this.review.set(null);
         this.recoveryError.set(errorText(error));

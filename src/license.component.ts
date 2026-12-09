@@ -1,7 +1,3 @@
-import { MatProgressBarModule } from "@angular/material/progress-bar";
-import { MatInputModule } from "@angular/material/input";
-import { MatFormFieldModule } from "@angular/material/form-field";
-import { MatButtonModule } from "@angular/material/button";
 import {
   ChangeDetectionStrategy,
   Component,
@@ -14,11 +10,11 @@ import {
   input,
   signal,
 } from "@angular/core";
-import { ReactiveFormsModule, FormControl } from "@angular/forms";
+import { FormControl } from "@angular/forms";
 import { MatDialog } from "@angular/material/dialog";
 import { firstValueFrom } from "rxjs";
 import { ConfirmComponent } from "./confirm.component";
-import { ErrorMessage, Icon } from "./ui";
+import { ErrorMessage, Icon, UI } from "./ui";
 import { errorText } from "./book.service";
 import { errorCode } from "./ipc-error";
 import { LicensingService } from "./licensing.service";
@@ -44,30 +40,10 @@ const titles = {
 @Component({
   selector: "nx-license",
   standalone: true,
-  imports: [
-    MatButtonModule,
-    MatFormFieldModule,
-    MatInputModule,
-    MatProgressBarModule,
-    ReactiveFormsModule,
-    Icon,
-    ErrorMessage,
-  ],
+  imports: [...UI, Icon, ErrorMessage],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    @let info = licensing.status();
-    @if (licensing.checkState(); as check) {
-      @if (check === "error") {
-        <nx-error heading="No se pudo comprobar la licencia"
-          message="Puedes consultar y exportar el libro mientras recuperas el acceso." />
-      } @else {
-        <p role="status">Comprobando la licencia…</p>
-      }
-      <button type="button" mat-flat-button disabledInteractive
-        data-license-retry [disabled]="check === 'checking'" (click)="retryStatus()">
-        Volver a intentar
-      </button>
-    } @else if (info) {
+    @if (licensing.status(); as info) {
       <div
         class="license-state"
         [class.ready]="info.canWrite && info.state !== 'renew_soon'"
@@ -94,11 +70,13 @@ const titles = {
             <p>El código sigue guardado. Libera una plaza en otro equipo o pide al administrador que la libere y vuelve a comprobar.</p>
           } @else if (info.state === "configuration") {
             <p>
-              Instala una versión de Nexora con el servicio de licencias configurado.
+              Usa una compilación del piloto con el servicio de licencias
+              configurado.
             </p>
           } @else if (info.state === "storage_error") {
             <p>
-              Reintenta el acceso al almacenamiento protegido. Si el sistema pregunta, autoriza a Nexora a usar el permiso guardado.
+              Comprueba el acceso al almacenamiento protegido del sistema y
+              vuelve a activar este equipo.
             </p>
           } @else if (info.state === "validation_required") {
             <p>Actualiza la licencia para volver a modificar el libro. Puedes consultar y exportar tus datos.</p>
@@ -185,16 +163,6 @@ const titles = {
               <button type="button" mat-flat-button disabledInteractive
                 [disabled]="busy()" (click)="run('refresh')">
                 {{ info.state === "pending_seat" ? "Comprobar plazas" : "Comprobar aprobación" }}
-              </button>
-              @if (!replacingCode()) {
-                <button type="button" mat-button [disabled]="busy()" (click)="replaceCode()">
-                  Usar otro código
-                </button>
-              }
-            } @else if (info.state === "storage_error") {
-              <button type="button" mat-flat-button disabledInteractive
-                [disabled]="busy()" (click)="run('refresh')">
-                Reintentar acceso
               </button>
               @if (!replacingCode()) {
                 <button type="button" mat-button [disabled]="busy()" (click)="replaceCode()">
@@ -424,8 +392,8 @@ export class LicenseComponent {
     const status = this.licensing.status();
     return (
       !!status &&
-      (["inactive", "transferred", "revoked"].includes(status.state)
-        || ((this.licensing.activationPending() || status.state === "storage_error") && this.replacingCode()))
+      (["inactive", "transferred", "revoked", "storage_error"].includes(status.state)
+        || (this.licensing.activationPending() && this.replacingCode()))
     );
   });
   readonly offlineUntil = this.licensing.offlineUntil;
@@ -457,14 +425,6 @@ export class LicenseComponent {
   replaceCode() {
     this.replacingCode.set(true);
     this.focus("[data-license-input]");
-  }
-
-  async retryStatus() {
-    if (this.licensing.checkState() !== "error") return;
-    await this.licensing.load();
-    if (!this.destroy.destroyed) {
-      this.focus(this.licensing.checkState() ? "[data-license-retry]" : "[data-license-state]");
-    }
   }
 
   async run(action: "activate" | "refresh" | "deactivate", code?: string) {

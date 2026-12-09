@@ -29,7 +29,6 @@ import {
 import { ReportPreviewComponent } from "./report-preview.component";
 import { firstValueFrom } from "rxjs";
 import { dateLabel } from "./money";
-import { LicensingService } from "./licensing.service";
 import { reportOpeningCash, type ReportKind, type ReportOptions } from "./report-model";
 @Component({
   standalone: true,
@@ -313,7 +312,6 @@ export class ReportsComponent implements OnDestroy {
   private disposed = false;
   private readonly session = currentBookSession();
   private closing = false;
-  private readonly licensing = inject(LicensingService);
   private sub = this.form.valueChanges.subscribe(() => {
     this.changed.set(true);
     ++this.generation;
@@ -581,12 +579,6 @@ export class ReportsComponent implements OnDestroy {
   }
   async close() {
     if (this.exporting() || this.closing) return;
-    if (this.licensing.readOnly()) {
-      if (this.form.dirty)
-        this.snack.open("Las preferencias del informe no se guardaron. El libro está en solo lectura.", "Cerrar");
-      this.ref.close();
-      return;
-    }
     this.closing = true;
     const { scope, ...preferences } = this.form.getRawValue();
     try {

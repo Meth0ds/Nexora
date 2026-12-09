@@ -60,24 +60,18 @@ jobs:
         env:
           NEXORA_UPDATER_PUBLIC_KEY: ${{ vars.NEXORA_UPDATER_PUBLIC_KEY }}
           NEXORA_UPDATER_ENDPOINT: ${{ vars.NEXORA_UPDATER_ENDPOINT }}
-      - name: Comprobar la configuración de licencias estables
-        run: node scripts/configure-stable-license.mjs
-        env:
-          NEXORA_LICENSE_URL: ${{ vars.NEXORA_LICENSE_URL }}
-          NEXORA_LICENSE_PUBLIC_KEYS: ${{ vars.NEXORA_LICENSE_PUBLIC_KEYS }}
       - uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          NEXORA_LICENSE_URL: ${{ vars.NEXORA_LICENSE_URL }}
-          NEXORA_LICENSE_PUBLIC_KEYS: ${{ vars.NEXORA_LICENSE_PUBLIC_KEYS }}
+          APPLE_SIGNING_IDENTITY: "-"
         with:
           tagName: v__VERSION__
           releaseName: Nexora v__VERSION__
-          releaseBody: Borrador con licencias para Windows x64 y macOS Apple Silicon. Verificar ambos paquetes antes de promocionar.
+          releaseBody: Borrador Windows x64 y macOS Apple Silicon. Firmado por el actualizador, sin certificados comerciales. Verificar ambos paquetes antes de promocionar.
           releaseDraft: true
           prerelease: false
           includeUpdaterJson: true
           updaterJsonPreferNsis: true
-          args: --target ${{ matrix.target }} --features license-stable --config .tools/stable-license/tauri.stable.conf.json
+          args: --target ${{ matrix.target }} --config src-tauri/tauri.release.conf.json

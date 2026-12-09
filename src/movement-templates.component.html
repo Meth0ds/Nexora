@@ -23,9 +23,6 @@
   <mat-progress-bar mode="indeterminate" />
 }
 <mat-dialog-content>
-  @if (!committed()) {
-    <nx-license-write-notice />
-  }
   @if (error()) {
     <nx-error
       data-template-error
@@ -303,7 +300,6 @@
       mat-flat-button
       type="submit"
       form="movement-template-form"
-      data-license-resume
       [disabled]="writesBlocked()"
     >
       Guardar plantilla
@@ -311,7 +307,6 @@
   } @else if (!data.direction) {
     <button
       data-template-new
-      data-license-resume
       mat-flat-button
       [disabled]="writesBlocked() || loadFailed()"
       (click)="edit()"

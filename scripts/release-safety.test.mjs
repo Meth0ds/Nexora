@@ -22,7 +22,6 @@ import {
 } from "./release-safety.mjs";
 import { preparePdfium, verifiedArchive } from "./prepare-pdfium.mjs";
 import { publishRelease } from "./publish-release.mjs";
-import { stableLicenseConfig } from "./configure-stable-license.mjs";
 
 function signed(
   bytes,
@@ -535,47 +534,4 @@ test("a signed macOS archive containing AppleDouble is rejected before upload", 
   } finally {
     f.cleanup();
   }
-});
-
-test("licensed production requires a secure endpoint and unambiguous public keys", () => {
-  const publicKey = generateKeyPairSync("ed25519")
-    .publicKey.export({ format: "der", type: "spki" })
-    .subarray(-32)
-    .toString("base64url");
-  const env = {
-    NEXORA_LICENSE_URL: "https://licenses.example.test",
-    NEXORA_LICENSE_PUBLIC_KEYS: `first:${publicKey}`,
-  };
-  assert.deepEqual(stableLicenseConfig(env, "win32"), {
-    bundle: { createUpdaterArtifacts: true },
-  });
-  for (const endpoint of [
-    "http://licenses.example.test",
-    "https://licenses.example.test/admin",
-    "https://login@licenses.example.test",
-    "https://licenses.example.test?",
-  ]) {
-    assert.throws(
-      () =>
-        stableLicenseConfig({ ...env, NEXORA_LICENSE_URL: endpoint }, "win32"),
-      /HTTPS/,
-    );
-  }
-  assert.throws(
-    () =>
-      stableLicenseConfig(
-        {
-          ...env,
-          NEXORA_LICENSE_PUBLIC_KEYS: `${env.NEXORA_LICENSE_PUBLIC_KEYS},${env.NEXORA_LICENSE_PUBLIC_KEYS}`,
-        },
-        "win32",
-      ),
-    /únicos/,
-  );
-  assert.deepEqual(stableLicenseConfig(env, "darwin"), {
-    bundle: {
-      createUpdaterArtifacts: true,
-      macOS: { signingIdentity: "-", hardenedRuntime: true },
-    },
-  });
 });

@@ -14,7 +14,7 @@
   @if (history()) {
     <ul class="cash-history" aria-label="Arqueos del fondo general">
       @for (item of page().items; track item.seq) {
-        <li [id]="'cash-count-history-' + item.seq" tabindex="-1">
+        <li>
           <div class="history-heading">
             <strong>{{ dateLabel(item.details.date) }}</strong>
             <time [attr.datetime]="item.recorded_at">{{
@@ -79,8 +79,6 @@
       <button
         mat-stroked-button
         type="button"
-        data-count-history-more
-        disabledInteractive
         [disabled]="busy()"
         (click)="loadHistory(page().next_before)"
       >
@@ -89,9 +87,6 @@
     }
   } @else if (snapshot(); as current) {
     <p>Fondo general · {{ dateLabel(current.date) }}</p>
-    @if (!committed()) {
-      <nx-license-write-notice />
-    }
     @if (conflictNotice(); as notice) {
       <p class="count-review" id="cash-count-review" role="status" tabindex="-1">
         {{ notice }} Revisa la diferencia antes de guardar el arqueo.
@@ -174,7 +169,7 @@
       @if (input().error) {
         <p class="field-error" role="status">{{ input().error }}</p>
       }
-      @if (blocked() && !busy() && !licensing.readOnly()) {
+      @if (blocked() && !busy()) {
         <p>
           Podrás guardar el arqueo cuando el libro vuelva a admitir cambios.
         </p>
@@ -247,7 +242,6 @@
     <button
       mat-flat-button
       type="button"
-      data-license-resume
       [disabled]="!canSave() || !reason().trim()"
       (click)="save(true)"
     >
@@ -279,7 +273,6 @@
     <button
       mat-flat-button
       type="button"
-      data-license-resume
       [disabled]="!canSave()"
       (click)="save(false)"
     >

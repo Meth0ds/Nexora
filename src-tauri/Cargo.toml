@@ -1,6 +1,6 @@
 [package]
 name = "nexora"
-version = "1.6.2"
+version = "1.6.1"
 description = "Control de cajas y tesorería"
 authors = ["Nexora"]
 edition = "2021"
@@ -13,9 +13,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 default = ["desktop"]
 verify-updater = ["desktop", "tauri/test"]
 license-pilot = ["desktop", "dep:reqwest", "dep:ring", "dep:rustls", "dep:core-foundation", "dep:security-framework", "dep:security-framework-sys"]
-license-stable = ["license-pilot", "macos-enclave-storage"]
-local-macos-license-pilot = ["license-pilot", "macos-enclave-storage"]
-macos-enclave-storage = []
+local-macos-license-pilot = ["license-pilot"]
 desktop = [
   "dep:tauri",
   "dep:tauri-plugin-dialog",

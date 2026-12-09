@@ -27,8 +27,8 @@ use std::path::Path;
 
 // security-framework-sys does not expose errSecMissingEntitlement.
 const MISSING_ENTITLEMENT: isize = -34018;
-const SIGNING: &str = "NEXORA_LICENSE_STORAGE:macOS no concede a esta compilación acceso al Llavero protegido. Abre la versión instalada de Nexora con los permisos de firma de Apple para activar el equipo.";
-const KEY_DENIED: &str = "NEXORA_LICENSE_DEVICE:macOS denegó el uso de la clave de este equipo. Cierra Nexora y vuelve a abrir la versión instalada.";
+const SIGNING: &str = "NEXORA_LICENSE_STORAGE:macOS no concede a esta compilación acceso al Llavero protegido. Abre una copia de Nexora Piloto firmada con los permisos de Apple para activar el equipo.";
+const KEY_DENIED: &str = "NEXORA_LICENSE_DEVICE:macOS denegó el uso de la clave de este equipo. Cierra Nexora Piloto y vuelve a abrir la compilación instalada.";
 
 unsafe extern "C" {
     static kSecAttrIsExtractable: CFStringRef;

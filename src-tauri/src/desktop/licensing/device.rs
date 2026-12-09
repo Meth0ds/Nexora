@@ -2,15 +2,15 @@ use super::{Protection, Result, DEVICE, STORAGE};
 use std::path::Path;
 use zeroize::Zeroizing;
 
-#[cfg(all(target_os = "macos", not(feature = "macos-enclave-storage")))]
+#[cfg(all(target_os = "macos", not(feature = "local-macos-license-pilot")))]
 mod macos;
-#[cfg(all(target_os = "macos", feature = "macos-enclave-storage"))]
+#[cfg(all(target_os = "macos", feature = "local-macos-license-pilot"))]
 mod macos_local;
 #[cfg(target_os = "windows")]
 mod windows;
-#[cfg(all(target_os = "macos", not(feature = "macos-enclave-storage")))]
+#[cfg(all(target_os = "macos", not(feature = "local-macos-license-pilot")))]
 use macos as platform;
-#[cfg(all(target_os = "macos", feature = "macos-enclave-storage"))]
+#[cfg(all(target_os = "macos", feature = "local-macos-license-pilot"))]
 use macos_local as platform;
 #[cfg(target_os = "windows")]
 use windows as platform;

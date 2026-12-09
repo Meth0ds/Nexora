@@ -56,14 +56,14 @@
     </div>
   </main>
 } @else if (!store.book()!.settings) {
-  @if (licensing.checkState() || licensing.readOnly()) {
+  @if (licensing.startupCheck() || licensing.readOnly()) {
     <main class="boot-screen">
       <section class="boot-panel" aria-labelledby="license-opening-title">
         <div class="boot-brand">
           <img src="/app-icon.png" alt="" width="42" height="42" />
           <h1 class="license-opening-title" id="license-opening-title">Licencia de Nexora</h1>
         </div>
-        @switch (licensing.checkState()) {
+        @switch (licensing.startupCheck()) {
           @case ("checking") {
             <p class="boot-status" id="license-opening-status" role="status" tabindex="-1">
               Comprobando la licencia…
@@ -84,9 +84,9 @@
           }
         }
         <div class="boot-actions">
-          @if (licensing.checkState() === "error") {
+          @if (licensing.startupCheck() === "error") {
             <button mat-flat-button type="button" id="retry-license-startup"
-              (click)="retryLicenseCheck()">Volver a intentar</button>
+              (click)="retryLicenseStartup()">Volver a intentar</button>
           }
           <button mat-button type="button" [disabled]="restoringBook()" (click)="recover()">
             Recuperar libro
@@ -231,24 +231,7 @@
           Vista de demostración · Los datos son ficticios.
         </p>
       }
-      @let license = licensing.status();
-      @if (licensing.checkState(); as check) {
-        <div class="notice license-notice">
-          <div class="license-notice-message" role="status" id="license-opening-status" tabindex="-1">
-            @if (check === "checking") {
-              <span>Comprobando la licencia…</span>
-            } @else {
-              <span>No se pudo comprobar la licencia. Puedes consultar y exportar el libro.</span>
-            }
-          </div>
-          @if (check === "error") {
-            <button mat-button type="button" id="retry-license-startup" (click)="retryLicenseCheck()">
-              Volver a intentar
-            </button>
-          }
-        </div>
-      } @else if (license) {
-
+      @if (licensing.status(); as license) {
         @if (licensing.readOnly() || license.state === "renew_soon" || licensing.licenseExpiry()) {
           <div class="notice license-notice" [class.license-notice-current]="license.state === 'active'">
             <div class="license-notice-message" role="status">

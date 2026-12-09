@@ -262,10 +262,6 @@ struct Current {
 }
 
 impl Current {
-    fn needs_storage_reload(&self) -> bool {
-        self.storage_error && self.grant.is_none() && !self.dirty
-    }
-
     fn time(&self, wall: i64) -> (i64, bool) {
         let monotonic = self.observed.as_ref().map_or(0, |observed| {
             observed.estimate(observed.instant.elapsed(), system_elapsed())
@@ -379,7 +375,7 @@ fn code_license(code: &str) -> Result<Uuid> {
 
 impl Licensing {
     pub fn new(scope: &str, directory: PathBuf) -> Self {
-        if !super::supports_license_scope(scope) {
+        if scope != "com.nexora.cashbook.license-pilot" {
             return Self::default();
         }
         let endpoint = option_env!("NEXORA_LICENSE_URL")
@@ -427,7 +423,7 @@ impl Licensing {
             ..Self::default()
         };
         if value.configuration_ok {
-            let loaded = Self::load(&value.scope, &value.directory, &value.keys);
+            let loaded = value.load();
             let mut current = value.current.lock().unwrap();
             match loaded {
                 Ok(loaded) => *current = loaded,
@@ -437,15 +433,15 @@ impl Licensing {
         value
     }
 
-    fn load(scope: &str, directory: &Path, keys: &HashMap<String, [u8; 32]>) -> Result<Current> {
-        let Some(stored) = device::read(scope, directory)? else {
+    fn load(&self) -> Result<Current> {
+        let Some(stored) = device::read(&self.scope, &self.directory)? else {
             return Ok(Current::default());
         };
         let mut cache: Cache = serde_json::from_slice(&stored.bytes).map_err(|_| STORAGE)?;
         let grant = cache
             .token
             .as_deref()
-            .map(|token| verify(keys, token))
+            .map(|token| verify(&self.keys, token))
             .transpose()?;
         let activation = cache.activation.as_ref();
         let protection = grant
@@ -453,7 +449,7 @@ impl Licensing {
             .map(|grant| grant.protection)
             .or_else(|| activation.map(|activation| activation.protection));
         let key = protection
-            .map(|protection| device::Identity::load(scope, Some(protection), false))
+            .map(|protection| device::Identity::load(&self.scope, Some(protection), false))
             .transpose()?
             .flatten();
         let device = key.as_ref().map(|key| (thumbprint(key), key.protection));
@@ -477,7 +473,8 @@ impl Licensing {
             let floor = cache.watermark.max(grant.checked_at);
             ObservedTime::new(floor.max(now().min(grant.expires)))
         });
-        let needs_confirmation = cache.check_startup(grant.as_ref(), directory, stored.legacy);
+        let needs_confirmation =
+            cache.check_startup(grant.as_ref(), &self.directory, stored.legacy);
         Ok(Current {
             cache,
             grant,
@@ -550,8 +547,7 @@ impl Licensing {
             license_expires_at: grant.and_then(|grant| grant.license_expires_at),
             seat_usage: current.cache.seat_usage,
             can_refresh: self.configuration_ok
-                && (current.needs_storage_reload()
-                    || current.cache.activation.is_some()
+                && (current.cache.activation.is_some()
                     || grant.is_some_and(|grant| {
                         matches!(grant.state, GrantState::Active | GrantState::Expired)
                     })),
@@ -702,21 +698,6 @@ impl Licensing {
             .operation
             .try_lock()
             .map_err(|_| "NEXORA_LICENSE_BUSY:Espera a que termine la comprobación en curso.")?;
-        let retry_storage = operation == "refresh"
-            && self.configuration_ok
-            && self.current.lock().unwrap().needs_storage_reload();
-        if retry_storage {
-            let scope = self.scope.clone();
-            let directory = self.directory.clone();
-            let keys = self.keys.clone();
-            let loaded = tokio::task::spawn_blocking(move || Self::load(&scope, &directory, &keys))
-                .await
-                .map_err(|_| STORAGE)??;
-            *self.current.lock().unwrap() = loaded;
-            self.check_online_status(app).await;
-            let _ = app.emit("nexora:license", ());
-            return Ok(());
-        }
         let resumed = if operation == "refresh" {
             self.current.lock().unwrap().cache.activation.clone()
         } else {
@@ -1172,10 +1153,7 @@ pub(in crate::desktop) async fn monitor(app: AppHandle) {
                 let _ = licensing.run(&app, "refresh", None).await;
                 next_seat_check = Instant::now() + SEAT_RECHECK_INTERVAL;
             }
-        } else if status.can_refresh
-            && (status.state != "storage_error" || status.license_id.is_some())
-            && Instant::now() >= next
-        {
+        } else if status.can_refresh && Instant::now() >= next {
             let result = licensing.run(&app, "refresh", None).await;
             next = Instant::now()
                 + if result.is_ok() {
@@ -1232,21 +1210,6 @@ mod tests {
         let mut foreign = claims(timestamp);
         foreign["product"] = "another-app".into();
         assert!(verify(&keys, &test_token(foreign).1).is_err());
-    }
-
-    #[test]
-    fn an_unavailable_keychain_offers_retry_while_edits_are_denied() {
-        let licensing = Licensing {
-            configuration_ok: true,
-            ..Licensing::default()
-        };
-        let mut current = licensing.current.lock().unwrap();
-        current.storage_error = true;
-        drop(current);
-        let status = licensing.status();
-        assert_eq!(status.state, "storage_error");
-        assert!(status.can_refresh);
-        assert_eq!(licensing.require_edit().unwrap_err(), STORAGE);
     }
 
     #[test]

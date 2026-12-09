@@ -9,7 +9,6 @@ import { listen } from "@tauri-apps/api/event";
 import { call, desktop } from "./api";
 
 const STATUS_TIMEOUT_MS = 5_000;
-const RECONNECT_DELAY_MS = 15_000;
 const licenseDateFormat = new Intl.DateTimeFormat("es", {
   dateStyle: "long",
   timeStyle: "short",
@@ -52,11 +51,11 @@ export interface LicenseStatus {
 export class LicensingService {
   private readonly destroy = inject(DestroyRef);
   private readonly current = signal<LicenseStatus | null>(null);
-  private readonly check = signal<"checking" | "error" | null>(
+  private readonly startup = signal<"checking" | "error" | null>(
     desktop ? "checking" : null,
   );
   readonly status = this.current.asReadonly();
-  readonly checkState = this.check.asReadonly();
+  readonly startupCheck = this.startup.asReadonly();
   readonly licenseExpiry = computed(() => formattedDate(this.current()?.licenseExpiresAt));
   readonly offlineUntil = computed(() => formattedDate(this.current()?.expires));
   readonly activationPending = computed(() => {
@@ -65,19 +64,14 @@ export class LicensingService {
   });
   readonly readOnly = computed(() => {
     const status = this.current();
-    return this.check() !== null || (!!status?.required && !status.canWrite);
+    return !!status?.required && !status.canWrite;
   });
 
   private revision = 0;
 
   constructor() {
-    if (desktop) {
-      void this.connect();
-      this.destroy.onDestroy(() => clearTimeout(this.reconnectTimer));
-    }
+    if (desktop) void this.connect();
   }
-
-  private reconnectTimer?: ReturnType<typeof setTimeout>;
 
   private async connect() {
     let listening = false;
@@ -94,19 +88,16 @@ export class LicensingService {
       }
       this.destroy.onDestroy(unlisten);
     } catch {
-      if (!this.destroy.destroyed) {
-        this.reconnectTimer = setTimeout(() => void this.connect(), RECONNECT_DELAY_MS);
-      }
       return;
     }
     await first;
-    if (readBeforeListener && !this.destroy.destroyed)
+    if (readBeforeListener && this.current() && !this.destroy.destroyed)
       await this.load();
   }
 
   async load() {
     const revision = ++this.revision;
-    if (!this.current() || this.check() === "error") this.check.set("checking");
+    if (!this.current()) this.startup.set("checking");
     let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
       const deadline = new Promise<never>((_, reject) => {
@@ -121,11 +112,11 @@ export class LicensingService {
         throw new Error("Estado de licencia incompleto");
       if (revision === this.revision && !this.destroy.destroyed) {
         this.current.set(status);
-        this.check.set(null);
+        this.startup.set(null);
       }
     } catch {
-      if (revision === this.revision && !this.destroy.destroyed)
-        this.check.set("error");
+      if (revision === this.revision && !this.destroy.destroyed && !this.current())
+        this.startup.set("error");
     } finally {
       clearTimeout(timeout);
     }
@@ -138,15 +129,10 @@ export class LicensingService {
         "license_" + action,
         code ? { code } : {},
       );
-      if (revision === this.revision && !this.destroy.destroyed) {
+      if (revision === this.revision && !this.destroy.destroyed)
         this.current.set(status);
-        this.check.set(null);
-      } else if (!this.destroy.destroyed) {
-        await this.load();
-      }
-    } catch (error) {
+    } finally {
       if (!this.destroy.destroyed) await this.load();
-      throw error;
     }
   }
 

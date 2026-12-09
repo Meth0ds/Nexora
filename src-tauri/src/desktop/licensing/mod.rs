@@ -2,25 +2,6 @@ use crate::{domain::Result, CommandError, CommandResult};
 use serde::Serialize;
 use tauri::{AppHandle, State};
 
-const PILOT_IDENTIFIER: &str = "com.nexora.cashbook.license-pilot";
-#[cfg(feature = "license-pilot")]
-const STABLE_IDENTIFIER: &str = "com.nexora.cashbook";
-
-pub(super) fn uses_stable_updater(config: &tauri::Config) -> bool {
-    config.identifier != PILOT_IDENTIFIER
-        && config.plugins.0.get("updater").is_some_and(|updater| {
-            updater
-                .get("endpoints")
-                .and_then(|endpoints| endpoints.as_array())
-                .is_some_and(|endpoints| !endpoints.is_empty())
-        })
-}
-
-#[cfg(feature = "license-pilot")]
-fn supports_license_scope(scope: &str) -> bool {
-    scope == PILOT_IDENTIFIER || (cfg!(feature = "license-stable") && scope == STABLE_IDENTIFIER)
-}
-
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Status {
@@ -156,29 +137,4 @@ pub(super) fn license_transfer_code(state: State<'_, super::AppState>) -> Comman
             "NEXORA_LICENSE_REQUIRED:No hay un código de traslado disponible en este equipo.",
         ))
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn updating_uses_the_stable_application_identifier() {
-        let mut config: tauri::Config =
-            serde_json::from_str(include_str!("../../../tauri.conf.json")).unwrap();
-        assert!(uses_stable_updater(&config));
-        config.identifier = PILOT_IDENTIFIER.into();
-        assert!(!uses_stable_updater(&config));
-    }
-
-    #[cfg(feature = "license-pilot")]
-    #[test]
-    fn license_scopes_are_bound_to_their_application_variant() {
-        assert!(supports_license_scope(PILOT_IDENTIFIER));
-        assert!(!supports_license_scope("com.nexora.other"));
-        assert_eq!(
-            supports_license_scope(STABLE_IDENTIFIER),
-            cfg!(feature = "license-stable")
-        );
-    }
 }
