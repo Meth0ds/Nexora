@@ -70,6 +70,7 @@
       </div>
     }
   </dl>
+  <nx-movement-attachments [entry]="entry.id" [blocked]="writesBlocked() || entry.voided" />
   @if (boxes.length) {
     <section class="detail-section" aria-labelledby="detail-source">
       <h3 id="detail-source">Procedencia</h3>
@@ -94,7 +95,6 @@
       {{ entry.notes || "Sin observaciones" }}
     </p>
   </section>
-  <nx-movement-attachments [entry]="entry.id" [blocked]="writesBlocked() || entry.voided" />
 </mat-dialog-content>
 <mat-dialog-actions class="detail-actions" align="end">
   <button mat-button mat-dialog-close>Volver al libro</button>

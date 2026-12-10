@@ -294,6 +294,7 @@ test("el intervalo conserva la consulta aplicada mientras una fecha está fuera 
   const appliedRange = (await page.locator("#applied-period").innerText()).trim();
   await expect(period).toHaveAccessibleDescription(appliedRange);
   await expect(page.getByText(appliedRange, { exact: true })).toHaveCount(1);
+  await page.getByRole("button", { name: "Filtros", exact: true }).click();
   await page.getByRole("button", { name: "Rango de fechas", exact: true }).click();
   const from = page.getByLabel("Desde", { exact: true });
   const to = page.getByLabel("Hasta", { exact: true });

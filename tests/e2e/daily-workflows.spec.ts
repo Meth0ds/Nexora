@@ -277,8 +277,12 @@ test("el rango Material se aplica una vez y conserva filtros y vista al reintent
   const search = page.getByRole("textbox", { name: "Buscar movimientos" });
   await search.fill("venta");
   await expect(page.getByRole("button", { name: "Quitar filtro Búsqueda: venta" })).toBeVisible();
+  const filters = page.getByRole("button", { name: "Filtros", exact: true });
   const range = page.getByRole("button", { name: "Rango de fechas", exact: true });
-  await range.click();
+  await expect(range).toHaveCount(0);
+  await filters.click();
+  const panel = page.locator("#book-filters");
+  await panel.getByRole("button", { name: "Rango de fechas", exact: true }).click();
   const start = page.getByRole("textbox", { name: "Desde", exact: true });
   const end = page.getByRole("textbox", { name: "Hasta", exact: true });
   await expect(start).toBeFocused();
@@ -323,6 +327,7 @@ test("los calendarios Material seleccionan un día inclusivo y un mes completo",
   await expect.poll(() => reads.at(-1)).toMatchObject({ from: "2024-02-01", to: "2024-02-29" });
 
   await page.setViewportSize({ width: 320, height: 480 });
+  await page.getByRole("button", { name: "Filtros", exact: true }).click();
   const chooseRange = page.getByRole("button", { name: "Rango de fechas", exact: true });
   await chooseRange.click();
   const toggle = page.getByRole("button", { name: "Abrir calendario: Rango de fechas", exact: true });
@@ -354,18 +359,21 @@ test.describe("fechas civiles en una zona con un día omitido", () => {
     await desktop(page, preview(query), false, false, [], {
       beforeBookRead: async (requested) => { reads.push(requested); },
     });
+    const filters = page.getByRole("button", { name: "Filtros", exact: true });
     const toggle = page.getByRole("button", { name: "Rango de fechas", exact: true });
+    await filters.click();
     await toggle.click();
     const start = page.getByRole("textbox", { name: "Desde", exact: true });
     const end = page.getByRole("textbox", { name: "Hasta", exact: true });
     await start.fill("01/12/2011");
     await end.fill("31/12/2011");
     // Closing immediately after completing valid fields keeps the new range.
-    await toggle.click();
+    await filters.click();
     await expect.poll(() => reads.at(-1)).toMatchObject({
       from: "2011-12-01",
       to: "2011-12-31",
     });
+    await filters.click();
     await toggle.click();
     await page.getByRole("button", { name: "Abrir calendario: Rango de fechas" }).click();
     const calendar = page.getByRole("dialog", { name: "Rango de fechas", exact: true });

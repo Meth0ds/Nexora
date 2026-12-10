@@ -1,0 +1,115 @@
+:host {
+  display: contents;
+}
+
+.attachments {
+  display: grid;
+  min-inline-size: 0;
+  gap: var(--space-2);
+  padding-block-start: var(--space-3);
+  border-block-start: 1px solid var(--line);
+}
+
+.attachments-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1);
+}
+
+.attachments-heading h3 {
+  margin: 0;
+  color: var(--text);
+  font: var(--mat-sys-title-medium);
+}
+
+.attachment-list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.attachment-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-inline-size: 0;
+  padding: var(--space-1);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-surface);
+  background: var(--surface-subtle);
+}
+
+.attachment-open {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 1;
+  min-inline-size: 0;
+  min-block-size: 50px;
+  padding: var(--space-2);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text);
+  font: var(--mat-sys-body-medium);
+  text-align: start;
+  cursor: pointer;
+}
+
+.attachment-open:hover {
+  background: var(--mat-sys-surface-container-high);
+}
+
+.attachment-open:focus-visible {
+  outline: 2px solid var(--mat-sys-primary);
+  outline-offset: -2px;
+}
+
+.attachment-icon {
+  display: grid;
+  place-items: center;
+  inline-size: 36px;
+  block-size: 36px;
+  border-radius: var(--radius-control);
+  background: var(--mat-sys-secondary-container);
+  color: var(--mat-sys-on-secondary-container);
+}
+
+.attachment-info {
+  display: grid;
+  overflow-wrap: anywhere;
+}
+
+.attachment-info small,
+.attachment-empty {
+  color: var(--muted);
+  font: var(--mat-sys-body-small);
+}
+
+.attachment-empty {
+  margin: 0;
+}
+
+.attachment-view {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--mat-sys-primary);
+  font: var(--mat-sys-label-large);
+}
+
+@media (max-width: 430px) {
+  .attachment-open {
+    padding-inline: var(--space-1);
+  }
+
+  .attachment-icon {
+    inline-size: 28px;
+    block-size: 32px;
+  }
+}

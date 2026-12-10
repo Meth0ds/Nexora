@@ -27,7 +27,7 @@ type PdfEngine = typeof import("pdfjs-dist/legacy/build/pdf.mjs");
   changeDetection: ChangeDetectionStrategy.OnPush,
   encapsulation: ViewEncapsulation.None,
   styleUrl: "./report-preview.component.scss",
-  host: { role: "region", "aria-label": "Vista previa del informe PDF" },
+  host: { role: "region", "[attr.aria-label]": "label()" },
   template: `
     @if (pdf() && !fallback()) {
       <div class="report-preview-controls" role="group" aria-label="Controles de la vista previa">
@@ -65,13 +65,15 @@ type PdfEngine = typeof import("pdfjs-dist/legacy/build/pdf.mjs");
       </div>
     }
     @if (fallback()) {
-      <p class="report-preview-message" role="status">
-        Se ha abierto el visor del sistema. También puedes usar Guardar PDF o Imprimir.
-      </p>
-      @if (allowSystemPreview()) {
-        <iframe [src]="systemUrl()" title="Vista previa del sistema"></iframe>
+      @if (allowSystemPreview() && systemUrl(); as url) {
+        <p class="report-preview-message" role="status">
+          Se ha abierto el visor del sistema. También puedes usar Guardar PDF o Imprimir.
+        </p>
+        <iframe [src]="url" title="Vista previa del sistema"></iframe>
       } @else {
-        <p role="status">No se pudo mostrar este PDF dentro de Nexora. Puedes guardar una copia para revisarla.</p>
+        <p class="report-preview-message" role="status">
+          No se pudo mostrar este PDF dentro de Nexora. Puedes guardar una copia para revisarla.
+        </p>
       }
     }
     <div #viewport class="report-preview-scroll" [hidden]="fallback()" tabindex="0"
@@ -90,8 +92,9 @@ type PdfEngine = typeof import("pdfjs-dist/legacy/build/pdf.mjs");
 })
 export class ReportPreviewComponent {
   readonly blob = input.required<Blob>();
-  readonly systemUrl = input.required<SafeResourceUrl>();
+  readonly systemUrl = input<SafeResourceUrl | null>(null);
   readonly allowSystemPreview = input(true);
+  readonly label = input("Vista previa del informe PDF");
   readonly pdf = signal<{ document: PDFDocumentProxy; engine: PdfEngine } | null>(null);
   readonly pageCount = computed(() => this.pdf()?.document.numPages ?? 0);
   readonly pageNumber = signal(1);

@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { PDFDocument } from "pdf-lib";
 import { preview } from "../../src/preview";
 import { dateLabel, monthRange } from "../../src/money";
 const plainSecurity = {
@@ -1036,11 +1037,16 @@ test("las recurrencias y los comprobantes recuperan una lectura fallida sin repe
     query_cents: "1500", balance_cents: "43500", pending: false }];
   const operations: string[] = [];
   let dueReads = 0;
+  const invoice = await PDFDocument.create();
+  invoice.addPage().drawText("Factura de servicio");
+  invoice.addPage().drawText("Detalle de la factura");
+  const invoiceBytes = Array.from(await invoice.save());
   await page.exposeFunction("recordWorkflow", (operation: string) => operations.push(operation));
   await page.exposeFunction("recordDueRead", () => { dueReads++; });
-  await page.addInitScript(({ book, security, date }) => {
+  await page.addInitScript(({ book, security, date, invoiceBytes }) => {
     let ruleRecorded = false, failRuleRead = false;
     let receiptAdded = false, failReceiptRead = false;
+    let failImage = true;
     const calls = window as unknown as {
       recordWorkflow(operation: string): Promise<unknown>;
       recordDueRead(): Promise<void>;
@@ -1066,13 +1072,23 @@ test("las recurrencias y los comprobantes recuperan una lectura fallida sin repe
           if (command === "movement_attachments") {
             await calls.recordWorkflow("listar comprobantes");
             if (failReceiptRead) { failReceiptRead = false; throw Error("No se pudieron consultar los comprobantes."); }
-            return receiptAdded ? [{ id: "receipt", name: "recibo.png", mime: "image/png", size: 68 }] : [];
+            return [
+              { id: "invoice", name: "factura.pdf", mime: "application/pdf", size: invoiceBytes.length },
+              ...(receiptAdded ? [{ id: "receipt", name: "recibo.png", mime: "image/png", size: 68 }] : []),
+            ];
           }
           if (command === "attachment_bytes") {
-            await calls.recordWorkflow("leer comprobante");
+            await calls.recordWorkflow("leer " + args.id);
+            if (args.id === "invoice") return Uint8Array.from(invoiceBytes).buffer;
+            if (failImage) { failImage = false; throw Error("No se pudo leer el comprobante."); }
             return Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg=="), (ch) => ch.charCodeAt(0)).buffer;
           }
           if (command === "plugin:dialog|open") return "/tmp/recibo.png";
+          if (command === "plugin:dialog|save") return "/tmp/recibo-copia.png";
+          if (command === "export_attachment") {
+            await calls.recordWorkflow("guardar " + args.id);
+            return null;
+          }
           if (command === "mutate") {
             await calls.recordWorkflow(args.action.type);
             if (args.action.type === "handle_occurrence") { ruleRecorded = true; failRuleRead = true; }
@@ -1083,7 +1099,7 @@ test("las recurrencias y los comprobantes recuperan una lectura fallida sin repe
         },
       },
     });
-  }, { book, security: plainSecurity, date });
+  }, { book, security: plainSecurity, date, invoiceBytes });
   await page.goto("http://127.0.0.1:1422");
   await expect(page.getByRole("heading", { name: "Libro de caja" })).toBeVisible();
   await expect.poll(() => dueReads).toBeGreaterThan(0);
@@ -1110,19 +1126,51 @@ test("las recurrencias y los comprobantes recuperan una lectura fallida sin repe
   await page.getByRole("menuitem", { name: "Ver detalle", exact: true }).click();
   const detail = page.getByRole("dialog", { name: "Detalle del movimiento" });
   const addReceipt = detail.getByRole("button", { name: "Adjuntar PDF o imagen" });
+  const pdfReceipt = detail.getByRole("button", { name: "Ver comprobante factura.pdf" });
+  await expect(pdfReceipt).toBeVisible();
+  await expect(pdfReceipt).toHaveAccessibleDescription(/^PDF · /);
   await expect(addReceipt).toBeVisible();
-  expect(operations).toEqual(["handle_occurrence"]);
+  expect(operations).toEqual(["handle_occurrence", "listar comprobantes"]);
   await addReceipt.click();
   await expect(detail.getByRole("alert")).toContainText("El cambio está guardado");
   await expect(addReceipt).toBeDisabled();
   await detail.getByRole("button", { name: "Actualizar comprobantes" }).click();
   await expect(detail.getByText("recibo.png", { exact: true })).toBeVisible();
-  expect(operations).toEqual(["handle_occurrence", "add_attachment", "listar comprobantes", "listar comprobantes"]);
-  await detail.getByRole("button", { name: "Ver", exact: true }).click();
-  await expect(detail.getByRole("img", { name: "recibo.png" })).toHaveAttribute("src", /^blob:/);
-  await detail.getByRole("button", { name: "Cerrar vista previa" }).click();
-  await expect(detail.getByRole("img", { name: "recibo.png" })).toHaveCount(0);
-  expect(operations.at(-1)).toBe("leer comprobante");
+  expect(operations).toEqual(["handle_occurrence", "listar comprobantes", "add_attachment", "listar comprobantes", "listar comprobantes"]);
+
+  const imageReceipt = detail.getByRole("button", { name: "Ver comprobante recibo.png" });
+  await imageReceipt.click();
+  const imageViewer = page.getByRole("dialog", { name: "recibo.png" });
+  await expect(imageViewer.getByRole("alert")).toContainText("No se pudo abrir el comprobante");
+  await imageViewer.getByRole("button", { name: "Reintentar vista previa" }).click();
+  const image = imageViewer.getByRole("img", { name: "recibo.png" });
+  await expect(image).toHaveAttribute("src", /^blob:/);
+  await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1);
+  await imageViewer.getByRole("button", { name: "Tamaño original" }).click();
+  await expect(imageViewer.getByRole("button", { name: "Ajustar a la ventana" })).toBeVisible();
+  await imageViewer.getByRole("button", { name: "Guardar copia", exact: true }).click();
+  const warning = page.getByRole("dialog", { name: "Guardar copia del comprobante" });
+  await expect(warning).toContainText("fuera del libro");
+  await warning.getByRole("button", { name: "Elegir destino" }).click();
+  await expect.poll(() => operations.at(-1)).toBe("guardar receipt");
+  await imageViewer.getByRole("button", { name: "Volver al movimiento" }).click();
+  await expect(imageViewer).toHaveCount(0);
+  await expect(imageReceipt).toBeFocused();
+
+  await page.setViewportSize({ width: 360, height: 580 });
+  await pdfReceipt.click();
+  const pdfViewer = page.getByRole("dialog", { name: "factura.pdf" });
+  const pdf = pdfViewer.getByRole("region", { name: "Vista previa del comprobante PDF" });
+  await expect(pdf.getByText("Factura de servicio", { exact: true })).toBeVisible();
+  await expect(pdfViewer.getByRole("button", { name: "Guardar copia" })).toBeInViewport();
+  await pdf.getByRole("button", { name: "Página siguiente" }).click();
+  await expect(pdf.getByText("Detalle de la factura", { exact: true })).toBeVisible();
+  const pageContent = pdf.getByRole("group", { name: "Contenido de la página" });
+  await pageContent.hover();
+  await pageContent.focus();
+  await page.keyboard.press("Escape");
+  await expect(pdfViewer).toHaveCount(0);
+  await expect(pdfReceipt).toBeFocused();
 });
 
 const exportPassword = "Frase segura para Nexora 42";

@@ -64,54 +64,43 @@ import type { Query } from "./types";
   template: ` @if (!dayMode()) {
     <div class="period-summary">
       <div class="period-control">
-        <div class="period-actions">
-          <div class="month-navigation">
-            <button
-              mat-icon-button
-              aria-label="Mes anterior"
-              matTooltip="Mes anterior"
-              [disabled]="!canStepMonth(-1)"
-              (click)="step(-1)"
-            >
-              <nx-icon name="chevron" class="back-chevron" /></button
-            ><mat-form-field
-              subscriptSizing="dynamic"
-              appearance="outline"
-              class="period-field"
-              ><mat-label>Periodo</mat-label
-              ><mat-select
-                #periodSelect
-                aria-describedby="applied-period"
-                [value]="period()"
-                (selectionChange)="choosePeriod($event.value, $event.source)"
-              >
-                <mat-select-trigger>{{ periodLabel() }}</mat-select-trigger>
-                @if (period() === "range") {
-                  <mat-option value="range" disabled>Rango de fechas</mat-option>
-                }
-                @for (p of presets; track p[0]) {
-                  <mat-option [value]="p[0]">{{ p[1] }}</mat-option>
-                }
-              </mat-select></mat-form-field
-            ><button
-              mat-icon-button
-              aria-label="Mes siguiente"
-              matTooltip="Mes siguiente"
-              [disabled]="!canStepMonth(1)"
-              (click)="step(1)"
-            >
-              <nx-icon name="chevron" />
-            </button>
-          </div>
+        <div class="month-navigation">
           <button
-            #rangeButton
-            mat-stroked-button
-            type="button"
-            aria-describedby="applied-period"
-            [attr.aria-expanded]="rangeOpen()"
-            [attr.aria-controls]="rangeOpen() ? 'book-date-range' : null"
-            (click)="toggleRange()"
-          >Rango de fechas</button>
+            mat-icon-button
+            aria-label="Mes anterior"
+            matTooltip="Mes anterior"
+            [disabled]="!canStepMonth(-1)"
+            (click)="step(-1)"
+          >
+            <nx-icon name="chevron" class="back-chevron" /></button
+          ><mat-form-field
+            subscriptSizing="dynamic"
+            appearance="outline"
+            class="period-field"
+            ><mat-label>Periodo</mat-label
+            ><mat-select
+              #periodSelect
+              aria-describedby="applied-period"
+              [value]="period()"
+              (selectionChange)="choosePeriod($event.value, $event.source)"
+            >
+              <mat-select-trigger>{{ periodLabel() }}</mat-select-trigger>
+              @if (period() === "range") {
+                <mat-option value="range" disabled>Rango de fechas</mat-option>
+              }
+              @for (p of presets; track p[0]) {
+                <mat-option [value]="p[0]">{{ p[1] }}</mat-option>
+              }
+            </mat-select></mat-form-field
+          ><button
+            mat-icon-button
+            aria-label="Mes siguiente"
+            matTooltip="Mes siguiente"
+            [disabled]="!canStepMonth(1)"
+            (click)="step(1)"
+          >
+            <nx-icon name="chevron" />
+          </button>
         </div>
         <div class="effective-period">
           <span id="applied-period">
@@ -127,16 +116,7 @@ import type { Query } from "./types";
       <ng-content select="nx-financial-summary" />
     </div>
     }
-    @if (!dayMode() && rangeOpen()) {
-      <div id="book-date-range" class="period-details" (keydown.escape)="closeRange($event)">
-        <nx-date-range
-          [form]="rangeForm"
-          label="Rango de fechas"
-          hint="Completa ambas fechas para aplicar el rango."
-          (calendarClosed)="range()"
-        />
-      </div>
-    } @else if (!dayMode() && monthOpen()) {
+    @if (!dayMode() && monthOpen() && !rangeOpen()) {
       <div class="period-details">
         <nx-month-field [month]="month()" (monthChange)="specific($event)" />
       </div>
@@ -172,7 +152,7 @@ import type { Query } from "./types";
         #filterButton
         mat-stroked-button
         aria-label="Filtros"
-        (click)="expanded.set(!expanded())"
+        (click)="toggleFilters()"
         [attr.aria-expanded]="expanded()"
         [attr.aria-controls]="expanded() ? 'book-filters' : null"
         [attr.aria-describedby]="store.filtered() ? 'applied-filter-count' : null"
@@ -188,6 +168,29 @@ import type { Query } from "./types";
     </div>
     @if (expanded()) {
       <div class="filters-panel" id="book-filters">
+        @if (!dayMode()) {
+          <div class="filter-date-range">
+            <button
+              #rangeButton
+              mat-stroked-button
+              type="button"
+              aria-describedby="applied-period"
+              [attr.aria-expanded]="rangeOpen()"
+              [attr.aria-controls]="rangeOpen() ? 'book-date-range' : null"
+              (click)="toggleRange()"
+            >Rango de fechas</button>
+            @if (rangeOpen()) {
+              <div id="book-date-range" (keydown.escape)="closeRange($event)">
+                <nx-date-range
+                  [form]="rangeForm"
+                  label="Rango de fechas"
+                  hint="Completa ambas fechas para aplicar el rango."
+                  (calendarClosed)="range()"
+                />
+              </div>
+            }
+          </div>
+        }
         <fieldset class="filter-boxes">
           <legend>Procedencia</legend>
           @for (b of store.book()!.boxes; track b.id) {
@@ -359,6 +362,14 @@ export class QueryControlsComponent {
         if (revision === this.periodEditRevision) this.range();
       });
   }
+  toggleFilters() {
+    if (this.expanded() && this.rangeOpen()) {
+      this.range();
+      this.closeRange();
+    }
+    this.expanded.update((expanded) => !expanded);
+  }
+
   toggleRange() {
     if (this.rangeOpen()) {
       this.range();

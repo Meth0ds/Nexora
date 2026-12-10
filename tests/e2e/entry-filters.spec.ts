@@ -220,6 +220,7 @@ test("una lectura de filtros pendiente no cierra el editor de intervalo", async 
   await search.fill("venta");
   await pending;
   try {
+    await page.getByRole("button", { name: "Filtros", exact: true }).click();
     await page.getByRole("button", { name: "Rango de fechas", exact: true }).click();
     await expect(page.getByLabel("Desde", { exact: true })).toBeVisible();
   } finally {

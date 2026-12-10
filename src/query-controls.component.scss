@@ -43,12 +43,6 @@
 .period-control {
   min-width: 0;
 }
-.period-actions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
 .month-navigation {
   display: flex;
   align-items: center;
@@ -99,22 +93,22 @@
   background: var(--mat-sys-surface-container-low);
   border-bottom: 1px solid var(--line);
 }
-.period-details nx-date-range {
-  width: min(100%, 336px);
-}
 .period-details nx-month-field {
   width: min(100%, 240px);
-}
-@media (min-width: 851px) and (max-width: 1000px) {
-  .period-actions {
-    flex-direction: column;
-    align-items: flex-start;
-  }
 }
 .filters-panel {
   padding: 12px 16px 16px;
   background: var(--surface-subtle);
   border-block: 1px solid var(--line);
+}
+.filter-date-range {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+.filter-date-range > div {
+  width: min(100%, 336px);
 }
 .filter-boxes {
   display: flex;
@@ -165,9 +159,6 @@
   }
 }
 @media (max-width: 460px) {
-  .period-actions {
-    align-items: flex-start;
-  }
   .month-navigation {
     width: 100%;
   }
