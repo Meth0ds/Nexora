@@ -14,7 +14,7 @@
   @if (history()) {
     <ul class="cash-history" aria-label="Arqueos del fondo general">
       @for (item of page().items; track item.seq) {
-        <li>
+        <li tabindex="-1" [attr.data-cash-history-row]="item.seq">
           <div class="history-heading">
             <strong>{{ dateLabel(item.details.date) }}</strong>
             <time [attr.datetime]="item.recorded_at">{{
@@ -79,8 +79,10 @@
       <button
         mat-stroked-button
         type="button"
+        data-cash-history-next
+        disabledInteractive
         [disabled]="busy()"
-        (click)="loadHistory(page().next_before)"
+        (click)="loadHistory(page().next_before, true)"
       >
         {{ failedHistory() ? "Reintentar" : "Ver arqueos anteriores" }}
       </button>
@@ -127,7 +129,7 @@
           <input
             matInput
             data-count-input
-            inputmode="decimal"
+            inputmode="decimal" nxMoneyInput
             autocomplete="off"
             [value]="amount()"
             (input)="amount.set($any($event.target).value)"

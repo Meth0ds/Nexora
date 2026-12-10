@@ -252,7 +252,7 @@ test("el asistente reintenta la lectura sin volver a inicializar el libro", asyn
   ).toBeFocused();
   await page.getByRole("button", { name: "Continuar", exact: true }).click();
   const amount = page.getByLabel("Efectivo inicial (€)");
-  const date = page.getByLabel("Fecha de apertura");
+  const date = page.getByLabel("Fecha de apertura", { exact: true });
   const originalDate = await date.inputValue();
   await date.fill("1899-12-31");
   await page.getByRole("button", { name: "Continuar", exact: true }).click();
@@ -294,8 +294,7 @@ test("el intervalo conserva la consulta aplicada mientras una fecha está fuera 
   const appliedRange = (await page.locator("#applied-period").innerText()).trim();
   await expect(period).toHaveAccessibleDescription(appliedRange);
   await expect(page.getByText(appliedRange, { exact: true })).toHaveCount(1);
-  await period.click();
-  await page.getByRole("option", { name: "Intervalo", exact: true }).click();
+  await page.getByRole("button", { name: "Rango de fechas", exact: true }).click();
   const from = page.getByLabel("Desde", { exact: true });
   const to = page.getByLabel("Hasta", { exact: true });
   await from.fill("1899-12-31");
@@ -310,6 +309,33 @@ test("el intervalo conserva la consulta aplicada mientras una fecha está fuera 
   await expect(to).not.toHaveAccessibleDescription(
     "Elige fechas entre 1900 y 9999.",
   );
+});
+
+test("el intervalo del historial admite una fecha vacía y vuelve a limpiar los campos", async ({ page }) => {
+  const reads: { from: string | null; until: string | null }[] = [];
+  await page.route("**/bridge/get_book", (route) =>
+    route.fulfill({ json: preview(query) }),
+  );
+  await page.route("**/bridge/history", (route) => {
+    reads.push(route.request().postDataJSON().query);
+    return route.fulfill({ json: { items: [], next_before: null, current: null } });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Más acciones del libro" }).click();
+  await page.getByRole("menuitem", { name: "Historial del libro" }).click();
+  const dialog = page.getByRole("dialog", { name: "Historial del libro" });
+  const from = dialog.getByLabel("Cambios desde", { exact: true });
+  const to = dialog.getByLabel("Cambios hasta", { exact: true });
+  await from.fill("29/02/2024");
+  const midnight = await page.evaluate(() => new Date("2024-02-29T00:00:00").toISOString());
+  await expect.poll(() => reads.at(-1)).toMatchObject({ from: midnight, until: null });
+  const count = reads.length;
+  await to.fill("28/02/2024");
+  await expect(dialog.locator("#audit-date-error")).toBeVisible();
+  await dialog.getByRole("button", { name: "Limpiar filtros", exact: true }).click();
+  await expect(from).toHaveValue("");
+  await expect(to).toHaveValue("");
+  await expect.poll(() => reads.slice(count)).toMatchObject([{ from: null, until: null }]);
 });
 
 test("Ajustes muestra la validación de apertura junto al campo y no escribe datos inválidos", async ({

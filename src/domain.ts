@@ -7,6 +7,13 @@ export const kindLabels: Record<Kind, string> = {
   adjustment_positive: "Ajuste · aumenta el fondo",
   adjustment_negative: "Ajuste · reduce el fondo",
 };
+export const kindFilterLabels: Record<string, string> = {
+  income: "Todas las entradas",
+  outgoing: "Todas las salidas",
+  adjustments: "Todos los ajustes",
+  ordinary: "Entradas y salidas",
+  ...kindLabels,
+};
 export function sign(kind: Kind): number {
   return ["expense", "other_outgoing", "adjustment_negative"].includes(kind)
     ? -1

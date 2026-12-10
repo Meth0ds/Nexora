@@ -1,4 +1,7 @@
 @if (protectedScreen()) {
+  @if (desktop) {
+    <button mat-button class="protected-books" (click)="openWorkflow({mode: 'catalog'})">Cambiar libro</button>
+  }
   <nx-book-lock [restoring]="restoringBook()" (restore)="recover()" (restoreRecent)="recoverRecent()" />
 } @else if (!store.book()) {
   <main class="boot-screen">
@@ -56,6 +59,9 @@
     </div>
   </main>
 } @else if (!store.book()!.settings) {
+  @if (desktop) {
+    <button mat-button class="protected-books" (click)="openWorkflow({mode: 'catalog'})">Cambiar libro</button>
+  }
   @if (licensing.startupCheck() || licensing.readOnly()) {
     <main class="boot-screen">
       <section class="boot-panel" aria-labelledby="license-opening-title">
@@ -120,6 +126,9 @@
         >{{ store.book()!.settings!.business }}</span
       >
       <div class="header-end">
+        @if (desktop) {
+          <button mat-button aria-label="Cambiar libro" (click)="openWorkflow({mode: 'catalog'})">Libros</button>
+        }
         <span class="local-status"><nx-icon name="book" />Libro local</span>
         @if (
           updater.status().phase === "available" ||
@@ -157,6 +166,11 @@
           <h1>Libro de caja</h1>
         </div>
         <div class="primary-actions">
+          @if (desktop && pendingRecurrences() > 0) {
+            <button mat-button (click)="openBookTool('recurrence')">
+              {{ pendingRecurrences() === 1 ? '1 recurrente pendiente' : pendingRecurrences() + ' recurrentes pendientes' }}
+            </button>
+          }
           @if (!dayMode() && activeDate() && activeDate() !== today()) {
             <div class="entry-date-context">
               <span role="status"
@@ -173,13 +187,13 @@
           <button
             #newEntryButton
             mat-flat-button
-            (click)="openEntry('collection')"
+            (click)="openEntry('collection', { trigger: $event.currentTarget })"
             [disabled]="writesBlocked()"
           >
             <nx-icon name="plus" /> Entrada</button
           ><button
             matButton="tonal"
-            (click)="openEntry('expense')"
+            (click)="openEntry('expense', { trigger: $event.currentTarget })"
             [disabled]="writesBlocked()"
           >
             <nx-icon name="minus" /> Salida</button
@@ -210,6 +224,13 @@
               <button mat-menu-item (click)="movementTemplates()">Plantillas de movimientos</button>
               <button mat-menu-item [disabled]="queryUnconfirmed() || licensing.readOnly()" (click)="cashCount()">Cuadrar efectivo</button>
               <button mat-menu-item (click)="cashCount(true)">Historial de arqueos</button>
+              @if (desktop) {
+                <button mat-menu-item (click)="openWorkflow({mode: 'day', date: dayMode() ? store.query().from : activeDate() || today()})">Cierre de jornada</button>
+                <button mat-menu-item (click)="openWorkflow({mode: 'queries'})">Consultas guardadas</button>
+                <button mat-menu-item (click)="openBookTool('recurrence', bookMenuButton)">Movimientos recurrentes</button>
+                <button mat-menu-item (click)="openBookTool('comparison', bookMenuButton)">Comparar periodos</button>
+                <button mat-menu-item (click)="openBookTool('import', bookMenuButton)">Importar movimientos</button>
+              }
             }<button mat-menu-item (click)="history(null, bookMenuButton)">
               Historial del libro
             </button>
@@ -314,6 +335,18 @@
       </nx-error>
       <section #ledgerSurface class="ledger-surface" [class.day-surface]="dayMode()"
         [attr.aria-labelledby]="dayMode() ? 'book-day-title' : null" cdkScrollable>
+        @if (desktop && dayMode()) {
+          <div class="day-workflow">
+            @switch (store.book()?.closed_days?.[store.query().from]) {
+              @case ("closed") { <span role="status">Jornada cerrada</span> }
+              @case ("review") { <span role="status">Cierre pendiente de revisión</span> }
+            }
+            <button mat-stroked-button [disabled]="queryUnconfirmed()"
+              (click)="openWorkflow({mode: 'day', date: store.query().from})">
+              {{ store.book()?.closed_days?.[store.query().from] ? "Revisar cierre" : "Cerrar jornada" }}
+            </button>
+          </div>
+        }
         @defer (when dayMode(); prefetch on idle) {
           @if (dayMode()) {
             <nx-day-view
@@ -358,6 +391,11 @@
           </mat-menu
           ></nx-query-controls
         >
+        @if (desktop) {
+          <div class="saved-queries-toolbar">
+            <button mat-button [disabled]="queryUnconfirmed()" (click)="openWorkflow({mode: 'queries'})">Consultas guardadas</button>
+          </div>
+        }
         @if (store.filtered()) {
           <div class="active-filters">
             <mat-chip-set aria-label="Filtros activos">
@@ -469,16 +507,19 @@
                 >
                   Revisar
                 </button>
-                <button
-                  mat-button
-                  aria-label="Informe de selección"
-                  [disabled]="queryUnconfirmed()"
-                  (click)="reports('selection')"
-                >
-                  Informe<span class="selection-report-label">
-                    de selección</span
+                <div class="selection-report-actions">
+                  @if (selectedDayTotals(); as totals) {
+                    <nx-selection-totals [totals]="totals" />
+                  }
+                  <button
+                    mat-button
+                    aria-label="Informe de selección"
+                    [disabled]="queryUnconfirmed()"
+                    (click)="reports('selection')"
                   >
-                </button>
+                    Informe<span class="selection-report-label"> de selección</span>
+                  </button>
+                </div>
               </div>
               <button
                 mat-icon-button
@@ -571,11 +612,11 @@
             (toggle)="toggleDay($event)"
             (viewDay)="openDay($event)"
             (selectDate)="activeDate.set($event)"
-            (edit)="openEntry($event.kind, $event)"
+            (edit)="openEntry($event.kind, { initial: $event })"
             (duplicate)="duplicateEntry($event)"
             (saveTemplate)="movementTemplates($event)"
-            (create)="openEntry($event.kind, undefined, $event)"
-            (insert)="openEntry('collection', undefined, $event)"
+            (create)="openEntry($event.kind, { date: $event.date })"
+            (insert)="openEntry('collection', $event)"
             (history)="history($event.id, $event.trigger)"
             (voidEntry)="voidEntry($event)"
             (reorder)="persistMove($event.entry, $event.before, $event.after)"

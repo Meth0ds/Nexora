@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { resolve, extname, sep } from "node:path";
 import { randomBytes, createHash } from "node:crypto";
-const root = resolve("dist/browser");
+const root = resolve(process.env.NEXORA_QA_FRONTEND ?? "dist/browser");
 const baseCsp = JSON.parse(await readFile("src-tauri/tauri.conf.json", "utf8"))
   .app.security.csp;
 const types = {

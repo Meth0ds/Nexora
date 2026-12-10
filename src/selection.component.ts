@@ -1,3 +1,6 @@
+import { MatProgressBarModule } from "@angular/material/progress-bar";
+import { MatCheckboxModule } from "@angular/material/checkbox";
+import { MatButtonModule } from "@angular/material/button";
 import {
   Component,
   ChangeDetectionStrategy,
@@ -7,16 +10,25 @@ import {
   inject,
   signal,
 } from "@angular/core";
-import { MatDialogRef } from "@angular/material/dialog";
-import { UI, ErrorMessage } from "./ui";
+import { MatDialogModule, MatDialogRef } from "@angular/material/dialog";
+import { ErrorMessage } from "./ui";
 import { BookService, errorText } from "./book.service";
 import { api } from "./api";
 import { kindLabels, sign } from "./domain";
 import { dateLabel, money } from "./money";
 import type { EntryView } from "./types";
+import { SelectionTotalsComponent } from "./selection-totals.component";
+import { sameDaySelectionTotals } from "./selection-totals";
 @Component({
   standalone: true,
-  imports: [...UI, ErrorMessage],
+  imports: [
+    MatButtonModule,
+    MatCheckboxModule,
+    MatDialogModule,
+    MatProgressBarModule,
+    ErrorMessage,
+    SelectionTotalsComponent,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrl: "./selection.component.scss",
   template: `<h2 class="dialog-heading" mat-dialog-title id="selection-title" tabindex="-1">Revisar selección</h2>
@@ -82,8 +94,9 @@ import type { EntryView } from "./types";
           Quitar registros no disponibles
         </button>
       }</mat-dialog-content
-    ><mat-dialog-actions align="end"
-      ><button mat-button data-selection-return (click)="ref.close()">
+    ><mat-dialog-actions align="end">
+      @if (totals(); as summary) { <nx-selection-totals [totals]="summary" /> }
+      <button mat-button data-selection-return (click)="ref.close()">
         Volver al libro</button
       ><button
         mat-flat-button
@@ -122,6 +135,10 @@ export class SelectionComponent {
       .map(([date, entries]) => ({ date, entries }));
   });
   availableIds = computed(() => new Set(this.entries().map((e) => e.id)));
+  readonly totals = computed(() => this.loading() || this.error() ? null : sameDaySelectionTotals(
+    this.store.selected(),
+    new Map(this.entries().map((entry) => [entry.id, entry])),
+  ));
   outsideCount = computed(() => {
     const available = this.availableIds();
     return [...this.store.selectedOutside()].filter((id) => available.has(id)).length;

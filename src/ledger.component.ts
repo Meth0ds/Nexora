@@ -1,3 +1,7 @@
+import { MatMenuModule } from "@angular/material/menu";
+import { MatTooltipModule } from "@angular/material/tooltip";
+import { MatCheckboxModule } from "@angular/material/checkbox";
+import { MatButtonModule } from "@angular/material/button";
 import {
   Component,
   ChangeDetectionStrategy,
@@ -29,7 +33,7 @@ import { BookService, errorText } from "./book.service";
 import { CdkScrollable } from "@angular/cdk/scrolling";
 import { LicensingService } from "./licensing.service";
 import { UpdaterService } from "./updater.service";
-import { UI, Icon } from "./ui";
+import { Icon } from "./ui";
 import { dateLabel, debitMoney, isNegative, money } from "./money";
 import { kindLabels, sign } from "./domain";
 import type { EntryView, Kind } from "./types";
@@ -44,11 +48,17 @@ export interface LedgerAnchor {
   left: number;
 }
 
+const EMPTY_ENTRIES: EntryView[] = [];
+const EMPTY_RANGE = { start: 0, end: 0 };
+
 @Component({
   selector: "nx-ledger",
   standalone: true,
   imports: [
-    ...UI,
+    MatButtonModule,
+    MatCheckboxModule,
+    MatTooltipModule,
+    MatMenuModule,
     Icon,
     MatDividerModule,
     CdkDrag,
@@ -81,12 +91,15 @@ export class LedgerComponent {
     { initialValue: false },
   );
   readingDate = signal("");
+  readingLabel = computed(() => {
+    const date = this.readingDate();
+    return date ? dateLabel(date, { day: "numeric", month: "short" }) : "";
+  });
   canJump = signal(false);
   private frame = 0;
   money = money;
   debitMoney = debitMoney;
   isNegative = isNegative;
-  dateLabel = dateLabel;
   sign = sign;
   summary = input(false);
   singleDay = input(false);
@@ -156,6 +169,17 @@ export class LedgerComponent {
     after: string | null;
   }>();
   days = this.store.days;
+  dayLabels = computed(() => {
+    const options: Intl.DateTimeFormatOptions = {
+      weekday: this.narrow() ? "short" : "long",
+      day: "numeric",
+      month: "short",
+    };
+    return new Map(this.days().map(({ date }) => [date, {
+      caption: dateLabel(date, options),
+      selection: "Seleccionar día " + dateLabel(date),
+    }]));
+  });
   grouped = computed(() => {
     const map = new Map<string, EntryView[]>();
     for (const entry of this.store.book()?.entries ?? []) {
@@ -165,7 +189,8 @@ export class LedgerComponent {
     }
     return map;
   });
-  entries = (date: string) => this.grouped().get(date) ?? [];
+  entries = (date: string) => this.grouped().get(date) ?? EMPTY_ENTRIES;
+  private virtual = computed(() => (this.store.book()?.entries.length ?? 0) > 200);
   private ranges = signal(new Map<string, { start: number; end: number }>());
   private measured = signal(0);
   private dragging = false;
@@ -179,14 +204,10 @@ export class LedgerComponent {
     );
   });
   private range(date: string) {
-    if ((this.store.book()?.entries.length ?? 0) <= 200)
+    if (!this.virtual())
       return { start: 0, end: this.entries(date).length };
-    return (
-      this.ranges().get(date) ?? {
-        start: 0,
-        end: Math.min(40, this.entries(date).length),
-      }
-    );
+    // Estimated spacers reserve the full height until the first viewport calculation.
+    return this.ranges().get(date) ?? EMPTY_RANGE;
   }
   renderedEntries = (date: string) => {
     const { start, end } = this.range(date);
@@ -236,18 +257,18 @@ export class LedgerComponent {
     this.frame = requestAnimationFrame(() => {
       this.frame = 0;
       const viewport = this.viewport().nativeElement;
-      const top = this.contentTop(viewport);
-      if (
-        !this.summary() &&
-        !this.dragging &&
-        (this.store.book()?.entries.length ?? 0) > 200
-      ) {
+      const bounds = viewport.getBoundingClientRect();
+      const top = this.contentTop(viewport, bounds.top);
+      const headers = viewport.querySelectorAll<HTMLElement>("[data-day]");
+      if (this.virtual() && !this.summary() && !this.dragging) {
+        const previous = this.ranges();
+        const windows = this.windows();
         const next = new Map<string, { start: number; end: number }>();
-        for (const header of viewport.querySelectorAll<HTMLElement>(
-          "[data-day]",
-        )) {
+        let changed = false;
+        let measured = false;
+        for (const header of headers) {
           const date = header.dataset.day!;
-          const model = this.windows().get(date);
+          const model = windows.get(date);
           if (!model || !this.expanded(date)) continue;
           const body = header.closest("tbody")!;
           if (
@@ -259,37 +280,32 @@ export class LedgerComponent {
                 }),
               ),
             )
-          )
-            this.measured.update((n) => n + 1);
+          ) measured = true;
           const origin = header.getBoundingClientRect().bottom;
-          next.set(
-            date,
-            model.range(
-              top - origin,
-              viewport.getBoundingClientRect().bottom - origin,
-            ),
-          );
+          const range = model.range(top - origin, bounds.bottom - origin);
+          if (range.start === range.end) continue;
+          next.set(date, range);
+          const oldRange = previous.get(date);
+          changed ||= oldRange?.start !== range.start || oldRange.end !== range.end;
         }
-        if (JSON.stringify([...next]) !== JSON.stringify([...this.ranges()]))
-          this.ranges.set(next);
+        if (measured) this.measured.update((n) => n + 1);
+        if (changed || next.size !== previous.size) this.ranges.set(next);
       }
       let date = "";
-      for (const day of viewport.querySelectorAll<HTMLElement>("[data-day]")) {
+      for (const day of headers) {
         if (date && day.getBoundingClientRect().top > top + 1) break;
         date = day.dataset.day ?? "";
       }
       this.readingDate.set(date);
       const last = this.lastEntry();
       const row = last && this.row(last.id);
-      this.canJump.set(!!last && (!row || !this.rowVisible(row, viewport)));
+      const bottom = bounds.top + viewport.clientHeight;
+      this.canJump.set(!!last && (!row || !this.rowVisible(row, top, bottom)));
     });
   }
 
-  private contentTop(viewport: HTMLElement) {
-    return (
-      viewport.getBoundingClientRect().top +
-      (viewport.querySelector("thead")?.getBoundingClientRect().height ?? 0)
-    );
+  private contentTop(viewport: HTMLElement, top = viewport.getBoundingClientRect().top) {
+    return top + (viewport.querySelector("thead")?.getBoundingClientRect().height ?? 0);
   }
 
   private row(id: string) {
@@ -345,8 +361,11 @@ export class LedgerComponent {
       : anchor.top;
     if (preferredFocus) {
       const edited = this.row(preferredFocus);
+      const viewportTop = viewport.getBoundingClientRect().top;
+      const top = this.contentTop(viewport, viewportTop);
+      const bottom = viewportTop + viewport.clientHeight;
       const target =
-        edited && this.rowVisible(edited, viewport)
+        edited && this.rowVisible(edited, top, bottom)
           ? edited
           : edited
             ? (row ?? edited)
@@ -365,13 +384,9 @@ export class LedgerComponent {
     document.getElementById("ledger-toolbar")?.focus({ preventScroll: true });
   }
 
-  private rowVisible(row: HTMLElement, viewport: HTMLElement) {
+  private rowVisible(row: HTMLElement, top: number, bottom: number) {
     const bounds = row.getBoundingClientRect();
-    return (
-      bounds.top >= this.contentTop(viewport) - 1 &&
-      bounds.bottom <=
-        viewport.getBoundingClientRect().top + viewport.clientHeight + 1
-    );
+    return bounds.top >= top - 1 && bounds.bottom <= bottom + 1;
   }
 
   focusMovement(
@@ -463,16 +478,12 @@ export class LedgerComponent {
     }
   }
   allSelected(date: string) {
-    const entries = this.entries(date);
-    return (
-      !!entries.length && entries.every((e) => this.store.selected().has(e.id))
-    );
+    const count = this.store.selectedByDay().get(date) ?? 0;
+    return count > 0 && count === this.entries(date).length;
   }
   someSelected(date: string) {
-    return (
-      !this.allSelected(date) &&
-      this.entries(date).some((e) => this.store.selected().has(e.id))
-    );
+    const count = this.store.selectedByDay().get(date) ?? 0;
+    return count > 0 && count < this.entries(date).length;
   }
   expanded = (date: string) => this.singleDay() || !this.collapsed().has(date);
   private columnWidths: number[] = [];

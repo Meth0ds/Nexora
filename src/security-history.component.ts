@@ -1,3 +1,8 @@
+import { DateFieldComponent } from "./date-field.component";
+import { MatSelectModule } from "@angular/material/select";
+import { MatProgressBarModule } from "@angular/material/progress-bar";
+import { MatFormFieldModule } from "@angular/material/form-field";
+import { MatButtonModule } from "@angular/material/button";
 import {
   ChangeDetectionStrategy,
   Component,
@@ -5,14 +10,14 @@ import {
   inject,
   signal,
 } from "@angular/core";
-import { FormControl, FormGroup } from "@angular/forms";
+import { ReactiveFormsModule, FormControl, FormGroup } from "@angular/forms";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { debounceTime } from "rxjs";
 import { api } from "./api";
 import { errorText } from "./ipc-error";
 import { historyDateBoundary } from "./history-model";
-import { isBookDate, MAX_BOOK_DATE, MIN_BOOK_DATE } from "./money";
-import { ErrorMessage, UI } from "./ui";
+import { isBookDate, MAX_BOOK_DATE } from "./money";
+import { ErrorMessage } from "./ui";
 import type {
   SecurityHistoryPage,
   SecurityHistoryQuery,
@@ -22,7 +27,15 @@ import type {
 
 @Component({
   selector: "nx-security-history",
-  imports: [...UI, ErrorMessage],
+  imports: [
+    DateFieldComponent,
+    MatButtonModule,
+    MatFormFieldModule,
+    MatProgressBarModule,
+    MatSelectModule,
+    ReactiveFormsModule,
+    ErrorMessage,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <form
@@ -30,26 +43,8 @@ import type {
       [formGroup]="filters"
       aria-label="Filtrar intentos"
     >
-      <mat-form-field appearance="outline" subscriptSizing="dynamic">
-        <mat-label>Intentos desde</mat-label>
-        <input
-          matInput
-          type="date"
-          formControlName="from"
-          [min]="minDate"
-          [max]="maxDate"
-        />
-      </mat-form-field>
-      <mat-form-field appearance="outline" subscriptSizing="dynamic">
-        <mat-label>Intentos hasta</mat-label>
-        <input
-          matInput
-          type="date"
-          formControlName="to"
-          [min]="minDate"
-          [max]="maxDate"
-        />
-      </mat-form-field>
+      <nx-date-field label="Intentos desde" formControlName="from" />
+      <nx-date-field label="Intentos hasta" formControlName="to" />
       <mat-form-field appearance="outline" subscriptSizing="dynamic">
         <mat-label>Método</mat-label>
         <mat-select formControlName="method">
@@ -201,8 +196,6 @@ export class SecurityHistoryComponent {
     next_before: null,
     missed: false,
   });
-  readonly minDate = MIN_BOOK_DATE;
-  readonly maxDate = MAX_BOOK_DATE;
   readonly methods = {
     password: "Contraseña",
     rescue_key: "Clave de emergencia",

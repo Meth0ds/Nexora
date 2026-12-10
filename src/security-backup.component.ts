@@ -1,3 +1,6 @@
+import { MatProgressBarModule } from "@angular/material/progress-bar";
+import { MatCheckboxModule } from "@angular/material/checkbox";
+import { MatButtonModule } from "@angular/material/button";
 import {
   afterNextRender,
   ChangeDetectionStrategy,
@@ -10,6 +13,7 @@ import {
 } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import {
+  MatDialogModule,
   MAT_DIALOG_DATA,
   MatDialog,
   MatDialogRef,
@@ -22,7 +26,7 @@ import { errorCode, errorText } from "./ipc-error";
 import { backupFileName } from "./backup-display";
 import { SecurityCredentialComponent } from "./security-credential.component";
 import type { RestorePreview } from "./types";
-import { ErrorMessage, Icon, UI } from "./ui";
+import { ErrorMessage, Icon } from "./ui";
 
 type BackupCredential = { secret: string; recovery: boolean };
 type CredentialDialogData =
@@ -30,7 +34,15 @@ type CredentialDialogData =
 type BookRecoveryResult = true | { failure: unknown };
 
 @Component({
-  imports: [...UI, ErrorMessage, Icon, SecurityCredentialComponent],
+  imports: [
+    MatButtonModule,
+    MatCheckboxModule,
+    MatDialogModule,
+    MatProgressBarModule,
+    ErrorMessage,
+    Icon,
+    SecurityCredentialComponent,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <h2 id="backup-credential-title" mat-dialog-title class="security-title">

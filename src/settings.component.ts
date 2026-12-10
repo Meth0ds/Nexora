@@ -1,3 +1,12 @@
+import { DateFieldComponent } from "./date-field.component";
+import { MoneyInputDirective } from "./money-input.directive";
+import { MatButtonModule } from "@angular/material/button";
+import { MatCheckboxModule } from "@angular/material/checkbox";
+import { MatFormFieldModule } from "@angular/material/form-field";
+import { MatInputModule } from "@angular/material/input";
+import { MatProgressBarModule } from "@angular/material/progress-bar";
+import { MatSelectModule } from "@angular/material/select";
+import { MatTooltipModule } from "@angular/material/tooltip";
 import {
   afterNextRender,
   Component,
@@ -9,7 +18,7 @@ import {
   signal,
   DestroyRef,
 } from "@angular/core";
-import { FormControl, FormGroup } from "@angular/forms";
+import { ReactiveFormsModule, FormControl, FormGroup } from "@angular/forms";
 import { MatSlideToggleModule } from "@angular/material/slide-toggle";
 import {
   MAT_DIALOG_DATA,
@@ -17,7 +26,7 @@ import {
   MatDialogRef,
 } from "@angular/material/dialog";
 import { firstValueFrom } from "rxjs";
-import { UI, Icon, ErrorMessage } from "./ui";
+import { Icon, ErrorMessage } from "./ui";
 import { BookService, errorText } from "./book.service";
 import { UpdaterService } from "./updater.service";
 import { AppearanceService } from "./appearance.service";
@@ -30,8 +39,6 @@ import {
   inputMoney,
   parseMoney,
   isBookDate,
-  MIN_BOOK_DATE,
-  MAX_BOOK_DATE,
 } from "./money";
 import type { BackupInfo, RestorePreview, CashBox, Entry, Settings } from "./types";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
@@ -51,6 +58,7 @@ interface SettingsDialogData {
   setDensity: (value: string) => void;
   revealHistoryEntry?: (entry: Entry) => void;
   restoredBook?: () => void;
+  importBookCopy?: (copy: RestorePreview) => void;
 }
 
 function acceptSavedValue<T>(control: FormControl<T>, submitted: T, saved: T) {
@@ -59,7 +67,23 @@ function acceptSavedValue<T>(control: FormControl<T>, submitted: T, saved: T) {
 
 @Component({
   standalone: true,
-  imports: [...UI, Icon, ErrorMessage, MatSlideToggleModule, LicenseComponent, LegacyBackupsComponent],
+  imports: [
+    DateFieldComponent,
+    MoneyInputDirective,
+    MatButtonModule,
+    MatCheckboxModule,
+    MatFormFieldModule,
+    MatInputModule,
+    MatProgressBarModule,
+    MatTooltipModule,
+    MatSelectModule,
+    ReactiveFormsModule,
+    Icon,
+    ErrorMessage,
+    MatSlideToggleModule,
+    LicenseComponent,
+    LegacyBackupsComponent,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: "./settings.component.html",
   styleUrl: "./settings.component.scss",
@@ -83,8 +107,6 @@ export class SettingsComponent {
         : { minutes: true },
     ),
   });
-  readonly minDate = MIN_BOOK_DATE;
-  readonly maxDate = MAX_BOOK_DATE;
   updater = inject(UpdaterService);
   ref = inject(MatDialogRef<SettingsComponent>);
   dialogs = inject(MatDialog);
@@ -95,6 +117,9 @@ export class SettingsComponent {
   error = signal("");
   message = signal("");
   busy = signal(false);
+  readonly bookWriteBlocked = computed(() =>
+    this.busy() || this.updater.locked() || this.store.refreshRequired() || this.licensing.readOnly(),
+  );
   readonly checkingBackup = signal("");
   readonly backupError = signal<{ heading: string; message: string; canRetry: boolean } | null>(null);
   readonly backupDestinations = computed(() => {
@@ -108,6 +133,12 @@ export class SettingsComponent {
     this.store.backupRepairing() || this.busy() || this.store.saving() || this.updater.locked(),
   );
   candidate = signal<RestorePreview | null>(null);
+  readonly otherBookCopy = computed(() => {
+    const active = this.store.book()?.book_id;
+    const source = this.candidate()?.book_id;
+    return !!active && !!source && active !== source;
+  });
+  readonly currentBusiness = computed(() => this.store.book()?.settings?.business ?? "");
   restorePath = new FormControl("", { nonNullable: true });
   desktop = desktop;
   mac = isMacPlatform();
@@ -425,7 +456,7 @@ export class SettingsComponent {
     afterNextRender(
       () =>
         this.host.nativeElement
-          .querySelector<HTMLElement>(`[formControlName="${name}"]`)
+          .querySelector<HTMLElement>(`[formControlName="${name}"]${name === "opening_date" ? " input" : ""}`)
           ?.focus(),
       { injector: this.injector },
     );
@@ -736,7 +767,7 @@ export class SettingsComponent {
   async restore() {
     const c = this.candidate();
     if (
-      !c || this.busy() || this.updater.locked() || this.store.refreshRequired() || this.licensing.readOnly() ||
+      !c || this.otherBookCopy() || this.bookWriteBlocked() ||
       c.path !== this.restorePath.value ||
       !(await this.confirm(
         "¿Restaurar esta copia?",
@@ -778,6 +809,20 @@ export class SettingsComponent {
       );
       this.error.set("");
     }
+  }
+  async importBookCopy() {
+    const copy = this.candidate();
+    if (!copy || !this.data?.importBookCopy || this.bookWriteBlocked()) return;
+    if (this.hasChanges() && !(await this.confirm(
+      "¿Descartar los cambios?",
+      "Hay ajustes que todavía no has guardado.",
+      "Descartar",
+    ))) return;
+    if (this.destroyRef.destroyed || this.bookWriteBlocked() || this.candidate()?.token !== copy.token) return;
+    const open = this.data.importBookCopy;
+    this.candidate.set(null);
+    this.ref.afterClosed().subscribe(() => open(copy));
+    this.ref.close();
   }
   async history() {
     const { HistoryComponent } = await import("./history.component");

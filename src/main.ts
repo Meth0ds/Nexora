@@ -3,6 +3,7 @@ import { AppComponent } from "./app.component";
 import { environment } from "./environment";
 import { CSP_NONCE, inject, provideAppInitializer } from "@angular/core";
 import { AppearanceService } from "./appearance.service";
+import { bookCalendarProviders } from "./calendar";
 
 if (environment.development && location.pathname === "/__tests/reports") {
   void Promise.all([
@@ -25,6 +26,7 @@ if (environment.development && location.pathname === "/__tests/reports") {
     HTMLElement | undefined;
   void bootstrapApplication(AppComponent, {
     providers: [
+      ...bookCalendarProviders,
       { provide: CSP_NONCE, useValue: nonce },
       provideAppInitializer(() => { inject(AppearanceService); }),
     ],

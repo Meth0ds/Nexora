@@ -38,6 +38,9 @@ const guardedCommands = new Set([
   "find_legacy_backups", "encrypt_legacy_backup", "trash_legacy_backup",
   "cash_count_snapshot", "cash_count_history",
   "movement_templates",
+  "day_review", "saved_queries", "compare_periods", "movement_attachments",
+  "attachment_bytes", "export_attachment", "import_sheet",
+  "preview_import", "commit_import", "import_batches", "recurrences",
 ]);
 export const previewOnly = !desktop && !bridge;
 export async function call<T>(

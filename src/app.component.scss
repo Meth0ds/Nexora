@@ -284,10 +284,14 @@
 .selection-scope {
   color: var(--muted);
 }
-.selection-actions {
+.selection-actions,
+.selection-report-actions {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
   gap: var(--space-1);
+  min-inline-size: 0;
+  max-inline-size: 100%;
 }
 .selection-actions button {
   padding-inline: var(--space-2);
@@ -424,6 +428,9 @@ nx-ledger {
   .selection-report-label {
     display: none;
   }
+  .selection-report-actions nx-selection-totals {
+    flex-basis: 100%;
+  }
 }
 @media (max-width: 580px) {
   .entry-date-context {
@@ -546,3 +553,19 @@ nx-ledger {
   margin: 0;
   font: var(--mat-sys-headline-small);
 }
+.protected-books {
+  position: fixed;
+  z-index: 4;
+  inset-block-start: 12px;
+  inset-inline-end: 12px;
+  background: var(--surface);
+}
+.day-workflow, .saved-queries-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.day-workflow { padding: var(--space-2) var(--space-3); }
+.saved-queries-toolbar { padding-inline: var(--space-3); }

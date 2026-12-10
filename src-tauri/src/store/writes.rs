@@ -1,6 +1,6 @@
 use super::{
     backups::prepare_backup_directory, err, now, Action, CashCountDraft, ReportKind,
-    ReportPreferences, Store, StoreTransaction,
+    ReportPreferencesPatch, Store, StoreTransaction,
 };
 use crate::domain::*;
 use futures_util::TryStreamExt;
@@ -9,6 +9,7 @@ use uuid::Uuid;
 
 impl Store {
     pub async fn mutate(&mut self, action: Action) -> Result<String> {
+        if let Some(result) = self.workflow_result(&action).await? { return Ok(result); }
         if let Action::RecordCashCount { draft } = &action {
             if self.cash_count_exists(draft).await? {
                 return Ok(draft.id.to_string());
@@ -17,6 +18,7 @@ impl Store {
         let template_only = matches!(
             action,
             Action::SaveMovementTemplate { .. } | Action::DeleteMovementTemplate { .. }
+                | Action::SaveQuery { .. } | Action::DeleteQuery { .. }
         );
         // Changing backup destination must remain possible when the old disk is unavailable.
         let preferences_only = matches!(action, Action::SaveReportPreferences { .. });
@@ -50,7 +52,16 @@ impl Store {
             }
         }
         let mut transaction = StoreTransaction::begin(self).await?;
+        if let Some(result) = transaction.workflow_result(&action).await? { return Ok(result); }
+        let workflow = action.workflow_id().map(|id| {
+            super::workflows::workflow_hash(&action).map(|request| (id, request))
+        }).transpose()?;
         let id = transaction.apply(action).await?;
+        if let Some((operation, request)) = workflow {
+            sqlx::query("INSERT INTO workflow_operations(id,request,result) VALUES(?,?,?)")
+                .bind(operation.to_string()).bind(request).bind(&id)
+                .execute(&mut transaction.conn).await.map_err(err)?;
+        }
         if !preferences_only {
             if !template_only {
                 transaction.validate_running_balance().await?;
@@ -65,25 +76,64 @@ impl Store {
     }
 
     async fn validate_running_balance(&mut self) -> Result<()> {
-        if let Some(settings) = self.settings().await? {
-            let mut deltas = sqlx::query_scalar::<_, i64>(
-                "SELECT CASE WHEN kind IN ('expense','other_outgoing','adjustment_negative')
-                    THEN -cents ELSE cents END
-                 FROM journal_entries WHERE voided=0 ORDER BY date,position,id",
-            )
-            .fetch(&mut self.conn);
-            let mut balance = amount(&settings.opening_cents, true)?;
-            while let Some(delta) = deltas.try_next().await.map_err(err)? {
-                balance = balance
-                    .checked_add(delta)
-                    .ok_or("saldo: Se ha superado el límite de cálculo del libro.")?;
-            }
+        let Some(settings) = self.settings().await? else {
+            return Ok(());
+        };
+        let mut balance = amount(&settings.opening_cents, true)?;
+        let magnitude = sqlx::query_scalar::<_, Option<i64>>(
+            "SELECT SUM(cents) FROM journal_entries WHERE voided=0",
+        )
+        .fetch_one(&mut self.conn)
+        .await;
+        match magnitude {
+            // All stored amounts are positive. Opening cash plus their sum
+            // bounds the magnitude of every running balance, regardless of order.
+            Ok(total) if balance.checked_add(total.unwrap_or(0)).is_some() => return Ok(()),
+            Ok(_) => {}
+            Err(error)
+                if error.as_database_error().is_some_and(|db| db.message() == "integer overflow") => {}
+            Err(error) => return Err(err(error)),
+        }
+
+        // An inconclusive bound still requires checking every balance in order.
+        let mut deltas = sqlx::query_scalar::<_, i64>(
+            "SELECT CASE WHEN kind IN ('expense','other_outgoing','adjustment_negative')
+                THEN -cents ELSE cents END
+             FROM journal_entries WHERE voided=0 ORDER BY date,position,id",
+        )
+        .fetch(&mut self.conn);
+        while let Some(delta) = deltas.try_next().await.map_err(err)? {
+            balance = balance
+                .checked_add(delta)
+                .ok_or("saldo: Se ha superado el límite de cálculo del libro.")?;
         }
         Ok(())
     }
 
     async fn apply(&mut self, action: Action) -> Result<String> {
         match action {
+            Action::CloseDay { draft, .. } => self.close_day(draft).await,
+            Action::ReopenDay { date, revision, reason, .. } => self.reopen_day(date, revision, reason).await,
+            Action::SaveQuery { item, .. } => self.save_query(item).await,
+            Action::DeleteQuery { id, revision, .. } => self.delete_query(id, revision).await,
+            Action::SaveRecurrence { id, template, revision, schedule, .. } => self.save_recurrence(id, template, revision, schedule).await,
+            Action::HandleOccurrence { id, revision, action, .. } => self.handle_occurrence(id, revision, action).await,
+            Action::AddAttachment { entry, path, .. } => self.add_attachment(entry, path).await,
+            Action::SaveEntryWithAttachments { entry, before_id, after_id, attachments, .. } => {
+                if attachments.is_empty() || attachments.len() > 5 {
+                    return Err("Selecciona entre uno y cinco comprobantes por operación.".into());
+                }
+                let id = self.save_entry(entry, before_id, after_id).await?;
+                for path in attachments {
+                    self.add_attachment(id.clone(), path).await?;
+                }
+                Ok(id)
+            }
+            Action::RemoveAttachment { id, .. } => self.remove_attachment(id).await,
+            Action::ImportMovements { operation, label, request_hash, entries } => {
+                self.save_import(operation, label, request_hash, entries).await
+            }
+            Action::ReverseImport { id, .. } => self.reverse_import(id).await,
             Action::SaveReportPreferences { preferences } => {
                 self.save_report_preferences(preferences).await
             }
@@ -149,17 +199,19 @@ impl Store {
         }
     }
 
-    async fn save_report_preferences(&mut self, preferences: ReportPreferences) -> Result<String> {
+    async fn save_report_preferences(&mut self, changes: ReportPreferencesPatch) -> Result<String> {
         self.settings()
             .await?
             .ok_or("Primero configura el libro.")?;
+        let old = self.report_preferences().await?;
+        let existing = old.clone().unwrap_or_default();
+        let preferences = changes.merge(existing.clone());
         if preferences.kind.parse::<ReportKind>().is_err()
             || !["A4", "A3"].contains(&preferences.paper.as_str())
         {
             return Err("Preferencias de informe inválidas.".into());
         }
-        let old = self.report_preferences().await?;
-        if old.as_ref() == Some(&preferences) {
+        if existing == preferences {
             return Ok("report_preferences".into());
         }
         let before = old
@@ -229,7 +281,14 @@ impl Store {
                 "fecha: La apertura no puede ser posterior a movimientos existentes.".into(),
             );
         }
-        // Snapshot current database before modifying any accounting settings.
+        if settings.opening_date > old.opening_date {
+            let previous_close: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM day_closures WHERE date<?)",
+            ).bind(&settings.opening_date).fetch_one(&mut self.conn).await.map_err(err)?;
+            if previous_close {
+                return Err("fecha: La apertura no puede ser posterior a un arqueo de cierre registrado.".into());
+            }
+        }
         // A consistent backup was created before BEGIN IMMEDIATE.
         let json = serde_json::to_string(&settings).map_err(err)?;
         sqlx::query("UPDATE settings SET value=? WHERE id=1")
@@ -244,6 +303,9 @@ impl Store {
             Some(json),
         )
         .await?;
+        if old.opening_cents != settings.opening_cents || old.opening_date != settings.opening_date {
+            self.mark_changed_closures(&settings.opening_date).await?;
+        }
         if old.backup_dir != settings.backup_dir {
             self.auto_day = None;
             self.clear_backup_error();
@@ -299,9 +361,20 @@ impl Store {
         if draft.date != snapshot.date || draft.expected_cents != snapshot.expected_cents {
             return Err("NEXORA_CONFLICT:La fecha o el saldo del fondo han cambiado. Revisa el arqueo de nuevo.".into());
         }
+        self.ensure_day_open(&draft.date).await?;
         let adjustment = if let Some(reason) = draft.adjustment_reason.as_deref() {
             let expected: i64 = snapshot.expected_cents.parse().map_err(err)?;
-            let difference = counted
+            Some(self.write_count_adjustment(&draft.date, expected, counted, reason).await?)
+        } else {
+            None
+        };
+        self.insert_cash_count(&draft, adjustment.as_deref())
+            .await?;
+        Ok(draft.id.to_string())
+    }
+
+    pub(super) async fn write_count_adjustment(&mut self, day: &str, expected: i64, counted: i64, reason: &str) -> Result<String> {
+        let difference = counted
                 .checked_sub(expected)
                 .ok_or("El importe de la diferencia es demasiado grande.")?;
             if difference == 0 {
@@ -309,7 +382,7 @@ impl Store {
             }
             let entry = Entry {
                 id: String::new(),
-                date: snapshot.date,
+                date: day.into(),
                 position: 0,
                 kind: if difference > 0 {
                     Kind::AdjustmentPositive
@@ -328,16 +401,10 @@ impl Store {
                 created_at: String::new(),
                 updated_at: String::new(),
             };
-            Some(self.save_entry(entry, None, None).await?)
-        } else {
-            None
-        };
-        self.insert_cash_count(&draft, adjustment.as_deref())
-            .await?;
-        Ok(draft.id.to_string())
+        self.save_entry(entry, None, None).await
     }
 
-    async fn save_entry(
+    pub(super) async fn save_entry(
         &mut self,
         entry: Entry,
         before_id: Option<String>,
@@ -372,6 +439,10 @@ impl Store {
         if old.is_some_and(|e| e.voided) {
             return Err("Recupera el movimiento anulado antes de editarlo.".into());
         }
+        self.ensure_day_open(&entry.date).await?;
+        if let Some(old) = old.filter(|old| old.date != entry.date) {
+            self.ensure_day_open(&old.date).await?;
+        }
         entry.concept = entry.concept.trim().into();
         entry.category = entry.category.trim().into();
         validate_entry(&entry, &settings, &self.boxes().await?, old)?;
@@ -385,11 +456,13 @@ impl Store {
         entry.position = self.entry_position(&entry.date, old).await?;
         sqlx::query("INSERT INTO journal_entries(id,date,position,kind,concept,cents,category,notes,allocated,voided,version,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET date=excluded.date,position=excluded.position,kind=excluded.kind,concept=excluded.concept,cents=excluded.cents,category=excluded.category,notes=excluded.notes,allocated=excluded.allocated,version=excluded.version,updated_at=excluded.updated_at")
             .bind(&entry.id).bind(&entry.date).bind(entry.position).bind(entry.kind.as_str()).bind(&entry.concept).bind(amount(&entry.cents,false)?).bind(&entry.category).bind(&entry.notes).bind(entry.allocated).bind(false).bind(entry.version).bind(&entry.created_at).bind(&entry.updated_at).execute(&mut self.conn).await.map_err(err)?;
-        sqlx::query("DELETE FROM entry_box_members WHERE entry_id=?")
-            .bind(&entry.id)
-            .execute(&mut self.conn)
-            .await
-            .map_err(err)?;
+        if old.is_some() {
+            sqlx::query("DELETE FROM entry_box_members WHERE entry_id=?")
+                .bind(&entry.id)
+                .execute(&mut self.conn)
+                .await
+                .map_err(err)?;
+        }
         for b in &entry.boxes {
             sqlx::query("INSERT INTO entry_box_members(entry_id,box_id) VALUES(?,?)")
                 .bind(&entry.id)
@@ -430,6 +503,10 @@ impl Store {
             recovery,
         )
         .await?;
+        if old.is_none_or(|old| old.date != saved.date || old.cents != saved.cents || old.kind.sign() != saved.kind.sign()) {
+            let from = old.map_or(saved.date.as_str(), |old| old.date.as_str().min(saved.date.as_str()));
+            self.mark_changed_closures(from).await?;
+        }
         Ok(entry.id)
     }
 
@@ -445,6 +522,7 @@ impl Store {
         if old.voided == voided {
             return Err("El movimiento ya tiene ese estado.".into());
         }
+        self.ensure_day_open(&old.date).await?;
         let changed_at = now();
         sqlx::query(
             "UPDATE journal_entries SET voided=?,version=version+1,updated_at=? WHERE id=?",
@@ -470,6 +548,7 @@ impl Store {
             None,
         )
         .await?;
+        self.mark_changed_closures(&old.date).await?;
         Ok(id)
     }
 
@@ -491,6 +570,7 @@ impl Store {
                     .into(),
             );
         }
+        self.ensure_day_open(&old.date).await?;
         self.reorder(&id, &old.date, before_id, after_id, true)
             .await?;
         Ok(id)

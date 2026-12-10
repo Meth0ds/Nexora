@@ -456,6 +456,50 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn encrypted_receipt_round_trip_preserves_bytes_and_protects_the_snapshot() {
+        use crate::domain::{Entry, Kind};
+
+        let root = tempfile::tempdir().unwrap();
+        let directory = root.path().join("data");
+        let copies = root.path().join("copies");
+        let original = initialized(directory.clone(), &copies).await;
+        let code = security::recovery_code().unwrap();
+        let (envelope, key) = Envelope::new(PASSWORD, &code).unwrap();
+        let generation = Generation::new(Some(envelope));
+        let mut protected = original.stage_generation(&generation, Some(key)).await.unwrap();
+        original.close().await.unwrap();
+        generation.publish(&directory).unwrap();
+        generation.cleanup(&directory).unwrap();
+        let file = root.path().join(format!("{MARKER}.png"));
+        image::RgbImage::from_pixel(8, 8, image::Rgb([17, 81, 135])).save(&file).unwrap();
+        let entry = Entry {
+            id: String::new(), date: "2026-10-02".into(), position: 0,
+            kind: Kind::Expense, concept: "Justificante".into(), cents: "100".into(),
+            category: String::new(), notes: String::new(), boxes: vec![], allocated: false,
+            allocations: vec![], voided: false, version: 0, created_at: String::new(), updated_at: String::new(),
+        };
+        let id = protected.mutate(Action::SaveEntryWithAttachments {
+            operation: uuid::Uuid::new_v4(), entry, before_id: None, after_id: None,
+            attachments: vec![file.to_string_lossy().into_owned()],
+        }).await.unwrap();
+        let attachment = serde_json::to_value(protected.movement_attachments(&id).await.unwrap()).unwrap();
+        let receipt = uuid::Uuid::parse_str(attachment[0]["id"].as_str().unwrap()).unwrap();
+        let backup = protected.backup(copies, false).await.unwrap();
+        encrypted(Path::new(&backup.path));
+        let expected = fs::read(file).unwrap();
+        let bytes = fs::read(&backup.path).unwrap();
+        assert!(!bytes.windows(expected.len()).any(|sequence| sequence == expected));
+        let candidate = PreparedRestore::with_credentials(
+            &directory, Path::new(&backup.path),
+            Some((zeroize::Zeroizing::new(PASSWORD.into()), false)), None,
+        ).await.unwrap();
+        protected.mutate(Action::RemoveAttachment { operation: uuid::Uuid::new_v4(), id: receipt }).await.unwrap();
+        protected.restore_prepared(&candidate).await.unwrap();
+        let (_, actual) = protected.attachment_content(receipt).await.unwrap();
+        assert_eq!(actual.as_slice(), expected);
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn encrypted_attachment_can_be_retried_on_the_same_connection() {
         let directory = tempfile::tempdir().unwrap();

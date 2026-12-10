@@ -13,6 +13,46 @@ const picker = (page: Page) =>
 const day = today();
 const labels = { dark: "Oscuro", light: "Claro", system: "Sistema" } as const;
 
+interface RevealSample {
+  radii: number[];
+  fullRadius: number;
+}
+
+async function observeThemeReveal(page: Page) {
+  await page.addInitScript(() => {
+    const start = document.startViewTransition.bind(document);
+    document.startViewTransition = (update) => {
+      const view = start(update);
+      const sample = view.ready.then((): RevealSample => {
+        const root = document.documentElement;
+        const mask = () => getComputedStyle(root, "::view-transition-new(root)").clipPath;
+        mask();
+        const animation = document.getAnimations().find(
+          (item): item is CSSAnimation => item instanceof CSSAnimation && item.animationName === "theme-reveal",
+        );
+        if (!animation?.effect) throw new Error("No se encontró la animación circular del tema.");
+        const { activeDuration } = animation.effect.getComputedTiming();
+        if (typeof activeDuration !== "number" || activeDuration <= 0)
+          throw new Error("La animación circular no tiene una duración válida.");
+        animation.pause();
+        try {
+          const radii = [0, 0.25, 0.5, 0.75, 0.99].map((progress) => {
+            animation.currentTime = activeDuration * progress;
+            return Number(mask().match(/^circle\(([\d.]+)px/)?.[1]);
+          });
+          return { radii, fullRadius: parseFloat(root.style.getPropertyValue("--theme-radius")) };
+        } finally {
+          animation.currentTime = 0;
+          animation.play();
+        }
+      });
+      void sample.catch(() => {});
+      Object.assign(window, { themeRevealSample: sample });
+      return view;
+    };
+  });
+}
+
 async function showAppearance(page: Page) {
   await page.getByRole("button", { name: "Ajustes", exact: true }).click();
   await settings(page)
@@ -190,7 +230,7 @@ for (const state of [
   });
 }
 
-test("el tema se revela en varios fotogramas, conserva el foco y recuerda la elección", async ({
+test("el tema se revela progresivamente, conserva el foco y recuerda la elección", async ({
   page,
   browserName,
 }) => {
@@ -198,39 +238,20 @@ test("el tema se revela en varios fotogramas, conserva el foco y recuerda la ele
     colorScheme: "light",
     reducedMotion: "no-preference",
   });
+  await observeThemeReveal(page);
   await page.goto(origin);
   await showAppearance(page);
   await expect(picker(page)).toHaveText("Sistema");
   for (const theme of ["dark", "light", "dark"] as const) {
-    await picker(page).press("Enter");
-    const option = page.getByRole("option", {
-      name: labels[theme],
-      exact: true,
-    });
-    const [frames] = await Promise.all([
-      page.evaluate(() => {
-        const root = document.documentElement;
-        const radii: number[] = [];
-        return new Promise<number[]>((resolve) => {
-          const end = performance.now() + 1800;
-          function sample() {
-            const clip = getComputedStyle(
-              root,
-              "::view-transition-new(root)",
-            ).clipPath;
-            const radius = Number(clip.match(/^circle\(([\d.]+)px/)?.[1]);
-            if (Number.isFinite(radius)) radii.push(radius);
-            if (performance.now() < end && !(radii.length && clip === "none"))
-              requestAnimationFrame(sample);
-            else resolve(radii);
-          }
-          requestAnimationFrame(sample);
-        });
-      }),
-      option.click(),
-    ]);
-    expect(new Set(frames).size).toBeGreaterThan(3);
-    expect(frames.at(-1)!).toBeGreaterThan(frames[0]);
+    await chooseTheme(page, theme);
+    const { radii, fullRadius } = await page.evaluate(() =>
+      (window as unknown as { themeRevealSample: Promise<RevealSample> }).themeRevealSample,
+    );
+    expect(radii[0]).toBe(0);
+    for (let index = 1; index < radii.length; index++) {
+      expect(radii[index]).toBeGreaterThan(radii[index - 1]);
+    }
+    expect(radii.at(-1)!).toBeGreaterThan(fullRadius * 0.99);
     await expect(root(page)).toHaveAttribute("data-theme", theme);
     await expect(root(page)).not.toHaveClass(/theme-reveal/);
   }
@@ -269,6 +290,49 @@ test("el tema se revela en varios fotogramas, conserva el foco y recuerda la ele
       "solid",
     );
   }
+});
+
+test("activar movimiento reducido termina la transición de tema en curso", async ({ page }) => {
+  await page.addInitScript(() => {
+    const start = document.startViewTransition.bind(document);
+    document.startViewTransition = (update) => {
+      const view = start(update);
+      // Keep the native transition alive even if the media change removes the CSS animation.
+      const hold = view.ready.then(() => {
+        const animation = document.documentElement.animate([{ opacity: 1 }, { opacity: 1 }], {
+          pseudoElement: "::view-transition-new(root)",
+          duration: 10_000,
+        });
+        animation.pause();
+        return animation;
+      });
+      void hold.catch(() => {});
+      Object.assign(window, { themeRevealHold: hold });
+      return view;
+    };
+  });
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
+  await page.goto(origin);
+  await showAppearance(page);
+  await chooseTheme(page, "dark");
+  expect(await page.evaluate(async () => {
+    const hold = (window as unknown as { themeRevealHold: Promise<Animation> }).themeRevealHold;
+    const animation = await hold;
+    return (animation.effect as KeyframeEffect).pseudoElement;
+  })).toBe("::view-transition-new(root)");
+  await expect(root(page)).toHaveClass(/theme-reveal/);
+  try {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await expect(root(page)).not.toHaveClass(/theme-(transition|reveal)/, { timeout: 2000 });
+    await expect(root(page)).toHaveAttribute("data-theme", "dark");
+  } finally {
+    await page.evaluate(async () => {
+      const hold = (window as unknown as { themeRevealHold: Promise<Animation> }).themeRevealHold;
+      (await hold).cancel();
+    });
+  }
+  await expect(picker(page)).toBeFocused();
+  await expect(picker(page)).toHaveText("Oscuro");
 });
 
 test("sin View Transition, la superficie de Ajustes interpola sus colores", async ({

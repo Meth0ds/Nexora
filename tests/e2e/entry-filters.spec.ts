@@ -220,8 +220,7 @@ test("una lectura de filtros pendiente no cierra el editor de intervalo", async 
   await search.fill("venta");
   await pending;
   try {
-    await page.getByRole("combobox", { name: "Periodo", exact: true }).click();
-    await page.getByRole("option", { name: "Intervalo", exact: true }).click();
+    await page.getByRole("button", { name: "Rango de fechas", exact: true }).click();
     await expect(page.getByLabel("Desde", { exact: true })).toBeVisible();
   } finally {
     release();
@@ -236,7 +235,7 @@ test("una lectura de filtros pendiente no cierra el editor de intervalo", async 
     .getByRole("button", { name: "Limpiar filtros", exact: true })
     .click();
   await expect(page.getByLabel("Desde", { exact: true })).toHaveValue(
-    "1899-12-30",
+    "30/12/1899",
   );
   await expect(page.getByText("Elige fechas entre 1900 y 9999.")).toBeVisible();
 });

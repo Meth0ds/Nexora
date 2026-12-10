@@ -221,8 +221,8 @@ test("la jornada lee SQLite, separa saldos y filtros y vuelve a la consulta apli
   const mac = await page.evaluate(() => /mac/i.test(navigator.platform));
   await page.keyboard.press(mac ? "Meta+Shift+s" : "Alt+s");
   const entry = page.getByRole("dialog");
-  await expect(entry.locator('input[type="date"]')).toHaveValue(march);
-  await entry.locator('input[type="date"]').fill("2024-03-02");
+  await expect(entry.getByLabel("Fecha", { exact: true })).toHaveValue("01/03/2024");
+  await entry.getByLabel("Fecha", { exact: true }).fill("2024-03-02");
   await entry
     .getByRole("textbox", { name: "Importe", exact: true })
     .fill("4,50");
@@ -241,6 +241,25 @@ test("la jornada lee SQLite, separa saldos y filtros y vuelve a la consulta apli
     "Compra al día siguiente",
   );
   await expect(balance(page, "Saldo al cierre")).toHaveText("137,50 €");
+
+  const previousDay = page.getByRole("button", { name: "Día anterior" });
+  await previousDay.press("Enter");
+  await expect(dayTitle(page)).toHaveAttribute("datetime", march);
+  await previousDay.press("Enter");
+  await expect(dayTitle(page)).toHaveAttribute("datetime", leapDay);
+  const selectDay = page.getByRole("checkbox", { name: "Seleccionar todos los movimientos del día" });
+  await selectDay.check();
+  const totals = page.locator(".selection-report-actions nx-selection-totals");
+  await expect(totals).toHaveCount(0);
+  await page.getByRole("button", { name: "Quitar selección", exact: true }).click();
+  await expect(selectDay).not.toBeChecked();
+  await selectDay.check();
+  await expect(totals.locator("dd")).toHaveText(["25,00 €", "3,00 €", "22,00 €"]);
+  const snapshot = page.waitForResponse((response) => response.url().endsWith("/bridge/report_snapshot"));
+  await page.getByRole("button", { name: "Informe de selección", exact: true }).click();
+  expect((await (await snapshot).json()).totals).toMatchObject({
+    query_income_cents: "2300", query_outgoing_cents: "300", query_adjustment_cents: "200",
+  });
 });
 
 test("el cambio rápido aplica la última fecha y un fallo conserva la jornada confirmada", async ({
@@ -387,6 +406,8 @@ test("calendario, controles y lista se adaptan desde 1920 × 1080 hasta 320 × 4
   });
   await calendar.click();
   await expect(page.getByRole("dialog", { name: "Calendario" })).toBeVisible();
+  await expect(calendar).toHaveAttribute("aria-controls", /mat-datepicker-/);
+  await expect(page.getByRole("dialog", { name: "Calendario" }).getByRole("grid")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(calendar).toBeFocused();
   for (const [width, height] of [

@@ -1,3 +1,4 @@
+import { MatButtonModule } from "@angular/material/button";
 import {
   afterNextRender,
   ChangeDetectionStrategy,
@@ -8,9 +9,8 @@ import {
   OnDestroy,
   signal,
 } from "@angular/core";
-import { MAT_DIALOG_DATA, MatDialogRef } from "@angular/material/dialog";
+import { MatDialogModule, MAT_DIALOG_DATA, MatDialogRef } from "@angular/material/dialog";
 import { SecurityCredentialComponent } from "./security-credential.component";
-import { UI } from "./ui";
 
 export type PdfExportChoice =
   | { kind: "protected"; password: string }
@@ -24,7 +24,7 @@ export interface PdfExportDialogData {
 
 @Component({
   standalone: true,
-  imports: [...UI, SecurityCredentialComponent],
+  imports: [MatButtonModule, MatDialogModule, SecurityCredentialComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styles: [
     `

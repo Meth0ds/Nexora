@@ -1,6 +1,7 @@
 import { Injectable, computed, signal } from "@angular/core";
 import { api } from "./api";
 import { monthRange } from "./money";
+import { sameDaySelectionTotals } from "./selection-totals";
 import type { Action, BackupHealth, Book, EntryView, Query } from "./types";
 import { errorText, writeCommitted } from "./ipc-error";
 export { errorText } from "./ipc-error";
@@ -15,8 +16,10 @@ export function emptyQuery(): Query {
 export const resetMovementFilters = {
   text: "",
   boxes: [] as string[],
+  attributed_box: "",
   kind: "",
   category: "",
+  without_category: false,
   min_cents: "",
   max_cents: "",
   include_voided: false,
@@ -25,8 +28,10 @@ export function hasMovementFilters(query: Query): boolean {
   return Boolean(
     query.text ||
     query.boxes.length ||
+    query.attributed_box ||
     query.kind ||
     query.category ||
+    query.without_category ||
     query.min_cents ||
     query.max_cents,
   );
@@ -66,15 +71,28 @@ export class BookService {
   );
   readonly error = signal("");
   readonly selected = signal(new Set<string>());
-  readonly selectedOutside = computed<ReadonlySet<string>>(() => {
-    const outside = new Set(this.selected());
-    if (outside.size) {
-      for (const { id } of this.book()?.entries ?? []) {
-        outside.delete(id);
-        if (!outside.size) break;
+  private readonly visibleEntries = computed(() =>
+    new Map((this.book()?.entries ?? []).map((entry) => [entry.id, entry])),
+  );
+  private readonly selection = computed(() => {
+    const outside = new Set<string>();
+    const byDay = new Map<string, number>();
+    const selected = this.selected();
+    if (selected.size) {
+      const entries = this.visibleEntries();
+      for (const id of selected) {
+        const date = entries.get(id)?.date;
+        if (date === undefined) outside.add(id);
+        else byDay.set(date, (byDay.get(date) ?? 0) + 1);
       }
     }
-    return outside;
+    return { outside, byDay };
+  });
+  readonly selectedOutside = computed<ReadonlySet<string>>(() => this.selection().outside);
+  readonly selectedByDay = computed<ReadonlyMap<string, number>>(() => this.selection().byDay);
+  readonly selectedDayTotals = computed(() => {
+    const selected = this.selected();
+    return selected.size < 2 ? null : sameDaySelectionTotals(selected, this.visibleEntries());
   });
   readonly highlighted = signal("");
   readonly density = signal(this.readDensity());

@@ -16,6 +16,18 @@
 .panel-header {
   padding: 20px 24px;
 }
+.draft-receipts, .draft-receipt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.draft-receipts {
+  flex-direction: column;
+  align-items: flex-start;
+  padding-block: var(--space-3);
+}
+.draft-receipt > span { overflow-wrap: anywhere; min-inline-size: 0; }
 .panel-scroll {
   padding: var(--space-6);
   gap: var(--space-5);

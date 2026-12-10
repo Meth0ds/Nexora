@@ -1,77 +1,38 @@
+import { MatTooltipModule } from "@angular/material/tooltip";
+import { MatButtonModule } from "@angular/material/button";
 import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  DOCUMENT,
+  DestroyRef,
+  ElementRef,
   inject,
-  Injectable,
   input,
   output,
+  viewChild,
 } from "@angular/core";
-import { toSignal } from "@angular/core/rxjs-interop";
-import { BreakpointObserver } from "@angular/cdk/layout";
+import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import type { MatButton } from "@angular/material/button";
-import {
-  DateAdapter,
-  MATERIAL_ANIMATIONS,
-  MAT_DATE_LOCALE,
-  NativeDateAdapter,
-  provideNativeDateAdapter,
-} from "@angular/material/core";
-import {
-  MatDatepicker,
-  MatDatepickerIntl,
-  MatDatepickerModule,
-} from "@angular/material/datepicker";
+import { MatDatepicker, type MatDateSelectionModel } from "@angular/material/datepicker";
+import { EMPTY } from "rxjs";
+import { CalendarLayout, calendarAnimations, calendarDate, calendarIso, latestDate } from "./calendar";
 import {
   dateLabel,
   debitMoney,
   isNegative,
-  localBookDate,
-  MAX_BOOK_DATE,
   money,
   shiftBookDay,
   today,
 } from "./money";
 import type { Book } from "./types";
-import { Icon, UI } from "./ui";
-
-@Injectable()
-class BookDateAdapter extends NativeDateAdapter {
-  override getFirstDayOfWeek() {
-    return 1;
-  }
-}
-
-function spanishCalendar() {
-  return Object.assign(new MatDatepickerIntl(), {
-    calendarLabel: "Calendario",
-    openCalendarLabel: "Abrir calendario",
-    closeCalendarLabel: "Cerrar calendario",
-    prevMonthLabel: "Mes anterior",
-    nextMonthLabel: "Mes siguiente",
-    prevYearLabel: "Año anterior",
-    nextYearLabel: "Año siguiente",
-    prevMultiYearLabel: "24 años anteriores",
-    nextMultiYearLabel: "24 años siguientes",
-    switchToMonthViewLabel: "Elegir día",
-    switchToMultiYearViewLabel: "Elegir mes y año",
-    formatYearRangeLabel: (start: string, end: string) =>
-      `De ${start} a ${end}`,
-  });
-}
+import { Icon } from "./ui";
 
 @Component({
   selector: "nx-day-view",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [...UI, Icon, MatDatepickerModule],
-  providers: [
-    provideNativeDateAdapter(),
-    { provide: MAT_DATE_LOCALE, useValue: "es-ES" },
-    { provide: DateAdapter, useClass: BookDateAdapter },
-    { provide: MatDatepickerIntl, useFactory: spanishCalendar },
-    // The calendar should accept Escape immediately, including while it opens.
-    { provide: MATERIAL_ANIMATIONS, useValue: { animationsDisabled: true } },
-  ],
+  imports: [MatButtonModule, MatTooltipModule, Icon, MatDatepicker],
+  providers: [calendarAnimations],
   template: `
     <header class="day-heading">
       <h2 id="book-day-title">
@@ -89,20 +50,8 @@ function spanishCalendar() {
         >
           <nx-icon name="chevron" class="previous-day" />
         </button>
-        <div class="calendar-anchor">
+        <div>
           <span id="book-day-calendar-label" class="sr-only">Calendario</span>
-          <input
-            class="calendar-input"
-            [matDatepicker]="calendar"
-            [value]="calendarDate()"
-            [min]="calendarMin()"
-            [max]="calendarMax"
-            aria-hidden="true"
-            aria-labelledby="book-day-calendar-label"
-            tabindex="-1"
-            readonly
-            (dateChange)="go($event.value ? localBookDate($event.value) : null)"
-          />
           <button
             #calendarButton
             mat-stroked-button
@@ -111,6 +60,7 @@ function spanishCalendar() {
             [disabled]="blocked()"
             aria-haspopup="dialog"
             [attr.aria-expanded]="calendar.opened"
+            [attr.aria-controls]="calendar.opened ? calendar.id : null"
             (click)="openCalendar(calendar, calendarButton)"
           >
             Elegir fecha
@@ -118,7 +68,9 @@ function spanishCalendar() {
           <mat-datepicker
             #calendar
             [startAt]="calendarDate()"
-            [touchUi]="compactWindow()?.matches ?? false"
+            [touchUi]="layout.compact().matches"
+            [restoreFocus]="false"
+            (closed)="restoreCalendarFocus(calendarButton)"
           />
         </div>
         <button
@@ -181,6 +133,7 @@ function spanishCalendar() {
   styleUrl: "./day-view.component.scss",
 })
 export class DayViewComponent {
+  private readonly document = inject(DOCUMENT);
   readonly date = input.required<string>();
   readonly requestedDate = input("");
   readonly opening = input.required<string>();
@@ -189,11 +142,7 @@ export class DayViewComponent {
   readonly blocked = input(false);
   readonly chooseDay = output<string>();
   readonly stepDay = output<-1 | 1>();
-  protected readonly compactWindow = toSignal(
-    inject(BreakpointObserver).observe(
-      "(max-width: 620px), (max-height: 580px)",
-    ),
-  );
+  protected readonly layout = inject(CalendarLayout);
   readonly cursor = computed(() => this.requestedDate() || this.date());
   protected readonly previous = computed(() => {
     const date = shiftBookDay(this.cursor(), -1);
@@ -205,16 +154,18 @@ export class DayViewComponent {
     return now < this.opening() ? this.opening() : now;
   };
   protected readonly today = today;
-  protected readonly localBookDate = localBookDate;
+  private readonly destroy = inject(DestroyRef);
+  private readonly calendarButton = viewChild.required("calendarButton", { read: ElementRef<HTMLElement> });
+  private calendarSelection?: MatDateSelectionModel<Date | null>;
   protected readonly money = money;
   protected readonly debitMoney = debitMoney;
   protected readonly isNegative = isNegative;
   protected readonly calendarMin = computed(() =>
-    this.calendarValue(this.opening()),
+    calendarDate(this.opening()),
   );
-  protected readonly calendarMax = this.calendarValue(MAX_BOOK_DATE);
+  protected readonly calendarMax = latestDate;
   protected readonly calendarDate = computed(() =>
-    this.calendarValue(this.cursor()),
+    calendarDate(this.cursor()),
   );
 
   protected label(date: string) {
@@ -236,11 +187,35 @@ export class DayViewComponent {
     button: MatButton,
   ) {
     if (this.blocked()) return;
+    if (!this.calendarSelection) {
+      // Anchor the Material popup to the visible button. An input hidden
+      // from assistive technology would also hide the grid it owns.
+      const view = this;
+      this.calendarSelection = calendar.registerInput({
+        getStartValue: () => this.calendarDate(),
+        getThemePalette: () => undefined,
+        get min() { return view.calendarMin(); },
+        max: this.calendarMax,
+        get disabled() { return view.blocked(); },
+        dateFilter: null,
+        getConnectedOverlayOrigin: () => this.calendarButton(),
+        getOverlayLabelId: () => "book-day-calendar-label",
+        stateChanges: EMPTY,
+      });
+      this.calendarSelection.selectionChanged
+        .pipe(takeUntilDestroyed(this.destroy))
+        .subscribe(({ selection, source }) => {
+          if (selection && source !== this) this.go(calendarIso(selection));
+        });
+    }
+    this.calendarSelection.updateSelection(this.calendarDate(), this);
     button.focus(undefined, { preventScroll: true });
     calendar.open();
   }
 
-  private calendarValue(date: string) {
-    return new Date(date + "T12:00:00");
+  protected restoreCalendarFocus(button: MatButton) {
+    if (this.document.activeElement === this.document.body)
+      button.focus(undefined, { preventScroll: true });
   }
+
 }

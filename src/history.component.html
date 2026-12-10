@@ -199,28 +199,18 @@
             }
           </mat-select>
         </mat-form-field>
-        <mat-form-field appearance="outline" subscriptSizing="dynamic">
-          <mat-label>Cambios desde</mat-label>
-          <input
-            #from
-            matInput
-            type="date"
-            [value]="filters().from"
-            (input)="changeDate('from', from)"
-            [attr.aria-describedby]="validation() ? 'audit-date-error' : null"
-          />
-        </mat-form-field>
-        <mat-form-field appearance="outline" subscriptSizing="dynamic">
-          <mat-label>Cambios hasta</mat-label>
-          <input
-            #to
-            matInput
-            type="date"
-            [value]="filters().to"
-            (input)="changeDate('to', to)"
-            [attr.aria-describedby]="validation() ? 'audit-date-error' : null"
-          />
-        </mat-form-field>
+        <nx-date-field
+          label="Cambios desde"
+          [ngModel]="filters().from"
+          (ngModelChange)="changeFilter('from', $event)"
+          [describedBy]="validation() ? 'audit-date-error' : ''"
+        />
+        <nx-date-field
+          label="Cambios hasta"
+          [ngModel]="filters().to"
+          (ngModelChange)="changeFilter('to', $event)"
+          [describedBy]="validation() ? 'audit-date-error' : ''"
+        />
         @if (
           filters().text ||
           filters().from ||

@@ -37,6 +37,8 @@ pub struct RecentBackup {
     pub path: String,
     pub created_at: String,
     pub encrypted: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub before_migration: bool,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -591,14 +593,29 @@ impl Store {
     }
 
     pub fn recent_backups(data_dir: &Path) -> Vec<RecentBackup> {
-        local_files(data_dir)
-            .into_iter()
-            .map(|(at, path)| RecentBackup {
+        let migration_copies = fs::read_dir(data_dir.join("recovery"))
+            .into_iter().flatten().filter_map(|file| {
+                let file = file.ok()?;
+                let path = file.path();
+                if !file.file_type().ok()?.is_file() || !backups::is_migration_backup(&path) {
+                    return None;
+                }
+                let modified = file.metadata().ok()?.modified().ok()?;
+                Some((DateTime::<Utc>::from(modified), path, true))
+            });
+        let mut copies: Vec<_> = local_files(data_dir).into_iter()
+            .map(|(at, path)| (at, path, false))
+            .chain(migration_copies)
+            .collect();
+        copies.sort_unstable_by(|a, b| b.cmp(a));
+        copies.into_iter()
+            .map(|(at, path, before_migration)| RecentBackup {
                 created_at: at.to_rfc3339_opts(SecondsFormat::Millis, true),
                 encrypted: path
                     .extension()
                     .is_some_and(|extension| extension == "nexora"),
                 path: path.to_string_lossy().into(),
+                before_migration,
             })
             .collect()
     }

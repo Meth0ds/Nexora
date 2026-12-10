@@ -1,47 +1,55 @@
-/** Prefix heights allow variable-height rows without mounting the whole ledger. */
+/** Index measured row heights without rebuilding the offsets of later rows. */
 export class LedgerWindow {
-  private heights: Float64Array;
-  private offsets: Float64Array;
+  private readonly heights: Float64Array;
+  // Each node of this Fenwick tree sums the rows in its last (index & -index) positions.
+  private readonly heightSums: Float64Array;
+  private readonly firstSearchStep: number;
   constructor(
     readonly count: number,
     estimate: number,
   ) {
     this.heights = new Float64Array(count).fill(estimate);
-    this.offsets = new Float64Array(count + 1);
-    this.rebuild(0);
-  }
-  private rebuild(from: number) {
-    for (let i = from; i < this.count; i++)
-      this.offsets[i + 1] = this.offsets[i] + this.heights[i];
+    this.heightSums = new Float64Array(count + 1);
+    for (let index = 1; index <= count; index++)
+      this.heightSums[index] = estimate * (index & -index);
+    this.firstSearchStep = count ? 2 ** Math.floor(Math.log2(count)) : 0;
   }
   measure(rows: { index: number; height: number }[]) {
-    let first = this.count;
+    let changed = false;
     for (const { index, height } of rows) {
       if (
+        !Number.isInteger(index) ||
         index < 0 ||
         index >= this.count ||
+        !Number.isFinite(height) ||
         height <= 0 ||
         Math.abs(this.heights[index] - height) < 0.5
       )
         continue;
+      const difference = height - this.heights[index];
       this.heights[index] = height;
-      first = Math.min(first, index);
+      for (let node = index + 1; node <= this.count; node += node & -node)
+        this.heightSums[node] += difference;
+      changed = true;
     }
-    if (first < this.count) this.rebuild(first);
-    return first < this.count;
+    return changed;
   }
   offset(index: number) {
-    return this.offsets[Math.max(0, Math.min(this.count, index))];
+    let height = 0;
+    for (let node = Math.min(this.count, index); node > 0; node -= node & -node)
+      height += this.heightSums[node];
+    return height;
   }
   private indexAt(height: number) {
-    let low = 0,
-      high = this.count;
-    while (low < high) {
-      const mid = (low + high) >>> 1;
-      if (this.offsets[mid + 1] <= height) low = mid + 1;
-      else high = mid;
+    let index = 0;
+    for (let step = this.firstSearchStep; step > 0; step >>>= 1) {
+      const next = index + step;
+      if (next <= this.count && this.heightSums[next] <= height) {
+        height -= this.heightSums[next];
+        index = next;
+      }
     }
-    return low;
+    return index;
   }
   range(top: number, bottom: number): { start: number; end: number } {
     if (bottom < 0 || top > this.offset(this.count))

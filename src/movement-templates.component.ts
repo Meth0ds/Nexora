@@ -1,3 +1,10 @@
+import { MoneyInputDirective } from "./money-input.directive";
+import { MatButtonModule } from "@angular/material/button";
+import { MatCheckboxModule } from "@angular/material/checkbox";
+import { MatFormFieldModule } from "@angular/material/form-field";
+import { MatInputModule } from "@angular/material/input";
+import { MatProgressBarModule } from "@angular/material/progress-bar";
+import { MatSelectModule } from "@angular/material/select";
 import {
   afterNextRender,
   ChangeDetectionStrategy,
@@ -14,6 +21,7 @@ import { FormsModule } from "@angular/forms";
 import {
   MAT_DIALOG_DATA,
   MatDialog,
+  MatDialogModule,
   MatDialogRef,
   MatDialogState,
 } from "@angular/material/dialog";
@@ -36,7 +44,7 @@ import type {
   MovementTemplateDraft,
   TemplateKind,
 } from "./types";
-import { ErrorMessage, Icon, UI } from "./ui";
+import { ErrorMessage, Icon } from "./ui";
 import { LicensingService } from "./licensing.service";
 import { UpdaterService } from "./updater.service";
 
@@ -57,7 +65,19 @@ export const movementTemplatesDialog = {
 
 @Component({
   standalone: true,
-  imports: [...UI, FormsModule, ErrorMessage, Icon],
+  imports: [
+    MoneyInputDirective,
+    MatButtonModule,
+    MatCheckboxModule,
+    MatDialogModule,
+    MatFormFieldModule,
+    MatInputModule,
+    MatProgressBarModule,
+    MatSelectModule,
+    FormsModule,
+    ErrorMessage,
+    Icon,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: "./movement-templates.component.html",
   styleUrl: "./movement-templates.component.scss",

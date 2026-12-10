@@ -1,3 +1,5 @@
+import { MatProgressBarModule } from "@angular/material/progress-bar";
+import { MatButtonModule } from "@angular/material/button";
 import {
   afterNextRender,
   ChangeDetectionStrategy,
@@ -15,14 +17,19 @@ import {
 import { MatDialog } from "@angular/material/dialog";
 import { call } from "./api";
 import { BookSecurity, protectionSteps } from "./book-security.service";
-import { SecurityChangeComponent } from "./security-change.component";
 import { SecurityCredentialComponent } from "./security-credential.component";
-import { ErrorMessage, Icon, UI } from "./ui";
+import { ErrorMessage, Icon } from "./ui";
 import { errorText } from "./ipc-error";
 
 @Component({
   selector: "nx-book-lock",
-  imports: [...UI, ErrorMessage, Icon, SecurityCredentialComponent],
+  imports: [
+    MatButtonModule,
+    MatProgressBarModule,
+    ErrorMessage,
+    Icon,
+    SecurityCredentialComponent,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <main class="lock-layout">
@@ -132,9 +139,11 @@ export class SecurityLockComponent {
   private readonly dialogs = inject(MatDialog);
   private readonly element = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly injector = inject(Injector);
+  private readonly destroy = inject(DestroyRef);
+  private loadingRecovery = false;
 
   constructor() {
-    inject(DestroyRef).onDestroy(() => this.password.set(""));
+    this.destroy.onDestroy(() => this.password.set(""));
     this.focus();
   }
 
@@ -172,17 +181,29 @@ export class SecurityLockComponent {
     }
   }
 
-  useRecovery() {
+  async useRecovery() {
+    if (this.loadingRecovery || this.working() || this.restoring() ||
+        this.dialogs.openDialogs.length) return;
     this.password.set("");
     this.error.set("");
-    this.dialogs.open(SecurityChangeComponent, {
-      data: "recover_password",
-      width: "520px",
-      maxWidth: "calc(100vw - 24px)",
-      maxHeight: "calc(100dvh - 24px)",
-      disableClose: true,
-      delayFocusTrap: false,
-      ariaLabelledBy: "security-change-title",
-    });
+    this.loadingRecovery = true;
+    try {
+      const { SecurityChangeComponent } = await import("./security-change.component");
+      if (this.destroy.destroyed || this.working() || this.restoring() ||
+          this.dialogs.openDialogs.length) return;
+      this.dialogs.open(SecurityChangeComponent, {
+        data: "recover_password",
+        width: "520px",
+        maxWidth: "calc(100vw - 24px)",
+        maxHeight: "calc(100dvh - 24px)",
+        disableClose: true,
+        delayFocusTrap: false,
+        ariaLabelledBy: "security-change-title",
+      });
+    } catch (error) {
+      if (!this.destroy.destroyed) this.error.set(errorText(error));
+    } finally {
+      this.loadingRecovery = false;
+    }
   }
 }

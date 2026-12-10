@@ -1,5 +1,6 @@
 mod backups;
 mod book;
+mod book_catalog;
 mod documents;
 mod idle_lock;
 mod legacy_backups;
@@ -25,6 +26,7 @@ pub struct AppState {
     updating: AtomicBool,
     first_query_logged: AtomicBool,
     restore_candidate: Mutex<Option<PreparedRestore>>,
+    imported_book_code: Mutex<Option<(String, zeroize::Zeroizing<String>)>>,
     legacy_backups: Mutex<legacy_backups::VerifiedCopies>,
     backup_mirror: Mutex<()>,
     licensing: licensing::Licensing,
@@ -158,11 +160,17 @@ pub fn run() {
     }
     let app = builder
         .setup(|app| {
-            let data_dir = app.path().app_data_dir()?;
+            let root = app.path().app_data_dir()?;
+            std::fs::create_dir_all(&root)?;
+            let catalog = book_catalog::Catalog::load(&root).map_err(std::io::Error::other)?;
+            let data_dir = catalog.data_dir(&root);
+            if !data_dir.is_dir() {
+                return Err(std::io::Error::other("No se encuentra la carpeta del libro activo.").into());
+            }
             app.manage(AppState {
                 security: protection::Security::new(&data_dir),
                 #[cfg(feature = "license-pilot")]
-                licensing: licensing::Licensing::new(&app.config().identifier, data_dir.clone()),
+                licensing: licensing::Licensing::new(&app.config().identifier, root),
                 #[cfg(not(feature = "license-pilot"))]
                 licensing: licensing::Licensing,
                 store: Mutex::new(None),
@@ -170,6 +178,7 @@ pub fn run() {
                 updating: AtomicBool::new(false),
                 first_query_logged: AtomicBool::new(false),
                 restore_candidate: Mutex::new(None),
+                imported_book_code: Mutex::new(None),
                 legacy_backups: Mutex::default(),
                 backup_mirror: Mutex::new(()),
             });
@@ -246,6 +255,20 @@ pub fn run() {
             security_audit::security_history,
             backups::discard_backup_preview,
             book::get_book,
+            book::day_review,
+            book::saved_queries,
+            book::compare_periods,
+            book::recurrences,
+            book::movement_attachments,
+            book::attachment_bytes,
+            book::export_attachment,
+            book::import_sheet,
+            book::preview_import,
+            book::commit_import,
+            book::import_batches,
+            book_catalog::book_catalog,
+            book_catalog::new_book_recovery_code,
+            book_catalog::change_book,
             book::cash_count_snapshot,
             book::cash_count_history,
             book::movement_templates,

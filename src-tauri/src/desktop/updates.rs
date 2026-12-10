@@ -4,9 +4,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::State;
 
 // A cancelled preparation must release the reservation just like a failed one.
-struct UpdatePreparation<'a>(Option<&'a AtomicBool>);
+pub(super) struct UpdatePreparation<'a>(Option<&'a AtomicBool>);
 
 impl<'a> UpdatePreparation<'a> {
+    pub(super) fn from_reservation(updating: &'a AtomicBool) -> Self {
+        Self(Some(updating))
+    }
     fn reserve(updating: &'a AtomicBool) -> Result<Self> {
         if updating.swap(true, Ordering::SeqCst) {
             return Err("Ya hay una instalación en curso.".into());

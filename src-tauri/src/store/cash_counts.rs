@@ -1,5 +1,5 @@
 use super::{err, now, Store};
-use crate::domain::{amount, Query, Result};
+use crate::domain::{amount, date, Result};
 use chrono::Local;
 use serde::{Deserialize, Serialize};
 use sqlx::Row;
@@ -83,24 +83,20 @@ pub struct CashCountPage {
 
 impl Store {
     pub async fn cash_count_snapshot(&mut self) -> Result<CashCountSnapshot> {
-        let date = Local::now().date_naive().to_string();
-        let view = self
-            .view(Query {
-                from: date.clone(),
-                to: date.clone(),
-                ..Query::default()
-            })
-            .await?;
-        let settings = view.settings.ok_or("Primero configura el libro.")?;
-        if date < settings.opening_date {
+        let day = Local::now().date_naive().to_string();
+        date(&day)?;
+        let settings = self.settings().await?.ok_or("Primero configura el libro.")?;
+        if day < settings.opening_date {
             return Err(
                 "El arqueo estará disponible a partir de la fecha de apertura del libro.".into(),
             );
         }
+        let opening = amount(&settings.opening_cents, true)?;
+        let balance = self.fund_balance(opening, &day, true).await?;
         Ok(CashCountSnapshot {
             id: Uuid::new_v4(),
-            date,
-            expected_cents: view.totals.closing_cents,
+            date: day,
+            expected_cents: balance.to_string(),
         })
     }
 

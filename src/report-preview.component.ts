@@ -68,7 +68,11 @@ type PdfEngine = typeof import("pdfjs-dist/legacy/build/pdf.mjs");
       <p class="report-preview-message" role="status">
         Se ha abierto el visor del sistema. También puedes usar Guardar PDF o Imprimir.
       </p>
-      <iframe [src]="systemUrl()" title="Vista previa del sistema"></iframe>
+      @if (allowSystemPreview()) {
+        <iframe [src]="systemUrl()" title="Vista previa del sistema"></iframe>
+      } @else {
+        <p role="status">No se pudo mostrar este PDF dentro de Nexora. Puedes guardar una copia para revisarla.</p>
+      }
     }
     <div #viewport class="report-preview-scroll" [hidden]="fallback()" tabindex="0"
       role="group" aria-label="Contenido de la página">
@@ -87,6 +91,7 @@ type PdfEngine = typeof import("pdfjs-dist/legacy/build/pdf.mjs");
 export class ReportPreviewComponent {
   readonly blob = input.required<Blob>();
   readonly systemUrl = input.required<SafeResourceUrl>();
+  readonly allowSystemPreview = input(true);
   readonly pdf = signal<{ document: PDFDocumentProxy; engine: PdfEngine } | null>(null);
   readonly pageCount = computed(() => this.pdf()?.document.numPages ?? 0);
   readonly pageNumber = signal(1);
@@ -140,6 +145,7 @@ export class ReportPreviewComponent {
           disableWorkerRendering: true,
           standardFontDataUrl: new URL("/pdf-preview/standard-fonts/", document.baseURI).href,
           useWasm: false,
+          ...(this.allowSystemPreview() ? {} : { maxImageSize: 16_000_000 }),
         });
         const loaded = await task.promise;
         if (disposed) return;

@@ -1,3 +1,10 @@
+import { DateFieldComponent } from "./date-field.component";
+import { MoneyInputDirective } from "./money-input.directive";
+import { MatProgressBarModule } from "@angular/material/progress-bar";
+import { MatInputModule } from "@angular/material/input";
+import { MatFormFieldModule } from "@angular/material/form-field";
+import { MatCheckboxModule } from "@angular/material/checkbox";
+import { MatButtonModule } from "@angular/material/button";
 import {
   afterNextRender,
   ChangeDetectionStrategy,
@@ -9,9 +16,9 @@ import {
   Injector,
   signal,
 } from "@angular/core";
-import { FormControl, FormGroup, Validators } from "@angular/forms";
+import { ReactiveFormsModule, FormControl, FormGroup, Validators } from "@angular/forms";
 import { MatRadioModule } from "@angular/material/radio";
-import { UI, Icon, ErrorMessage } from "./ui";
+import { Icon, ErrorMessage } from "./ui";
 import { BookService, errorText } from "./book.service";
 import { api, call, chooseDirectory, currentBookSession, desktop } from "./api";
 import { BookSecurity } from "./book-security.service";
@@ -25,14 +32,19 @@ import {
   today,
   dateLabel,
   isBookDate,
-  MIN_BOOK_DATE,
-  MAX_BOOK_DATE,
 } from "./money";
 @Component({
   selector: "nx-setup",
   standalone: true,
   imports: [
-    ...UI,
+    DateFieldComponent,
+    MoneyInputDirective,
+    MatButtonModule,
+    MatCheckboxModule,
+    MatFormFieldModule,
+    MatInputModule,
+    MatProgressBarModule,
+    ReactiveFormsModule,
     Icon,
     ErrorMessage,
     MatRadioModule,
@@ -110,25 +122,13 @@ import {
             </p>
           }
           @case (3) {
+            <nx-date-field label="Fecha de apertura" formControlName="date" required />
             <mat-form-field appearance="outline" subscriptSizing="dynamic"
-              ><mat-label>Fecha de apertura</mat-label
-              ><input
-                matInput
-                type="date"
-                formControlName="date"
-                [min]="minDate"
-                [max]="maxDate"
-                required
-              />
-              <mat-error
-                >Elige una fecha entre 1900 y 9999.</mat-error
-              > </mat-form-field
-            ><mat-form-field appearance="outline" subscriptSizing="dynamic"
               ><mat-label>Efectivo inicial (€)</mat-label
               ><input
                 matInput
                 formControlName="amount"
-                inputmode="decimal"
+                inputmode="decimal" nxMoneyInput
                 required
               />
               <mat-error>{{
@@ -321,8 +321,6 @@ export class SetupComponent {
   readonly lastStep = this.steps.length;
   store = inject(BookService);
   dateLabel = dateLabel;
-  readonly minDate = MIN_BOOK_DATE;
-  readonly maxDate = MAX_BOOK_DATE;
   chosenBoxes = () =>
     this.boxes
       .filter((b) => b.active)
@@ -495,7 +493,7 @@ export class SetupComponent {
     const control = this.form.controls[name];
     control.setErrors({ message });
     control.markAsTouched();
-    this.focusAfterRender(`[formControlName="${name}"]`);
+    this.focusAfterRender(`[formControlName="${name}"]${name === "date" ? " input" : ""}`);
   }
   private async openCreatedBook() {
     const encrypted = this.protection() === "encrypted";

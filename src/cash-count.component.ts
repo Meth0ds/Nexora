@@ -1,3 +1,9 @@
+import { MoneyInputDirective } from "./money-input.directive";
+import { MatButtonModule } from "@angular/material/button";
+import { MatButtonToggleModule } from "@angular/material/button-toggle";
+import { MatFormFieldModule } from "@angular/material/form-field";
+import { MatInputModule } from "@angular/material/input";
+import { MatProgressBarModule } from "@angular/material/progress-bar";
 import {
   afterNextRender,
   ChangeDetectionStrategy,
@@ -11,6 +17,7 @@ import {
 } from "@angular/core";
 import {
   MAT_DIALOG_DATA,
+  MatDialogModule,
   MatDialogRef,
   MatDialogState,
 } from "@angular/material/dialog";
@@ -25,7 +32,7 @@ import type {
   CashCountSnapshot,
   CashDenomination,
 } from "./types";
-import { ErrorMessage, UI } from "./ui";
+import { ErrorMessage } from "./ui";
 import { LicensingService } from "./licensing.service";
 import { UpdaterService } from "./updater.service";
 
@@ -36,7 +43,16 @@ const groups = [
 const denominations = groups.flatMap((group) => group.values);
 
 @Component({
-  imports: [...UI, ErrorMessage],
+  imports: [
+    MoneyInputDirective,
+    MatButtonModule,
+    MatButtonToggleModule,
+    MatDialogModule,
+    MatFormFieldModule,
+    MatInputModule,
+    MatProgressBarModule,
+    ErrorMessage,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: "./cash-count.component.html",
   styleUrl: "./cash-count.component.scss",
@@ -208,21 +224,25 @@ export class CashCountComponent {
     }
   }
 
-  async loadHistory(before: number | null) {
+  async loadHistory(before: number | null, interactive = false) {
     if (this.busy()) return;
     this.busy.set(true);
-    this.error.set("");
-    this.failedHistory.set(false);
     try {
       const page = await api.cashCountHistory(before);
-      if (!this.destroy.destroyed) {
-        if (before !== null) page.items = [...this.page().items, ...page.items];
-        this.page.set(page);
+      if (this.destroy.destroyed) return;
+      this.page.set(before === null ? page : { ...page, items: [...this.page().items, ...page.items] });
+      this.failedHistory.set(false);
+      this.error.set("");
+      if (interactive) {
+        const firstNew = page.items[0];
+        this.focus(firstNew ? `[data-cash-history-row="${firstNew.seq}"]` : "[data-cash-history-next]",
+          "#cash-count-title");
       }
     } catch (error) {
       if (!this.destroy.destroyed) {
         this.failedHistory.set(true);
         this.error.set(errorText(error));
+        if (interactive) this.focus("[data-cash-history-next]");
       }
     } finally {
       this.busy.set(false);

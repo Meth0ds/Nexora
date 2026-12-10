@@ -12,12 +12,12 @@ if (!("Buffer" in globalThis)) Object.assign(globalThis, { Buffer });
 const regular = "/fonts/inter-latin-400-normal.woff";
 const bold = "/fonts/inter-latin-600-normal.woff";
 import type { Book } from "./types";
+import type { ComparisonDocument } from "./comparison-model";
 import { reportLabels, reportOpeningCash, type ReportOptions } from "./report-model";
 import { reportRows } from "./report-data";
 export * from "./report-model";
 export * from "./report-data";
-import { debitMoney, isNegative, money } from "./money";
-import { sign } from "./domain";
+import { debitMoney, money } from "./money";
 Font.register({
   family: "Inter",
   fonts: [
@@ -26,6 +26,33 @@ Font.register({
   ],
 });
 Font.registerHyphenationCallback((word) => [word]);
+
+export function generateComparisonPdf(data: ComparisonDocument) {
+  const widths = ["40%", "16%", "16%", "16%", "12%"];
+  return pdf(
+    <Document title="Comparación de periodos" author={data.business}>
+      <Page size="A4" orientation="landscape" style={{ fontFamily: "Inter", padding: 32, fontSize: 9 }}>
+        <View fixed style={{ paddingBottom: 14 }}>
+          <Text style={{ fontSize: 15, fontWeight: 600, marginBottom: 6 }}>Comparación de periodos</Text>
+          <Text>{data.business}</Text>
+          <Text>Periodo A · {data.first}</Text><Text>Periodo B · {data.second}</Text>
+        </View>
+        <View fixed style={{ flexDirection: "row", paddingVertical: 6, fontWeight: 600 }}>
+          {["Indicador", "Periodo A", "Periodo B", "Diferencia", "Variación"].map((item, index) => (
+            <Text key={item} style={{ width: widths[index], textAlign: index ? "right" : "left" }}>{item}</Text>
+          ))}
+        </View>
+        {data.rows.map((row) => (
+          <View key={row.label} wrap={false} style={{ flexDirection: "row", borderBottomWidth: 0.5, borderColor: "#D8DFE4", paddingVertical: 5 }}>
+            {[row.label, money(row.first), money(row.second), money(row.difference), row.variation].map((item, index) => (
+              <Text key={index} style={{ width: widths[index], textAlign: index ? "right" : "left" }}>{item}</Text>
+            ))}
+          </View>
+        ))}
+      </Page>
+    </Document>,
+  ).toBlob();
+}
 const styles = StyleSheet.create({
   page: {
     fontFamily: "Inter",
@@ -53,8 +80,6 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
   },
   cell: { paddingHorizontal: 5, lineHeight: 1.35, fontSize: 8 },
-  negative: { color: "#222222" },
-  positive: { color: "#222222" },
   tableHead: {
     position: "absolute",
     top: 102,
@@ -129,6 +154,12 @@ export function ReportDocument({
   const table = preparedTable ?? reportRows(book, { ...o, notes: false });
   const detailed = !["daily", "monthly", "boxes"].includes(o.kind);
   const opening = reportOpeningCash(book, o);
+  const columns = table.widths.map((width, index) => ({
+    width: `${width}%`,
+    paddingHorizontal: 5,
+    textAlign: table.moneyColumns.includes(index) ? "right" as const : "left" as const,
+  }));
+  const cells = columns.map((column) => ({ ...styles.cell, ...column }));
   // React PDF repeatedly lays out the remainder of a wrapping Page. Bound
   // that work while allowing content, including notes, to wrap inside each batch.
   const batchSize = part ? 40 : 200;
@@ -163,13 +194,7 @@ export function ReportDocument({
               {table.headers.map((h, i) => (
                 <Text
                   key={h}
-                  style={{
-                    width: `${table.widths[i]}%`,
-                    paddingHorizontal: 5,
-                    textAlign: table.moneyColumns.includes(i)
-                      ? "right"
-                      : "left",
-                  }}
+                  style={columns[i]}
                 >
                   {h}
                 </Text>
@@ -190,41 +215,9 @@ export function ReportDocument({
                 return (
                   <View key={index}>
                     <View style={styles.row} wrap={false}>
-                      {row.map((cell, i) => {
-                        const entry = detailed
-                          ? book.entries[index]
-                          : undefined;
-                        const debit =
-                          !!entry && i === 3 && sign(entry.kind) < 0;
-                        const credit =
-                          !!entry && i === 4 && sign(entry.kind) > 0;
-                        const negativeBalance =
-                          !!entry &&
-                          !o.partial &&
-                          i === 5 &&
-                          isNegative(entry.balance_cents);
-                        return (
-                          <Text
-                            key={i}
-                            style={[
-                              styles.cell,
-                              {
-                                width: `${table.widths[i]}%`,
-                                textAlign: table.moneyColumns.includes(i)
-                                  ? "right"
-                                  : "left",
-                              },
-                              debit || negativeBalance
-                                ? styles.negative
-                                : credit
-                                  ? styles.positive
-                                  : {},
-                            ]}
-                          >
-                            {cell}
-                          </Text>
-                        );
-                      })}
+                      {row.map((cell, i) => (
+                        <Text key={i} style={cells[i]}>{cell}</Text>
+                      ))}
                     </View>
                     {detailed && o.notes && book.entries[index]?.notes && (
                       <Text
@@ -273,7 +266,7 @@ export function ReportDocument({
                   ].map(([label, value]) => (
                     <View key={label} style={styles.totalLine}>
                       <Text>{label}</Text>
-                      <Text style={isNegative(value) ? styles.negative : {}}>
+                      <Text>
                         {label === "Salidas" ? debitMoney(value) : money(value)}
                       </Text>
                     </View>

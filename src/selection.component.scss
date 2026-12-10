@@ -87,7 +87,13 @@ mat-dialog-actions > button {
   margin: 0;
   min-block-size: 40px;
 }
+mat-dialog-actions > nx-selection-totals {
+  margin-inline-end: auto;
+}
 @media (max-width: 460px) {
+  mat-dialog-actions > nx-selection-totals {
+    flex-basis: 100%;
+  }
   .mat-mdc-dialog-content {
     padding-inline: var(--space-4);
   }

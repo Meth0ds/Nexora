@@ -20,12 +20,9 @@
         <th scope="col">
           <div class="concept-heading">
             Concepto
-            @if (readingDate() && !summary() && !singleDay()) {
+            @if (!summary() && !singleDay() && readingLabel(); as label) {
               <span class="reading-date">
-                Leyendo
-                {{
-                  dateLabel(readingDate(), { day: "numeric", month: "short" })
-                }}
+                Leyendo {{ label }}
               </span>
             }
           </div>
@@ -52,11 +49,12 @@
       </tr>
     </thead>
     @for (day of days(); track day.date) {
+      @let dayEntries = entries(day.date);
       <tbody
         class="day-group"
         [class.day-active]="activeDate() === day.date"
         cdkDropList
-        [cdkDropListData]="entries(day.date)"
+        [cdkDropListData]="dayEntries"
         [cdkDropListDisabled]="
           store.filtered() || writesBlocked()
         "
@@ -68,6 +66,7 @@
             <td [attr.colspan]="narrow() ? 6 : 8"></td>
           </tr>
         } @else {
+        @let labels = dayLabels().get(day.date);
         <tr
           class="day-divider"
           [class.summarized]="summary() || !expanded(day.date)"
@@ -78,9 +77,9 @@
               <mat-checkbox
                 [checked]="allSelected(day.date)"
                 [indeterminate]="someSelected(day.date)"
-                [disabled]="!entries(day.date).length"
-                [aria-label]="'Seleccionar día ' + dateLabel(day.date)"
-                (change)="store.selectDay(entries(day.date))"
+                [disabled]="!dayEntries.length"
+                [aria-label]="labels?.selection ?? ''"
+                (change)="store.selectDay(dayEntries)"
               /><button
                 class="day-toggle"
                 (click)="toggle.emit(day.date)"
@@ -91,13 +90,7 @@
                   [class.expanded]="!summary() && expanded(day.date)"
                 />
                 <span class="day-caption">
-                  <strong>{{
-                    dateLabel(day.date, {
-                      weekday: narrow() ? "short" : "long",
-                      day: "numeric",
-                      month: "short",
-                    })
-                  }}</strong>
+                  <strong>{{ labels?.caption }}</strong>
                   <span class="day-meta">
                     {{ day.count }}
                     {{ day.count === 1 ? "movimiento" : "movimientos" }}

@@ -74,7 +74,7 @@ export function monthRange(month = today().slice(0, 7)): {
   to: string;
 } {
   const [y, m] = month.split("-").map(Number);
-  return { from: `${month}-01`, to: `${month}-${new Date(y, m, 0).getDate()}` };
+  return { from: `${month}-01`, to: `${month}-${new Date(Date.UTC(y, m, 0)).getUTCDate()}` };
 }
 export function dateLabel(
   date: string,
@@ -84,5 +84,8 @@ export function dateLabel(
     year: "numeric",
   },
 ): string {
-  return new Date(`${date}T12:00:00`).toLocaleDateString("es-ES", options);
+  return new Date(`${date}T00:00:00Z`).toLocaleDateString("es-ES", {
+    ...options,
+    timeZone: "UTC",
+  });
 }

@@ -28,8 +28,12 @@ export class AppearanceService {
   constructor() {
     this.apply(false);
     this.systemTheme.addEventListener("change", this.onSystemTheme);
+    this.reducedMotion.addEventListener("change", this.onAnimationPolicy);
+    this.forcedColors.addEventListener("change", this.onAnimationPolicy);
     this.destroy.onDestroy(() => {
       this.systemTheme.removeEventListener("change", this.onSystemTheme);
+      this.reducedMotion.removeEventListener("change", this.onAnimationPolicy);
+      this.forcedColors.removeEventListener("change", this.onAnimationPolicy);
       this.cancelReveal();
       this.stopTransition();
     });
@@ -56,6 +60,14 @@ export class AppearanceService {
 
   private readonly onSystemTheme = () => {
     if (this.preference() === "system") this.apply(true);
+  };
+
+  private readonly onAnimationPolicy = () => {
+    if (!this.reducedMotion.matches && !this.forcedColors.matches) return;
+    const pending = this.reveal;
+    this.cancelReveal();
+    this.stopTransition();
+    if (pending) this.root.dataset.theme = pending.theme;
   };
 
   private apply(animate: boolean, origin?: HTMLElement) {

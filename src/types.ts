@@ -85,14 +85,18 @@ export interface Query {
   to: string;
   text: string;
   boxes: string[];
+  attributed_box?: string;
   kind: string;
   category: string;
+  without_category?: boolean;
   min_cents: string;
   max_cents: string;
   include_voided: boolean;
   show_empty: boolean;
 }
 export interface Book {
+  book_id?: string | null;
+  closed_days?: Record<string, "closed" | "review">;
   settings: Settings | null;
   boxes: CashBox[];
   entries: EntryView[];
@@ -159,6 +163,7 @@ export interface RecentBackup {
   path: string;
   created_at: string;
   encrypted: boolean;
+  before_migration?: boolean;
 }
 export type SecurityMethod = "password" | "rescue_key";
 export type SecurityOutcome = "rejected" | "delayed" | "open_failed";
@@ -212,6 +217,7 @@ export interface HistoryRecoveryPreview {
   delta_cents: string;
 }
 export interface BackupInfo {
+  book_id?: string | null;
   path: string;
   created_at: string;
   business: string;
@@ -238,6 +244,14 @@ export type Action =
       after_id: string | null;
     }
   | { type: "void_entry"; id: string; version: number; voided: boolean }
+  | {
+      type: "save_entry_with_attachments";
+      operation: string;
+      entry: EntryDraft;
+      before_id: string | null;
+      after_id: string | null;
+      attachments: string[];
+    }
   | { type: "complete_allocation"; id: string; version: number; allocations: Entry["allocations"] }
   | { type: "record_cash_count"; draft: CashCountDraft }
   | { type: "save_movement_template"; id: string | null; version: number | null; draft: MovementTemplateDraft }
@@ -256,12 +270,12 @@ export type Action =
   | {
       type: "save_report_preferences";
       preferences: {
-        kind: string;
-        paper: string;
-        landscape: boolean;
-        corporate: boolean;
-        notes: boolean;
-        breakdown: boolean;
+        kind?: string;
+        paper?: string;
+        landscape?: boolean;
+        corporate?: boolean;
+        notes?: boolean;
+        breakdown?: boolean;
       };
     };
 

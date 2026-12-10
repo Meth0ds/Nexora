@@ -19,6 +19,14 @@ use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
 const RECOVERY_INTENT: &str = "startup-recovery.json";
+const MIGRATION_BACKUP_PREFIX: &str = "nexora-previa-migracion-";
+
+pub(super) fn is_migration_backup(path: &Path) -> bool {
+    matches!(path.extension().and_then(|value| value.to_str()), Some("sqlite" | "nexora"))
+        && path.file_stem().and_then(|value| value.to_str())
+            .and_then(|stem| stem.strip_prefix(MIGRATION_BACKUP_PREFIX))
+            .is_some_and(|id| Uuid::parse_str(id).is_ok())
+}
 
 pub(super) async fn prepare_backup_directory(directory: &Path) -> Result<()> {
     tokio::fs::create_dir_all(directory).await.map_err(err)?;
@@ -33,6 +41,8 @@ pub struct BackupInfo {
     pub business: String,
     pub entries: i64,
     pub opening_date: String,
+    #[serde(default)]
+    pub book_id: Option<Uuid>,
 }
 
 #[derive(Serialize)]
@@ -54,6 +64,10 @@ pub struct PreparedRestore {
 }
 
 impl PreparedRestore {
+    #[cfg(feature = "desktop")]
+    pub(crate) fn book_id(&self) -> Option<Uuid> {
+        self.info.book_id
+    }
     #[cfg(feature = "desktop")]
     pub(crate) fn take_encrypted_snapshot(
         self,
@@ -201,15 +215,21 @@ impl PreparedRestore {
         .to_string()
     }
 
-    pub fn take(candidate: &mut Option<Self>, token: &str) -> Result<Self> {
-        if candidate
+    pub(crate) fn checked<'a>(candidate: &'a Option<Self>, token: &str) -> Result<&'a Self> {
+        candidate
             .as_ref()
-            .is_some_and(|candidate| candidate.token == token)
-        {
-            Ok(candidate.take().unwrap())
-        } else {
-            Err("Vuelve a comprobar la copia antes de restaurarla.".into())
-        }
+            .filter(|candidate| candidate.token == token)
+            .ok_or_else(|| "Vuelve a comprobar la copia antes de restaurarla.".into())
+    }
+
+    pub fn take(candidate: &mut Option<Self>, token: &str) -> Result<Self> {
+        Self::checked(candidate, token)?;
+        Ok(candidate.take().unwrap())
+    }
+
+    #[cfg(feature = "desktop")]
+    pub(crate) fn matches_encrypted_token(&self, token: &str) -> bool {
+        self.encrypted && self.token == token
     }
 
     fn snapshot(&self) -> PathBuf {
@@ -244,6 +264,14 @@ pub(super) fn has_legacy_recovery_evidence(data_dir: &Path) -> bool {
     last_backup
         || std::fs::metadata(data_dir.join("nexora.sqlite-wal"))
             .is_ok_and(|info| info.is_file() && info.len() > 32)
+        || std::fs::read_dir(data_dir.join("recovery")).is_ok_and(|files| {
+            files.flatten().any(|file| {
+                let name = file.file_name();
+                let name = name.to_string_lossy();
+                (is_migration_backup(&file.path()) || name.starts_with("nexora-internal-"))
+                    && file.file_type().is_ok_and(|kind| kind.is_file())
+            })
+        })
 }
 
 async fn sync_snapshot_file(path: &Path) -> Result<()> {
@@ -531,7 +559,7 @@ impl Store {
         std::fs::remove_file(intent).map_err(err)?;
         security::sync_directory(data_dir).map_err(err)
     }
-    pub(super) async fn set_restored_backup_dir(&mut self, destination: String) -> Result<()> {
+    pub(crate) async fn set_restored_backup_dir(&mut self, destination: String) -> Result<()> {
         let mut settings = self
             .settings()
             .await?
@@ -726,6 +754,56 @@ impl Store {
             },
         ))
     }
+
+    pub(super) async fn preserve_before_migration(
+        directory: &Path,
+        conn: &mut SqliteConnection,
+        protection: Option<&super::Protection>,
+        migrator: &Migrator,
+    ) -> Result<()> {
+        let recovery = directory.join("recovery");
+        tokio::fs::create_dir_all(&recovery).await.map_err(err)?;
+        let stage = tempfile::Builder::new()
+            .prefix(".nexora-backup-")
+            .tempdir_in(&recovery)
+            .map_err(err)?;
+        let sqlite = stage.path().join("snapshot.sqlite");
+        let key = protection.map(|protection| &protection.key);
+        if key.is_some() {
+            export_database(conn, &sqlite, key).await?;
+        } else {
+            copy_sqlite(conn, &sqlite).await?;
+        }
+        let mut snapshot = open_connection(&sqlite, key, false, true, false).await?;
+        if key.is_some() {
+            verify_cipher(&mut snapshot).await?;
+        }
+        Self::copy_needs_migration(&mut snapshot, migrator).await?;
+        if sqlx::query("PRAGMA foreign_key_check")
+            .fetch_optional(&mut snapshot)
+            .await
+            .map_err(err)?
+            .is_some()
+        {
+            return Err(security::DAMAGED.into());
+        }
+        snapshot.close().await.map_err(err)?;
+        let id = Uuid::new_v4();
+        if let Some(protection) = protection {
+            let envelope = protection.envelope.clone();
+            let target = recovery.join(format!("{MIGRATION_BACKUP_PREFIX}{id}.nexora"));
+            tokio::task::spawn_blocking(move || security::pack_backup(stage, &target, &envelope))
+                .await
+                .map_err(err)??;
+        } else {
+            let target = recovery.join(format!("{MIGRATION_BACKUP_PREFIX}{id}.sqlite"));
+            sync_snapshot_file(&sqlite).await?;
+            security::move_file(&sqlite, &target)?;
+            security::sync_directory(&recovery).map_err(err)?;
+        }
+        security::sync_directory(directory).map_err(err)
+    }
+
     async fn open_backup(path: &Path) -> Result<SqliteConnection> {
         if !path.is_file() {
             return Err("No se encuentra el archivo de copia.".into());
@@ -769,6 +847,8 @@ impl Store {
         if !Self::copy_needs_migration(&mut source, migrator).await? {
             return Self::inspect_copy_data(path, source).await;
         }
+        let version: i64 = sqlx::query_scalar("PRAGMA user_version")
+            .fetch_one(&mut source).await.map_err(err)?;
         source.close().await.map_err(err)?;
         let mut upgraded = open_connection(path, key, false, false, false).await?;
         migrator
@@ -778,7 +858,9 @@ impl Store {
         if Self::copy_needs_migration(&mut upgraded, migrator).await? {
             return Err("La copia no se ha podido migrar por completo.".into());
         }
-        Self::inspect_copy_data(path, upgraded).await
+        let mut info = Self::inspect_copy_data(path, upgraded).await?;
+        if version < 2 { info.book_id = None; }
+        Ok(info)
     }
 
     async fn copy_needs_migration(
@@ -839,6 +921,7 @@ impl Store {
             backup_status_warning: None,
             auto_day: None,
             durability: None,
+            suggestions: Default::default(),
         };
         let result: Result<BackupInfo> = async {
             if !sqlx::query("PRAGMA foreign_key_check")
@@ -853,7 +936,7 @@ impl Store {
                 .settings()
                 .await?
                 .ok_or("NEXORA_INVALID_DATA:La copia no contiene ajustes.")?;
-            Self::book_identity(&mut probe.conn).await?;
+            let book_id = Self::book_identity(&mut probe.conn).await?;
             validate_settings(&settings).map_err(invalid_book_data)?;
             // Validate complete domain data, not just the SQLite file structure.
             let entries = probe.entries().await?;
@@ -873,6 +956,7 @@ impl Store {
                 business: settings.business,
                 entries: entries.len() as i64,
                 opening_date: settings.opening_date,
+                book_id: Some(book_id),
             })
         }
         .await;
@@ -885,6 +969,16 @@ impl Store {
     pub async fn restore(&mut self, path: PathBuf) -> Result<()> {
         let candidate = PreparedRestore::new(&self.data_dir, &path).await?;
         self.restore_prepared(&candidate).await
+    }
+
+    #[cfg(feature = "desktop")]
+    pub(crate) async fn check_restore_target(&mut self, candidate: &PreparedRestore) -> Result<()> {
+        if let Some(id) = candidate.book_id() {
+            if self.settings().await?.is_some() && id != Self::book_identity(&mut self.conn).await? {
+                return Err("NEXORA_OTHER_BOOK:La copia pertenece a otro libro. Impórtala desde el selector de libros.".into());
+            }
+        }
+        Ok(())
     }
     pub async fn restore_prepared(&mut self, candidate: &PreparedRestore) -> Result<()> {
         let path = candidate.snapshot();
@@ -916,6 +1010,7 @@ impl Store {
             backup_status_warning: self.backup_status_warning.clone(),
             auto_day: self.auto_day.clone(),
             durability: None,
+            suggestions: Default::default(),
         };
         let restored = restore
             .apply_prepared_restore(&path, candidate, local_backup_dir)
@@ -929,6 +1024,20 @@ impl Store {
         Ok(())
     }
 
+    #[cfg(feature = "desktop")]
+    pub(crate) async fn new_workbook_identity(&mut self) -> Result<()> {
+        sqlx::query("UPDATE book_identity SET identity=? WHERE id=1")
+            .bind(Uuid::new_v4().as_bytes().to_vec()).execute(&mut self.conn).await.map_err(err)?;
+        Ok(())
+    }
+
+    #[cfg(feature = "desktop")]
+    pub(crate) async fn import_new_book(&mut self, candidate: &PreparedRestore, location: &Path) -> Result<()> {
+        let destination = location.join("backups").to_string_lossy().into_owned();
+        self.apply_prepared_restore(&candidate.snapshot(), candidate, destination).await?;
+        self.new_workbook_identity().await
+    }
+
     async fn apply_prepared_restore(
         &mut self,
         path: &Path,
@@ -937,7 +1046,18 @@ impl Store {
     ) -> Result<()> {
         attach(&mut self.conn, path, "recovery", candidate.key.as_ref()).await?;
         let mut transaction = StoreTransaction::begin(self).await?;
+        let legacy_identity = if candidate.info.book_id.is_none() {
+            Some(Self::book_identity(&mut transaction.conn).await?)
+        } else { None };
         for table in [
+            "import_members",
+            "import_batches",
+            "recurrence_history",
+            "recurring_movements",
+            "movement_attachments",
+            "workflow_operations",
+            "saved_queries",
+            "day_closures",
             "cash_counts",
             "movement_templates",
             "entry_allocations",
@@ -959,6 +1079,14 @@ impl Store {
             "cash_boxes",
             "journal_entries",
             "cash_counts",
+            "movement_attachments",
+            "recurring_movements",
+            "recurrence_history",
+            "import_batches",
+            "import_members",
+            "day_closures",
+            "saved_queries",
+            "workflow_operations",
             "movement_templates",
             "entry_box_members",
             "entry_allocations",
@@ -976,6 +1104,10 @@ impl Store {
         transaction
             .set_restored_backup_dir(local_backup_dir)
             .await?;
+        if let Some(identity) = legacy_identity {
+            sqlx::query("UPDATE book_identity SET identity=? WHERE id=1")
+                .bind(identity.as_bytes().as_slice()).execute(&mut transaction.conn).await.map_err(err)?;
+        }
         transaction
             .audit(None, "restauración", None, Some(candidate.audit_source()))
             .await?;
@@ -1219,41 +1351,19 @@ mod tests {
         let original = std::fs::read(&path).unwrap();
 
         let migrations = tempfile::tempdir().unwrap();
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations");
+        for file in std::fs::read_dir(source).unwrap() {
+            let file = file.unwrap();
+            if file.path().extension().is_some_and(|ext| ext == "sql") {
+                std::fs::copy(file.path(), migrations.path().join(file.file_name())).unwrap();
+            }
+        }
+        let installed = sqlx::migrate!("./migrations");
+        let next = installed.iter().map(|migration| migration.version).max().unwrap() + 1;
         std::fs::write(
-            migrations.path().join("0001_initial.sql"),
-            include_str!("../../migrations/0001_initial.sql"),
-        )
-        .unwrap();
-        std::fs::write(
-            migrations.path().join("0002_book_identity.sql"),
-            include_str!("../../migrations/0002_book_identity.sql"),
-        )
-        .unwrap();
-        std::fs::write(
-            migrations.path().join("0003_audit_context.sql"),
-            include_str!("../../migrations/0003_audit_context.sql"),
-        )
-        .unwrap();
-        std::fs::write(
-            migrations.path().join("0004_backup_revision.sql"),
-            include_str!("../../migrations/0004_backup_revision.sql"),
-        )
-        .unwrap();
-        std::fs::write(
-            migrations.path().join("0005_cash_counts.sql"),
-            include_str!("../../migrations/0005_cash_counts.sql"),
-        )
-        .unwrap();
-        std::fs::write(
-            migrations.path().join("0006_movement_templates.sql"),
-            include_str!("../../migrations/0006_movement_templates.sql"),
-        )
-        .unwrap();
-        std::fs::write(
-            migrations.path().join("0007_example.sql"),
-            "CREATE TABLE test_only (id INTEGER); PRAGMA user_version = 7;",
-        )
-        .unwrap();
+            migrations.path().join(format!("{next:04}_example.sql")),
+            format!("CREATE TABLE test_only (id INTEGER); PRAGMA user_version = {next};"),
+        ).unwrap();
         let newer = Migrator::new(migrations.path()).await.unwrap();
         let inspected = Store::inspect_with_migrator(&path, &newer).await.unwrap();
         assert_eq!(inspected.path, copy.path);

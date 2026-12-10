@@ -1,11 +1,11 @@
+import { MatButtonModule } from "@angular/material/button";
 import { Component, inject } from "@angular/core";
-import { MatDialogRef } from "@angular/material/dialog";
-import { UI } from "./ui";
+import { MatDialogModule, MatDialogRef } from "@angular/material/dialog";
 import { UpdaterService } from "./updater.service";
 
 @Component({
   standalone: true,
-  imports: UI,
+  imports: [MatButtonModule, MatDialogModule],
   template: `<h2 mat-dialog-title>Acerca de Nexora</h2>
     <mat-dialog-content>
       <div class="about">

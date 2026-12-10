@@ -42,18 +42,6 @@ time::first-letter {
   transform: rotate(180deg);
 }
 
-.calendar-anchor {
-  position: relative;
-}
-
-.calendar-input {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  opacity: 0;
-  pointer-events: none;
-}
-
 .day-totals {
   display: grid;
   grid-auto-columns: minmax(0, 1fr);

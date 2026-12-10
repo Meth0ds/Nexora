@@ -284,7 +284,7 @@ test("registra diez salidas seguidas con teclado y conserva fecha, foco y saldo"
   );
   await expect(concept).toHaveAttribute("aria-required", "true");
   for (let i = 1; i <= 10; i++) {
-    await expect(editor.getByLabel("Fecha", {exact: true})).toHaveValue(today());
+    await expect(editor.getByLabel("Fecha", {exact: true})).toHaveValue(today().split("-").reverse().join("/"));
     await amount.fill("1,25");
     if (i <= 2) {
       if (i === 2) {

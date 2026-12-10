@@ -19,7 +19,7 @@ test("configuración, recaudación agrupada, gasto, informe y recuperación", as
     .fill("Nexora · Prueba de negocio");
   await page.getByRole("button", { name: "Continuar", exact: true }).click();
   await page.getByRole("button", { name: "Continuar", exact: true }).click();
-  await page.getByLabel("Fecha de apertura").fill(today().slice(0, 7) + "-01");
+  await page.getByLabel("Fecha de apertura", { exact: true }).fill(today().slice(0, 7) + "-01");
   await page.getByLabel("Efectivo inicial (€)").fill("450,00");
   await page.getByRole("button", { name: "Continuar", exact: true }).click();
   await page.getByRole("button", { name: "Abrir mi libro" }).click();
@@ -945,7 +945,11 @@ test("los iconos quedan centrados en su círculo de hover", async ({
 test("las preferencias tardías no pisan opciones de informe ya elegidas", async ({
   page,
 }) => {
-  await page.goto("/");
+  for (const command of ["get_book", "report_snapshot"]) {
+    await page.route(`**/bridge/${command}`, (route) =>
+      route.fulfill({ json: preview(route.request().postDataJSON().query) }),
+    );
+  }
   let release!: () => void;
   const gate = new Promise<void>((resolve) => (release = resolve));
   await page.route("**/bridge/report_preferences", async (route) => {
@@ -960,6 +964,7 @@ test("las preferencias tardías no pisan opciones de informe ya elegidas", async
       },
     });
   });
+  await page.goto("/");
   await page
     .getByRole("button", { name: "Preparar informe", exact: true })
     .click();
@@ -972,18 +977,18 @@ test("las preferencias tardías no pisan opciones de informe ya elegidas", async
   await page
     .getByRole("option", { name: "Resumen diario", exact: true })
     .click();
-  release();
   await report
     .getByRole("button", { name: "Presentación y detalle", exact: true })
     .click();
   await expect(
     report.getByRole("combobox", { name: "Papel", exact: true }),
   ).toHaveText("A4");
+  release();
   await expect(reportCanvas(page)).toBeVisible();
   await expect(
     report.getByRole("combobox", { name: "Tipo de informe", exact: true }),
   ).toHaveText("Resumen diario");
   await expect(
     report.getByRole("combobox", { name: "Papel", exact: true }),
-  ).toHaveText("A4");
+  ).toHaveText("A3");
 });

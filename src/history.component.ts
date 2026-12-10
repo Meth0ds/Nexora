@@ -1,3 +1,13 @@
+import { FormsModule } from "@angular/forms";
+import { DateFieldComponent } from "./date-field.component";
+import { MatButtonModule } from "@angular/material/button";
+import { MatButtonToggleModule } from "@angular/material/button-toggle";
+import { MatCheckboxModule } from "@angular/material/checkbox";
+import { MatDialogModule, MAT_DIALOG_DATA, MatDialogRef } from "@angular/material/dialog";
+import { MatFormFieldModule } from "@angular/material/form-field";
+import { MatInputModule } from "@angular/material/input";
+import { MatProgressBarModule } from "@angular/material/progress-bar";
+import { MatSelectModule } from "@angular/material/select";
 import {
   afterNextRender,
   ChangeDetectionStrategy,
@@ -9,9 +19,8 @@ import {
   Injector,
   signal,
 } from "@angular/core";
-import { MAT_DIALOG_DATA, MatDialogRef } from "@angular/material/dialog";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
-import { UI, ErrorMessage, Icon } from "./ui";
+import { ErrorMessage, Icon } from "./ui";
 import { api, desktop } from "./api";
 import { SecurityHistoryComponent } from "./security-history.component";
 import { BookService, errorText, SavedRefreshError } from "./book.service";
@@ -79,7 +88,21 @@ const emptyPage = (): HistoryPage => ({
 
 @Component({
   standalone: true,
-  imports: [...UI, ErrorMessage, Icon, SecurityHistoryComponent],
+  imports: [
+    DateFieldComponent,
+    FormsModule,
+    MatButtonModule,
+    MatButtonToggleModule,
+    MatCheckboxModule,
+    MatDialogModule,
+    MatFormFieldModule,
+    MatInputModule,
+    MatProgressBarModule,
+    MatSelectModule,
+    ErrorMessage,
+    Icon,
+    SecurityHistoryComponent,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrl: "./history.component.scss",
   templateUrl: "./history.component.html",
@@ -164,8 +187,6 @@ export class HistoryComponent {
       .map(({ key }) => key),
   );
   readonly validation = computed(() => {
-    if (this.invalidDates().size)
-      return "Completa las fechas para aplicar el intervalo.";
     const { from, to } = this.filters();
     if ((from && !isBookDate(from)) || (to && !isBookDate(to)))
       return "Introduce fechas válidas para consultar el historial.";
@@ -216,7 +237,6 @@ export class HistoryComponent {
     return comparison ? this.compareEntries(comparison.current, comparison.proposed) : [];
   });
   private queryRevision = 0;
-  private readonly invalidDates = signal(new Set<"from" | "to">());
   private timer?: ReturnType<typeof setTimeout>;
   private checkpoint?: {
     page: HistoryPage;
@@ -298,19 +318,7 @@ export class HistoryComponent {
     this.queueFilter();
   }
 
-  changeDate(key: "from" | "to", input: HTMLInputElement) {
-    this.invalidDates.update((dates) => {
-      const next = new Set(dates);
-      if (input.validity.badInput) next.add(key);
-      else next.delete(key);
-      return next;
-    });
-    this.filters.update((filters) => ({ ...filters, [key]: input.value }));
-    this.queueFilter();
-  }
-
   clearFilters() {
-    this.invalidDates.set(new Set());
     this.filters.set(emptyFilters());
     this.queueFilter();
     this.focus("#audit-search");

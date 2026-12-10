@@ -117,26 +117,12 @@
               movimientos y el historial.
             </p>
             <div class="settings-fields">
-              <mat-form-field appearance="outline" subscriptSizing="dynamic">
-                <mat-label>Fecha de apertura</mat-label>
-                <input
-                  matInput
-                  type="date"
-                  formControlName="opening_date"
-                  [min]="minDate"
-                  [max]="maxDate"
-                  required
-                />
-                <mat-error>{{
-                  form.controls.opening_date.getError("message") ??
-                    "Elige una fecha entre 1900 y 9999."
-                }}</mat-error>
-              </mat-form-field>
+              <nx-date-field label="Fecha de apertura" formControlName="opening_date" required />
               <mat-form-field appearance="outline" subscriptSizing="dynamic">
                 <mat-label>Efectivo inicial (€)</mat-label>
                 <input
                   matInput
-                  inputmode="decimal"
+                  inputmode="decimal" nxMoneyInput
                   formControlName="opening"
                   required
                 />
@@ -475,8 +461,12 @@
                   <dd>{{ fileName(c.path) }}</dd>
                 </div>
                 <div>
-                  <dt>Negocio</dt>
+                  <dt>Negocio de origen</dt>
                   <dd>{{ c.business }}</dd>
+                </div>
+                <div>
+                  <dt>Libro activo</dt>
+                  <dd>{{ currentBusiness() }}</dd>
                 </div>
                 <div>
                   <dt>Fecha de la copia</dt>
@@ -495,19 +485,21 @@
                 <summary>Ver ruta del archivo</summary>
                 <p>{{ c.path }}</p>
               </details>
-              <button
+              @if (otherBookCopy()) {
+                <p>La copia pertenece a otro libro. Puedes abrirla como un libro independiente.</p>
+                <button mat-flat-button [disabled]="bookWriteBlocked()" (click)="importBookCopy()">Importar como libro nuevo</button>
+              } @else {
+                <button
                 mat-flat-button
                 [disabled]="
-                  busy() ||
-                  updater.locked() ||
-                  licensing.readOnly() ||
-                  store.refreshRequired() ||
+                  bookWriteBlocked() ||
                   c.path !== restorePath.value
                 "
                 (click)="restore()"
               >
                 Restaurar copia
-              </button>
+                </button>
+              }
             </section>
           }
         </section>

@@ -1,3 +1,12 @@
+import { MatExpansionModule } from "@angular/material/expansion";
+import { MatSelectModule } from "@angular/material/select";
+import { MatMenuModule } from "@angular/material/menu";
+import { MatTooltipModule } from "@angular/material/tooltip";
+import { MatProgressBarModule } from "@angular/material/progress-bar";
+import { MatFormFieldModule } from "@angular/material/form-field";
+import { MatCheckboxModule } from "@angular/material/checkbox";
+import { MatButtonToggleModule } from "@angular/material/button-toggle";
+import { MatButtonModule } from "@angular/material/button";
 import {
   Component,
   ChangeDetectionStrategy,
@@ -6,20 +15,21 @@ import {
   signal,
   OnDestroy,
 } from "@angular/core";
-import { FormControl, FormGroup } from "@angular/forms";
+import { ReactiveFormsModule, FormControl, FormGroup } from "@angular/forms";
 import { MAT_DIALOG_DATA, MatDialog, MatDialogRef } from "@angular/material/dialog";
 import type { MatButton, MatIconButton } from "@angular/material/button";
 import { MatSnackBar } from "@angular/material/snack-bar";
 import { DomSanitizer, SafeResourceUrl } from "@angular/platform-browser";
-import { UI, Icon, ErrorMessage } from "./ui";
+import { Icon, ErrorMessage } from "./ui";
 import { BookService, errorText, hasMovementFilters } from "./book.service";
 import {
   ReportsService,
   reportLabels,
   PreparedReport,
 } from "./reports.service";
-import { api, call, currentBookSession, desktop } from "./api";
+import { api, call, currentBookSession, desktop, previewOnly } from "./api";
 import { BookSecurity } from "./book-security.service";
+import { LicensingService } from "./licensing.service";
 import { ConfirmComponent } from "./confirm.component";
 import {
   PdfExportDialogComponent,
@@ -30,20 +40,41 @@ import { ReportPreviewComponent } from "./report-preview.component";
 import { firstValueFrom } from "rxjs";
 import { dateLabel } from "./money";
 import { reportOpeningCash, type ReportKind, type ReportOptions } from "./report-model";
+
+const preferenceFields = ["kind", "paper", "landscape", "corporate", "notes", "breakdown"] as const;
+
 @Component({
   standalone: true,
   host: { class: "report-panel" },
-  imports: [...UI, Icon, ErrorMessage, ReportPreviewComponent],
+  imports: [
+    MatButtonModule,
+    MatButtonToggleModule,
+    MatCheckboxModule,
+    MatFormFieldModule,
+    MatProgressBarModule,
+    MatTooltipModule,
+    MatMenuModule,
+    MatSelectModule,
+    MatExpansionModule,
+    ReactiveFormsModule,
+    Icon,
+    ErrorMessage,
+    ReportPreviewComponent,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrl: "./reports.component.scss",
   template: ` <header class="panel-header">
       <div>
         <h2 id="report-title">Preparar informe</h2>
+        @if (closing()) {
+          <p class="preview-state" role="status">Guardando preferencias…</p>
+        }
       </div>
       <button
         mat-icon-button
         aria-label="Cerrar ventana"
-        [disabled]="exporting()"
+        disabledInteractive
+        [disabled]="exporting() || closing()"
         (click)="close()"
       >
         <nx-icon name="close" />
@@ -127,7 +158,7 @@ import { reportOpeningCash, type ReportKind, type ReportOptions } from "./report
       [class.show-preview]="mobileSection() === 'preview'"
     >
       <aside class="report-options">
-        <form [formGroup]="form" (ngSubmit)="generate()">
+        <form [formGroup]="form" (ngSubmit)="generate()" [attr.inert]="closing() ? '' : null">
           <h3>¿Qué quieres incluir?</h3>
           <mat-form-field appearance="outline" subscriptSizing="dynamic"
             ><mat-label>Contenido</mat-label
@@ -218,7 +249,7 @@ import { reportOpeningCash, type ReportKind, type ReportOptions } from "./report
         }
       </section>
     </div>
-    <div class="report-actions" role="group" aria-label="Acciones del informe">
+    <div class="report-actions" role="group" aria-label="Acciones del informe" [attr.inert]="closing() ? '' : null">
       <button
         #printButton mat-button class="print-action" disabledInteractive
         [disabled]="!report()?.blob || busy() || exporting() || changed()"
@@ -311,7 +342,8 @@ export class ReportsComponent implements OnDestroy {
   private queued = false;
   private disposed = false;
   private readonly session = currentBookSession();
-  private closing = false;
+  private readonly licensing = inject(LicensingService);
+  readonly closing = signal(false);
   private sub = this.form.valueChanges.subscribe(() => {
     this.changed.set(true);
     ++this.generation;
@@ -335,21 +367,18 @@ export class ReportsComponent implements OnDestroy {
   async initialize() {
     try {
       const p = await call<Partial<ReportOptions> | null>("report_preferences");
-      if (p && this.sessionCurrent() && this.form.pristine) {
-        const { kind, paper, landscape, corporate, notes, breakdown } = p;
-        this.form.patchValue(
-          {
-            ...(this.initialScope === "query" && kind && this.kinds.includes(kind)
-              ? { kind }
-              : {}),
-            ...(paper ? { paper } : {}),
-            ...(landscape !== undefined ? { landscape } : {}),
-            ...(corporate !== undefined ? { corporate } : {}),
-            ...(notes !== undefined ? { notes } : {}),
-            ...(breakdown !== undefined ? { breakdown } : {}),
-          },
-          { emitEvent: false },
+      if (p && this.sessionCurrent() && !this.closing()) {
+        const available = {
+          ...p,
+          kind: this.initialScope === "query" && p.kind && this.kinds.includes(p.kind) ? p.kind : undefined,
+          paper: p.paper === "A4" || p.paper === "A3" ? p.paper : undefined,
+        };
+        const updates = preferenceFields.filter((field) =>
+          !this.form.controls[field].dirty && available[field] !== undefined &&
+          available[field] !== this.form.controls[field].value,
         );
+        if (updates.length)
+          this.form.patchValue(Object.fromEntries(updates.map((field) => [field, available[field]])));
       }
     } catch {
       /* preferences are optional */
@@ -383,7 +412,7 @@ export class ReportsComponent implements OnDestroy {
     return `Consulta completa · ${q.from ? dateLabel(q.from) : "Inicio del libro"} — ${q.to ? dateLabel(q.to) : "Último movimiento"}`;
   }
   async generate() {
-    if (!this.sessionCurrent()) return;
+    if (!this.sessionCurrent() || this.closing()) return;
     if (this.exporting()) {
       this.queued = true;
       return;
@@ -405,6 +434,7 @@ export class ReportsComponent implements OnDestroy {
     try {
       const v = this.form.getRawValue();
       const q = this.query;
+      const boxIds = q.attributed_box ? [q.attributed_box] : q.boxes;
       const options: ReportOptions = {
         kind: v.kind,
         paper: v.paper,
@@ -413,7 +443,7 @@ export class ReportsComponent implements OnDestroy {
         notes: v.notes,
         breakdown: v.breakdown,
         scope: this.scopeText(),
-        ...(v.scope === "query" && q.boxes.length ? { boxIds: [...q.boxes] } : {}),
+        ...(v.scope === "query" && boxIds.length ? { boxIds } : {}),
         partial:
           v.scope === "selection" ||
           hasMovementFilters(q) ||
@@ -493,6 +523,7 @@ export class ReportsComponent implements OnDestroy {
     if (
       !r ||
       !this.sessionCurrent() ||
+      this.closing() ||
       this.busy() ||
       this.exporting() ||
       this.changed() ||
@@ -578,16 +609,26 @@ export class ReportsComponent implements OnDestroy {
     }
   }
   async close() {
-    if (this.exporting() || this.closing) return;
-    this.closing = true;
-    const { scope, ...preferences } = this.form.getRawValue();
-    try {
-      if (this.form.dirty && this.sessionCurrent())
-        await api.mutate({ type: "save_report_preferences", preferences });
-    } catch {
-      /* optional presentation preference */
+    if (this.exporting() || this.closing()) return;
+    const changed = preferenceFields.filter((field) => this.form.controls[field].dirty);
+    if (!changed.length || !this.sessionCurrent() || previewOnly) {
+      this.ref.close();
+      return;
     }
-    this.ref.close();
+    if (this.licensing.readOnly()) {
+      this.snack.open("Las preferencias del informe no se guardaron. El libro está en solo lectura.", "Cerrar", { duration: 6000 });
+      this.ref.close();
+      return;
+    }
+    this.closing.set(true);
+    const preferences = Object.fromEntries(changed.map((field) => [field, this.form.controls[field].value]));
+    try {
+      await api.mutate({ type: "save_report_preferences", preferences });
+    } catch {
+      if (this.sessionCurrent())
+        this.snack.open("No se han guardado las preferencias del informe.", "Cerrar", { duration: 6000 });
+    }
+    if (!this.disposed) this.ref.close();
   }
   releaseUrl() {
     if (this.url) URL.revokeObjectURL(this.url);

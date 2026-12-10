@@ -1,3 +1,4 @@
+import { MatButtonModule } from "@angular/material/button";
 import {
   afterNextRender,
   ChangeDetectionStrategy,
@@ -10,6 +11,7 @@ import {
   signal,
 } from "@angular/core";
 import {
+  MatDialogModule,
   MAT_DIALOG_DATA,
   MatDialogRef,
   MatDialogState,
@@ -19,11 +21,10 @@ import { BookService } from "./book.service";
 import type { EntryComponent } from "./entry.component";
 import { dateLabel, money } from "./money";
 import type { EntryView } from "./types";
-import { UI } from "./ui";
 import { UpdaterService } from "./updater.service";
 
 @Component({
-  imports: [...UI],
+  imports: [MatButtonModule, MatDialogModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <h2 mat-dialog-title id="pending-title">Revisar pendientes</h2>
@@ -115,7 +116,7 @@ export class PendingAllocationsComponent {
   private readonly data = inject<{
     open: (
       entry: EntryView,
-    ) => MatDialogRef<EntryComponent, "next"> | undefined;
+    ) => Promise<MatDialogRef<EntryComponent, "next"> | undefined>;
   }>(MAT_DIALOG_DATA);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly ref = inject(MatDialogRef<PendingAllocationsComponent>);
@@ -149,13 +150,13 @@ export class PendingAllocationsComponent {
     return entry.boxes.map((id) => this.names().get(id) ?? id).join(", ");
   }
 
-  open(entry: EntryView) {
+  async open(entry: EntryView) {
     if (this.blocked()) return;
     const index = this.items().findIndex((item) => item.id === entry.id);
     if (index < 0) return;
-    this.data
-      .open(entry)
-      ?.afterClosed()
+    const editor = await this.data.open(entry);
+    if (!editor || this.destroy.destroyed) return;
+    editor.afterClosed()
       .pipe(takeUntilDestroyed(this.destroy))
       .subscribe((result) => {
         if (this.ref.getState() !== MatDialogState.OPEN) return;

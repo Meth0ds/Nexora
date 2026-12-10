@@ -1,3 +1,5 @@
+import { MatProgressBarModule } from "@angular/material/progress-bar";
+import { MatButtonModule } from "@angular/material/button";
 import { ChangeDetectionStrategy, Component, DestroyRef, inject, input, signal } from "@angular/core";
 import { MatDialog, MatDialogRef } from "@angular/material/dialog";
 import { firstValueFrom } from "rxjs";
@@ -5,7 +7,7 @@ import { call, chooseDirectory } from "./api";
 import { backupFileName, backupTimestamp } from "./backup-display";
 import { ConfirmComponent } from "./confirm.component";
 import { errorCode, errorText } from "./ipc-error";
-import { ErrorMessage, Icon, UI } from "./ui";
+import { ErrorMessage, Icon } from "./ui";
 
 interface Copy {
   path: string;
@@ -19,7 +21,7 @@ interface VerifiedCopy {
 
 @Component({
   selector: "nx-legacy-backups",
-  imports: [...UI, ErrorMessage, Icon],
+  imports: [MatButtonModule, MatProgressBarModule, ErrorMessage, Icon],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <p class="help">Busca copias SQLite de Nexora y crea versiones protegidas con la contraseña y la clave de emergencia actuales.</p>

@@ -178,6 +178,7 @@ pub async fn inspect_backup(
             state.security.check_delay()?;
         }
         *state.restore_candidate.lock().await = None;
+        *state.imported_book_code.lock().await = None;
         let scratch = security::random::<32>()?;
         let uses_credential = credential.is_some();
         let candidate = PreparedRestore::with_credentials(
@@ -222,6 +223,10 @@ pub async fn discard_backup_preview(
 ) -> CommandResult<()> {
     let mut candidate = state.restore_candidate.lock().await;
     let _ = PreparedRestore::take(&mut candidate, &token);
+    let mut code = state.imported_book_code.lock().await;
+    if code.as_ref().is_some_and(|(candidate, _)| candidate == &token) {
+        *code = None;
+    }
     Ok(())
 }
 
@@ -238,6 +243,7 @@ pub async fn restore_backup(
         state.writable()?;
         state.licensing.require_edit()?;
         let candidate = PreparedRestore::take(&mut *state.restore_candidate.lock().await, &token)?;
+        store.check_restore_target(&candidate).await?;
         store.restore_prepared(&candidate).await
     }
     .await;

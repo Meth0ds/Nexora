@@ -1,3 +1,12 @@
+import { DateFieldComponent } from "./date-field.component";
+import { MoneyInputDirective } from "./money-input.directive";
+import { MatSelectModule } from "@angular/material/select";
+import { MatProgressBarModule } from "@angular/material/progress-bar";
+import { MatInputModule } from "@angular/material/input";
+import { MatFormFieldModule } from "@angular/material/form-field";
+import { MatCheckboxModule } from "@angular/material/checkbox";
+import { MatButtonToggleModule } from "@angular/material/button-toggle";
+import { MatButtonModule } from "@angular/material/button";
 import {
   Component,
   DestroyRef,
@@ -13,7 +22,7 @@ import {
   viewChildren,
 } from "@angular/core";
 import { NgTemplateOutlet } from "@angular/common";
-import { FormControl, FormGroup, FormGroupDirective } from "@angular/forms";
+import { ReactiveFormsModule, FormControl, FormGroup, FormGroupDirective } from "@angular/forms";
 import {
   MAT_DIALOG_DATA,
   MatDialog,
@@ -22,10 +31,10 @@ import {
 } from "@angular/material/dialog";
 import { MatSnackBar } from "@angular/material/snack-bar";
 import type { ErrorStateMatcher } from "@angular/material/core";
-import { MatAutocompleteTrigger } from "@angular/material/autocomplete";
-import { MatExpansionPanel } from "@angular/material/expansion";
+import { MatAutocompleteModule, MatAutocompleteTrigger } from "@angular/material/autocomplete";
+import { MatExpansionModule, MatExpansionPanel } from "@angular/material/expansion";
 import { firstValueFrom, Subscription } from "rxjs";
-import { UI, Icon, ErrorMessage } from "./ui";
+import { Icon, ErrorMessage } from "./ui";
 import { ConfirmComponent } from "./confirm.component";
 import {
   BookService,
@@ -34,9 +43,10 @@ import {
   hasMovementFilters,
   SavedRefreshError,
 } from "./book.service";
-import { api, previewOnly } from "./api";
+import { api, desktop, previewOnly } from "./api";
 import { errorCode } from "./ipc-error";
 import { LicensingService } from "./licensing.service";
+import { MovementAttachmentsComponent } from "./movement-attachments.component";
 import { UpdaterService } from "./updater.service";
 import { kindLabels, sign } from "./domain";
 import {
@@ -47,7 +57,6 @@ import {
   today,
   dateLabel,
   isBookDate,
-  MAX_BOOK_DATE,
   MAX_AMOUNT_CENTS,
 } from "./money";
 import { movementSeed } from "./movement-templates";
@@ -68,12 +77,29 @@ export interface EntryData {
 @Component({
   standalone: true,
   host: { class: "entry-panel" },
-  imports: [...UI, Icon, ErrorMessage, NgTemplateOutlet],
+  imports: [
+    DateFieldComponent,
+    MoneyInputDirective,
+    MatButtonModule,
+    MatButtonToggleModule,
+    MatCheckboxModule,
+    MatFormFieldModule,
+    MatInputModule,
+    MatProgressBarModule,
+    MatSelectModule,
+    MatExpansionModule,
+    MatAutocompleteModule,
+    ReactiveFormsModule,
+    Icon,
+    ErrorMessage,
+    NgTemplateOutlet,
+    MovementAttachmentsComponent,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrl: "./entry.component.scss",
   template: ` <header class="panel-header">
       <div>
-        <h2 id="entry-title">
+        <h2 id="entry-title" tabindex="-1">
           {{
             data.allocationOnly
               ? "Completar desglose"
@@ -164,7 +190,7 @@ export interface EntryData {
         }
         @if (
           !data.allocationOnly &&
-          form.controls.date.value &&
+          form.controls.date.valid &&
           form.controls.date.value !== today()
         ) {
           <p class="past-date-note">
@@ -212,22 +238,12 @@ export interface EntryData {
           }
           @if (!data.allocationOnly) {
             <div class="form-grid">
-              <mat-form-field appearance="outline" subscriptSizing="dynamic"
-                ><mat-label>Fecha</mat-label
-                ><input
-                  matInput
-                  type="date"
-                  formControlName="date"
-                  [min]="store.book()!.settings!.opening_date"
-                  [max]="maxDate"
-                  required
-                />
-                @if (form.controls.date.errors) {
-                  <mat-error>{{
-                    form.controls.date.getError("field")
-                  }}</mat-error>
-                }</mat-form-field
-              ><mat-form-field appearance="outline" subscriptSizing="dynamic"
+              <nx-date-field
+                label="Fecha"
+                formControlName="date"
+                [min]="store.book()!.settings!.opening_date"
+                required
+              /><mat-form-field appearance="outline" subscriptSizing="dynamic"
                 ><mat-label>Clase</mat-label
                 ><mat-select formControlName="kind">
                   @for (k of kinds(); track k) {
@@ -282,7 +298,7 @@ export interface EntryData {
                     ><input
                       matInput
                       [id]="'allocation-' + id"
-                      inputmode="decimal"
+                      inputmode="decimal" nxMoneyInput
                       [value]="amounts()[id] || ''"
                       [attr.aria-invalid]="allocationErrors()[id] ? true : null"
                       [aria-describedby]="
@@ -325,7 +341,7 @@ export interface EntryData {
                 matInput
                 formControlName="amount"
                 aria-label="Importe"
-                inputmode="decimal"
+                inputmode="decimal" nxMoneyInput
                 placeholder="0,00"
                 autocomplete="off"
                 (blur)="formatAmount()"
@@ -423,6 +439,26 @@ export interface EntryData {
             >
           }
         </div>
+      @if (desktop && !data.initial && !committed()) {
+        <section class="draft-receipts" aria-label="Comprobantes del movimiento">
+          @for (path of attachmentPaths(); track path) {
+            <div class="draft-receipt">
+              <span>{{ attachmentName(path) }}</span>
+              <button mat-button type="button" [disabled]="busy()" (click)="removeDraftAttachment(path)"
+                [attr.aria-label]="'Quitar ' + attachmentName(path)">Quitar</button>
+            </div>
+          }
+          <button mat-button type="button" [disabled]="busy() || choosingAttachment() || updaterLocked() || attachmentPaths().length >= 5"
+            (click)="chooseAttachment()">Adjuntar PDF o imagen</button>
+        </section>
+      }
+      @if (data.initial && !data.allocationOnly && !committed()) {
+        @defer (on interaction) {
+          <nx-movement-attachments [entry]="data.initial.id" [blocked]="busy() || licensing.readOnly() || updaterLocked()" />
+        } @placeholder {
+          <button mat-button type="button">Comprobantes del movimiento</button>
+        }
+      }
       </div>
       <footer class="panel-footer" [class.allocation-footer]="data.allocationOnly">
         <button mat-button type="button" [disabled]="busy()" (click)="close()">
@@ -473,7 +509,6 @@ export class EntryComponent implements OnDestroy {
   updater = inject(UpdaterService);
   labels = kindLabels;
   money = money;
-  readonly maxDate = MAX_BOOK_DATE;
   allocationTotalError = signal("");
   readonly conceptErrorState: ErrorStateMatcher = {
     isErrorState: (control) =>
@@ -481,6 +516,10 @@ export class EntryComponent implements OnDestroy {
       !!(control?.hasError("required") && control.dirty && control.touched),
   };
   dirty = false;
+  readonly desktop = desktop;
+  readonly attachmentPaths = signal<string[]>([]);
+  readonly choosingAttachment = signal(false);
+  private attachmentOperation?: { key: string; id: string };
   busy = signal(false);
   committed = signal(false);
   allocationConflict = signal(false);
@@ -535,7 +574,26 @@ export class EntryComponent implements OnDestroy {
       boxes: this.boxes(),
       split: this.split(),
       amounts: this.amounts(),
+      attachments: this.attachmentPaths(),
     });
+  }
+  attachmentName(path: string) {
+    return path.split(/[\\/]/).at(-1) ?? path;
+  }
+  removeDraftAttachment(path: string) {
+    this.attachmentPaths.update((items) => items.filter((item) => item !== path));
+  }
+  async chooseAttachment() {
+    if (this.busy() || this.choosingAttachment() || this.attachmentPaths().length >= 5) return;
+    this.choosingAttachment.set(true);
+    try {
+      const { open } = await import("@tauri-apps/plugin-dialog");
+      const path = await open({ multiple: false, filters: [{ name: "PDF, PNG o JPEG", extensions: ["pdf", "png", "jpg", "jpeg"] }] });
+      if (typeof path === "string" && !this.destroy.destroyed && !this.attachmentPaths().includes(path))
+        this.attachmentPaths.update((items) => [...items, path]);
+    } catch (error) {
+      if (!this.destroy.destroyed) this.error.set(errorText(error));
+    } finally { this.choosingAttachment.set(false); }
   }
   constructor() {
     this.sub.add(
@@ -948,12 +1006,18 @@ export class EntryComponent implements OnDestroy {
         return;
       }
       const [where, id] = v.position.split(":");
-      const book = await this.store.mutate({
-        type: "save_entry",
+      const payload = {
         entry,
         before_id: where === "before" ? id : null,
         after_id: where === "after" ? id : null,
-      });
+      };
+      const attachments = this.attachmentPaths();
+      const key = JSON.stringify({ ...payload, attachments });
+      if (attachments.length && this.attachmentOperation?.key !== key)
+        this.attachmentOperation = { key, id: crypto.randomUUID() };
+      const book = await this.store.mutate(attachments.length
+        ? { type: "save_entry_with_attachments", ...payload, attachments, operation: this.attachmentOperation!.id }
+        : { type: "save_entry", ...payload });
       if (this.destroy.destroyed || this.ref.getState() !== MatDialogState.OPEN) return;
       const savedId = book.saved_id ?? old?.id;
       const saved = this.store.book()?.entries.find((e) => e.id === savedId);
@@ -991,6 +1055,8 @@ export class EntryComponent implements OnDestroy {
           { emitEvent: false },
         );
         this.amounts.set({});
+        this.attachmentPaths.set([]);
+        this.attachmentOperation = undefined;
         this.appliedTemplate.set("");
         this.inactiveBoxesAmount.set(null);
         void this.loadPositions();

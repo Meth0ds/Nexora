@@ -85,8 +85,12 @@ pub struct Query {
     pub to: String,
     pub text: String,
     pub boxes: Vec<String>,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub attributed_box: String,
     pub kind: String,
     pub category: String,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub without_category: bool,
     pub min_cents: String,
     pub max_cents: String,
     pub include_voided: bool,
@@ -138,6 +142,10 @@ pub struct MonthTotal {
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BookView {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub book_id: Option<uuid::Uuid>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub closed_days: std::collections::BTreeMap<String, String>,
     pub settings: Option<Settings>,
     pub boxes: Vec<CashBox>,
     pub entries: Vec<EntryView>,
@@ -568,7 +576,15 @@ pub fn build_view_seeded(
                 .join(" ")
         };
         if (e.voided && !q.include_voided)
-            || (!q.kind.is_empty() && e.kind.as_str() != q.kind)
+            || !match q.kind.as_str() {
+                "" => true,
+                "income" => e.kind.sign() > 0 && !e.kind.is_adjustment(),
+                "outgoing" => e.kind.sign() < 0 && !e.kind.is_adjustment(),
+                "adjustments" => e.kind.is_adjustment(),
+                "ordinary" => !e.kind.is_adjustment(),
+                value => e.kind.as_str() == value,
+            }
+            || (q.without_category && !e.category.is_empty())
             || (!q.category.is_empty() && e.category != q.category)
             || (!search.is_empty()
                 && !format!("{} {} {} {}", e.concept, e.notes, e.category, names)
@@ -600,6 +616,16 @@ pub fn build_view_seeded(
         // Undistributed amounts cannot satisfy an explicit numeric range.
         if amount_filtered && attributed.is_none_or(|value| value < min || value > max) {
             continue;
+        }
+        // A comparison detail shows one allocation from the movements that
+        // already matched the original filters, including their amount range.
+        if !q.attributed_box.is_empty() {
+            let Some(allocation) = e.allocations.iter().find(|allocation| {
+                e.kind == Kind::Collection && e.allocated && allocation.box_id == q.attributed_box
+            }) else {
+                continue;
+            };
+            attributed = Some(amount(&allocation.cents, false)?);
         }
         let pending = !e.allocated && e.kind == Kind::Collection;
         d.count += 1;
@@ -690,7 +716,13 @@ pub fn build_view_seeded(
     }
     let box_totals = boxes
         .iter()
-        .filter(|b| selected_boxes.is_empty() || selected_boxes.contains(b.id.as_str()))
+        .filter(|b| {
+            if q.attributed_box.is_empty() {
+                selected_boxes.is_empty() || selected_boxes.contains(b.id.as_str())
+            } else {
+                b.id == q.attributed_box
+            }
+        })
         .map(|b| {
             let (attributed, pending) = by_box.get(b.id.as_str()).copied().unwrap_or_default();
             BoxTotal {
@@ -724,6 +756,8 @@ pub fn build_view_seeded(
         period_open = 0;
     }
     Ok(BookView {
+        book_id: None,
+        closed_days: Default::default(),
         settings,
         boxes,
         entries: visible,

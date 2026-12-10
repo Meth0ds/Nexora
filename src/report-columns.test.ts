@@ -57,7 +57,7 @@ describe("Debe y Haber en los documentos", () => {
   });
 });
 
-import { generateXlsx, excelMoney, csvCell } from "./report-data";
+import { generateXlsx, spreadsheetAmount, csvCell } from "./report-data";
 import ExcelJS from "exceljs";
 
 it("CSV y Excel explican el efectivo incorporado durante el periodo", async () => {
@@ -145,8 +145,8 @@ it("Excel contiene importes numéricos, texto seguro, efecto firmado y resumen d
   expect(workbook.getWorksheet("Resumen")!.getCell("B7").value).toBe(-125.5);
 });
 it("Excel no redondea saldos que superan la precisión segura ni crea continuidad parcial", async () => {
-  expect(excelMoney("90.071.992.547.409,93 €")).toBe("90.071.992.547.409,93 €");
-  expect(excelMoney("Pendiente")).toBe("Pendiente");
+  expect(spreadsheetAmount("9007199254740993")).toBe("90.071.992.547.409,93 €");
+  expect(spreadsheetAmount(null)).toBe("Pendiente");
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.load(
     (await generateXlsx(preview(emptyQuery()), {
@@ -269,11 +269,11 @@ it("Excel conserva nombres de cajas con apariencia monetaria como texto", async 
 
 it("Excel conserva céntimos extremos como texto antes del límite de 15 cifras", async () => {
   const exact = "10.000.000.000.000,01 €";
-  expect(excelMoney(exact)).toBe(exact);
-  expect(excelMoney("−10.000.000.000.000,01 €")).toBe(
+  expect(spreadsheetAmount("1000000000000001")).toBe(exact);
+  expect(spreadsheetAmount("-1000000000000001")).toBe(
     "−10.000.000.000.000,01 €",
   );
-  expect(excelMoney("9.999.999.999.999,99 €")).toBe(9999999999999.99);
+  expect(spreadsheetAmount("999999999999999")).toBe(9999999999999.99);
   const book = preview(emptyQuery());
   book.totals.closing_cents = "1000000000000001";
   const wb = new ExcelJS.Workbook();

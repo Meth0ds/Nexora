@@ -59,6 +59,7 @@ test("muestra la hora exacta de Seguridad y permite reintentar y comprobar copia
               return "1.5.11";
             case "update_configured":
               return false;
+            case "license_status": return { required: false, state: "disabled", canWrite: true };
             case "security_status":
               return {
                 phase: "unlocked",
@@ -355,6 +356,7 @@ test("guarda el bloqueo del equipo y cierra los ajustes cuando vence la sesión"
               return;
             case "plugin:app|version": return "1.5.13";
             case "update_configured": return false;
+            case "license_status": return { required: false, state: "disabled", canWrite: true };
             case "security_status": return state();
             case "get_book": return delayedBook ?? fixture;
             case "report_preferences": return null;
@@ -767,6 +769,7 @@ test("cifra desde Ajustes y bloquea el libro sin mostrar datos ni aceptar evento
                   created_at: "2026-11-18T11:00:00Z",
                 };
               }
+              case "license_status": return { required: false, state: "disabled", canWrite: true };
               case "security_status":
                 return state;
               case "update_configured":
@@ -1025,6 +1028,7 @@ test("reintenta la credencial del libro sin seleccionar ni comprobar otra vez la
               case "plugin:event|listen":
                 events.set(String(args.event), Number(args.handler));
                 return args.handler;
+              case "license_status": return { required: false, state: "disabled", canWrite: true };
               case "security_status":
                 return state;
               case "update_configured":

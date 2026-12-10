@@ -1,3 +1,5 @@
+import { MatProgressBarModule } from "@angular/material/progress-bar";
+import { MatButtonModule } from "@angular/material/button";
 import {
   afterNextRender,
   ChangeDetectionStrategy,
@@ -11,6 +13,7 @@ import {
 } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import {
+  MatDialogModule,
   MAT_DIALOG_DATA,
   MatDialogRef,
   MatDialogState,
@@ -22,7 +25,7 @@ import {
   protectionSteps,
 } from "./book-security.service";
 import { errorCode, errorText, writeCommitted } from "./ipc-error";
-import { ErrorMessage, Icon, UI } from "./ui";
+import { ErrorMessage, Icon } from "./ui";
 import {
   newPasswordIssue,
   SecurityCredentialComponent,
@@ -38,7 +41,14 @@ const labels: Record<ProtectionChange, string> = {
 
 @Component({
   standalone: true,
-  imports: [...UI, ErrorMessage, Icon, SecurityCredentialComponent],
+  imports: [
+    MatButtonModule,
+    MatDialogModule,
+    MatProgressBarModule,
+    ErrorMessage,
+    Icon,
+    SecurityCredentialComponent,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <h2 mat-dialog-title id="security-change-title" class="security-title">

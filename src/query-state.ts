@@ -18,27 +18,25 @@ export interface FilterDraft {
 }
 export function shiftMonth(month: string, delta: number): string {
   const [year, value] = month.slice(0, 7).split("-").map(Number);
-  const d = new Date(year, value - 1 + delta, 1, 12);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-}
-function iso(d: Date) {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const date = new Date(Date.UTC(year, value - 1 + delta, 1));
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
 }
 export function presetRange(
   preset: PeriodPreset,
   now = today(),
 ): Pick<Query, "from" | "to"> {
-  const d = new Date(now + "T12:00:00");
+  const d = new Date(now + "T00:00:00Z");
   if (preset === "month") return monthRange(now.slice(0, 7));
   if (preset === "previous") return monthRange(shiftMonth(now, -1));
   if (preset === "today") return { from: now, to: now };
   if (preset === "yesterday") {
-    d.setDate(d.getDate() - 1);
-    return { from: iso(d), to: iso(d) };
+    d.setUTCDate(d.getUTCDate() - 1);
+    const yesterday = d.toISOString().slice(0, 10);
+    return { from: yesterday, to: yesterday };
   }
   if (preset === "week") {
-    d.setDate(d.getDate() - (d.getDay() || 7) + 1);
-    return { from: iso(d), to: now };
+    d.setUTCDate(d.getUTCDate() - (d.getUTCDay() || 7) + 1);
+    return { from: d.toISOString().slice(0, 10), to: now };
   }
   return { from: "", to: "" };
 }

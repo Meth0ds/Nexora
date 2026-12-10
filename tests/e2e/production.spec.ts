@@ -60,6 +60,56 @@ test("estilos Material y paneles diferidos funcionan en producción con CSP y no
   expect(violations).toEqual([]);
 });
 
+for (const openSettings of [false, true]) {
+  test(
+    openSettings
+      ? "el editor diferido respeta el diálogo abierto durante la carga"
+      : "el editor diferido se abre una sola vez con clics repetidos",
+    async ({ page }) => {
+      let editorChunk = "";
+      let finishLoading!: () => void;
+      const loading = new Promise<void>((resolve) => { finishLoading = resolve; });
+      await page.route(/\/chunk-[^/]+\.js$/, async (route) => {
+        const response = await route.fetch();
+        const body = await response.text();
+        if (body.includes("entry-title") && body.includes("entry-form")) {
+          editorChunk = route.request().url();
+          await loading;
+        }
+        await route.fulfill({ response, body });
+      });
+      const editor = page.getByRole("dialog", { name: "Nueva entrada" });
+      const settings = page.getByRole("dialog", { name: "Ajustes", exact: true });
+      try {
+        await page.goto("http://127.0.0.1:1422");
+        const entry = page.getByRole("button", { name: "Entrada", exact: true });
+        await entry.click();
+        await expect.poll(() => editorChunk).not.toBe("");
+        await entry.click();
+        if (openSettings) {
+          await page.getByRole("button", { name: "Ajustes", exact: true }).click();
+          await expect(settings).toBeVisible();
+        }
+        await expect(editor).toHaveCount(0);
+      } finally {
+        finishLoading();
+      }
+      if (openSettings) {
+        await expect.poll(() => page.evaluate((url) =>
+          performance.getEntriesByName(url).length, editorChunk)).toBeGreaterThan(0);
+        await expect(settings).toBeVisible();
+        await settings.getByRole("button", { name: "Cerrar ventana" }).click();
+        await expect(editor).toHaveCount(0);
+        await page.getByRole("button", { name: "Entrada", exact: true }).click();
+      }
+      await expect(editor).toBeVisible();
+      await expect(page.getByRole("dialog")).toHaveCount(1);
+      await editor.getByRole("button", { name: "Cancelar", exact: true }).click();
+      await expect(page.getByRole("button", { name: "Entrada", exact: true })).toBeFocused();
+    },
+  );
+}
+
 test("los controles de los paneles caben en ventanas de 320 y 390 px", async ({
   page,
 }) => {
@@ -223,6 +273,13 @@ test("Escape cierra el selector y permite decidir si se descarta el movimiento",
   const trigger = page.getByRole("button", { name: "Salida", exact: true });
   await trigger.press("Enter");
   const entry = page.getByRole("dialog", { name: "Nueva salida" });
+  const dateToggle = entry.getByRole("button", { name: "Abrir calendario: Fecha", exact: true });
+  await dateToggle.press("Enter");
+  const datePicker = page.getByRole("dialog", { name: "Fecha", exact: true });
+  await expect(datePicker).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(datePicker).toHaveCount(0);
+  await expect(dateToggle).toBeFocused();
   const kind = entry.getByRole("combobox", { name: "Clase", exact: true });
   await kind.press("Enter");
   await expect(page.getByRole("listbox")).toBeVisible();
@@ -237,6 +294,8 @@ test("Escape cierra el selector y permite decidir si se descarta el movimiento",
     has: page.getByRole("heading", { name: "¿Descartar los cambios?" }),
   });
   await discard.getByRole("button", { name: "Cancelar", exact: true }).press("Enter");
+  await expect(discard).toHaveCount(0);
+  await expect(amount).toBeFocused();
   await expect(amount).toHaveValue("12,00");
   await page.keyboard.press("Escape");
   await discard.getByRole("button", { name: "Descartar", exact: true }).press("Enter");
@@ -302,6 +361,7 @@ test("el worker genera PDF y Excel extensos con la política de producción", as
           transformCallback: () => 1,
           invoke: async (command: string, args: Record<string, unknown>) => {
             if (command === "plugin:event|listen") return 1;
+            if (command === "license_status") return { required: false, state: "disabled", canWrite: true };
             if (command === "security_status") return plainSecurity;
             if (command === "get_book") return { ...book, query: args.query };
             if (command === "report_snapshot") {
@@ -512,6 +572,7 @@ test.describe("arranque de Nexora en la ventana principal", () => {
         );
         await page.exposeFunction("waitForFailedRetry", () => retryPending);
         let recoveryAttempts = 0;
+        const migrationPath = "/tmp/nexora-previa-migracion-7b584a1c-91f7-4504-9a7c-9453b643d7a0.sqlite";
         await page.exposeFunction("recordRecovery", () => {
           recoveryAttempts++;
         });
@@ -528,7 +589,7 @@ test.describe("arranque de Nexora en la ventana principal", () => {
         });
         if (firstRun) book.settings = null;
         await page.addInitScript(
-          ({ book, firstRun, plainSecurity }) => {
+          ({ book, firstRun, plainSecurity, migrationPath }) => {
             const hooks = window as unknown as {
               waitForInitialRead: () => Promise<void>;
               waitForFailedRetry: () => Promise<void>;
@@ -563,6 +624,14 @@ test.describe("arranque de Nexora en la ventana principal", () => {
                     await hooks.recordRecovery();
                     return null;
                   }
+                  if (command === "recent_book_backups") return [
+                    { path: "/tmp/copia-local.sqlite", created_at: "2026-11-07T18:01:00Z", encrypted: false },
+                    { path: migrationPath, created_at: "2026-11-06T18:00:00Z", encrypted: false, before_migration: true },
+                  ];
+                  if (command === "inspect_backup" && args.path === migrationPath) return {
+                    path: migrationPath, token: "verified-before-update", business: "Negocio anterior a la actualización",
+                    created_at: "2026-11-06T18:00:00Z", opening_date: "2026-10-01", entries: 24, encrypted: false,
+                  };
                   if (command === "default_backup_dir") return "/tmp/Copias";
                   if (command === "plugin:app|version") return "1.0.0";
                   return null;
@@ -574,6 +643,7 @@ test.describe("arranque de Nexora en la ventana principal", () => {
             firstRun,
             book,
             plainSecurity,
+            migrationPath,
           },
         );
 
@@ -598,6 +668,18 @@ test.describe("arranque de Nexora en la ventana principal", () => {
           const retry = page.getByRole("button", { name: "Volver a intentar" });
           await page.getByRole("button", { name: "Recuperar libro" }).click();
           await expect.poll(() => recoveryAttempts).toBe(1);
+          await page.getByRole("button", { name: "Copias recientes", exact: true }).click();
+          const copies = page.getByRole("dialog", { name: "Copias recientes del equipo" });
+          const filter = copies.getByRole("button", { name: "Solo copias anteriores a actualizaciones" });
+          await expect(copies.getByText("Copia anterior a la actualización", { exact: true })).toBeVisible();
+          await filter.press("Enter");
+          await expect(filter).toHaveAttribute("aria-pressed", "true");
+          await expect(copies.getByText("copia-local.sqlite", { exact: true })).toHaveCount(0);
+          await copies.getByRole("button", { name: /^Comprobar copia anterior a la actualización/ }).press("Enter");
+          const confirmation = page.getByRole("dialog", { name: "¿Recuperar el libro?" });
+          await expect(confirmation).toContainText("Negocio anterior a la actualización");
+          await confirmation.getByRole("button", { name: "Cancelar" }).click();
+          await expect(confirmation).toHaveCount(0);
           await retry.focus();
           await expect(retry).toBeFocused();
           await page.keyboard.press("Enter");
@@ -646,10 +728,10 @@ test("Nueva entrada alinea los campos y conserva el foco y las acciones en tama�
       return (await field.boundingBox())!;
     };
     const date = await rect(
-      ".form-grid mat-form-field:first-child .mat-mdc-text-field-wrapper",
+      ".form-grid nx-date-field .mat-mdc-text-field-wrapper",
     );
     const kind = await rect(
-      ".form-grid mat-form-field:last-child .mat-mdc-text-field-wrapper",
+      ".form-grid > mat-form-field .mat-mdc-text-field-wrapper",
     );
     expect(Math.abs(date.height - kind.height)).toBeLessThanOrEqual(1);
     if (width >= 760) expect(Math.abs(date.y - kind.y)).toBeLessThanOrEqual(1);
@@ -717,6 +799,332 @@ test("los controles de recaudación conservan su altura y el pie queda visible",
 });
 
 type PdfTransfer = { command: string; valid: boolean };
+test("los flujos de cierre, consultas y comparación conservan controles y foco", async ({ page }, info) => {
+  const query = {
+    ...monthRange(), text: "", boxes: [], kind: "", category: "", min_cents: "", max_cents: "",
+    include_voided: false, show_empty: false,
+  };
+  await page.addInitScript(({ book, security }) => {
+    let queries: unknown[] = [];
+    let queriesNeedRefresh = false;
+    let savedOnce = false;
+    Object.assign(window, {
+      isTauri: true,
+      __TAURI_INTERNALS__: {
+        transformCallback: () => 1,
+        invoke: async (command: string, args: Record<string, any>) => {
+          if (command === "plugin:event|listen") return 1;
+          if (command === "security_status") return security;
+          if (command === "license_status") return { required: false, state: "disabled", canWrite: true };
+          if (command === "update_configured") return false;
+          if (command === "plugin:app|version") return "1.6.2";
+          if (command === "get_book") return { ...book, query: args.query };
+          if (command === "recurrences") return [];
+          if (command === "saved_queries") {
+            if (queriesNeedRefresh) {
+              queriesNeedRefresh = false;
+              throw Error("No se pudo leer la lista de consultas.");
+            }
+            return queries;
+          }
+          if (command === "book_catalog") return {
+            active: "current", books: [{ id: "current", alias: "Libro principal" }, { id: "other", alias: "Tienda" }],
+          };
+          if (command === "day_review") return {
+            date: args.date, state: "closed", revision: 1, opening_cents: "45000",
+            expected_cents: "45000", income_cents: "0", outgoing_cents: "0", adjustment_cents: "0",
+            pending_count: 0, saved_cents: "45000", saved_counted_cents: "45000",
+            closed_at: "2026-11-07T10:00:00Z", reason: "", book_revision: "rev",
+          };
+          if (command === "mutate" && args.action.type === "save_query") {
+            if (savedOnce) throw Error("Se repitió la escritura confirmada.");
+            savedOnce = true;
+            queriesNeedRefresh = true;
+            const item = { ...args.action.item, revision: 1 };
+            queries = [{ item, resolved: item.query, missing_boxes: [] }];
+            return item.id;
+          }
+          if (command === "compare_periods") return [args.first, args.second].map(([from, to]) => ({
+            query: { ...book.query, from, to }, totals: book.totals,
+            boxes: [{ id: "drawer", name: "Caja 1", attributed_cents: "400", pending_count: 0 }],
+            categories: { Compras: "-1200" },
+          }));
+          throw Error("Comando inesperado: " + command);
+        },
+      },
+    });
+  }, { book: preview(query), security: plainSecurity });
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.goto("http://127.0.0.1:1422");
+  const menu = page.getByRole("button", { name: "Más acciones del libro" });
+  const open = async (label: string) => {
+    await menu.click();
+    await page.getByRole("menuitem", { name: label, exact: true }).click();
+    return page.getByRole("dialog", { name: label, exact: true });
+  };
+  const closure = await open("Cierre de jornada");
+  await expect(closure.getByText("Cerrada", { exact: true })).toBeVisible();
+  await expect(closure.getByRole("button", { name: "Reabrir jornada" })).toBeDisabled();
+  await closure.getByLabel("Motivo de reapertura").fill("Recuento comprobado");
+  await expect(closure.getByRole("button", { name: "Reabrir jornada" })).toBeEnabled();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeFocused();
+  const saved = await open("Consultas guardadas");
+  await saved.getByLabel("Nombre de la consulta").fill("Lectura de fin de mes");
+  await saved.getByRole("checkbox", { name: "Fijar consulta" }).check();
+  await saved.getByRole("button", { name: "Guardar consulta" }).click();
+  await expect(saved.getByRole("alert")).toContainText("El cambio está guardado");
+  await expect(saved.getByRole("button", { name: "Guardar consulta" })).toBeDisabled();
+  const retryQueries = saved.getByRole("button", { name: "Actualizar consultas" });
+  await expect(retryQueries).toBeFocused();
+  await retryQueries.press("Enter");
+  await expect(saved.getByRole("listitem").filter({ hasText: "Lectura de fin de mes" })).toContainText("Fijada");
+  await expect(saved.locator("#saved-query-list")).toBeFocused();
+  await saved.getByRole("button", { name: "Aplicar" }).click();
+  await expect(saved).toHaveCount(0);
+  const desktopCompare = await open("Comparar periodos");
+  await expect(desktopCompare.getByRole("columnheader", { name: "Variación" })).toBeVisible();
+  await desktopCompare.screenshot({ path: info.outputPath("comparacion-1920.png") });
+  await desktopCompare.getByRole("button", { name: "Cambiar periodos" }).press("Enter");
+  await expect(desktopCompare.getByLabel("Desde A")).toBeFocused();
+  await desktopCompare.getByRole("button", { name: "Comparar", exact: true }).press("Enter");
+  await expect(desktopCompare.locator("#comparison-ranges")).toBeFocused();
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await page.setViewportSize({ width: 320, height: 480 });
+  await expect(desktopCompare.getByRole("button", { name: "Cerrar" })).toBeInViewport({ ratio: 0.99 });
+  const content = desktopCompare.locator("mat-dialog-content");
+  expect(await content.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  expect(await desktopCompare.locator(".workflow-reveal").evaluate((el) => getComputedStyle(el).animationName)).toBe("none");
+  await desktopCompare.screenshot({ path: info.outputPath("comparacion-320.png") });
+  await desktopCompare.getByRole("button", { name: "Ver Neto por categoría · Compras del periodo B" }).click();
+  await expect(desktopCompare).toHaveCount(0);
+  const boxCompare = await open("Comparar periodos");
+  await boxCompare.getByRole("button", { name: "Ver Recaudación atribuida · Caja 1 del periodo B" }).click();
+  await expect(boxCompare).toHaveCount(0);
+  await expect(page.getByText(/Importe atribuido a /)).toBeVisible();
+});
+
+test("la importación conserva las columnas y la revisión cuando falla una lectura", async ({ page }) => {
+  const query = {
+    ...monthRange(), text: "", boxes: [], kind: "", category: "", min_cents: "", max_cents: "",
+    include_voided: false, show_empty: false,
+  };
+  const commits: unknown[] = [];
+  let releasePreview: (() => void) | undefined;
+  let waitForPreview = false;
+  await page.exposeFunction("recordImport", (request: unknown) => commits.push(request));
+  await page.exposeFunction("pauseImportPreview", () => {
+    if (waitForPreview) return new Promise<void>((resolve) => { releasePreview = resolve; });
+  });
+  await page.addInitScript(({ book, security }) => {
+    Object.assign(window, {
+      isTauri: true,
+      __TAURI_INTERNALS__: {
+        transformCallback: () => 1,
+        invoke: async (command: string, args: Record<string, any>) => {
+          if (command === "plugin:event|listen") return 1;
+          if (command === "security_status") return security;
+          if (command === "license_status") return { required: false, state: "disabled", canWrite: true };
+          if (command === "update_configured") return false;
+          if (command === "plugin:app|version") return "1.6.1";
+          if (command === "get_book") return { ...book, query: args.query };
+          if (command === "recurrences") return [];
+          if (command === "plugin:dialog|open") return "/tmp/movimientos.csv";
+          if (command === "import_sheet") {
+            if (args.source.separator === ";") throw new Error("No se pudo leer con ese separador.");
+            return { sheets: [], headers: ["Fecha", "Concepto", "Importe"], rows: 1,
+              separator: "\t", separator_ambiguous: false, sheet: null };
+          }
+          if (command === "preview_import") {
+            await (window as unknown as { pauseImportPreview(): Promise<void> }).pauseImportPreview();
+            if (args.duplicates) throw new Error("No se pudieron comprobar los duplicados.");
+            const manual = args.mapping.date_format === "month_first";
+            return { fingerprint: manual ? "resolved" : "ambiguous", valid: Number(manual),
+              invalid: Number(!manual), duplicates: Number(manual), previously_imported: 0,
+              detected_dates: "ambiguous", rows: [{ row: 2, concept: "Cuota",
+                date: manual ? "2026-11-12" : null, cents: manual ? "1500" : null,
+                problem: manual ? null : "La fecha es ambigua." }] };
+          }
+          if (command === "commit_import") {
+            const capture = window as unknown as { recordImport(request: unknown): Promise<number> };
+            if (await capture.recordImport(args.request) === 1) {
+              throw { code: "CONFLICT", message: "El archivo o el libro han cambiado." };
+            }
+            return "id";
+          }
+          throw Error("Comando inesperado: " + command);
+        },
+      },
+    });
+  }, { book: preview(query), security: plainSecurity });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("http://127.0.0.1:1422");
+  await page.getByRole("button", { name: "Más acciones del libro" }).click();
+  await page.getByRole("menuitem", { name: "Importar movimientos" }).click();
+  const wizard = page.getByRole("dialog", { name: "Importar movimientos" });
+  await wizard.getByRole("button", { name: "Elegir archivo CSV o Excel" }).click();
+  await expect(wizard.getByText("Detectado · Tabulador")).toBeVisible();
+  const separator = wizard.getByRole("combobox", { name: "Separador de columnas" });
+  await separator.click();
+  await page.getByRole("option", { name: "Punto y coma" }).click();
+  await expect(wizard.getByText("No se pudo leer con ese separador.")).toBeVisible();
+  await expect(separator).toContainText("Detectar");
+  await wizard.getByRole("button", { name: "Revisar filas" }).click();
+  await expect(wizard.getByRole("status").filter({ hasText: "El orden de algunas fechas es ambiguo" })).toBeVisible();
+  await expect(wizard.getByRole("button", { name: "Importar 0 movimientos" })).toBeDisabled();
+  await wizard.getByRole("button", { name: "Volver a las columnas" }).click();
+  const interpretMonthFirst = async () => {
+    await wizard.getByRole("combobox", { name: "Formato de fecha" }).click();
+    await page.getByRole("option", { name: "Mes/día/año" }).click();
+    await wizard.getByRole("button", { name: "Revisar filas" }).click();
+  };
+  await interpretMonthFirst();
+  await expect(wizard.getByText(/2026-11-12/)).toBeVisible();
+  const duplicates = wizard.getByRole("checkbox", { name: "Incluir posibles duplicados revisados" });
+  await duplicates.click();
+  await expect(wizard.getByText("No se pudieron comprobar los duplicados.")).toBeVisible();
+  await expect(duplicates).not.toBeChecked();
+  await expect(duplicates).toBeFocused();
+  const importButton = wizard.getByRole("button", { name: "Importar 1 movimiento" });
+  await importButton.click();
+  await expect(wizard.getByRole("alert")).toContainText("El archivo o el libro han cambiado.");
+  await expect(importButton).toHaveCount(0);
+  const recheck = wizard.getByRole("button", { name: "Volver a comprobar el archivo" });
+  await expect(recheck).toBeFocused();
+  await recheck.press("Enter");
+  await expect(wizard.getByRole("button", { name: "Revisar filas" })).toBeFocused();
+  await interpretMonthFirst();
+  await importButton.click();
+  await expect(wizard).toHaveCount(0);
+  expect(commits).toHaveLength(2);
+  expect(commits[1]).toMatchObject({
+    source: { path: "/tmp/movimientos.csv" }, mapping: { date_format: "month_first" },
+    duplicates: false, fingerprint: "resolved",
+  });
+  expect(commits[1]).not.toHaveProperty("source.separator");
+  expect(commits[0]).not.toMatchObject({ operation: (commits[1] as { operation: string }).operation });
+
+  waitForPreview = true;
+  await page.getByRole("button", { name: "Más acciones del libro" }).click();
+  await page.getByRole("menuitem", { name: "Importar movimientos" }).click();
+  await wizard.getByRole("button", { name: "Elegir archivo CSV o Excel" }).click();
+  await wizard.getByRole("button", { name: "Revisar filas" }).click();
+  await expect.poll(() => !!releasePreview).toBe(true);
+  await wizard.getByRole("button", { name: "Cancelar preparación" }).click();
+  await expect(wizard).toHaveCount(0);
+  releasePreview!();
+  await expect(page.getByRole("button", { name: "Más acciones del libro" })).toBeFocused();
+  expect(commits).toHaveLength(2);
+});
+
+test("las recurrencias y los comprobantes recuperan una lectura fallida sin repetir la escritura", async ({ page }) => {
+  const query = {
+    ...monthRange(), text: "", boxes: [], kind: "", category: "", min_cents: "", max_cents: "",
+    include_voided: false, show_empty: false,
+  };
+  const book = preview(query);
+  const date = book.settings!.opening_date;
+  const previousDay = new Date(`${date}T23:59:00`);
+  previousDay.setDate(previousDay.getDate() - 1);
+  await page.clock.setFixedTime(previousDay);
+  book.days = [{ date, opening_cents: "45000", closing_cents: "43500", income_cents: "0",
+    outgoing_cents: "1500", adjustment_cents: "0", count: 1 }];
+  book.entries = [{ id: "expense", date, position: 0, kind: "expense", concept: "Cuota de servicio",
+    cents: "1500", category: "", notes: "", boxes: [], allocations: [], allocated: false,
+    voided: false, version: 1, created_at: "", updated_at: "",
+    query_cents: "1500", balance_cents: "43500", pending: false }];
+  const operations: string[] = [];
+  let dueReads = 0;
+  await page.exposeFunction("recordWorkflow", (operation: string) => operations.push(operation));
+  await page.exposeFunction("recordDueRead", () => { dueReads++; });
+  await page.addInitScript(({ book, security, date }) => {
+    let ruleRecorded = false, failRuleRead = false;
+    let receiptAdded = false, failReceiptRead = false;
+    const calls = window as unknown as {
+      recordWorkflow(operation: string): Promise<unknown>;
+      recordDueRead(): Promise<void>;
+    };
+    Object.assign(window, {
+      isTauri: true,
+      __TAURI_INTERNALS__: {
+        transformCallback: () => 1,
+        invoke: async (command: string, args: Record<string, any>) => {
+          if (command === "plugin:event|listen") return 1;
+          if (command === "security_status") return security;
+          if (command === "license_status") return { required: false, state: "disabled", canWrite: true };
+          if (command === "update_configured") return false;
+          if (command === "plugin:app|version") return "1.6.1";
+          if (command === "get_book") return { ...book, query: args.query };
+          if (command === "movement_templates") return [{ id: "template", name: "Cuota de servicio", fixed_cents: "1500", boxes: [], allocations: [] }];
+          if (command === "recurrences") {
+            await calls.recordDueRead();
+            if (failRuleRead) { failRuleRead = false; throw Error("No se pudo consultar la regla."); }
+            return [{ id: "rule", template_id: "template", revision: 1,
+              schedule: { frequency: "monthly", start: date, end: date, paused: false }, due: ruleRecorded ? null : date }];
+          }
+          if (command === "movement_attachments") {
+            await calls.recordWorkflow("listar comprobantes");
+            if (failReceiptRead) { failReceiptRead = false; throw Error("No se pudieron consultar los comprobantes."); }
+            return receiptAdded ? [{ id: "receipt", name: "recibo.png", mime: "image/png", size: 68 }] : [];
+          }
+          if (command === "attachment_bytes") {
+            await calls.recordWorkflow("leer comprobante");
+            return Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg=="), (ch) => ch.charCodeAt(0)).buffer;
+          }
+          if (command === "plugin:dialog|open") return "/tmp/recibo.png";
+          if (command === "mutate") {
+            await calls.recordWorkflow(args.action.type);
+            if (args.action.type === "handle_occurrence") { ruleRecorded = true; failRuleRead = true; }
+            if (args.action.type === "add_attachment") { receiptAdded = true; failReceiptRead = true; }
+            return "id";
+          }
+          throw Error("Comando inesperado: " + command);
+        },
+      },
+    });
+  }, { book, security: plainSecurity, date });
+  await page.goto("http://127.0.0.1:1422");
+  await expect(page.getByRole("heading", { name: "Libro de caja" })).toBeVisible();
+  await expect.poll(() => dueReads).toBeGreaterThan(0);
+  await page.evaluate(() => new Promise<void>((rendered) => requestAnimationFrame(() => rendered())));
+  const pending = page.getByRole("button", { name: "1 recurrente pendiente" });
+  await expect(pending).toHaveCount(0);
+  const readsBeforeMidnight = dueReads;
+  await page.clock.setFixedTime(new Date(`${date}T00:01:00`));
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(pending).toBeVisible();
+  expect(dueReads).toBe(readsBeforeMidnight);
+  await page.getByRole("button", { name: "Más acciones del libro" }).click();
+  await page.getByRole("menuitem", { name: "Movimientos recurrentes" }).click();
+  const recurrent = page.getByRole("dialog", { name: "Movimientos recurrentes" });
+  await recurrent.getByRole("button", { name: "Revisar", exact: true }).click();
+  await recurrent.getByRole("button", { name: "Confirmar", exact: true }).click();
+  await expect(recurrent.getByRole("alert")).toContainText("El cambio está guardado");
+  await expect(recurrent.getByRole("button", { name: "Revisar", exact: true })).toBeDisabled();
+  await recurrent.getByRole("button", { name: "Actualizar vencimientos" }).click();
+  await expect(recurrent.getByText("Mensual · Terminada")).toBeVisible();
+  await recurrent.getByRole("button", { name: "Cerrar", exact: true }).click();
+
+  await page.getByRole("button", { name: "Acciones Cuota de servicio" }).click();
+  await page.getByRole("menuitem", { name: "Ver detalle", exact: true }).click();
+  const detail = page.getByRole("dialog", { name: "Detalle del movimiento" });
+  const addReceipt = detail.getByRole("button", { name: "Adjuntar PDF o imagen" });
+  await expect(addReceipt).toBeVisible();
+  expect(operations).toEqual(["handle_occurrence"]);
+  await addReceipt.click();
+  await expect(detail.getByRole("alert")).toContainText("El cambio está guardado");
+  await expect(addReceipt).toBeDisabled();
+  await detail.getByRole("button", { name: "Actualizar comprobantes" }).click();
+  await expect(detail.getByText("recibo.png", { exact: true })).toBeVisible();
+  expect(operations).toEqual(["handle_occurrence", "add_attachment", "listar comprobantes", "listar comprobantes"]);
+  await detail.getByRole("button", { name: "Ver", exact: true }).click();
+  await expect(detail.getByRole("img", { name: "recibo.png" })).toHaveAttribute("src", /^blob:/);
+  await detail.getByRole("button", { name: "Cerrar vista previa" }).click();
+  await expect(detail.getByRole("img", { name: "recibo.png" })).toHaveCount(0);
+  expect(operations.at(-1)).toBe("leer comprobante");
+});
+
 const exportPassword = "Frase segura para Nexora 42";
 
 async function installPdfFixture(page: Page, protectedBook: boolean) {
@@ -739,6 +1147,7 @@ async function installPdfFixture(page: Page, protectedBook: boolean) {
           transformCallback: () => 1,
           invoke: async (command: string, args: Record<string, unknown> | Uint8Array) => {
             if (command === "plugin:event|listen") return 1;
+            if (command === "license_status") return { required: false, state: "disabled", canWrite: true };
             if (command === "security_status") return security;
             if (command === "get_book") return { ...book, query: (args as Record<string, unknown>).query };
             if (command === "report_snapshot") return book;

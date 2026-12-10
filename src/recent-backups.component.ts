@@ -1,20 +1,23 @@
+import { MatProgressBarModule } from "@angular/material/progress-bar";
+import { MatButtonModule } from "@angular/material/button";
 import {
   ChangeDetectionStrategy,
   Component,
+  computed,
   DestroyRef,
   inject,
   signal,
 } from "@angular/core";
-import { MatDialog } from "@angular/material/dialog";
+import { MatDialogModule, MatDialog } from "@angular/material/dialog";
 import { firstValueFrom } from "rxjs";
 import { api } from "./api";
 import { errorText } from "./ipc-error";
 import { backupFileName, backupTimestamp } from "./backup-display";
 import type { RecentBackup } from "./types";
-import { ErrorMessage, UI } from "./ui";
+import { ErrorMessage } from "./ui";
 
 @Component({
-  imports: [...UI, ErrorMessage],
+  imports: [MatButtonModule, MatDialogModule, MatProgressBarModule, ErrorMessage],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <h2 mat-dialog-title class="dialog-heading" id="recent-backups-title" tabindex="-1">
@@ -31,11 +34,17 @@ import { ErrorMessage, UI } from "./ui";
           aria-label="Consultando copias recientes"
         />
       }
+      @if (hasMigrationCopies()) {
+        <button mat-stroked-button class="backup-filter" type="button" [attr.aria-pressed]="onlyBeforeMigration()"
+          (click)="onlyBeforeMigration.set(!onlyBeforeMigration())">
+          Solo copias anteriores a actualizaciones
+        </button>
+      }
       <ul role="list">
-        @for (copy of copies(); track copy.path) {
+        @for (copy of visibleCopies(); track copy.path) {
           <li>
             <div>
-              <strong [title]="copy.path">{{ fileName(copy.path) }}</strong>
+              <strong [title]="copy.path">{{ copy.before_migration ? "Copia anterior a la actualización" : fileName(copy.path) }}</strong>
               <time [attr.datetime]="copy.created_at">{{
                 date(copy.created_at)
               }}</time>
@@ -44,7 +53,7 @@ import { ErrorMessage, UI } from "./ui";
             <button
               mat-stroked-button
               type="button"
-              [aria-label]="'Comprobar ' + fileName(copy.path)"
+              [aria-label]="copy.before_migration ? 'Comprobar copia anterior a la actualización del ' + date(copy.created_at) : 'Comprobar ' + fileName(copy.path)"
               [mat-dialog-close]="copy.path"
             >
               Comprobar
@@ -83,6 +92,13 @@ import { ErrorMessage, UI } from "./ui";
         padding: 0;
         margin: 0;
       }
+      .backup-filter {
+        margin-block-end: 8px;
+      }
+      .backup-filter[aria-pressed='true'] {
+        background: var(--selected);
+        color: var(--selected-text);
+      }
       li > div {
         flex: 1 1 180px;
         min-inline-size: 0;
@@ -119,6 +135,10 @@ import { ErrorMessage, UI } from "./ui";
 export class RecentBackupsComponent {
   private readonly destroy = inject(DestroyRef);
   readonly copies = signal<RecentBackup[]>([]);
+  readonly onlyBeforeMigration = signal(false);
+  readonly hasMigrationCopies = computed(() => this.copies().some((copy) => copy.before_migration));
+  readonly visibleCopies = computed(() => this.onlyBeforeMigration()
+    ? this.copies().filter((copy) => copy.before_migration) : this.copies());
   readonly error = signal("");
   readonly loading = signal(false);
   readonly date = backupTimestamp;
@@ -132,7 +152,10 @@ export class RecentBackupsComponent {
     this.error.set("");
     try {
       const copies = await api.recentBackups();
-      if (!this.destroy.destroyed) this.copies.set(copies);
+      if (!this.destroy.destroyed) {
+        this.copies.set(copies);
+        if (!this.hasMigrationCopies()) this.onlyBeforeMigration.set(false);
+      }
     } catch (error) {
       if (!this.destroy.destroyed) this.error.set(errorText(error));
     } finally {

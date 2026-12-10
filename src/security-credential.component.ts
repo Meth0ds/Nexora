@@ -1,3 +1,6 @@
+import { MatInputModule } from "@angular/material/input";
+import { MatFormFieldModule } from "@angular/material/form-field";
+import { MatButtonModule } from "@angular/material/button";
 import {
   ChangeDetectionStrategy,
   Component,
@@ -5,7 +8,6 @@ import {
   linkedSignal,
   model,
 } from "@angular/core";
-import { UI } from "./ui";
 
 export function newPasswordIssue(password: string, repeated: string) {
   const normalized = password.normalize("NFC");
@@ -30,7 +32,7 @@ export function newPasswordIssue(password: string, repeated: string) {
 
 @Component({
   selector: "nx-security-credential",
-  imports: UI,
+  imports: [MatButtonModule, MatFormFieldModule, MatInputModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { style: "display:block;min-width:0" },
   template: `

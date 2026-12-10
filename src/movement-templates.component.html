@@ -153,7 +153,7 @@
                 <input
                   matInput
                   [id]="'template-amount-' + box.id"
-                  inputmode="decimal"
+                  inputmode="decimal" nxMoneyInput
                   [name]="'amount-' + box.id"
                   required
                   [ngModel]="amounts()[box.id] || ''"
@@ -172,7 +172,7 @@
           <mat-label>Importe</mat-label>
           <input
             matInput
-            inputmode="decimal"
+            inputmode="decimal" nxMoneyInput
             name="amount"
             required
             [ngModel]="amount()"

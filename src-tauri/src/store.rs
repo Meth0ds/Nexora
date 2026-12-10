@@ -13,6 +13,21 @@ pub use backups::{BackupInfo, BackupTimings, PreparedRestore, RestorePreview};
 pub use cash_counts::{CashCountDraft, CashCountPage, CashCountSnapshot, CashDenomination};
 pub use durability::{BackupHealth, RecentBackup};
 pub use movement_templates::{MovementTemplate, MovementTemplateDraft};
+mod workflows;
+mod recurrence;
+mod comparison;
+mod attachments;
+mod imports;
+#[cfg(test)]
+mod upgrade_tests;
+pub use imports::{
+    ImportBatch, ImportColumns, ImportDateFormat, ImportEntry, ImportMapping, ImportPreview,
+    ImportSource, ImportTable,
+};
+pub use attachments::AttachmentInfo;
+pub use comparison::ComparisonPeriod;
+pub use recurrence::{OccurrenceAction, RecurrenceItem, RecurrenceSchedule};
+pub use workflows::{CloseDay, DayReview, QueryPeriod, SavedQuery, SavedQueryResult};
 
 use crate::domain::*;
 use chrono::Utc;
@@ -20,7 +35,7 @@ use futures_util::TryStreamExt;
 use serde::{Deserialize, Serialize};
 use sqlx::{AssertSqlSafe, Row, SqlSafeStr, SqliteConnection};
 use sqlx_core::transaction::TransactionManager;
-use std::path::PathBuf;
+use std::{collections::HashSet, path::PathBuf};
 use uuid::Uuid;
 
 const BOOK_FILES: [&str; 3] = ["nexora.sqlite", "nexora.sqlite-wal", "nexora.sqlite-shm"];
@@ -37,8 +52,25 @@ fn now() -> String {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Action {
+    CloseDay { operation: Uuid, draft: CloseDay },
+    ReopenDay { operation: Uuid, date: String, revision: i64, reason: String },
+    SaveQuery { operation: Uuid, item: SavedQuery },
+    DeleteQuery { operation: Uuid, id: Uuid, revision: i64 },
+    SaveRecurrence { operation: Uuid, id: Uuid, template: Uuid, revision: i64, schedule: RecurrenceSchedule },
+    HandleOccurrence { operation: Uuid, id: Uuid, revision: i64, action: OccurrenceAction },
+    AddAttachment { operation: Uuid, entry: String, path: String },
+    SaveEntryWithAttachments {
+        operation: Uuid,
+        entry: Entry,
+        before_id: Option<String>,
+        after_id: Option<String>,
+        attachments: Vec<String>,
+    },
+    RemoveAttachment { operation: Uuid, id: Uuid },
+    ImportMovements { operation: Uuid, label: String, request_hash: String, entries: Vec<ImportEntry> },
+    ReverseImport { operation: Uuid, id: Uuid },
     SaveReportPreferences {
-        preferences: ReportPreferences,
+        preferences: ReportPreferencesPatch,
     },
     Initialize {
         settings: Settings,
@@ -88,6 +120,19 @@ pub enum Action {
         request: HistoryRecoveryRequest,
     },
 }
+impl Action {
+    fn workflow_id(&self) -> Option<Uuid> {
+        match self {
+            Self::CloseDay { operation, .. } | Self::ReopenDay { operation, .. } |
+            Self::SaveQuery { operation, .. } | Self::DeleteQuery { operation, .. } |
+            Self::SaveRecurrence { operation, .. } | Self::HandleOccurrence { operation, .. } |
+            Self::AddAttachment { operation, .. } | Self::RemoveAttachment { operation, .. } |
+            Self::SaveEntryWithAttachments { operation, .. } |
+            Self::ImportMovements { operation, .. } | Self::ReverseImport { operation, .. } => Some(*operation),
+            _ => None,
+        }
+    }
+}
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ReportKind {
@@ -119,6 +164,43 @@ pub struct ReportPreferences {
     pub notes: bool,
     pub breakdown: bool,
 }
+
+impl Default for ReportPreferences {
+    fn default() -> Self {
+        Self {
+            kind: "detailed".into(),
+            paper: "A4".into(),
+            landscape: false,
+            corporate: true,
+            notes: false,
+            breakdown: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReportPreferencesPatch {
+    pub kind: Option<String>,
+    pub paper: Option<String>,
+    pub landscape: Option<bool>,
+    pub corporate: Option<bool>,
+    pub notes: Option<bool>,
+    pub breakdown: Option<bool>,
+}
+
+impl ReportPreferencesPatch {
+    fn merge(self, saved: ReportPreferences) -> ReportPreferences {
+        ReportPreferences {
+            kind: self.kind.unwrap_or(saved.kind),
+            paper: self.paper.unwrap_or(saved.paper),
+            landscape: self.landscape.unwrap_or(saved.landscape),
+            corporate: self.corporate.unwrap_or(saved.corporate),
+            notes: self.notes.unwrap_or(saved.notes),
+            breakdown: self.breakdown.unwrap_or(saved.breakdown),
+        }
+    }
+}
 #[derive(Debug, Serialize)]
 pub struct BookOpenTimings {
     pub sqlite_us: u128,
@@ -136,6 +218,14 @@ pub struct Store {
     backup_status_warning: Option<String>,
     auto_day: Option<String>,
     durability: Option<durability::Durability>,
+    suggestions: BookSuggestions,
+}
+
+#[derive(Default)]
+struct BookSuggestions {
+    revision: Option<(i64, i64)>,
+    categories: Vec<String>,
+    concepts: Vec<String>,
 }
 /// SQLx queues a rollback on drop, including when an async operation is cancelled.
 struct StoreTransaction<'a> {
@@ -145,9 +235,13 @@ struct StoreTransaction<'a> {
 }
 impl<'a> StoreTransaction<'a> {
     async fn begin(store: &'a mut Store) -> Result<Self> {
+        Self::begin_with_access(store, true).await
+    }
+
+    async fn begin_with_access(store: &'a mut Store, write: bool) -> Result<Self> {
         sqlx::sqlite::SqliteTransactionManager::begin(
             &mut store.conn,
-            Some("BEGIN IMMEDIATE".into_sql_str()),
+            write.then(|| "BEGIN IMMEDIATE".into_sql_str()),
         )
         .await
         .map_err(err)?;
@@ -185,6 +279,7 @@ impl Drop for StoreTransaction<'_> {
     fn drop(&mut self) {
         if self.active {
             sqlx::sqlite::SqliteTransactionManager::start_rollback(&mut self.store.conn);
+            self.store.suggestions.revision = None;
             self.store.last_backup = self.backup_state.0.take();
             self.store.auto_day = self.backup_state.1.take();
             self.store.backup_error = self.backup_state.2.take();
@@ -282,27 +377,11 @@ impl Store {
             .await
             .map_err(err)?;
             if migrator.iter().any(|m| m.version > applied) {
-                let recovery = data_dir.join("recovery");
-                std::fs::create_dir_all(&recovery).map_err(err)?;
-                let target = recovery.join(format!(
-                    "nexora-previa-migracion-{}.{}",
-                    Uuid::new_v4(),
-                    if protection.is_some() {
-                        "nexora"
-                    } else {
-                        "sqlite"
-                    },
-                ));
-                protection::snapshot_to(&mut conn, &target, protection.as_ref()).await?;
+                Self::preserve_before_migration(&data_dir, &mut conn, protection.as_ref(), &migrator)
+                    .await
+                    .map_err(|error| format!("Se detuvo la actualización del libro porque no se pudo verificar su copia previa. {error}"))?;
             }
         }
-        migrator
-            .run_direct(None, &mut conn, false)
-            .await
-            .map_err(|e| {
-                format!("No se ha podido migrar el libro. Se ha detenido la apertura: {e}")
-            })?;
-        let migrations_us = migrations_started.elapsed().as_micros();
         let status = data_dir.join("backup-status.json");
         let previous = std::fs::read(status)
             .ok()
@@ -330,24 +409,37 @@ impl Store {
             backup_error: previous.backup_error,
             backup_status_warning: None,
             durability: None,
+            suggestions: BookSuggestions::default(),
         };
         let local_backup_marker = store.data_dir.join("restore-local-backup.json");
-        if local_backup_marker.is_file() {
+        let restore_pending = local_backup_marker.is_file();
+        // SQLx uses savepoints for each SQLite migration inside this transaction.
+        // Commit the resulting schema only after the book passes validation.
+        let mut migration = StoreTransaction::begin(&mut store).await?;
+        migrator
+            .run_direct(None, &mut migration.conn, false)
+            .await
+            .map_err(|e| {
+                format!("No se ha podido migrar el libro. Se ha detenido la apertura: {e}")
+            })?;
+        let migrations_us = migrations_started.elapsed().as_micros();
+        if restore_pending {
             let destination: PathBuf =
                 serde_json::from_slice(&std::fs::read(&local_backup_marker).map_err(err)?)
                     .map_err(err)?;
-            let mut transaction = StoreTransaction::begin(&mut store).await?;
-            transaction
+            migration
                 .set_restored_backup_dir(destination.to_string_lossy().into())
                 .await?;
-            transaction.commit().await?;
-            std::fs::remove_file(local_backup_marker).map_err(err)?;
         }
         // Fail before the desktop caches this Store. A readable but logically broken
         // SQLite file must still be recoverable through the startup recovery flow.
         let validation_started = std::time::Instant::now();
-        store.validate_book().await?;
+        migration.validate_book().await?;
         let validation_us = validation_started.elapsed().as_micros();
+        migration.commit().await?;
+        if restore_pending {
+            std::fs::remove_file(local_backup_marker).map_err(err)?;
+        }
         Ok((
             store,
             BookOpenTimings {
@@ -503,42 +595,136 @@ impl Store {
             })
             .collect()
     }
+    async fn fund_balance(
+        &mut self,
+        mut balance: i64,
+        date: &str,
+        inclusive: bool,
+    ) -> Result<i64> {
+        // The ledger needs the balance before its first day. A cash count also
+        // includes all movements on the day being counted.
+        let bound = if inclusive { "date<=?" } else { "date<?" };
+        let subtotal = sqlx::query_scalar::<_, Option<i64>>(AssertSqlSafe(format!(
+            "SELECT SUM(CASE WHEN kind IN ('expense','other_outgoing','adjustment_negative') \
+             THEN -cents ELSE cents END) FROM journal_entries WHERE {bound} AND voided=0"
+        )))
+        .bind(date)
+        .fetch_one(&mut self.conn)
+        .await;
+        const OVERFLOW: &str = "saldo: Se ha superado el límite de cálculo del libro.";
+        match subtotal {
+            Ok(value) => balance
+                .checked_add(value.unwrap_or(0))
+                .ok_or_else(|| OVERFLOW.into()),
+            Err(error) if error.to_string().contains("integer overflow") => {
+                // A signed subtotal can overflow before adding the opening balance.
+                let mut rows = sqlx::query(AssertSqlSafe(format!(
+                    "SELECT cents,kind FROM journal_entries WHERE {bound} AND voided=0 \
+                     ORDER BY date,position,id"
+                )))
+                .bind(date)
+                .fetch(&mut self.conn);
+                while let Some(row) = rows.try_next().await.map_err(err)? {
+                    let kind: Kind =
+                        serde_json::from_value(serde_json::Value::String(row.get("kind")))
+                            .map_err(err)?;
+                    balance = balance
+                        .checked_add(row.get::<i64, _>("cents") * kind.sign())
+                        .ok_or(OVERFLOW)?;
+                }
+                Ok(balance)
+            }
+            Err(error) => Err(err(error)),
+        }
+    }
+
     pub async fn view(&mut self, q: Query) -> Result<BookView> {
+        let mut view = self.query_view(q).await?;
+        view.book_id = Some(Self::book_identity(&mut self.conn).await?);
+        view.closed_days = sqlx::query_as::<_, (String, String)>(
+            "SELECT date,status FROM day_closures WHERE status<>'open' AND date>=? AND date<=?",
+        ).bind(&view.query.from)
+            .bind(if view.query.to.is_empty() { "9999-12-31" } else { &view.query.to })
+            .fetch_all(&mut self.conn).await.map_err(err)?.into_iter().collect();
+        let suggestions = self.book_suggestions().await?;
+        view.categories.clone_from(&suggestions.categories);
+        view.concepts.clone_from(&suggestions.concepts);
+        Ok(view)
+    }
+
+    async fn book_suggestions(&mut self) -> Result<&BookSuggestions> {
+        // data_version detects writes on other connections (including restore).
+        // total_changes detects writes on the connection that owns this cache.
+        let revision = sqlx::query_as(
+            "SELECT data_version, total_changes() FROM pragma_data_version",
+        )
+        .fetch_one(&mut self.conn)
+        .await
+        .map_err(err)?;
+        if self.suggestions.revision != Some(revision) {
+            let categories = sqlx::query_scalar(
+                "SELECT DISTINCT category FROM journal_entries WHERE category<>'' ORDER BY category",
+            )
+            .fetch_all(&mut self.conn)
+            .await
+            .map_err(err)?;
+            let concepts = self.book_concepts().await?;
+            self.suggestions = BookSuggestions {
+                revision: Some(revision),
+                categories,
+                concepts,
+            };
+        }
+        Ok(&self.suggestions)
+    }
+
+    async fn book_concepts(&mut self) -> Result<Vec<String>> {
+        const LIMIT: usize = 200;
+        const RECENT: usize = 512;
+        let recent: Vec<String> = sqlx::query_scalar(
+            "SELECT concept FROM journal_entries ORDER BY date DESC,position DESC,id DESC LIMIT ?",
+        )
+        .bind(RECENT as i64)
+        .fetch_all(&mut self.conn)
+        .await
+        .map_err(err)?;
+        let mut seen = HashSet::new();
+        let distinct: Vec<_> = recent
+            .iter()
+            .filter(|concept| seen.insert(concept.as_str()))
+            .take(LIMIT)
+            .cloned()
+            .collect();
+        if recent.len() < RECENT || distinct.len() == LIMIT {
+            return Ok(distinct);
+        }
+        sqlx::query_scalar(
+            "SELECT concept FROM (
+                SELECT concept,date,position,id,ROW_NUMBER() OVER(
+                    PARTITION BY concept ORDER BY date DESC,position DESC,id DESC
+                ) AS rank FROM journal_entries
+             ) WHERE rank=1 ORDER BY date DESC,position DESC,id DESC LIMIT ?",
+        )
+        .bind(LIMIT as i64)
+        .fetch_all(&mut self.conn)
+        .await
+        .map_err(err)
+    }
+
+    async fn query_view(&mut self, q: Query) -> Result<BookView> {
         validate_query(&q)?;
         let settings = self.settings().await?;
         let boxes = self.boxes().await?;
-        let mut prior = settings
+        let opening = settings
             .as_ref()
             .map(|s| amount(&s.opening_cents, true))
             .transpose()?
             .unwrap_or(0);
-        if !q.from.is_empty() {
-            // Aggregate the prefix in SQLite so large histories do not cross the
-            // SQLx boundary row by row. Preserve the checked chronological path
-            // for an extreme signed subtotal that overflows without its opening.
-            let subtotal = sqlx::query_scalar::<_,Option<i64>>("SELECT SUM(CASE WHEN kind IN ('expense','other_outgoing','adjustment_negative') THEN -cents ELSE cents END) FROM journal_entries WHERE date<? AND voided=0")
-                .bind(&q.from).fetch_one(&mut self.conn).await;
-            match subtotal {
-                Ok(value) => {
-                    prior = prior
-                        .checked_add(value.unwrap_or(0))
-                        .ok_or("saldo: Se ha superado el límite de cálculo del libro.")?
-                }
-                Err(e) if e.to_string().contains("integer overflow") => {
-                    let rows = sqlx::query("SELECT cents,kind FROM journal_entries WHERE date<? AND voided=0 ORDER BY date,position,id")
-                        .bind(&q.from).fetch_all(&mut self.conn).await.map_err(err)?;
-                    for row in rows {
-                        let kind: Kind =
-                            serde_json::from_value(serde_json::Value::String(row.get("kind")))
-                                .map_err(err)?;
-                        prior = prior
-                            .checked_add(row.get::<i64, _>("cents") * kind.sign())
-                            .ok_or("saldo: Se ha superado el límite de cálculo del libro.")?;
-                    }
-                }
-                Err(e) => return Err(err(e)),
-            }
-        }
+        let prior = if q.from.is_empty() {
+            opening
+        } else {
+            self.fund_balance(opening, &q.from, false).await?
+        };
         let entries = self
             .read_entries(
                 (!q.from.is_empty()).then_some(q.from.as_str()),
@@ -557,20 +743,12 @@ impl Store {
         )?;
         view.backup_status_warning = self.backup_status_warning.clone();
         view.backup_health = self.backup_health();
-        view.categories = sqlx::query_scalar(
-            "SELECT DISTINCT category FROM journal_entries WHERE category<>'' ORDER BY category",
-        )
-        .fetch_all(&mut self.conn)
-        .await
-        .map_err(err)?;
-        view.concepts = sqlx::query_scalar("SELECT concept FROM (SELECT concept,date,position,id,ROW_NUMBER() OVER(PARTITION BY concept ORDER BY date DESC,position DESC,id DESC) AS rank FROM journal_entries) WHERE rank=1 ORDER BY date DESC,position DESC,id DESC LIMIT 200")
-            .fetch_all(&mut self.conn).await.map_err(err)?;
         Ok(view)
     }
     pub async fn mutate_and_view(&mut self, action: Action, query: Query) -> Result<BookView> {
         validate_query(&query)?;
         let saved_date = match &action {
-            Action::SaveEntry { entry, .. } => Some(entry.date.clone()),
+            Action::SaveEntry { entry, .. } | Action::SaveEntryWithAttachments { entry, .. } => Some(entry.date.clone()),
             _ => None,
         };
         let id = self.mutate(action).await?;
@@ -587,7 +765,7 @@ impl Store {
             view.saved_balance_cents = balance_for(&view.entries);
             if view.saved_balance_cents.is_none() {
                 if let Ok(day) = self
-                    .view(Query {
+                    .query_view(Query {
                         from: date.clone(),
                         to: date,
                         ..Default::default()
@@ -641,7 +819,7 @@ impl Store {
         if let Some(ids) = ids {
             return self.report_selection(q, ids, report_kind).await;
         }
-        let mut base = self.view(q.clone()).await?;
+        let mut base = self.query_view(q.clone()).await?;
         let mut original_balances = std::collections::HashMap::new();
         let entries = std::mem::take(&mut base.entries)
             .into_iter()
@@ -735,7 +913,7 @@ impl Store {
             .await?;
         entries.retain(|entry| Self::matches_report_kind(entry, report_kind));
         let settings = self.settings().await?;
-        let mut balance = settings
+        let opening = settings
             .as_ref()
             .map(|s| amount(&s.opening_cents, true))
             .transpose()?
@@ -752,9 +930,12 @@ impl Store {
             self.backup_error.clone(),
         )?;
         report.query = query;
-        let Some(last_date) = report.days.first().map(|day| day.date.clone()) else {
+        let (Some(earliest), Some(latest)) = (report.days.last(), report.days.first()) else {
             return Ok(report);
         };
+        let first_date = earliest.date.clone();
+        let last_date = latest.date.clone();
+        let mut balance = self.fund_balance(opening, &first_date, false).await?;
         let selected_rows: std::collections::HashMap<_, _> = report
             .entries
             .iter()
@@ -767,15 +948,16 @@ impl Store {
             .enumerate()
             .map(|(index, day)| (day.date.clone(), index))
             .collect();
-        // Only selected rows are hydrated. Replay narrow deltas to obtain the
-        // real balances, including unselected entries on the same day.
+        // The opening prefix is aggregated by SQLite. Replay narrow deltas in
+        // the selected date range to preserve balances at each row and day.
         let mut history = sqlx::query_as::<_, (String, String, i64)>(
             "SELECT id,date,CASE
                 WHEN voided<>0 THEN 0
                 WHEN kind IN ('expense','other_outgoing','adjustment_negative') THEN -cents
                 ELSE cents END
-             FROM journal_entries WHERE date<=? ORDER BY date,position,id",
+             FROM journal_entries WHERE date>=? AND date<=? ORDER BY date,position,id",
         )
+        .bind(first_date)
         .bind(last_date)
         .fetch(&mut self.conn);
         let mut day = String::new();
@@ -833,5 +1015,26 @@ mod transaction_tests {
         assert_eq!(count, 0);
         let transaction = StoreTransaction::begin(&mut store).await.unwrap();
         transaction.commit().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn rollback_discards_suggestions_read_inside_the_transaction() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut store = Store::open(directory.path().to_owned()).await.unwrap();
+        {
+            let mut transaction = StoreTransaction::begin(&mut store).await.unwrap();
+            sqlx::query(
+                "INSERT INTO journal_entries(id,date,position,kind,concept,cents,category,created_at,updated_at)
+                 VALUES('temporary','2026-11-02',1,'other_income','Temporal',1,'Temporal','','')",
+            )
+            .execute(&mut transaction.conn)
+            .await
+            .unwrap();
+            let suggestions = transaction.book_suggestions().await.unwrap();
+            assert_eq!(suggestions.concepts, ["Temporal"]);
+            assert_eq!(suggestions.categories, ["Temporal"]);
+        }
+        let suggestions = store.book_suggestions().await.unwrap();
+        assert!(suggestions.concepts.is_empty() && suggestions.categories.is_empty());
     }
 }

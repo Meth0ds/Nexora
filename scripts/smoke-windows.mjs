@@ -52,10 +52,11 @@ const exited = once(app, "exit");
 const marker = join(data, "startup.log");
 const deadline = Date.now() + 60_000;
 try {
-  while (!existsSync(marker)) {
+  let startup = "";
+  while (!startup.includes("Primera consulta:")) {
     assert.ok(
       Date.now() < deadline,
-      "La aplicación instalada no abrió el libro",
+      "WebView2 no completó la primera consulta al libro",
     );
     const exit = await Promise.race([exited, delay(250)]);
     assert.equal(
@@ -63,6 +64,7 @@ try {
       undefined,
       `La aplicación terminó durante el arranque: ${exit}`,
     );
+    if (existsSync(marker)) startup = readFileSync(marker, "utf8");
   }
 
   const database = new DatabaseSync(join(data, "nexora.sqlite"), {
@@ -82,7 +84,7 @@ try {
   } finally {
     database.close();
   }
-  console.log(readFileSync(marker, "utf8").trim());
+  console.log(startup.trim());
   console.log(
     "Instalación NSIS y arranque WebView2 verificados con un libro SQLite vacío.",
   );

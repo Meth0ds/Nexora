@@ -1,3 +1,7 @@
+import { MatButtonModule } from "@angular/material/button";
+import { MatFormFieldModule } from "@angular/material/form-field";
+import { MatInputModule } from "@angular/material/input";
+import { MatProgressBarModule } from "@angular/material/progress-bar";
 import {
   ChangeDetectionStrategy,
   Component,
@@ -10,11 +14,11 @@ import {
   input,
   signal,
 } from "@angular/core";
-import { FormControl } from "@angular/forms";
+import { ReactiveFormsModule, FormControl } from "@angular/forms";
 import { MatDialog } from "@angular/material/dialog";
 import { firstValueFrom } from "rxjs";
 import { ConfirmComponent } from "./confirm.component";
-import { ErrorMessage, Icon, UI } from "./ui";
+import { ErrorMessage, Icon } from "./ui";
 import { errorText } from "./book.service";
 import { errorCode } from "./ipc-error";
 import { LicensingService } from "./licensing.service";
@@ -40,7 +44,15 @@ const titles = {
 @Component({
   selector: "nx-license",
   standalone: true,
-  imports: [...UI, Icon, ErrorMessage],
+  imports: [
+    MatButtonModule,
+    MatFormFieldModule,
+    MatInputModule,
+    MatProgressBarModule,
+    ReactiveFormsModule,
+    Icon,
+    ErrorMessage,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (licensing.status(); as info) {

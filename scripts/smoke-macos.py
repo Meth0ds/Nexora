@@ -15,7 +15,11 @@ import time
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--fixture", type=pathlib.Path, help="Copia SQLite ficticia para probar un libro existente")
-fixture = parser.parse_args().fixture
+parser.add_argument("--catalog", action="store_true", help="Abrir la copia desde el segundo libro del catálogo")
+options = parser.parse_args()
+fixture = options.fixture
+if options.catalog and not fixture:
+    parser.error("--catalog requiere --fixture")
 
 
 def read_book(path):
@@ -36,10 +40,21 @@ real_data = pathlib.Path.home() / "Library/Application Support/com.nexora.cashbo
 with tempfile.TemporaryDirectory(prefix="nexora-native-smoke-") as directory:
     home = pathlib.Path(directory)
     isolated_data = home / "Library/Application Support/com.nexora.cashbook"
-    database = isolated_data / "nexora.sqlite"
+    book_dir = isolated_data
+    if options.catalog:
+        primary = "00000000-0000-0000-0000-000000000000"
+        selected = "80bc2566-3537-46be-8f78-89bfd7c7d41b"
+        book_dir = isolated_data / "books" / selected
+        book_dir.mkdir(parents=True)
+        catalog = {
+            "active": selected,
+            "books": [{"id": primary, "alias": "Libro principal"}, {"id": selected, "alias": "Prueba de catálogo"}],
+        }
+        (isolated_data / "book-catalog.json").write_text(json.dumps(catalog), encoding="utf-8")
+    database = book_dir / "nexora.sqlite"
     expected = ([], [])
     if fixture:
-        isolated_data.mkdir(parents=True)
+        book_dir.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(fixture, database)
         expected = read_book(database)
         if not expected[0] or len(expected[1]) != 1:
@@ -65,7 +80,7 @@ with tempfile.TemporaryDirectory(prefix="nexora-native-smoke-") as directory:
             stderr=subprocess.STDOUT,
         )
         try:
-            marker = isolated_data / "startup.log"
+            marker = book_dir / "startup.log"
             deadline = time.monotonic() + 30
             startup_log = ""
             while time.monotonic() < deadline:
@@ -79,6 +94,8 @@ with tempfile.TemporaryDirectory(prefix="nexora-native-smoke-") as directory:
             else:
                 raise RuntimeError("No successful first query in the isolated app; see process log.")
             assert read_book(database) == expected
+            if options.catalog:
+                assert not (isolated_data / "nexora.sqlite").exists()
             print(startup_log.strip())
             print(f"WKWebView consultó SQLite correctamente. Movimientos verificados: {len(expected[0])}.", flush=True)
         finally:

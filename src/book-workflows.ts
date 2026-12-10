@@ -1,0 +1,36 @@
+import type { Query } from "./types";
+
+export type QueryPeriod = "fixed" | "today" | "current_month" | "previous_month";
+export interface SavedQuery {
+  id: string;
+  name: string;
+  pinned: boolean;
+  period: QueryPeriod;
+  query: Query;
+  revision: number;
+}
+export interface SavedQueryResult {
+  item: SavedQuery;
+  resolved: Query;
+  missing_boxes: string[];
+}
+export interface DayReview {
+  date: string;
+  state: "open" | "closed" | "review";
+  revision: number;
+  opening_cents: string;
+  expected_cents: string;
+  income_cents: string;
+  outgoing_cents: string;
+  adjustment_cents: string;
+  pending_count: number;
+  saved_cents: string | null;
+  saved_counted_cents: string | null;
+  closed_at: string | null;
+  reason: string | null;
+  book_revision: string | null;
+}
+export interface BookCatalog {
+  active: string;
+  books: { id: string; alias: string }[];
+}

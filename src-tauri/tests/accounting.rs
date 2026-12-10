@@ -1,6 +1,414 @@
 use nexora_lib::{domain::*, store::*};
 use sqlx::Connection;
 use tempfile::TempDir;
+use uuid::Uuid;
+
+async fn close_fixture_day(store: &mut Store, day: &str) -> Action {
+    let review = serde_json::to_value(store.day_review(day).await.unwrap()).unwrap();
+    Action::CloseDay {
+        operation: Uuid::new_v4(),
+        draft: CloseDay {
+            expected_revision: review["revision"].as_i64().unwrap(),
+            book_revision: review["book_revision"].as_str().map(str::to_owned),
+            count: CashCountDraft { id: Uuid::new_v4(), date: day.into(),
+                expected_cents: review["expected_cents"].as_str().unwrap().into(),
+                counted_cents: review["expected_cents"].as_str().unwrap().into(),
+                denominations: None, adjustment_reason: None },
+            reason: String::new(),
+        },
+    }
+}
+
+#[tokio::test]
+async fn closing_protects_writes_and_a_prior_correction_requires_review() {
+    let (_directory, mut store) = setup().await;
+    let first = "2026-11-06";
+    let second = "2026-11-07";
+    let id = save(&mut store, entry(first, Kind::OtherIncome, "1000")).await;
+    let action = close_fixture_day(&mut store, first).await;
+    store.mutate(action.clone()).await.unwrap();
+    assert_eq!(store.mutate(action).await.unwrap(), first);
+    let action = close_fixture_day(&mut store, second).await;
+    store.mutate(action).await.unwrap();
+    let remove = Action::VoidEntry { id, version: 1, voided: true };
+    assert!(store.mutate(remove.clone()).await.unwrap_err().starts_with("NEXORA_DAY_CLOSED:"));
+    store.mutate(Action::ReopenDay { operation: Uuid::new_v4(), date: first.into(), revision: 1, reason: "Corrección documentada".into() })
+        .await.unwrap();
+    store.mutate(remove).await.unwrap();
+    let view = store.view(Query::default()).await.unwrap();
+    assert!(!view.closed_days.contains_key(first));
+    assert_eq!(view.closed_days.get(second).map(String::as_str), Some("review"));
+    let review = serde_json::to_value(store.day_review(second).await.unwrap()).unwrap();
+    assert_eq!(review["saved_cents"], "46000");
+    assert_eq!(review["expected_cents"], "45000");
+    let action = close_fixture_day(&mut store, second).await;
+    store.mutate(action).await.unwrap();
+    assert_eq!(store.cash_count_history(None).await.unwrap().items.len(), 3);
+}
+
+#[tokio::test]
+async fn csv_detection_respects_quoted_fields_and_requires_ambiguous_dates_to_be_resolved() {
+    let (dir, mut store) = setup().await;
+    let path = dir.path().join("movements.csv");
+    let source = ImportSource {
+        path: path.to_string_lossy().into(),
+        sheet: None,
+        separator: None,
+    };
+    let mapping = ImportMapping {
+        date: 0, concept: 1, amount: Some(2), debit: None, credit: None, kind: None,
+        category: None, notes: None, cash_box: None, reference: None,
+        cents: false, decimal_comma: true, date_format: ImportDateFormat::Auto,
+    };
+    std::fs::write(&path, "\u{feff}Fecha\t\"Concepto; detalle\n(nombre)\"\tImporte\n11/12/2026\t\"Cuota; noviembre\"\t12,34\n").unwrap();
+    let table = ImportTable::read(&source).unwrap();
+    let columns = serde_json::to_value(table.columns()).unwrap();
+    assert_eq!(columns["separator"], "\t");
+    assert_eq!(columns["separator_ambiguous"], false);
+    assert_eq!(columns["headers"][1], "Concepto; detalle\n(nombre)");
+    let (preview, _, _) = store.prepare_import(table, mapping.clone(), false).await.unwrap();
+    assert_eq!((preview.valid, preview.invalid), (0, 1));
+    let review = serde_json::to_value(preview).unwrap();
+    assert_eq!(review["detected_dates"], "ambiguous");
+    assert!(review["rows"][0]["problem"].as_str().unwrap().contains("11/12/2026"));
+
+    let explicit = ImportMapping { date_format: ImportDateFormat::MonthFirst, ..mapping.clone() };
+    let (preview, _, _) = store.prepare_import(ImportTable::read(&source).unwrap(), explicit.clone(), false).await.unwrap();
+    let review = serde_json::to_value(preview).unwrap();
+    assert_eq!(review["rows"][0]["date"], "2026-11-12");
+    let fingerprint = review["fingerprint"].as_str().unwrap().to_owned();
+    std::fs::write(&path, "Fecha\tConcepto\tImporte\n11/13/2026\tCuota\t12,34\n").unwrap();
+    let error = store.commit_import(Uuid::new_v4(), ImportTable::read(&source).unwrap(),
+        explicit, fingerprint, false, false).await.unwrap_err();
+    assert!(error.starts_with("NEXORA_CONFLICT:"));
+
+    std::fs::write(&path, "Fecha;Concepto;Importe\n11/12/2026;Cuota;12,34\n13/12/2026;Abono;6,17\n").unwrap();
+    let (preview, _, _) = store.prepare_import(ImportTable::read(&source).unwrap(), mapping.clone(), false).await.unwrap();
+    let review = serde_json::to_value(preview).unwrap();
+    assert_eq!(review["detected_dates"], "day_first");
+    assert_eq!(review["rows"][0]["date"], "2026-12-11");
+
+    std::fs::write(&path, "Día;Nombre,Valor\n2026-11-12;Cuota,12\n").unwrap();
+    let table = ImportTable::read(&source).unwrap();
+    assert_eq!(serde_json::to_value(table.columns()).unwrap()["separator_ambiguous"], true);
+    assert!(store.prepare_import(table, mapping, false).await.err().unwrap().contains("separador"));
+    assert!(store.entries().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn xlsx_import_keeps_the_calendar_day_and_excludes_cached_formulas() {
+    use std::io::Write;
+    use zip::write::SimpleFileOptions;
+
+    let (dir, mut store) = setup().await;
+    let path = dir.path().join("movimientos.xlsx");
+    let mut workbook = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+    for (name, content) in [
+        ("_rels/.rels", r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>"#),
+        ("[Content_Types].xml", r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>"#),
+        ("xl/workbook.xml", r#"<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Movimientos" sheetId="1" r:id="rId1"/></sheets></workbook>"#),
+        ("xl/_rels/workbook.xml.rels", r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>"#),
+        ("xl/worksheets/sheet1.xml", r#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>
+            <row r="1"><c r="A1" t="inlineStr"><is><t>Fecha</t></is></c><c r="B1" t="inlineStr"><is><t>Concepto</t></is></c><c r="C1" t="inlineStr"><is><t>Importe</t></is></c></row>
+            <row r="2"><c r="A2" t="d"><v>2026-11-06T00:15:00+02:00</v></c><c r="B2" t="inlineStr"><is><t>Cuota</t></is></c><c r="C2"><v>12.34</v></c></row>
+            <row r="3"><c r="A3" t="d"><v>2026-11-07T10:00:00</v></c><c r="B3" t="inlineStr"><is><t>Abono</t></is></c><c r="C3"><f>1+2</f><v>3</v></c></row>
+        </sheetData></worksheet>"#),
+    ] {
+        workbook.start_file(name, SimpleFileOptions::default()).unwrap();
+        workbook.write_all(content.as_bytes()).unwrap();
+    }
+    workbook.finish().unwrap();
+    let source = ImportSource { path: path.to_string_lossy().into(), sheet: None, separator: None };
+    let table = ImportTable::read(&source).unwrap();
+    assert_eq!(serde_json::to_value(table.columns()).unwrap()["sheet"], "Movimientos");
+    let mapping = ImportMapping {
+        date: 0, concept: 1, amount: Some(2), debit: None, credit: None, kind: None,
+        category: None, notes: None, cash_box: None, reference: None,
+        cents: false, decimal_comma: true, date_format: ImportDateFormat::Auto,
+    };
+    let (preview, _, _) = store.prepare_import(table, mapping.clone(), false).await.unwrap();
+    assert_eq!((preview.valid, preview.invalid), (1, 1));
+    let review = serde_json::to_value(preview).unwrap();
+    assert_eq!(review["rows"][0]["date"], "2026-11-06");
+    assert_eq!(review["rows"][0]["cents"], "1234");
+    assert!(review["rows"][1]["problem"].as_str().unwrap().contains("fórmula"));
+    let fingerprint = review["fingerprint"].as_str().unwrap().to_owned();
+    store.commit_import(Uuid::new_v4(), ImportTable::read(&source).unwrap(), mapping,
+        fingerprint, false, true).await.unwrap();
+    let entries = store.entries().await.unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!((&*entries[0].date, &*entries[0].cents), ("2026-11-06", "1234"));
+}
+
+#[tokio::test]
+async fn saved_query_and_import_batch_survive_restore_and_reversal_is_atomic() {
+    let (dir, mut store) = setup().await;
+    let path = dir.path().join("dataset.csv");
+    std::fs::write(&path, "Fecha;Concepto;Importe\n06/11/2026;Café;12,52\n07/11/2026;Servicio;30,00\n").unwrap();
+    let source = ImportSource { path: path.to_string_lossy().into(), sheet: None, separator: None };
+    let mapping = ImportMapping {
+        date: 0, concept: 1, amount: Some(2), debit: None, credit: None, kind: None,
+        category: None, notes: None, cash_box: None, reference: None,
+        cents: false, decimal_comma: true, date_format: ImportDateFormat::DayFirst,
+    };
+    let (preview, _, _) = store.prepare_import(ImportTable::read(&source).unwrap(), mapping.clone(), false).await.unwrap();
+    assert_eq!(preview.valid, 2);
+    let hash = serde_json::to_value(preview).unwrap()["fingerprint"].as_str().unwrap().to_owned();
+    let batch = Uuid::new_v4();
+    for _ in 0..2 {
+        store.commit_import(batch, ImportTable::read(&source).unwrap(), mapping.clone(), hash.clone(), false, false).await.unwrap();
+    }
+    let conflict = store.commit_import(batch, ImportTable::read(&source).unwrap(), mapping.clone(), hash, true, false).await.unwrap_err();
+    assert!(conflict.starts_with("NEXORA_CONFLICT:"));
+    let (preview, _, _) = store.prepare_import(ImportTable::read(&source).unwrap(), mapping, false).await.unwrap();
+    assert_eq!(preview.previously_imported, 2);
+    assert_eq!(store.entries().await.unwrap().len(), 2);
+    let id = Uuid::new_v4();
+    store.mutate(Action::SaveQuery { operation: Uuid::new_v4(), item: SavedQuery {
+        id, query: Query { text: "Café".into(), ..Query::default() }, name: "Café de caja".into(),
+        pinned: true, period: QueryPeriod::CurrentMonth, revision: 0,
+    }}).await.unwrap();
+    let copy = store.backup(dir.path().join("copia"), false).await.unwrap();
+    store.mutate(Action::DeleteQuery { operation: Uuid::new_v4(), id, revision: 1 }).await.unwrap();
+    store.restore(copy.path.into()).await.unwrap();
+    assert_eq!(store.saved_queries().await.unwrap()[0].item.id, id);
+    let reverse = Action::ReverseImport { operation: Uuid::new_v4(), id: batch };
+    let close = close_fixture_day(&mut store, "2026-11-07").await;
+    store.mutate(close).await.unwrap();
+    assert!(store.mutate(reverse.clone()).await.is_err());
+    assert!(store.entries().await.unwrap().iter().all(|entry| !entry.voided));
+    store.mutate(Action::ReopenDay { operation: Uuid::new_v4(), date: "2026-11-07".into(), revision: 1, reason: "Verificar anulación".into() }).await.unwrap();
+    store.mutate(reverse.clone()).await.unwrap();
+    store.mutate(reverse).await.unwrap();
+    assert!(store.entries().await.unwrap().iter().all(|entry| entry.voided));
+}
+
+#[tokio::test]
+async fn balanced_import_and_reversal_preserve_a_later_closure() {
+    let (dir, mut store) = setup().await;
+    let day = "2026-11-07";
+    let close = close_fixture_day(&mut store, day).await;
+    store.mutate(close).await.unwrap();
+    let path = dir.path().join("compensados.csv");
+    std::fs::write(&path, "Fecha;Concepto;Importe\n06/11/2026;Ingreso;10,00\n06/11/2026;Gasto;-10,00\n").unwrap();
+    let source = ImportSource { path: path.to_string_lossy().into(), sheet: None, separator: None };
+    let mapping = ImportMapping {
+        date: 0, concept: 1, amount: Some(2), debit: None, credit: None, kind: None,
+        category: None, notes: None, cash_box: None, reference: None,
+        cents: false, decimal_comma: true, date_format: ImportDateFormat::DayFirst,
+    };
+    let (preview, _, _) = store.prepare_import(ImportTable::read(&source).unwrap(), mapping.clone(), false).await.unwrap();
+    assert_eq!(preview.valid, 2);
+    let hash = serde_json::to_value(preview).unwrap()["fingerprint"].as_str().unwrap().to_owned();
+    let id = Uuid::new_v4();
+    store.commit_import(id, ImportTable::read(&source).unwrap(), mapping, hash, false, false).await.unwrap();
+    assert_eq!(store.view(Query::default()).await.unwrap().closed_days[day], "closed");
+    store.mutate(Action::ReverseImport { operation: Uuid::new_v4(), id }).await.unwrap();
+    assert_eq!(store.view(Query::default()).await.unwrap().closed_days[day], "closed");
+}
+
+#[tokio::test]
+#[ignore = "Medición de una importación cercana al límite"]
+async fn measures_a_batch_of_9500_movements() {
+    let (dir, mut store) = setup().await;
+    let path = dir.path().join("importacion-grande.csv");
+    let mut csv = String::from("Fecha;Concepto;Importe\n");
+    use std::fmt::Write as _;
+    for row in 0..9_500 {
+        writeln!(csv, "06/11/2026;Movimiento {row};1,00").unwrap();
+    }
+    std::fs::write(&path, csv).unwrap();
+    let source = ImportSource { path: path.to_string_lossy().into(), sheet: None, separator: None };
+    let mapping = ImportMapping {
+        date: 0, concept: 1, amount: Some(2), debit: None, credit: None, kind: None,
+        category: None, notes: None, cash_box: None, reference: None,
+        cents: false, decimal_comma: true, date_format: ImportDateFormat::DayFirst,
+    };
+    let start = std::time::Instant::now();
+    let (preview, _, _) = store.prepare_import(ImportTable::read(&source).unwrap(), mapping.clone(), false).await.unwrap();
+    assert_eq!(preview.valid, 9_500);
+    let preview_ms = start.elapsed().as_millis();
+    let fingerprint = serde_json::to_value(preview).unwrap()["fingerprint"].as_str().unwrap().to_owned();
+    let batch = Uuid::new_v4();
+    let start = std::time::Instant::now();
+    store.commit_import(batch, ImportTable::read(&source).unwrap(), mapping, fingerprint, false, false).await.unwrap();
+    let import_ms = start.elapsed().as_millis();
+    let book = store.view(Query::default()).await.unwrap();
+    assert_eq!(book.entries.len(), 9_500);
+    assert_eq!(book.totals.closing_cents, "995000");
+    println!("9500 movimientos · vista previa {preview_ms} ms · confirmación {import_ms} ms");
+}
+
+#[tokio::test]
+async fn comparison_box_detail_preserves_amount_filters_and_excludes_pending_allocations() {
+    let (_dir, mut store) = setup().await;
+    let boxes = default_boxes().into_iter().take(2).map(|box_| box_.id).collect::<Vec<_>>();
+    let mut group = entry("2026-11-06", Kind::Collection, "1000");
+    group.boxes.clone_from(&boxes);
+    group.allocated = true;
+    group.allocations = vec![
+        Allocation { box_id: boxes[0].clone(), cents: "400".into() },
+        Allocation { box_id: boxes[1].clone(), cents: "600".into() },
+    ];
+    let included = save(&mut store, group.clone()).await;
+    group.cents = "900".into();
+    group.allocated = false;
+    group.allocations.clear();
+    save(&mut store, group).await;
+
+    let filtered = Query {
+        boxes: boxes.clone(), min_cents: "800".into(), max_cents: "1000".into(),
+        ..Query::default()
+    };
+    let comparison = store.compare_periods(
+        filtered.clone(),
+        ("2026-11-06".into(), "2026-11-06".into()),
+        ("2026-11-07".into(), "2026-11-07".into()),
+    ).await.unwrap();
+    let comparison = serde_json::to_value(comparison).unwrap();
+    assert_eq!(comparison[0]["boxes"][0]["attributed_cents"], "400");
+    let projected = Query { attributed_box: boxes[0].clone(), ..filtered };
+    let detail = store.view(projected.clone()).await.unwrap();
+    assert_eq!(detail.entries.len(), 1);
+    assert_eq!(detail.entries[0].entry.id, included);
+    assert_eq!(detail.entries[0].query_cents.as_deref(), Some("400"));
+    assert_eq!(detail.totals.query_income_cents, "400");
+    assert_eq!(detail.box_totals.len(), 1);
+    let report = store.report_with_kind(projected, None, ReportKind::Detailed).await.unwrap();
+    assert_eq!(report.entries[0].query_cents.as_deref(), Some("400"));
+}
+
+#[tokio::test]
+async fn comparison_summarizes_long_periods_without_generating_empty_days() {
+    let (_dir, mut store) = setup().await;
+    let mut matched = entry("2026-11-06", Kind::Expense, "1025");
+    matched.concept = "material".into();
+    matched.category = "Compras".into();
+    save(&mut store, matched).await;
+    save(&mut store, entry("2026-11-06", Kind::Expense, "2000")).await;
+    let result = store.compare_periods(
+        Query { show_empty: true, text: "material".into(), ..Query::default() },
+        ("2000-01-01".into(), "2025-12-31".into()),
+        ("2026-01-01".into(), "2026-12-31".into()),
+    ).await.unwrap();
+    let result = serde_json::to_value(result).unwrap();
+    assert_eq!(result[0]["totals"]["outgoing_cents"], "0");
+    assert_eq!(result[1]["totals"]["outgoing_cents"], "1025");
+    assert_eq!(result[1]["totals"]["query_outgoing_cents"], "1025");
+    assert_eq!(result[1]["totals"]["closing_cents"], "41975");
+    assert_eq!(result[1]["categories"]["Compras"], "-1025");
+}
+
+#[tokio::test]
+async fn receipt_round_trip_and_comparison_respect_accounting_state() {
+    let (dir, mut store) = setup().await;
+    let mut coffee = entry("2026-11-06", Kind::Expense, "1025");
+    coffee.category = "Compras".into();
+    let id = save(&mut store, coffee.clone()).await;
+    coffee.date = "2026-11-07".into();
+    coffee.cents = "2075".into();
+    save(&mut store, coffee).await;
+    let compare = store.compare_periods(
+        Query::default(),
+        ("2026-11-06".into(), "2026-11-06".into()),
+        ("2026-11-07".into(), "2026-11-07".into()),
+    ).await.unwrap();
+    let compare = serde_json::to_value(compare).unwrap();
+    assert_eq!(compare[0]["categories"]["Compras"], "-1025");
+    assert_eq!(compare[1]["categories"]["Compras"], "-2075");
+    assert_eq!(compare[1]["totals"]["opening_cents"], "43975");
+    let path = dir.path().join("ticket.png");
+    image::RgbImage::from_pixel(8, 8, image::Rgb([24, 126, 128])).save(&path).unwrap();
+    let add = Action::AddAttachment { operation: Uuid::new_v4(), entry: id.clone(), path: path.to_string_lossy().into() };
+    let receipt_id = store.mutate(add.clone()).await.unwrap();
+    assert_eq!(store.mutate(add).await.unwrap(), receipt_id);
+    let receipt_id = Uuid::parse_str(&receipt_id).unwrap();
+    let copy = store.backup(dir.path().join("manual"), false).await.unwrap();
+    store.mutate(Action::RemoveAttachment { operation: Uuid::new_v4(), id: receipt_id }).await.unwrap();
+    assert!(store.movement_attachments(&id).await.unwrap().is_empty());
+    store.restore(copy.path.into()).await.unwrap();
+    let (mime, bytes) = store.attachment_content(receipt_id).await.unwrap();
+    assert_eq!(mime, "image/png");
+    assert_eq!(bytes.as_slice(), std::fs::read(path).unwrap());
+    let close = close_fixture_day(&mut store, "2026-11-06").await;
+    store.mutate(close).await.unwrap();
+    let blocked = store.mutate(Action::RemoveAttachment { operation: Uuid::new_v4(), id: receipt_id }).await.unwrap_err();
+    assert!(blocked.starts_with("NEXORA_DAY_CLOSED:"));
+}
+
+#[tokio::test]
+async fn exported_detailed_csv_is_mapped_without_losing_movement_kind_or_notes() {
+    let (dir, mut store) = setup().await;
+    let path = dir.path().join("Informe Nexora.csv");
+    let contents = concat!(
+        "\u{feff}\"Negocio\";\"Negocio de prueba\"\r\n",
+        "\"Informe\";\"Detalle de movimientos\"\r\n\r\n",
+        "\"Fecha\";\"Concepto\";\"Procedencia\";\"Debe\";\"Haber\"\r\n",
+        "\"06/11/2026\";\"Compra\nGasto · Proveedores\nNota del ticket\";\"Fondo general\";\"-10,23 €\";\"—\"\r\n",
+        "\"07/11/2026\";\"Arqueo\nAjuste · aumenta el fondo · Caja\";\"Fondo general\";\"—\";\"3,00 €\"\r\n",
+        "\"07/11/2026\";\"Anulado\nAnulado (3,00 €) · Otra entrada\";\"Fondo general\";\"—\";\"—\"",
+    );
+    std::fs::write(&path, contents).unwrap();
+    let source = ImportSource { path: path.to_string_lossy().into(), sheet: None, separator: None };
+    let mapping = ImportMapping {
+        date: 0, concept: 1, amount: None, debit: Some(3), credit: Some(4), kind: None,
+        category: None, notes: None, cash_box: Some(2), reference: None,
+        cents: false, decimal_comma: true, date_format: ImportDateFormat::Auto,
+    };
+    let (preview, _, _) = store.prepare_import(ImportTable::read(&source).unwrap(), mapping.clone(), false).await.unwrap();
+    assert_eq!((preview.valid, preview.invalid), (2, 1));
+    let fingerprint = serde_json::to_value(preview).unwrap()["fingerprint"].as_str().unwrap().to_owned();
+    store.commit_import(Uuid::new_v4(), ImportTable::read(&source).unwrap(), mapping, fingerprint, false, true).await.unwrap();
+    let entries = store.entries().await.unwrap();
+    let expense = entries.iter().find(|row| row.concept == "Compra").unwrap();
+    assert_eq!((&expense.kind, expense.category.as_str(), expense.notes.as_str(), expense.cents.as_str()),
+        (&Kind::Expense, "Proveedores", "Nota del ticket", "1023"));
+    let adjustment = entries.iter().find(|row| row.concept == "Arqueo").unwrap();
+    assert_eq!((&adjustment.kind, adjustment.category.as_str()), (&Kind::AdjustmentPositive, "Caja"));
+}
+
+#[tokio::test]
+async fn draft_receipts_commit_with_the_movement_or_roll_back_together() {
+    let (dir, mut store) = setup().await;
+    let path = dir.path().join("válido.png");
+    image::RgbImage::new(4, 4).save(&path).unwrap();
+    let bad = dir.path().join("inválido.pdf");
+    std::fs::write(&bad, "%PDF-").unwrap();
+    let operation = Uuid::new_v4();
+    let post = |attachments| Action::SaveEntryWithAttachments {
+        operation, entry: entry("2026-11-06", Kind::Expense, "2080"),
+        before_id: None, after_id: None, attachments,
+    };
+    let good = path.to_string_lossy().into_owned();
+    assert!(store.mutate(post(vec![good.clone(), bad.to_string_lossy().into_owned()])).await.is_err());
+    assert!(store.entries().await.unwrap().is_empty());
+    let action = post(vec![good]);
+    let movement = store.mutate(action.clone()).await.unwrap();
+    assert_eq!(store.mutate(action).await.unwrap(), movement);
+    assert_eq!(store.movement_attachments(&movement).await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn recurring_dates_keep_the_monthly_anchor_and_create_one_movement() {
+    let (_directory, mut store) = setup().await;
+    let template = store.mutate(Action::SaveMovementTemplate { id: None, version: None, draft: MovementTemplateDraft {
+        name: "Pago periódico".into(), kind: Kind::Expense, concept: "Servicio".into(), category: "".into(),
+        notes: "".into(), boxes: vec![], allocations: vec![], split: false, fixed_cents: Some("1250".into()),
+    }}).await.unwrap();
+    let id = Uuid::new_v4();
+    let schedule = serde_json::from_value(serde_json::json!({"start":"2026-01-31","end":null,"frequency":"monthly","paused":false})).unwrap();
+    store.mutate(Action::SaveRecurrence { operation: Uuid::new_v4(), id, template: Uuid::parse_str(&template).unwrap(), revision: 0, schedule }).await.unwrap();
+    let skip = Action::HandleOccurrence { operation: Uuid::new_v4(), id, revision: 1, action: OccurrenceAction::Skip };
+    store.mutate(skip.clone()).await.unwrap();
+    store.mutate(skip).await.unwrap();
+    assert_eq!(store.recurrences().await.unwrap()[0].due.as_deref(), Some("2026-02-28"));
+    let record = Action::HandleOccurrence { operation: Uuid::new_v4(), id, revision: 2,
+        action: OccurrenceAction::Record { date: "2026-11-07".into(), cents: "1250".into(), allocations: None } };
+    let movement = store.mutate(record.clone()).await.unwrap();
+    assert_eq!(store.mutate(record).await.unwrap(), movement);
+    assert_eq!(store.recurrences().await.unwrap()[0].due.as_deref(), Some("2026-03-31"));
+    assert_eq!(store.entries().await.unwrap().len(), 1);
+}
 
 #[tokio::test]
 async fn completing_a_split_changes_only_the_attribution() {
@@ -231,6 +639,17 @@ async fn cash_counts_keep_their_snapshot_and_retry_an_adjustment_only_once() {
         .unwrap_err()
         .starts_with("NEXORA_CONFLICT:"));
     shortage.expected_cents = "44000".into();
+    let daily = store
+        .view(Query {
+            from: date.clone(),
+            to: date.clone(),
+            ..Query::default()
+        })
+        .await
+        .unwrap();
+    let current = store.cash_count_snapshot().await.unwrap();
+    assert_eq!(current.expected_cents, shortage.expected_cents);
+    assert_eq!(current.expected_cents, daily.totals.closing_cents);
     sqlx::query("CREATE TRIGGER failure BEFORE INSERT ON cash_counts BEGIN SELECT RAISE(ABORT, 'ficticio'); END")
         .execute(&mut store.conn).await.unwrap();
     assert!(store
@@ -391,6 +810,45 @@ async fn reported_voided_rows_are_visible_without_affecting_money() {
 }
 
 #[tokio::test]
+async fn book_suggestions_keep_unique_recent_concepts_across_filters_and_edits() {
+    let (_directory, mut store) = setup().await;
+    sqlx::query(
+        "WITH RECURSIVE numbers(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM numbers WHERE n < 800)
+         INSERT INTO journal_entries(id,date,position,kind,concept,cents,category,notes,
+            allocated,voided,version,created_at,updated_at)
+         SELECT printf('test-%04d',n),'2026-11-02',n,'other_income',
+            CASE WHEN n > 250 THEN 'Repetido' ELSE printf('Concepto %03d',n) END,
+            1,'Original','',0,0,1,'','' FROM numbers",
+    )
+    .execute(&mut store.conn)
+    .await
+    .unwrap();
+    let query = Query {
+        from: "2026-11-03".into(),
+        ..Default::default()
+    };
+    let view = store.view(query.clone()).await.unwrap();
+    assert!(view.entries.is_empty());
+    assert_eq!(view.categories, ["Original"]);
+    let expected: Vec<_> = std::iter::once("Repetido".to_owned())
+        .chain((52..=250).rev().map(|n| format!("Concepto {n:03}")))
+        .collect();
+    assert_eq!(view.concepts, expected);
+
+    sqlx::query(
+        "UPDATE journal_entries SET concept=id, category='Nueva' WHERE position > 550",
+    )
+    .execute(&mut store.conn)
+    .await
+    .unwrap();
+    let updated = store.view(query.clone()).await.unwrap();
+    assert_eq!(updated.categories, ["Nueva", "Original"]);
+    let expected: Vec<_> = (601..=800).rev().map(|n| format!("test-{n:04}")).collect();
+    assert_eq!(updated.concepts, expected);
+    assert_eq!(store.view(query).await.unwrap().concepts, expected);
+}
+
+#[tokio::test]
 async fn prepared_restore_keeps_wal_contents_and_freezes_the_preview() {
     let (directory, mut target) = setup().await;
     let original = target
@@ -402,17 +860,25 @@ async fn prepared_restore_keeps_wal_contents_and_freezes_the_preview() {
     let source_path = source_dir.join("nexora.sqlite");
     std::fs::copy(original.path, &source_path).unwrap();
     let mut source = Store::open(source_dir).await.unwrap();
-    let first = save(&mut source, entry("2026-11-03", Kind::OtherIncome, "30000")).await;
+    let mut incoming = entry("2026-11-03", Kind::OtherIncome, "30000");
+    incoming.concept = "Desde la copia".into();
+    incoming.category = "Restaurada".into();
+    let first = save(&mut source, incoming).await;
     assert!(source_path.with_extension("sqlite-wal").is_file());
     let candidate = PreparedRestore::new(&target.data_dir, &source_path)
         .await
         .unwrap();
     save(&mut source, entry("2026-11-04", Kind::Expense, "2400")).await;
     assert_eq!(source.entries().await.unwrap().len(), 2);
+    let previous = target.view(Query::default()).await.unwrap();
+    assert!(previous.concepts.is_empty() && previous.categories.is_empty());
     target.restore_prepared(&candidate).await.unwrap();
     let rows = target.entries().await.unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].id, first);
+    let restored = target.view(Query::default()).await.unwrap();
+    assert_eq!(restored.concepts, ["Desde la copia"]);
+    assert_eq!(restored.categories, ["Restaurada"]);
 }
 
 #[tokio::test]
@@ -491,13 +957,13 @@ async fn backup_failure_survives_restart_and_presentation_preferences_remain_edi
         .await
         .unwrap();
     let preferences = Action::SaveReportPreferences {
-        preferences: ReportPreferences {
-            kind: "daily".into(),
-            paper: "A3".into(),
-            landscape: false,
-            corporate: false,
-            notes: true,
-            breakdown: false,
+        preferences: ReportPreferencesPatch {
+            kind: Some("daily".into()),
+            paper: Some("A3".into()),
+            landscape: Some(false),
+            corporate: Some(false),
+            notes: Some(true),
+            breakdown: Some(false),
         },
     };
     store.mutate(preferences.clone()).await.unwrap();
@@ -518,6 +984,58 @@ async fn backup_failure_survives_restart_and_presentation_preferences_remain_edi
         .unwrap()
         .backup_error
         .is_some());
+}
+
+#[tokio::test]
+async fn report_preferences_merge_partial_changes_and_keep_the_existing_profile() {
+    let (_directory, mut store) = setup().await;
+    let save = |preferences: serde_json::Value| -> Action {
+        serde_json::from_value(serde_json::json!({
+            "type": "save_report_preferences", "preferences": preferences,
+        }))
+        .unwrap()
+    };
+    store.mutate(save(serde_json::json!({}))).await.unwrap();
+    assert_eq!(store.report_preferences().await.unwrap(), None);
+
+    store
+        .mutate(save(serde_json::json!({ "notes": true })))
+        .await
+        .unwrap();
+    assert_eq!(
+        store.report_preferences().await.unwrap().unwrap(),
+        ReportPreferences {
+            notes: true,
+            ..ReportPreferences::default()
+        }
+    );
+
+    store
+        .mutate(save(serde_json::json!({
+            "kind": "monthly", "paper": "A3", "landscape": true,
+            "corporate": false, "notes": true, "breakdown": true,
+        })))
+        .await
+        .unwrap();
+    store
+        .mutate(save(serde_json::json!({ "notes": false })))
+        .await
+        .unwrap();
+    assert!(store
+        .mutate(save(serde_json::json!({ "paper": "A7", "notes": true })))
+        .await
+        .is_err());
+    assert_eq!(
+        store.report_preferences().await.unwrap().unwrap(),
+        ReportPreferences {
+            kind: "monthly".into(),
+            paper: "A3".into(),
+            landscape: true,
+            corporate: false,
+            notes: false,
+            breakdown: true,
+        }
+    );
 }
 
 #[tokio::test]
@@ -580,6 +1098,44 @@ fn entry(date: &str, kind: Kind, cents: &str) -> Entry {
         updated_at: "".into(),
     }
 }
+
+#[tokio::test]
+async fn saving_checks_intermediate_balances_if_the_sum_of_amounts_overflows() {
+    let (directory, mut store) = setup().await;
+    store
+        .backup(directory.path().join("backups"), true)
+        .await
+        .unwrap();
+    // Scale up two fixture rows to reach the i64 limit without a million entries.
+    sqlx::query(
+        "INSERT INTO journal_entries(id,date,position,kind,concept,cents,created_at,updated_at)
+         VALUES ('large-in','2026-11-03',1,'other_income','Entrada',?1,'',''),
+                ('large-out','2026-11-04',1,'expense','Salida',?1,'','')",
+    )
+    .bind(i64::MAX - 45_001)
+    .execute(&mut store.conn)
+    .await
+    .unwrap();
+
+    let contribution = Action::SaveEntry {
+        entry: entry("2026-11-02", Kind::OtherIncome, "1"),
+        before_id: None,
+        after_id: None,
+    };
+    let saved = store.mutate(contribution.clone()).await.unwrap();
+    let rejected = store.mutate(contribution).await.unwrap_err();
+    assert!(rejected.starts_with("saldo:"));
+
+    let entries = store.entries().await.unwrap();
+    assert_eq!(entries.len(), 3);
+    assert_eq!(entries[0].id, saved);
+    let changes = store.history(None).await.unwrap();
+    assert_eq!(
+        changes.iter().filter(|change| change.action == "creación").count(),
+        1
+    );
+}
+
 fn collection(date: &str, cents: &str, split: bool) -> Entry {
     let mut e = entry(date, Kind::Collection, cents);
     e.boxes = vec!["1".into(), "2".into()];
@@ -1209,13 +1765,13 @@ async fn backup_restore_and_reopen_recover_complete_state() {
     let id = save(&mut store, collection("2026-11-06", "30000", false)).await;
     store
         .mutate(Action::SaveReportPreferences {
-            preferences: ReportPreferences {
-                kind: "daily".into(),
-                paper: "A3".into(),
-                landscape: true,
-                corporate: true,
-                notes: false,
-                breakdown: true,
+            preferences: ReportPreferencesPatch {
+                kind: Some("daily".into()),
+                paper: Some("A3".into()),
+                landscape: Some(true),
+                corporate: Some(true),
+                notes: Some(false),
+                breakdown: Some(true),
             },
         })
         .await
@@ -2327,6 +2883,7 @@ async fn selected_report_replays_real_balances_across_filtered_months() {
     save(&mut store, entry("2026-11-02", Kind::OtherIncome, "700")).await;
     let outgoing = save(&mut store, entry("2026-11-03", Kind::Expense, "400")).await;
     save(&mut store, entry("2026-11-03", Kind::OtherIncome, "200")).await;
+    save(&mut store, entry("2026-11-15", Kind::OtherOutgoing, "1000")).await;
     let voided = save(&mut store, entry("2026-12-04", Kind::Expense, "150")).await;
     let version = store
         .entries()
@@ -2345,6 +2902,7 @@ async fn selected_report_replays_real_balances_across_filtered_months() {
         .await
         .unwrap();
     save(&mut store, entry("2026-12-04", Kind::OtherIncome, "300")).await;
+    save(&mut store, entry("2026-12-05", Kind::OtherIncome, "900")).await;
     let reference = store
         .view(Query {
             include_voided: true,
@@ -2813,7 +3371,16 @@ async fn a_version_one_book_and_its_backups_upgrade_without_altering_the_source_
     .await
     .unwrap();
     sqlx::raw_sql(
-        "DROP TABLE book_identity;
+        "DROP INDEX journal_import_candidates;
+        DROP TABLE import_members;
+        DROP TABLE import_batches;
+        DROP TABLE recurrence_history;
+        DROP TABLE recurring_movements;
+        DROP TABLE movement_attachments;
+        DROP TABLE day_closures;
+        DROP TABLE saved_queries;
+        DROP TABLE workflow_operations;
+        DROP TABLE book_identity;
         DROP TABLE backup_revision;
         DROP TABLE cash_counts;
         DROP TABLE movement_templates;

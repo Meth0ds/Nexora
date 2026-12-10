@@ -94,6 +94,7 @@
       {{ entry.notes || "Sin observaciones" }}
     </p>
   </section>
+  <nx-movement-attachments [entry]="entry.id" [blocked]="writesBlocked() || entry.voided" />
 </mat-dialog-content>
 <mat-dialog-actions class="detail-actions" align="end">
   <button mat-button mat-dialog-close>Volver al libro</button>

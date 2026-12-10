@@ -1,15 +1,16 @@
+import { MatButtonModule } from "@angular/material/button";
 import {
   ChangeDetectionStrategy,
   Component,
   inject,
   Signal,
 } from "@angular/core";
-import { MAT_DIALOG_DATA } from "@angular/material/dialog";
+import { MatDialogModule, MAT_DIALOG_DATA } from "@angular/material/dialog";
 import { BookService } from "./book.service";
 import { kindLabels, sign } from "./domain";
 import { dateLabel, debitMoney, isNegative, money } from "./money";
 import type { EntryView } from "./types";
-import { UI } from "./ui";
+import { MovementAttachmentsComponent } from "./movement-attachments.component";
 
 export interface MovementDetailsData {
   entry: EntryView;
@@ -17,7 +18,7 @@ export interface MovementDetailsData {
 }
 
 @Component({
-  imports: UI,
+  imports: [MatButtonModule, MatDialogModule, MovementAttachmentsComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: "./movement-details.component.html",
   styleUrl: "./movement-details.component.scss",

@@ -10,6 +10,8 @@ Pulsa **Entrada**, elige las cajas y escribe el importe. Para varias cajas puede
 
 Usa **Otra entrada** para aportaciones o devoluciones ajenas a las cajas. **Guardar y añadir otra** mantiene la fecha y las cajas. Escribe las cantidades como `1.250,50`, sin importes negativos.
 
+En los campos de importe, el punto del teclado numérico escribe una coma decimal. Puedes usar el punto de la fila superior para separar miles.
+
 ## Registrar gastos
 
 Pulsa **Salida**, escribe concepto e importe y guarda. Usa **Gasto** para compras y pagos del negocio; usa **Otra salida** para retiradas o entregas de efectivo que no sean gastos. Todas las salidas reducen el mismo fondo general.
@@ -18,7 +20,7 @@ Pulsa **Salida**, escribe concepto e importe y guarda. Usa **Gasto** para compra
 
 El mes actual se abre con sus movimientos visibles. Pulsa un día para contraerlo o cambia entre **Movimientos** y **Resumen diario**. Pulsa el concepto o el lápiz de la fila para editar. El menú de tres puntos permite insertar antes o después, reordenar, consultar el historial y anular. También puedes arrastrar filas dentro de un mismo día cuando no haya filtros activos.
 
-Las correcciones antiguas recalculan automáticamente los saldos siguientes. No hay bloqueos de jornadas. Anular conserva el registro y ofrece **Deshacer**; también puedes activar **Mostrar anulados** y recuperar desde su menú.
+Las correcciones antiguas recalculan automáticamente los saldos siguientes. Si una jornada está cerrada, reábrela con un motivo antes de corregir sus movimientos. Anular conserva el registro y ofrece **Deshacer**. También puedes activar **Mostrar anulados** y recuperar desde su menú.
 
 Desde el **Historial del movimiento**, abre un cambio y elige una versión para recuperar valores. Compara los datos actuales con los de esa versión y marca los que quieres recuperar. La revisión muestra cómo quedará el movimiento y el efecto en el fondo antes de guardarlo.
 
@@ -38,13 +40,33 @@ Abre **Más acciones del libro → Cuadrar efectivo**. Introduce el total contad
 
 ## Consultar
 
-Usa las flechas para ir al mes anterior o siguiente, el selector **Periodo**, la búsqueda o **Filtros**. La búsqueda y los filtros válidos se aplican automáticamente; si un importe o intervalo está incompleto, el libro conserva la consulta anterior. Puedes seleccionar un intervalo, una clase, categorías, importes y cajas de procedencia. **Limpiar filtros** ayuda a recuperar la vista completa.
+Usa las flechas para ir al mes anterior o siguiente y **Periodo** para elegir un mes o un periodo rápido. Pulsa **Rango de fechas** para elegir **Desde** y **Hasta** en el calendario o escribirlas en formato **DD/MM/AAAA**. El rango se aplica automáticamente cuando las dos fechas son válidas e incluye ambos días.
+
+La búsqueda y los filtros de clase, categorías, importes y procedencia se combinan con el rango. El libro conserva la consulta anterior mientras completas un intervalo o corriges un importe. **Limpiar filtros** quita los filtros de movimientos y conserva el periodo elegido.
 
 Los importes del resumen superior corresponden al fondo real en el periodo. La banda de consulta muestra únicamente los importes filtrados. Una consulta por caja representa recaudación atribuida, no dinero que permanezca físicamente en esa caja.
+
+**Consultas guardadas** conserva combinaciones de filtros por libro. Puedes fijar una consulta, usar un periodo relativo o mantener las fechas originales. **Comparar periodos** aplica los mismos filtros a dos intervalos y muestra cambios en las entradas, las salidas, el neto, las categorías y la recaudación atribuida. Los saldos reales de cierre aparecen en su propia fila.
+
+## Cerrar una jornada
+
+En **Vista por día → Cerrar jornada**, revisa el saldo esperado e introduce el efectivo contado. Indica el motivo si hay un descuadre o recaudaciones pendientes. Puedes registrar un ajuste como parte del cierre. Una corrección anterior que cambie el saldo de un cierre posterior lo dejará pendiente de revisión y conservará el cierre previo en el historial.
+
+## Importar y organizar movimientos
+
+Desde **Más acciones del libro → Importar movimientos**, abre un CSV o XLSX, asigna las columnas y revisa las filas antes de guardar el lote. Para CSV, Nexora detecta coma, punto y coma o tabulador y te pide elegir si hay más de una lectura posible. Si el orden de día y mes es ambiguo, vuelve a las columnas y selecciona el formato de fecha. El historial permite revertir un lote cuando sus movimientos siguen en la versión importada y las jornadas admiten cambios. Adjunta comprobantes PDF, PNG y JPEG al crear o editar un movimiento, o desde su detalle. Se incluyen en las copias del libro.
+
+En **Movimientos recurrentes**, programa una plantilla y abre sus pendientes cuando el cobro o pago sea real. Puedes confirmar el movimiento, reprogramar el vencimiento u omitirlo.
+
+## Cambiar de libro
+
+Usa **Libros** en el encabezado para abrir otro libro, crear uno o importar una copia como libro nuevo. Al cambiar, Nexora vuelve a abrirse con el libro seleccionado. Cada libro tiene su propio cifrado, clave de emergencia y carpeta de copias.
 
 ## Imprimir y exportar
 
 Selecciona días o movimientos y pulsa **Informes**. La selección se conserva al cambiar de periodo o aplicar filtros. **Revisar selección** permite comprobar los registros por fecha, identificar los que están fuera de la consulta y quitar los que no quieras incluir. Si eliges **Movimientos seleccionados**, el resumen del informe indica cuántos de los registros incluidos quedan fuera de la consulta visible en el libro.
+
+Si seleccionas dos o más movimientos de una jornada, junto al informe aparecen las **Entradas**, las **Salidas** y el **Neto**. Se usan los importes completos y los anulados tienen efecto cero. Los ajustes se incluyen según aumenten o reduzcan el fondo.
 
 Elige el tipo de informe, el papel y la orientación. La vista previa se actualiza automáticamente y muestra el PDF que se guardará o imprimirá. Usa las flechas o escribe un número para cambiar de página. Los controles de zoom permiten ampliar el documento y volver a ajustarlo al ancho disponible. En una ventana estrecha, alterna entre **Opciones** y **Vista previa**. Los informes parciales omiten el saldo acumulado y explican el alcance. Excel incluye una hoja del informe y otra con registros y cantidades exactas en céntimos. CSV usa punto y coma y codificación UTF-8.
 
@@ -55,6 +77,10 @@ En la aplicación de escritorio, **Guardar PDF → Guardar con contraseña** pro
 Al pulsar **Imprimir** en un libro cifrado, Nexora avisa de que la impresora recibirá los datos del informe. Si eliges imprimir a PDF en el sistema, el archivo podrá abrirse sin contraseña. Puedes elegir **Guardar con contraseña** en el mismo aviso para guardar un PDF protegido.
 
 ## Copias y restauración
+
+Cuando una actualización necesita cambiar la estructura del libro, Nexora guarda y verifica primero una copia con la estructura anterior en la subcarpeta `recovery` de los datos del libro. Si el libro está cifrado, esa copia también está cifrada. Si la copia falla o el libro actualizado no supera la validación, Nexora detiene la apertura y conserva la estructura anterior.
+
+En **Copias recientes** puedes activar **Solo copias anteriores a actualizaciones**. Al elegir una, Nexora comprueba su contenido y muestra los datos de la copia antes de pedir confirmación.
 
 En **Ajustes → Copias de seguridad** puedes revisar la última copia local y la última copia en la carpeta configurada. Nexora verifica una copia local después de cada cambio del libro. Conserva las 30 copias más recientes y, cuando existen, conserva también la última de cada uno de los últimos siete días. Mientras Nexora está abierto, envía la versión local más reciente a la carpeta configurada tras unos 30 segundos sin cambios. Si sigues trabajando, inicia el envío aproximadamente cada dos minutos.
 

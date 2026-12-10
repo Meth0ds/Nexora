@@ -612,6 +612,7 @@ async fn lock_with_reason(state: &AppState, app: &AppHandle, reason: LockReason)
         if matches!(snapshot.phase, Phase::Recovery | Phase::Locked) {
             state.legacy_backups.lock().await.clear();
             *state.restore_candidate.lock().await = None;
+            *state.imported_book_code.lock().await = None;
             return Ok(());
         }
         state.security.update(app, |snapshot| {
@@ -626,6 +627,7 @@ async fn lock_with_reason(state: &AppState, app: &AppHandle, reason: LockReason)
     let mut store = state.store.lock().await;
     state.legacy_backups.lock().await.clear();
     *state.restore_candidate.lock().await = None;
+    *state.imported_book_code.lock().await = None;
     let result = if let Some(store) = store.take() {
         store.close().await
     } else {
@@ -922,6 +924,7 @@ async fn apply_security_change(
             .begin(&app, Phase::Working, "checking_credential");
         let mut slot = state.store.lock().await;
         *state.restore_candidate.lock().await = None;
+        *state.imported_book_code.lock().await = None;
         let mut published = None;
         let mut staged = None;
         let mut result = async {
@@ -1137,6 +1140,7 @@ mod tests {
             updating: AtomicBool::new(false),
             first_query_logged: AtomicBool::new(false),
             restore_candidate: tokio::sync::Mutex::new(None),
+            imported_book_code: tokio::sync::Mutex::new(None),
             legacy_backups: tokio::sync::Mutex::default(),
             backup_mirror: tokio::sync::Mutex::new(()),
         };
@@ -1210,6 +1214,7 @@ mod tests {
             updating: AtomicBool::new(false),
             first_query_logged: AtomicBool::new(false),
             restore_candidate: tokio::sync::Mutex::new(None),
+            imported_book_code: tokio::sync::Mutex::new(None),
             legacy_backups: tokio::sync::Mutex::default(),
             backup_mirror: tokio::sync::Mutex::new(()),
         };
