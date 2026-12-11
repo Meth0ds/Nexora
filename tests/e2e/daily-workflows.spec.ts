@@ -47,6 +47,8 @@ async function desktop(
   protectedBook = false,
   templates: MovementTemplate[] = [],
   io: {
+    paged?: boolean;
+    beforePendingRead?: () => Promise<void>;
     beforeBookRead?: (query: Query) => Promise<void>;
     beforeReportSnapshot?: () => Promise<void>;
     beforeBookWrite?: (action: Action) => Promise<void>;
@@ -64,10 +66,37 @@ async function desktop(
   let failSnapshot = false;
   let failBookRead = false;
   const history: CashCount[] = [];
+  let ledgerRevision = 0;
+  let ledgerView = "";
+  const paged = (book: Book, query: Query) => {
+    ledgerView = `ledger-view-${++ledgerRevision}`;
+    return {
+      view: ledgerView,
+      summary: { ...book, query, entries: [] },
+      page: {
+        cursor: { view: ledgerView, page: 0 },
+        start: 0, entries: book.entries, has_previous: false, has_next: false,
+      },
+      movement_count: book.entries.length,
+    };
+  };
   await page.exposeFunction(
     "nexoraDailyInvoke",
     async (command: string, args: Record<string, unknown> = {}) => {
       switch (command) {
+        case "open_ledger":
+          if (!io.paged) throw Error("Comando inesperado: " + command);
+          return paged(latest, args.query as Query);
+        case "ledger_entry":
+          return latest.entries.find(({ id }) => id === args.id);
+        case "pending_allocations": {
+          if (args.view !== ledgerView) throw Error("Consulta caducada.");
+          await io.beforePendingRead?.();
+          const pending = latest.entries.filter(({ pending, voided }) => pending && !voided);
+          const start = args.after ? pending.findIndex(({ id }) => id === args.after) + 1 : 0;
+          const entries = pending.slice(start, start + 50);
+          return { entries, next: start + entries.length < pending.length ? entries.at(-1)?.id : null };
+        }
         case "get_book": {
           if (failBookRead) {
             failBookRead = false;
@@ -131,7 +160,8 @@ async function desktop(
           };
           return id;
         }
-        case "mutate_and_get_book": {
+        case "mutate_and_get_book":
+        case "mutate_and_open_ledger": {
           const action = args.action as Action;
           writes.push(action);
           await io.beforeBookWrite?.(action);
@@ -145,6 +175,7 @@ async function desktop(
           } else if (action.type === "complete_allocation") {
             latest = {
               ...latest,
+              generated_at: `allocation-${writes.length}`,
               totals: {
                 ...latest.totals,
                 pending_count: latest.totals.pending_count - 1,
@@ -185,7 +216,9 @@ async function desktop(
               return { code: "WRITE_COMMITTED", message: "El arqueo se guardó, pero falló la lectura." };
             }
           }
-          return { ...latest, query: args.query };
+          return command === "mutate_and_open_ledger"
+            ? paged(latest, args.query as Query)
+            : { ...latest, query: args.query };
         }
         default:
           throw Error("Comando inesperado: " + command);
@@ -309,6 +342,102 @@ test("el rango Material se aplica una vez y conserva filtros y vista al reintent
   await page.getByRole("radio", { name: "Resumen diario" }).press("Space");
   await expect(summary).toContainText("2024");
   await expect(search).toHaveValue("venta");
+});
+
+test("Hoy vuelve desde otro mes y un rango manual sin cambiar los filtros", async ({ page }) => {
+  const reads: Query[] = [];
+  const currentDate = "2024-06-15";
+  await page.clock.install({ time: new Date(2024, 5, 15, 12) });
+  const fixture = preview(query);
+  fixture.settings!.opening_date = "2024-01-01";
+  await desktop(page, fixture, false, false, [], {
+    beforeBookRead: async (requested) => { reads.push(requested); },
+  });
+
+  const panel = page.locator("#book-filters");
+  const period = page.getByRole("combobox", { name: "Periodo", exact: true });
+  const search = page.getByRole("textbox", { name: "Buscar movimientos" });
+  await period.click();
+  await page.getByRole("option", { name: "Mes anterior", exact: true }).click();
+  await expect(page.locator("#applied-period")).toContainText("may 2024");
+  await search.fill("venta");
+  await expect(page.getByRole("button", { name: "Quitar filtro Búsqueda: venta" })).toBeVisible();
+  await page.getByRole("button", { name: "Filtros", exact: true }).click();
+  const firstBox = panel.getByRole("checkbox", { name: "Caja 1", exact: true });
+  await firstBox.check();
+  await expect.poll(() => reads.at(-1)?.boxes.length).toBe(1);
+  const boxes = reads.at(-1)!.boxes;
+
+  const goToday = panel.getByRole("button", { name: "Hoy", exact: true });
+  await goToday.press("Enter");
+  await expect(period).toHaveText("Hoy");
+  await expect(goToday).toBeFocused();
+  await expect(goToday).toBeDisabled();
+  await expect(firstBox).toBeChecked();
+  await expect(page.getByRole("heading", { name: "No hay coincidencias" })).toBeVisible();
+  expect(reads.at(-1)).toMatchObject({ from: currentDate, to: currentDate, text: "venta", boxes });
+
+  await page.setViewportSize({ width: 320, height: 480 });
+  const range = panel.getByRole("button", { name: "Rango de fechas", exact: true });
+  await range.click();
+  const start = panel.getByRole("textbox", { name: "Desde", exact: true });
+  await start.fill("2024-06-01");
+  await expect.poll(() => reads.at(-1)?.from).toBe("2024-06-01");
+  await expect(goToday).toBeEnabled();
+  await expect(goToday).toBeInViewport();
+
+  // Fill and activate in the same event loop turn to exercise the pending debounce.
+  await panel.evaluate((element) => {
+    const end = element.querySelector<HTMLInputElement>("input[aria-label='Hasta']")!;
+    end.value = "20/06/2024";
+    end.dispatchEvent(new Event("input", { bubbles: true }));
+    const today = Array.from(element.querySelectorAll("button")).find((button) => button.textContent?.trim() === "Hoy")!;
+    today.click();
+  });
+  await expect(start).toHaveCount(0);
+  await expect(goToday).toBeDisabled();
+  await expect(goToday).toBeFocused();
+  await expect(search).toHaveValue("venta");
+  await expect(firstBox).toBeChecked();
+  await expect.poll(() => reads.at(-1)).toMatchObject({ from: currentDate, to: currentDate, text: "venta", boxes });
+  await page.clock.runFor(350);
+  expect(reads.some(({ to }) => to === "2024-06-20")).toBe(false);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});
+
+test("Hoy vuelve a habilitarse al cambiar de día y permite reintentar la consulta", async ({ page }) => {
+  const previousDate = "2024-06-15";
+  const nextDate = "2024-06-16";
+  const reads: Query[] = [];
+  let fail = true;
+  await page.clock.install({ time: new Date(2024, 5, 15, 23, 59) });
+  await desktop(page, preview(query), false, false, [], {
+    beforeBookRead: async (requested) => {
+      reads.push(requested);
+      if (requested.from === nextDate && fail) {
+        fail = false;
+        throw new Error("Lectura temporalmente no disponible");
+      }
+    },
+  });
+  await page.getByRole("button", { name: "Filtros", exact: true }).click();
+  const goToday = page.locator("#book-filters").getByRole("button", { name: "Hoy", exact: true });
+  const summary = page.locator("#applied-period");
+  await goToday.press("Enter");
+  await expect(goToday).toBeDisabled();
+  await expect.poll(() => reads.at(-1)?.from).toBe(previousDate);
+  await expect(summary).toContainText("15 jun 2024");
+
+  await page.clock.fastForward(120_000);
+  await expect(goToday).toBeEnabled();
+  await goToday.press("Enter");
+  const retry = page.getByRole("button", { name: "Reintentar consulta" });
+  await expect(retry).toBeVisible();
+  await expect(summary).toContainText("15 jun 2024");
+  await retry.click();
+  await expect(summary).toContainText("16 jun 2024");
+  await expect(goToday).toBeDisabled();
+  expect(reads.filter(({ from }) => from === nextDate).map(({ to }) => to)).toEqual([nextDate, nextDate]);
 });
 
 test("los calendarios Material seleccionan un día inclusivo y un mes completo", async ({ page }) => {
@@ -499,6 +628,64 @@ test("revisar pendientes conserva el total y pasa al siguiente", async ({
       ],
     })),
   );
+});
+
+test("guardar y pasar al siguiente espera la lectura paginada de pendientes", async ({ page }) => {
+  const book = preview(query);
+  book.entries = [
+    movement("first", "Primera recaudación", ["1", "2"]),
+    movement("second", "Segunda recaudación", ["1", "2"]),
+  ];
+  book.totals.pending_count = 2;
+  let reads = 0;
+  let releaseRead!: () => void;
+  const delayed = new Promise<void>((resolve) => { releaseRead = resolve; });
+  const writes = await desktop(page, book, false, false, [], {
+    paged: true,
+    async beforePendingRead() {
+      if (++reads > 1) await delayed;
+    },
+  });
+  await page.getByRole("button", { name: "Revisar pendientes (2)" }).click();
+  await page.getByRole("button", { name: "Completar desglose de Primera recaudación" }).click();
+  const editor = page.getByRole("dialog", { name: "Completar desglose" });
+  await editor.getByLabel("Importe Caja 1").fill("10");
+  await editor.getByLabel("Importe Caja 2").fill("20");
+  await editor.getByRole("button", { name: "Guardar y pasar al siguiente" }).click();
+  await expect(editor).toHaveCount(0);
+  await expect(page.getByText("Cargando las recaudaciones pendientes…")).toBeVisible();
+  expect(writes).toHaveLength(1);
+  releaseRead();
+  await expect(editor.getByText("Segunda recaudación", { exact: false })).toBeVisible();
+  expect(writes).toHaveLength(1);
+});
+
+test("los desgloses siguientes se cargan por cursor y se pueden reintentar", async ({ page }) => {
+  const book = preview(query);
+  book.entries = Array.from({ length: 51 }, (_, index) =>
+    movement(`allocation-${index}`, `Pendiente ${index + 1}`, ["1", "2"]));
+  book.totals.pending_count = 51;
+  let reads = 0;
+  await desktop(page, book, false, false, [], {
+    paged: true,
+    async beforePendingRead() {
+      if (++reads === 2) throw Error("Fallo temporal de lectura");
+    },
+  });
+  await page.getByRole("button", { name: "Revisar pendientes (51)" }).click();
+  const dialog = page.getByRole("dialog", { name: "Revisar pendientes" });
+  const first = dialog.getByRole("button", { name: "Completar desglose de Pendiente 1", exact: true });
+  const last = dialog.getByRole("button", { name: "Completar desglose de Pendiente 51" });
+  await expect(first).toBeVisible();
+  await expect(last).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Mostrar más" }).click();
+  await expect(dialog.getByText("Fallo temporal de lectura")).toBeVisible();
+  await expect(first).toBeVisible();
+  await dialog.getByRole("button", { name: "Reintentar" }).click();
+  await expect(last).toBeVisible();
+  await expect(first).toHaveCount(1);
+  await expect(dialog.getByRole("button", { name: "Mostrar más" })).toHaveCount(0);
+  expect(reads).toBe(3);
 });
 
 test("el bloqueo automático cierra un arqueo sin guardar datos", async ({

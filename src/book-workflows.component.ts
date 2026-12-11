@@ -1,9 +1,10 @@
+import { BookSecurity } from "./book-security.service";
 import { MoneyInputDirective } from "./money-input.directive";
 import { afterNextRender, ChangeDetectionStrategy, Component, computed, DestroyRef, ElementRef, inject, Injector, signal } from "@angular/core";
 import { FormsModule } from "@angular/forms";
 import { MatButtonModule } from "@angular/material/button";
 import { MatCheckboxModule } from "@angular/material/checkbox";
-import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from "@angular/material/dialog";
+import { MAT_DIALOG_DATA, MatDialog, MatDialogModule, MatDialogRef } from "@angular/material/dialog";
 import { MatFormFieldModule } from "@angular/material/form-field";
 import { MatInputModule } from "@angular/material/input";
 import { MatProgressBarModule } from "@angular/material/progress-bar";
@@ -12,38 +13,68 @@ import { api, call } from "./api";
 import { BookService, errorText } from "./book.service";
 import { LicensingService } from "./licensing.service";
 import { dateLabel, inputMoney, money, parseMoney } from "./money";
-import { ErrorMessage } from "./ui";
+import { ErrorMessage, Icon } from "./ui";
+import { ConfirmComponent } from "./confirm.component";
+import { firstValueFrom } from "rxjs";
 import { newPasswordIssue, SecurityCredentialComponent } from "./security-credential.component";
 import type { Query, RestorePreview } from "./types";
 import type { BookCatalog, DayReview, QueryPeriod, SavedQuery, SavedQueryResult } from "./book-workflows";
 
-export type WorkflowDialogData = { mode: "catalog"; checkedCopy?: RestorePreview } | { mode: "queries" } | { mode: "day"; date: string };
+export type WorkflowDialogData = { mode: "catalog"; checkedCopy?: RestorePreview; unavailableActive?: boolean } | { mode: "queries" } | { mode: "day"; date: string };
 export type WorkflowDialogResult = { refresh: true } | { query: Query } | { pendingDate: string };
 
 @Component({
-  imports: [MoneyInputDirective, FormsModule, MatButtonModule, MatCheckboxModule, MatDialogModule, MatFormFieldModule, MatInputModule, MatProgressBarModule, MatSelectModule, ErrorMessage, SecurityCredentialComponent],
+  imports: [MoneyInputDirective, FormsModule, MatButtonModule, MatCheckboxModule, MatDialogModule, MatFormFieldModule, MatInputModule, MatProgressBarModule, MatSelectModule, ErrorMessage, Icon, SecurityCredentialComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <h2 mat-dialog-title id="workflow-title">{{ title() }}</h2>
     <mat-dialog-content>
-      @if (busy()) { <mat-progress-bar mode="indeterminate" [aria-label]="title()" /> }
+      @if (security.switchingBook(); as name) {
+        <p class="catalog-progress-label" role="status">Abriendo {{ name }}…</p>
+        <mat-progress-bar mode="indeterminate" aria-label="Cambio de libro" />
+      } @else if (busy()) { <mat-progress-bar mode="indeterminate" [aria-label]="title()" /> }
       <nx-error [message]="error()" />
       @switch (data.mode) {
         @case ("catalog") {
           @if (catalog(); as model) {
-            <p class="hint">Al abrir otro libro, Nexora cerrará la sesión actual y volverá a abrirse.</p>
-            <ul class="workflow-list">
+            <p class="hint">Elige el libro que quieres abrir.</p>
+            <ul class="workflow-list catalog-books" aria-label="Libros del catálogo">
               @for (book of model.books; track book.id) {
                 <li><span><strong>{{ book.alias }}</strong>
-                  @if (book.id === model.active) { <small>Libro activo</small> }
+                  @if (book.issue) {
+                    <small>{{ book.issue }}</small>
+                  } @else if (book.id === model.active) {
+                    <small>{{ data.unavailableActive ? "No se pudo abrir este libro" : "Libro activo" }}</small>
+                  }
                 </span>
-                  @if (book.id !== model.active) {
-                    <button mat-stroked-button [disabled]="busy()" (click)="openBook(book.id)">Abrir</button>
+                  @if (book.id === model.active && !book.issue && !data.unavailableActive) {
+                    <nx-icon name="check" />
+                  } @else if (book.id !== model.active) {
+                    <button mat-stroked-button disabledInteractive [disabled]="busy() || switching() || !!book.issue"
+                      [attr.aria-label]="'Abrir ' + book.alias" (click)="openBook(book.id)">Abrir</button>
                   }
                 </li>
               }
             </ul>
-            @if (!readOnly()) {
+            @if (model.scan_issue) {
+              <p class="hint">No se pudieron comprobar las carpetas fuera del catálogo. {{ model.scan_issue }}</p>
+            }
+            @if (model.candidates?.length) {
+              <h3>Carpetas fuera del catálogo</h3>
+              <ul class="workflow-list catalog-books">
+                @for (candidate of model.candidates; track candidate.id) {
+                  <li><span><strong>{{ candidate.id }}</strong>
+                    <small>{{ candidate.issue || "Candidata a recuperación" }}</small>
+                  </span>
+                  @if (!readOnly()) {
+                    <button mat-stroked-button disabledInteractive [disabled]="busy() || switching() || !!candidate.issue"
+                      [attr.aria-label]="'Recuperar carpeta ' + candidate.id" (click)="recoverBook(candidate.id)">Recuperar</button>
+                  }
+                  </li>
+                }
+              </ul>
+            }
+            @if (!readOnly() && !data.unavailableActive) {
               <mat-form-field appearance="outline">
                 <mat-label>Nombre del libro</mat-label>
                 <input matInput maxlength="80" [(ngModel)]="name" [disabled]="busy()" />
@@ -186,7 +217,7 @@ export type WorkflowDialogResult = { refresh: true } | { query: Query } | { pend
       }
     </mat-dialog-content>
     <mat-dialog-actions align="end">
-      <button mat-button [disabled]="busy() || restarting()" (click)="finish()">Cerrar</button>
+      <button mat-button [disabled]="busy() || switching()" (click)="finish()">Cerrar</button>
     </mat-dialog-actions>
   `,
   styleUrl: "./book-workflows.scss",
@@ -196,6 +227,8 @@ export class BookWorkflowsComponent {
   readonly ref = inject(MatDialogRef<BookWorkflowsComponent, WorkflowDialogResult>);
   readonly store = inject(BookService);
   private readonly licensing = inject(LicensingService);
+  private readonly dialogs = inject(MatDialog);
+  readonly security = inject(BookSecurity);
   private readonly destroy = inject(DestroyRef);
   private readonly injector = inject(Injector);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
@@ -204,7 +237,7 @@ export class BookWorkflowsComponent {
   readonly queries = signal<SavedQueryResult[]>([]);
   readonly queryRefreshPending = signal(false);
   readonly busy = signal(false);
-  readonly restarting = signal(false);
+  readonly switching = signal(false);
   readonly error = signal("");
   readonly editing = signal<SavedQuery | null>(null);
   readonly copyPath = signal("");
@@ -248,7 +281,7 @@ export class BookWorkflowsComponent {
       this.credential = "";
       this.clearRecovery();
       const token = this.copy()?.token;
-      if (token && !this.restarting()) void call("discard_backup_preview", { token }).catch(() => undefined);
+      if (token && !this.switching()) void call("discard_backup_preview", { token }).catch(() => undefined);
     });
     void this.load();
   }
@@ -260,7 +293,7 @@ export class BookWorkflowsComponent {
   }
 
   private async run(task: () => Promise<void>, focusAfter?: () => string | undefined) {
-    if (this.busy() || this.restarting()) return;
+    if (this.busy() || this.switching()) return;
     this.busy.set(true);
     this.ref.disableClose = true;
     this.error.set("");
@@ -272,7 +305,7 @@ export class BookWorkflowsComponent {
     }
     finally {
       this.busy.set(false);
-      this.ref.disableClose = this.restarting();
+      this.ref.disableClose = this.switching();
       const target = focusAfter?.();
       if (target) this.focusQueryControl(target);
     }
@@ -310,13 +343,34 @@ export class BookWorkflowsComponent {
     }
   }
 
-  private async changeBook(action: object) {
-    this.restarting.set(true);
-    try { await call("change_book", { action }); }
-    catch (error) { this.restarting.set(false); throw error; }
+  private async changeBook(action: object, title = this.name.trim() || "libro") {
+    this.switching.set(true);
+    try {
+      await this.security.switchBook(action, title);
+      if (!this.destroy.destroyed) this.ref.close();
+    } finally {
+      if (!this.destroy.destroyed) this.switching.set(false);
+    }
   }
 
-  openBook(id: string) { return this.run(() => this.changeBook({ type: "open", id })); }
+  openBook(id: string) {
+    const name = this.catalog()?.books.find((book) => book.id === id)?.alias;
+    return this.run(() => this.changeBook({ type: "open", id }, name));
+  }
+  recoverBook(id: string) {
+    return this.run(async () => {
+      const confirmed = await firstValueFrom(this.dialogs.open(ConfirmComponent, {
+        width: "440px",
+        data: {
+          title: "Recuperar libro en el catálogo",
+          message: "Nexora añadirá la carpeta al listado y abrirá el libro con sus datos y su protección actuales.",
+          details: [{ label: "Carpeta", value: id }],
+          action: "Recuperar y abrir",
+        },
+      }).afterClosed());
+      if (confirmed && !this.destroy.destroyed) await this.changeBook({ type: "recover", id }, "libro recuperado");
+    });
+  }
   confirmBook(token?: string) {
     return this.run(async () => {
       if (token && this.copy()?.encrypted) {

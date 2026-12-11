@@ -135,6 +135,53 @@ export interface Book {
     adjustment_cents: string;
   }[];
 }
+export interface LedgerCursor {
+  view: string;
+  page: number;
+}
+export type LedgerTarget =
+  | { type: "first" | "last" }
+  | { type: "previous" | "next"; cursor: LedgerCursor }
+  | { type: "date"; date: string }
+  | { type: "movement"; id: string };
+export interface LedgerPage {
+  cursor: LedgerCursor;
+  start: number;
+  entries: EntryView[];
+  has_previous: boolean;
+  has_next: boolean;
+  from?: string;
+  to?: string;
+  focus_id?: string;
+}
+export interface PendingAllocationsPage {
+  entries: Entry[];
+  next: string | null;
+}
+
+export interface LedgerOpen {
+  view: string;
+  summary: Book;
+  page: LedgerPage;
+  movement_count: number;
+}
+export type LedgerSelectionChange =
+  | { type: "inspect" | "clear" }
+  | { type: "toggle"; id: string }
+  | { type: "day"; date: string };
+export interface LedgerSelection {
+  version: string;
+  total: number;
+  outside: number;
+  marked: string[];
+  by_day: Record<string, number>;
+  totals: { income: string; outgoing: string; net: string } | null;
+}
+export interface LedgerSelectionPage {
+  entries: EntryView[];
+  outside: string[];
+  has_next: boolean;
+}
 export interface Audit {
   id: number;
   entry_id: string | null;

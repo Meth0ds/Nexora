@@ -37,6 +37,82 @@ fn raw_bytes(request: &tauri::ipc::Request<'_>) -> Result<Vec<u8>> {
         _ => Err("Envía el archivo como contenido binario.".into()),
     }
 }
+#[tauri::command]
+pub(super) async fn begin_stream_export(
+    state: State<'_, AppState>,
+    session: Option<Uuid>,
+    id: Uuid,
+    path: String,
+    format: String,
+) -> CommandResult<Uuid> {
+    let mut store = state.store_for(session).await.map_err(CommandError::from)?;
+    state.writable().map_err(CommandError::from)?;
+    store.begin_stream_export(id, PathBuf::from(path), &format).map_err(CommandError::from)
+}
+
+#[tauri::command]
+pub(super) async fn write_csv_block(
+    state: State<'_, AppState>,
+    request: tauri::ipc::Request<'_>,
+) -> CommandResult<()> {
+    let result: Result<()> = async {
+        let token = request.headers().get("x-nexora-export").and_then(|value| value.to_str().ok())
+            .and_then(|value| Uuid::parse_str(value).ok()).ok_or("Falta identificar la exportación.")?;
+        let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+            return Err("Envía el bloque como contenido binario.".into());
+        };
+        if bytes.len() > 1024 * 1024 {
+            return Err("El bloque de CSV supera el tamaño admitido.".into());
+        }
+        state.store_for(session_header(&request)).await?.stream_export(token)?.csv(bytes)
+    }.await;
+    result.map_err(CommandError::from)
+}
+
+#[tauri::command]
+pub(super) async fn begin_xlsx_sheet(
+    state: State<'_, AppState>,
+    session: Option<Uuid>,
+    token: Uuid,
+    plan: crate::exports::stream::SheetPlan,
+) -> CommandResult<()> {
+    state.store_for(session).await.map_err(CommandError::from)?
+        .stream_export(token).and_then(|export| export.sheet(plan)).map_err(CommandError::from)
+}
+
+#[tauri::command]
+pub(super) async fn write_xlsx_rows(
+    state: State<'_, AppState>,
+    session: Option<Uuid>,
+    token: Uuid,
+    rows: Vec<Vec<crate::exports::stream::Cell>>,
+) -> CommandResult<()> {
+    if rows.len() > 500 {
+        return Err(CommandError::from("Envía como máximo 500 filas por bloque.".to_owned()));
+    }
+    state.store_for(session).await.map_err(CommandError::from)?
+        .stream_export(token).and_then(|export| export.rows(rows)).map_err(CommandError::from)
+}
+
+#[tauri::command]
+pub(super) async fn finish_stream_export(
+    state: State<'_, AppState>,
+    session: Option<Uuid>,
+    token: Uuid,
+    commit: bool,
+) -> CommandResult<()> {
+    let result: Result<()> = async {
+        let _transition = state.security.exclusive.try_lock().map_err(|_| crate::security::BUSY)?;
+        let mut store = state.store_for(session).await?;
+        let export = store.end_stream_export(token)?;
+        if commit {
+            state.writable()?;
+            tokio::task::spawn_blocking(move || export.finish()).await.map_err(|error| error.to_string())??;
+        }
+        Ok(())
+    }.await;
+    result.map_err(CommandError::from)
+}
 fn decode_path(value: &str) -> Result<String> {
     let mut decoded = Vec::with_capacity(value.len());
     let mut bytes = value.as_bytes().iter().copied();

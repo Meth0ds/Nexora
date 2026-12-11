@@ -1,0 +1,66 @@
+<main class="boot-screen">
+  <section class="boot-panel catalog-recovery" aria-labelledby="catalog-recovery-title">
+    <div class="boot-brand">
+      <img src="/app-icon.png" alt="" width="48" height="48" />
+      <h1 id="catalog-recovery-title" class="boot-title">Recuperar acceso a tus libros</h1>
+    </div>
+    @if (restarting()) {
+      <p role="status">Abriendo el libro seleccionado…</p>
+    }
+    @if (busy() || restarting()) {
+      <mat-progress-bar mode="indeterminate" aria-label="Comprobando libros" />
+    }
+    @if (error()) {
+      <nx-error heading="No se pudo completar la revisión" [message]="error()" />
+    }
+    @if (catalog(); as model) {
+      <p>
+        @switch (model.reason) {
+          @case ("active_unavailable") { El libro seleccionado no está disponible. Puedes abrir otro. }
+          @case ("missing") { Falta el archivo que contiene el listado de libros. }
+          @case ("damaged") { No se puede leer el listado guardado de libros. }
+        }
+        @if (model.using_snapshot) { Hay una copia verificada del catálogo que puedes recuperar. }
+      </p>
+      @if (model.scan_issue) {
+        <nx-error heading="No se pudieron comprobar las carpetas de libros" [message]="model.scan_issue" />
+      }
+      <h2>Libros del catálogo</h2>
+      <ul class="recovery-list" role="list">
+        @for (book of model.books; track book.id) {
+          <li>
+            <div>
+              <strong>{{ book.alias }}</strong>
+              @if (book.issue) { <small>{{ book.issue }}</small> }
+            </div>
+            <button type="button" mat-stroked-button disabledInteractive
+              [attr.aria-label]="'Abrir ' + book.alias"
+              [disabled]="busy() || restarting() || !!book.issue || (model.reason !== 'active_unavailable' && !!model.scan_issue)"
+              (click)="open(book.id, book.alias)">Abrir</button>
+          </li>
+        }
+      </ul>
+      @if (model.candidates?.length) {
+        <h2>Carpetas fuera del catálogo</h2>
+        <ul class="recovery-list" role="list">
+          @for (candidate of model.candidates; track candidate.id) {
+            <li>
+              <div>
+                <strong>{{ candidate.id }}</strong>
+                <small>{{ candidate.issue || "Candidata a recuperación" }}</small>
+              </div>
+              <button type="button" mat-stroked-button disabledInteractive
+                [attr.aria-label]="'Recuperar carpeta ' + candidate.id"
+                [disabled]="busy() || restarting() || !!candidate.issue"
+                (click)="open(candidate.id, candidate.id)">Recuperar</button>
+            </li>
+          }
+        </ul>
+      }
+    }
+    <div class="boot-actions">
+      <button type="button" mat-button disabledInteractive [disabled]="busy() || restarting()"
+        (click)="load()">Actualizar listado</button>
+    </div>
+  </section>
+</main>

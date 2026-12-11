@@ -114,7 +114,7 @@ pub async fn update_event(state: State<'_, AppState>, event: String, detail: Str
     {
         return Err("Evento de actualización inválido.".into());
     }
-    let directory = &state.data_dir;
+    let directory = &state.data_dir();
     std::fs::create_dir_all(directory).map_err(|e| e.to_string())?;
     let path = directory.join("updates.log");
     if std::fs::metadata(&path).is_ok_and(|m| m.len() > 512_000) {

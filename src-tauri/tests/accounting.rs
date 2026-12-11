@@ -3,6 +3,9 @@ use sqlx::Connection;
 use tempfile::TempDir;
 use uuid::Uuid;
 
+#[path = "accounting/ledger.rs"]
+mod ledger;
+
 async fn close_fixture_day(store: &mut Store, day: &str) -> Action {
     let review = serde_json::to_value(store.day_review(day).await.unwrap()).unwrap();
     Action::CloseDay {
@@ -845,6 +848,37 @@ async fn book_suggestions_keep_unique_recent_concepts_across_filters_and_edits()
     assert_eq!(updated.categories, ["Nueva", "Original"]);
     let expected: Vec<_> = (601..=800).rev().map(|n| format!("test-{n:04}")).collect();
     assert_eq!(updated.concepts, expected);
+    assert_eq!(store.view(query.clone()).await.unwrap().concepts, expected);
+
+    // Keep the most recent index pages full of repetitions so the grouped
+    // fallback must resolve position and ID ties on the older dates.
+    sqlx::query(
+        "WITH RECURSIVE numbers(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM numbers WHERE n < 4096)
+         INSERT INTO journal_entries(id,date,position,kind,concept,cents,created_at,updated_at)
+         SELECT printf('repeat-%04d',n),'2026-11-03',n,'other_income','Repetido',1,'','' FROM numbers",
+    )
+    .execute(&mut store.conn)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE journal_entries SET position=CASE
+            WHEN id='test-0800' THEN 9223372036854775807
+            WHEN id='test-0799' THEN -9223372036854775808
+            ELSE 0 END WHERE date='2026-11-02'",
+    )
+    .execute(&mut store.conn)
+    .await
+    .unwrap();
+    let expected: Vec<String> = sqlx::query_scalar(
+        "SELECT concept FROM (
+            SELECT concept,date,position,id,ROW_NUMBER() OVER(
+                PARTITION BY concept ORDER BY date DESC,position DESC,id DESC
+            ) AS rank FROM journal_entries
+         ) WHERE rank=1 ORDER BY date DESC,position DESC,id DESC LIMIT 200",
+    )
+    .fetch_all(&mut store.conn)
+    .await
+    .unwrap();
     assert_eq!(store.view(query).await.unwrap().concepts, expected);
 }
 

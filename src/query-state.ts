@@ -40,7 +40,7 @@ export function presetRange(
   }
   return { from: "", to: "" };
 }
-export function inferPeriod(query: Query): PeriodPreset {
+export function inferPeriod(query: Query, now = today()): PeriodPreset {
   for (const p of [
     "month",
     "previous",
@@ -49,7 +49,7 @@ export function inferPeriod(query: Query): PeriodPreset {
     "week",
     "all",
   ] as PeriodPreset[]) {
-    const r = presetRange(p);
+    const r = presetRange(p, now);
     if (r.from === query.from && r.to === query.to) return p;
   }
   if (query.from && query.to) {

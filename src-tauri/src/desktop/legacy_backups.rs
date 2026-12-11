@@ -133,7 +133,7 @@ pub(super) async fn find_legacy_backups(
         if !state.security.snapshot().protected {
             return Err(PROTECTION_REQUIRED.into());
         }
-        let data_dir = state.data_dir.clone();
+        let data_dir = state.data_dir();
         let paths = blocking(move || {
             let data_dir = data_dir.canonicalize().map_err(security::io_error)?;
             let directory = PathBuf::from(directory)
@@ -195,7 +195,7 @@ pub(super) async fn encrypt_legacy_backup(
             return Err(PROTECTION_REQUIRED.into());
         }
         state.writable()?;
-        let data_dir = state.data_dir.clone();
+        let data_dir = state.data_dir();
         let (source, original_hash) = blocking(move || {
             let data_dir = data_dir.canonicalize().map_err(security::io_error)?;
             let source = init_source(Path::new(&path), &data_dir)?;
@@ -209,7 +209,7 @@ pub(super) async fn encrypt_legacy_backup(
         let store = state.store_for(session).await?;
         let protection = store.protection().ok_or(PROTECTION_REQUIRED)?;
         let candidate = PreparedRestore::with_credentials(
-            &state.data_dir,
+            &state.data_dir(),
             &source,
             None,
             Some(&protection.key),

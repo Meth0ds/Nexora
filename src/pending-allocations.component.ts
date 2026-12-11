@@ -5,10 +5,12 @@ import {
   Component,
   computed,
   DestroyRef,
+  effect,
   ElementRef,
   inject,
   Injector,
   signal,
+  untracked,
 } from "@angular/core";
 import {
   MatDialogModule,
@@ -17,21 +19,25 @@ import {
   MatDialogState,
 } from "@angular/material/dialog";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
-import { BookService } from "./book.service";
+import { BookService, errorText } from "./book.service";
+import { api, currentBookSession } from "./api";
+import { ErrorMessage } from "./ui";
 import type { EntryComponent } from "./entry.component";
 import { dateLabel, money } from "./money";
-import type { EntryView } from "./types";
+import type { Entry } from "./types";
 import { UpdaterService } from "./updater.service";
 
 @Component({
-  imports: [MatButtonModule, MatDialogModule],
+  imports: [MatButtonModule, MatDialogModule, ErrorMessage],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <h2 mat-dialog-title id="pending-title">Revisar pendientes</h2>
     <mat-dialog-content>
-      @if (items().length) {
+      @if (reading() && !appending()) {
+        <p role="status">Cargando las recaudaciones pendientes…</p>
+      } @else if (items().length) {
         <p role="status">
-          {{ items().length }} recaudaciones sin desglose en esta consulta.
+          {{ total() }} recaudaciones sin desglose en esta consulta.
         </p>
         @if (blocked()) {
           <p>
@@ -60,17 +66,22 @@ import { UpdaterService } from "./updater.service";
             </li>
           }
         </ul>
-        @if (items().length > visible().length) {
+        @if (hasMore() && !readError()) {
           <button
             mat-button
             type="button"
-            (click)="limit.update(increaseLimit)"
+            [disabled]="reading()"
+            (click)="showMore()"
           >
-            Mostrar más
+            {{ appending() && reading() ? "Cargando…" : "Mostrar más" }}
           </button>
         }
-      } @else {
+      } @else if (!readError()) {
         <p role="status">No quedan pendientes en esta consulta.</p>
+      }
+      @if (readError(); as message) {
+        <nx-error heading="No se han cargado los desgloses" [message]="message" />
+        <button mat-button type="button" (click)="retryPending()">Reintentar</button>
       }
     </mat-dialog-content>
     <mat-dialog-actions align="end">
@@ -115,7 +126,7 @@ import { UpdaterService } from "./updater.service";
 export class PendingAllocationsComponent {
   private readonly data = inject<{
     open: (
-      entry: EntryView,
+      entry: Entry,
     ) => Promise<MatDialogRef<EntryComponent, "next"> | undefined>;
   }>(MAT_DIALOG_DATA);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
@@ -127,15 +138,22 @@ export class PendingAllocationsComponent {
   private readonly names = computed(
     () => new Map(this.store.book()?.boxes.map((box) => [box.id, box.name])),
   );
-  readonly limit = signal(50);
-  readonly increaseLimit = (limit: number) => limit + 50;
-  readonly items = computed(
-    () =>
-      this.store
-        .book()
-        ?.entries.filter((entry) => entry.pending && !entry.voided) ?? [],
-  );
-  readonly visible = computed(() => this.items().slice(0, this.limit()));
+  private readonly view = computed(() => this.store.ledgerPage()?.cursor.view);
+  private readonly limit = signal(50);
+  private readonly retry = signal(0);
+  private readonly pending = signal<Entry[]>([]);
+  private readonly loadedView = signal<string | undefined>(undefined);
+  private readonly next = signal<string | null>(null);
+  private readonly advance = signal<{ index: number; savedId: string } | null>(null);
+  private request = 0;
+  readonly reading = signal(false);
+  readonly appending = signal(false);
+  readonly readError = signal("");
+  readonly items = computed(() => this.view() ? (this.loadedView() === this.view() ? this.pending() : []) :
+    this.store.visibleEntries().filter((entry) => entry.pending && !entry.voided));
+  readonly visible = computed(() => this.view() ? this.items() : this.items().slice(0, this.limit()));
+  readonly total = computed(() => this.view() ? this.store.book()?.totals.pending_count ?? 0 : this.items().length);
+  readonly hasMore = computed(() => this.view() ? this.next() !== null : this.items().length > this.limit());
   readonly blocked = computed(
     () =>
       this.store.backupBlocked() ||
@@ -146,11 +164,71 @@ export class PendingAllocationsComponent {
   readonly dateLabel = dateLabel;
   readonly money = money;
 
-  boxNames(entry: EntryView) {
+  constructor() {
+    effect(() => {
+      const view = this.view();
+      this.retry();
+      if (view) untracked(() => this.readPending(view, false));
+    });
+    effect(() => {
+      const advance = this.advance();
+      if (!advance || !this.store.book() || this.blocked() || this.reading()) return;
+      if (this.view() && this.loadedView() !== this.view()) return;
+      const current = this.items();
+      const next = current[advance.index] ?? current[0];
+      untracked(() => {
+        this.advance.set(null);
+        if (this.ref.getState() !== MatDialogState.OPEN) return;
+        if (next && next.id !== advance.savedId) void this.open(next);
+        else this.restoreFocus(next?.id);
+      });
+    });
+  }
+  private async readPending(view: string, append: boolean) {
+    const request = ++this.request;
+    const session = currentBookSession();
+    const isCurrent = () => !this.destroy.destroyed && request === this.request &&
+      session === currentBookSession() && this.view() === view;
+    this.appending.set(append);
+    this.reading.set(true);
+    this.readError.set("");
+    try {
+      let after = append ? this.next() : null;
+      const entries = append ? [...this.pending()] : [];
+      do {
+        const page = await api.pendingAllocations(view, after);
+        if (!isCurrent()) return;
+        entries.push(...page.entries);
+        after = page.next;
+      } while (!append && after && entries.length < this.limit());
+      this.pending.set(entries);
+      this.next.set(after);
+      this.loadedView.set(view);
+      this.limit.set(Math.max(50, entries.length));
+    } catch (error) {
+      if (isCurrent()) this.readError.set(errorText(error));
+    } finally {
+      if (isCurrent()) this.reading.set(false);
+    }
+  }
+
+  showMore() {
+    if (this.reading()) return;
+    const view = this.view();
+    if (view && this.next()) void this.readPending(view, true);
+    if (!view) this.limit.update((limit) => limit + 50);
+  }
+
+  retryPending() {
+    if (this.appending()) this.showMore();
+    else this.retry.update((value) => value + 1);
+  }
+
+  boxNames(entry: Entry) {
     return entry.boxes.map((id) => this.names().get(id) ?? id).join(", ");
   }
 
-  async open(entry: EntryView) {
+  async open(entry: Entry) {
     if (this.blocked()) return;
     const index = this.items().findIndex((item) => item.id === entry.id);
     if (index < 0) return;
@@ -160,36 +238,23 @@ export class PendingAllocationsComponent {
       .pipe(takeUntilDestroyed(this.destroy))
       .subscribe((result) => {
         if (this.ref.getState() !== MatDialogState.OPEN) return;
-        const current = this.items();
-        const next = current[index] ?? current[0];
-        if (
-          result === "next" &&
-          next &&
-          next.id !== entry.id &&
-          !this.blocked()
-        ) {
-          this.open(next);
+        if (result === "next") {
+          this.advance.set({ index, savedId: entry.id });
           return;
         }
-        afterNextRender(
-          () => {
-            const buttons =
-              this.host.nativeElement.querySelectorAll<HTMLButtonElement>(
-                "[data-allocation-id]",
-              );
-            const target = Array.from(buttons).find(
-              (button) =>
-                !button.disabled && button.dataset["allocationId"] === next?.id,
-            );
-            (
-              target ??
-              this.host.nativeElement.querySelector<HTMLButtonElement>(
-                "#pending-close",
-              )
-            )?.focus();
-          },
-          { injector: this.injector },
-        );
+        const current = this.items();
+        const next = current[index] ?? current[0];
+        this.restoreFocus(next?.id);
       });
+  }
+
+  private restoreFocus(id?: string) {
+    afterNextRender(() => {
+      if (this.ref.getState() !== MatDialogState.OPEN) return;
+      const host = this.host.nativeElement;
+      const target = Array.from(host.querySelectorAll<HTMLButtonElement>("[data-allocation-id]"))
+        .find((button) => !button.disabled && button.dataset["allocationId"] === id);
+      (target ?? host.querySelector<HTMLButtonElement>("#pending-close"))?.focus();
+    }, { injector: this.injector });
   }
 }

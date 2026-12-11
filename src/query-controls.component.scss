@@ -107,7 +107,13 @@
   gap: var(--space-3);
   margin-bottom: var(--space-3);
 }
-.filter-date-range > div {
+.filter-date-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.filter-date-range #book-date-range {
   width: min(100%, 336px);
 }
 .filter-boxes {

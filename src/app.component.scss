@@ -63,6 +63,20 @@
 .business:focus-visible {
   outline-color: var(--brand);
 }
+.books-button {
+  color: var(--on-header);
+  --mat-button-text-state-layer-color: var(--on-header);
+}
+.book-opening .boot-panel {
+  animation: book-opening-appear var(--motion-medium, 180ms) ease-out both;
+}
+@keyframes book-opening-appear {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .book-opening .boot-panel { animation: none; }
+}
 .header-end {
   margin-left: auto;
   display: flex;

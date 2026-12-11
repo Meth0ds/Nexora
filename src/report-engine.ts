@@ -1,9 +1,11 @@
 import type { ReportJob } from "./report.worker";
+import type { EntryView } from "./types";
 
 /** A job owns its worker: a slow PDF cannot delay a CSV/XLSX export or the UI. */
 export function renderReport(
   job: ReportJob,
   signal?: AbortSignal,
+  paging?: { chunks: number; read: (index: number) => Promise<EntryView[]> },
 ): Promise<Uint8Array<ArrayBuffer>> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
@@ -13,11 +15,15 @@ export function renderReport(
     const worker = new Worker(new URL("./report.worker", import.meta.url), {
       type: "module",
     });
+    const channel = paging ? new MessageChannel() : null;
+    let active = true;
     const abort = () => {
       finish();
       reject(new DOMException("Generación cancelada.", "AbortError"));
     };
     const finish = () => {
+      active = false;
+      channel?.port1.close();
       signal?.removeEventListener("abort", abort);
       worker.terminate();
     };
@@ -44,7 +50,19 @@ export function renderReport(
       reject(new Error("No se ha podido recibir el documento generado."));
     };
     try {
-      worker.postMessage(job);
+      if (channel && paging) {
+        channel.port1.onmessage = async ({ data }: MessageEvent<number>) => {
+          try {
+            const entries = await paging.read(data);
+            if (active) channel.port1.postMessage({ entries });
+          } catch (error) {
+            if (active) channel.port1.postMessage({ error: error instanceof Error ? error.message : String(error) });
+          }
+        };
+        worker.postMessage({ ...job, chunks: paging.chunks, pages: channel.port2 }, [channel.port2]);
+      } else {
+        worker.postMessage(job);
+      }
     } catch (error) {
       finish();
       reject(error);

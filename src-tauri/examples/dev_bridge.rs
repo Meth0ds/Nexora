@@ -24,6 +24,34 @@ async fn handle(
         let (store, prepared) = &mut *state;
         let parse = |key: &str| args.get(key).cloned().ok_or_else(|| format!("Falta {key}"));
         match command.as_str() {
+            "open_ledger" => Ok(json!(store.open_ledger(
+                serde_json::from_value(parse("query")?).map_err(|e| e.to_string())?,
+            ).await?)),
+            "ledger_page" => Ok(json!(store.ledger_page(
+                serde_json::from_value(parse("view")?).map_err(|e| e.to_string())?,
+                serde_json::from_value(parse("target")?).map_err(|e| e.to_string())?,
+            ).await?)),
+            "pending_allocations" => Ok(json!(store.pending_allocations(
+                serde_json::from_value(parse("view")?).map_err(|e| e.to_string())?,
+                args.get("after").and_then(Value::as_str).map(str::to_owned),
+            ).await?)),
+            "ledger_entry" => Ok(json!(store.ledger_entry(
+                args.get("id").and_then(Value::as_str).ok_or("Falta id")?,
+            ).await?)),
+            "update_ledger_selection" => Ok(json!(store.update_ledger_selection(
+                serde_json::from_value(parse("view")?).map_err(|e| e.to_string())?,
+                serde_json::from_value(parse("change")?).map_err(|e| e.to_string())?,
+                serde_json::from_value(parse("pageIds")?).map_err(|e| e.to_string())?,
+            ).await?)),
+            "review_ledger_selection" => Ok(json!(store.review_ledger_selection(
+                serde_json::from_value(parse("view")?).map_err(|e| e.to_string())?,
+                serde_json::from_value(parse("version")?).map_err(|e| e.to_string())?,
+                serde_json::from_value(parse("start")?).map_err(|e| e.to_string())?,
+            ).await?)),
+            "mutate_and_open_ledger" => Ok(json!(store.mutate_and_open_ledger(
+                serde_json::from_value(parse("action")?).map_err(|e| e.to_string())?,
+                serde_json::from_value(parse("query")?).map_err(|e| e.to_string())?,
+            ).await?)),
             "mutate_and_get_book" => Ok(json!(
                 store
                     .mutate_and_view(

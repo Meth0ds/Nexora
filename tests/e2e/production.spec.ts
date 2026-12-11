@@ -385,7 +385,7 @@ test("el worker genera PDF y Excel extensos con la política de producción", as
               ).captureExport(Array.from(args));
               return;
             }
-            throw Error("Comando de prueba inesperado: " + command);
+            throw Error("Comando inesperado: " + command);
           },
         },
       });
@@ -609,7 +609,7 @@ test.describe("arranque de Nexora en la ventana principal", () => {
                   if (command === "license_status")
                     return { required: false, state: "disabled", canWrite: true };
                   if (command === "security_status") return plainSecurity;
-                  if (command === "get_book") {
+                  if (command === "open_ledger") {
                     if (++reads === 1) {
                       await hooks.waitForInitialRead();
                       if (!firstRun)
@@ -619,7 +619,13 @@ test.describe("arranque de Nexora en la ventana principal", () => {
                       await hooks.waitForFailedRetry();
                       throw new Error("Segundo intento fallido");
                     }
-                    return { ...book, query: args.query };
+                    const view = `startup-fixture-${reads}`;
+                    return {
+                      view,
+                      summary: { ...book, query: args.query, entries: [] },
+                      movement_count: book.entries.length,
+                      page: { cursor: { view, page: 0 }, entries: book.entries, start: 0, has_previous: false, has_next: false },
+                    };
                   }
                   if (command === "plugin:dialog|open") {
                     await hooks.recordRecovery();
@@ -1175,20 +1181,31 @@ test("las recurrencias y los comprobantes recuperan una lectura fallida sin repe
 
 const exportPassword = "Frase segura para Nexora 42";
 
-async function installPdfFixture(page: Page, protectedBook: boolean) {
+async function installPdfFixture(page: Page, protectedBook: boolean, paged = false) {
   const transfers: PdfTransfer[] = [];
+  const chunks: number[] = [];
   let printResult: "cancelled" | "sent" | "failed" = "cancelled";
   await page.exposeFunction("recordPdfTransfer", (transfer: PdfTransfer) => {
     transfers.push(transfer);
     return printResult;
   });
+  if (paged) await page.exposeFunction("recordReportChunk", (index: number) => chunks.push(index));
   const query = {
     ...monthRange(),
     text: "", boxes: [], kind: "", category: "", min_cents: "", max_cents: "",
     include_voided: false, show_empty: false,
   };
+  const book = preview(query);
+  if (paged) book.entries.push({
+    id: "bloque-0", date: query.from, position: 0, kind: "other_income",
+    concept: "Movimiento de la prueba", cents: "100", category: "", notes: "",
+    boxes: [], allocations: [], allocated: false, voided: false, version: 1,
+    created_at: "", updated_at: "", balance_cents: "100", query_cents: "100", pending: false,
+  });
   await page.addInitScript(
-    ({ book, security, password }) => {
+    ({ book, security, password, paged }) => {
+      const id = "f1095731-9924-4c12-8dcb-c3e8b3cf3277";
+      const summary = { ...book, entries: [] };
       Object.assign(window, {
         isTauri: true,
         __TAURI_INTERNALS__: {
@@ -1198,6 +1215,23 @@ async function installPdfFixture(page: Page, protectedBook: boolean) {
             if (command === "license_status") return { required: false, state: "disabled", canWrite: true };
             if (command === "security_status") return security;
             if (command === "get_book") return { ...book, query: (args as Record<string, unknown>).query };
+            if (paged && command === "open_ledger") return {
+              view: id, summary, movement_count: 1001,
+              page: { cursor: { view: id, page: 0 }, start: 0, entries: book.entries, has_next: true, has_previous: false },
+            };
+            if (paged && command === "update_ledger_selection") return {
+              version: id, total: 0, outside: 0, marked: [], by_day: {}, totals: null,
+            };
+            if (paged && command === "prepare_report_pages") return {
+              id, summary, count: 2, chunks: 2,
+              first_date: book.entries[0].date, last_date: book.entries.at(-1)?.date,
+            };
+            if (paged && command === "report_page") {
+              const { chunk } = args as { chunk: number };
+              await (window as unknown as { recordReportChunk: (index: number) => Promise<void> }).recordReportChunk(chunk);
+              return [{ ...book.entries[0], id: `bloque-${chunk}`, concept: chunk ? "Movimiento del segundo bloque" : "Movimiento del primer bloque" }];
+            }
+            if (paged && command === "release_report_pages") return null;
             if (command === "report_snapshot") return book;
             if (command === "report_preferences") return null;
             if (command === "update_configured") return false;
@@ -1224,22 +1258,35 @@ async function installPdfFixture(page: Page, protectedBook: boolean) {
       });
     },
     {
-      book: preview(query),
+      book,
       security: {
         ...plainSecurity,
         protected: protectedBook,
         phase: protectedBook ? "unlocked" : "plain",
       },
       password: exportPassword,
+      paged,
     },
   );
   return {
     transfers,
+    chunks,
     setPrintResult(result: typeof printResult) {
       printResult = result;
     },
   };
 }
+
+test("el PDF por bloques presenta ambos tramos en un solo documento", async ({ page }) => {
+  const { chunks } = await installPdfFixture(page, true, true);
+  await page.goto("http://127.0.0.1:1422");
+  await page.getByRole("button", { name: "Preparar informe", exact: true }).click();
+  const report = page.getByRole("dialog", { name: "Preparar informe" });
+  await expect(report.getByText("Movimiento del primer bloque", { exact: true })).toBeVisible();
+  await report.getByRole("button", { name: "Página siguiente" }).click();
+  await expect(report.getByText("Movimiento del segundo bloque", { exact: true })).toBeVisible();
+  expect(chunks).toEqual([0, 1]);
+});
 
 for (const protectedBook of [false, true]) {
   test(`guardar PDF con contraseña desde un libro ${protectedBook ? "cifrado" : "sin cifrar"}`, async ({
@@ -1367,4 +1414,247 @@ test("advierte antes de imprimir datos cifrados y ofrece guardar un PDF con cont
   expect(transfers).toHaveLength(4);
   await expect(error).toHaveCount(0);
   await expect(more).toBeFocused();
+});
+
+test("Libros abre el selector y un fallo conserva el libro actual", async ({ page }) => {
+  const switches: unknown[] = [];
+  await page.exposeFunction("recordBookSwitch", (action: unknown) => switches.push(action));
+  await page.addInitScript(({ book, security }) => {
+    Object.assign(window, {
+      isTauri: true,
+      __TAURI_INTERNALS__: {
+        transformCallback: () => 1,
+        invoke: async (command: string, args: Record<string, unknown>) => {
+          if (command === "plugin:event|listen") return 1;
+          if (command === "security_status") return { ...security, bookAlias: "Oficina central y almacén con nombre muy largo" };
+          if (command === "license_status") return { required: false, state: "disabled", canWrite: true };
+          if (command === "update_configured") return false;
+          if (command === "recurrences") return [];
+          if (command === "get_book") {
+            if (sessionStorage.getItem("book-unavailable")) {
+              throw { code: "INVALID_DATA", message: "No se pudo leer el libro." };
+            }
+            return { ...book, query: args.query };
+          }
+          if (command === "book_catalog") return {
+            active: "active",
+            books: [
+              { id: "active", alias: "Oficina central", issue: null },
+              { id: "missing", alias: "Tienda ausente", issue: "No se encuentra la carpeta del libro." },
+              { id: "good", alias: "Tienda norte", issue: null },
+            ],
+          };
+          if (command === "change_book") {
+            await (window as unknown as { recordBookSwitch(action: unknown): Promise<void> }).recordBookSwitch(args.action);
+            throw { code: "SECURITY_IO", message: "No se pudo guardar la selección." };
+          }
+          throw Error("Comando inesperado: " + command);
+        },
+      },
+    });
+  }, { book: preview({} as ReturnType<typeof preview>["query"]), security: plainSecurity });
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.goto("http://127.0.0.1:1422");
+  const header = page.getByRole("button", { name: "Cambiar libro", exact: true });
+  await expect(header).toBeInViewport();
+  await expect(header).toHaveText("Libros");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+  await header.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Libros de Nexora" });
+  await expect(dialog.getByText("Libro activo")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Abrir Tienda ausente" })).toBeDisabled();
+  await dialog.getByRole("button", { name: "Abrir Tienda norte" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("No se pudo guardar la selección");
+  expect(switches).toEqual([{ type: "open", id: "good" }]);
+  await dialog.getByRole("button", { name: "Cerrar", exact: true }).click();
+  await expect(header).toBeFocused();
+
+  await page.evaluate(() => sessionStorage.setItem("book-unavailable", "yes"));
+  await page.reload();
+  await expect(page.getByRole("alert")).toContainText("No se ha podido abrir el libro");
+  await page.getByRole("button", { name: "Cambiar libro", exact: true }).click();
+  await expect(dialog.getByText("No se pudo abrir este libro")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Abrir Tienda norte" })).toBeEnabled();
+});
+
+test("Libros cambia de sesión con progreso y conserva la ventana", async ({ page }) => {
+  let complete!: () => void;
+  await page.exposeFunction("finishCatalogSwitch", () => new Promise<void>((resolve) => { complete = resolve; }));
+  const book = preview({} as ReturnType<typeof preview>["query"]);
+  await page.addInitScript(({ book, security }) => {
+    let second = false;
+    Object.assign(window, {
+      isTauri: true,
+      nexoraLiveSwitchSentinel: true,
+      __TAURI_INTERNALS__: {
+        transformCallback: () => 1,
+        invoke: async (command: string, args: Record<string, unknown>) => {
+          if (command === "plugin:event|listen") return 1;
+          if (command === "security_status") return { ...security, bookAlias: second ? "Tienda norte" : "Oficina central",
+            session: second ? "segunda-sesion" : "primera-sesion", revision: second ? 1 : 0, lockRevision: second ? 1 : 0 };
+          if (command === "license_status") return { required: false, state: "disabled", canWrite: true };
+          if (command === "update_configured") return false;
+          if (command === "recurrences") return [];
+          if (command === "get_book") return { ...book, query: args.query };
+          if (command === "book_catalog") return {
+            active: second ? "good" : "active",
+            books: [
+              { id: "active", alias: "Oficina central", issue: null },
+              { id: "good", alias: "Tienda norte", issue: null },
+            ],
+          };
+          if (command === "change_book") {
+            await (window as unknown as { finishCatalogSwitch(): Promise<void> }).finishCatalogSwitch();
+            second = true;
+            return;
+          }
+          throw Error("Comando inesperado: " + command);
+        },
+      },
+    });
+  }, { book, security: plainSecurity });
+  await page.goto("http://127.0.0.1:1422");
+  const button = page.getByRole("button", { name: "Cambiar libro", exact: true });
+  await expect(button).toHaveText("Libros");
+  const navigations: string[] = [];
+  page.on("framenavigated", (frame) => { if (frame === page.mainFrame()) navigations.push(frame.url()); });
+  await button.press("Enter");
+  await page.getByRole("button", { name: "Abrir Tienda norte" }).click();
+  await expect(page.getByRole("progressbar", { name: "Cambio de libro", exact: true })).toBeVisible();
+  expect(typeof complete).toBe("function");
+  complete();
+  await expect(page.locator(".app-header .business")).toHaveText("Tienda norte");
+  await expect(page.getByRole("dialog", { name: "Libros de Nexora" })).toHaveCount(0);
+  expect(navigations).toEqual([]);
+});
+
+test("crear desde Libros conserva el nombre y empieza en la configuración de cajas", async ({ page }) => {
+  const writes: unknown[] = [];
+  await page.exposeFunction("recordNewBook", (action: unknown) => writes.push(action));
+  const book = preview({} as ReturnType<typeof preview>["query"]);
+  await page.addInitScript(({ book, security }) => {
+    let alias = "";
+    let settings = book.settings;
+    const record = (window as unknown as { recordNewBook(action: unknown): Promise<void> }).recordNewBook;
+    Object.assign(window, {
+      isTauri: true,
+      __TAURI_INTERNALS__: {
+        transformCallback: () => 1,
+        invoke: async (command: string, args: Record<string, unknown>) => {
+          if (command === "plugin:event|listen") return 1;
+          if (command === "security_status") return { ...security, bookAlias: alias || null,
+            session: alias ? "libro-nuevo" : "libro-principal", revision: alias ? 1 : 0,
+            lockRevision: alias ? 1 : 0 };
+          if (command === "license_status") return { required: false, state: "disabled", canWrite: true };
+          if (command === "update_configured") return false;
+          if (command === "recurrences") return [];
+          if (command === "get_book") return { ...book, settings, query: args.query };
+          if (command === "open_ledger") return {
+            view: "setup", summary: { ...book, settings, query: args.query }, movement_count: 0,
+            page: { cursor: { view: "setup", page: 0 }, start: 0, entries: [],
+              has_previous: false, has_next: false },
+          };
+          if (command === "default_backup_dir") return "C:\\Copias";
+          if (command === "book_catalog") return {
+            active: "principal",
+            books: [{ id: "principal", alias: "Libro principal", issue: null }],
+          };
+          if (command === "change_book") {
+            const action = args.action as { alias: string };
+            await record(action);
+            alias = action.alias.trim();
+            settings = null;
+            return;
+          }
+          if (command === "mutate") {
+            const action = args.action as { settings: typeof settings };
+            await record(action);
+            settings = action.settings;
+            return "settings";
+          }
+          throw Error("Comando inesperado: " + command);
+        },
+      },
+    });
+  }, { book, security: plainSecurity });
+  await page.goto("http://127.0.0.1:1422");
+  await page.getByRole("button", { name: "Cambiar libro", exact: true }).click();
+  const catalog = page.getByRole("dialog", { name: "Libros de Nexora" });
+  await catalog.getByLabel("Nombre del libro").fill("Tienda del Mercado");
+  await catalog.getByRole("button", { name: "Crear libro" }).click();
+  await expect(page.getByRole("heading", { name: "Tus cajas de venta" })).toBeVisible();
+  await expect(page.getByLabel("Nombre del negocio o del libro")).toHaveCount(0);
+  await page.getByRole("button", { name: "Atrás" }).click();
+  await expect(page.getByLabel("Nombre del negocio o del libro")).toHaveValue("Tienda del Mercado");
+  const next = page.getByRole("button", { name: "Continuar", exact: true });
+  await next.click();
+  await next.click();
+  await page.getByLabel("Efectivo inicial (€)").fill("25");
+  await next.click();
+  await expect(page.getByLabel("Carpeta de copias")).toHaveValue("C:\\Copias");
+  await next.click();
+  await page.getByRole("radio", { name: /Continuar sin cifrar/ }).click();
+  await page.getByRole("button", { name: "Abrir libro sin cifrar" }).click();
+  await expect(page.getByRole("heading", { name: "Libro de caja" })).toBeVisible();
+  expect(writes).toMatchObject([
+    { type: "create", alias: "Tienda del Mercado" },
+    { type: "initialize", settings: { business: "Tienda del Mercado", opening_cents: "2500" } },
+  ]);
+});
+
+test("la recuperación del catálogo pide confirmación y conserva un listado revisable", async ({ page }) => {
+  const writes: unknown[] = [];
+  await page.exposeFunction("recordCatalogRestore", (args: unknown) => writes.push(args));
+  await page.addInitScript(() => {
+    let listReads = 0;
+    Object.assign(window, {
+      isTauri: true,
+      __TAURI_INTERNALS__: {
+        transformCallback: () => 1,
+        invoke: async (command: string, args: Record<string, unknown>) => {
+          if (command === "plugin:event|listen") return 1;
+          if (command === "security_status") throw { code: "CATALOG_RECOVERY", message: "Revisa el catálogo." };
+          if (command === "inspect_book_catalog") {
+            const token = "catalog-" + ++listReads;
+            return {
+              reason: "damaged", token, using_snapshot: true, active: "a",
+              books: [
+                { id: "a", alias: "Principal", issue: "No se encuentra el archivo del libro." },
+                { id: "b", alias: "Tienda", issue: null },
+              ],
+              candidates: [{ id: "8a65ce0a-5ba2-4ed1-b993-6ae727abac67", issue: "Archivo incompleto." }],
+            };
+          }
+          if (command === "restore_book_catalog") {
+            await (window as unknown as { recordCatalogRestore(value: unknown): Promise<void> }).recordCatalogRestore(args);
+            if (args.token === "catalog-1") throw { code: "CONFLICT", message: "El catálogo ha cambiado. Actualiza el listado." };
+            return;
+          }
+          throw Error("Comando inesperado: " + command);
+        },
+      },
+    });
+  });
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.goto("http://127.0.0.1:1422");
+  await expect(page.getByRole("heading", { name: "Recuperar acceso a tus libros" })).toBeVisible();
+  await expect(page.getByText(/copia verificada/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Abrir Principal" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: /Recuperar carpeta/ })).toBeDisabled();
+  const open = page.getByRole("button", { name: "Abrir Tienda" });
+  const confirm = page.getByRole("dialog", { name: "Restaurar el catálogo" });
+  await open.press("Enter");
+  await confirm.getByRole("button", { name: "Cancelar" }).click();
+  await expect(open).toBeFocused();
+  expect(writes).toEqual([]);
+
+  await open.press("Enter");
+  await confirm.getByRole("button", { name: "Restaurar y abrir" }).click();
+  await expect(page.getByRole("alert")).toContainText("El catálogo ha cambiado");
+  await page.getByRole("button", { name: "Actualizar listado" }).click();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await open.press("Enter");
+  await confirm.getByRole("button", { name: "Restaurar y abrir" }).click();
+  await expect(page.getByText("Abriendo el libro seleccionado…")).toBeVisible();
+  expect(writes).toEqual([{ id: "b", token: "catalog-1" }, { id: "b", token: "catalog-2" }]);
 });

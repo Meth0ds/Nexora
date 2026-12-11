@@ -18,6 +18,25 @@
   scroll-padding-top: 44px;
   scrollbar-gutter: stable;
 }
+.ledger-pages,
+.ledger-jump-date {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 4px 12px;
+  background: var(--surface-subtle);
+}
+.ledger-pages-range {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.ledger-jump-date {
+  padding-block: 8px;
+}
+.ledger-page-error {
+  margin: 4px 12px;
+}
 .ledger-table {
   border-collapse: collapse;
   table-layout: auto;

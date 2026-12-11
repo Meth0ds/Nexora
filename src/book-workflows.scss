@@ -12,6 +12,16 @@ form { display: grid; gap: 8px; }
 .workflow-list li { padding: 10px 0; border-block-end: 1px solid var(--line); }
 .workflow-list li > span { min-inline-size: 0; display: grid; gap: 3px; overflow-wrap: anywhere; }
 .workflow-list small, .hint { color: var(--muted); }
+.catalog-books li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  min-block-size: 58px;
+}
+.catalog-books li > nx-icon {
+  margin-inline: var(--space-3);
+  color: var(--mat-sys-primary);
+}
+.catalog-books li > button { justify-self: end; }
 .workflow-totals { margin: 0; }
 .workflow-totals div { display: flex; justify-content: space-between; gap: 8px; padding: 6px 0; }
 .workflow-totals dd { margin: 0; font-variant-numeric: tabular-nums; white-space: nowrap; }

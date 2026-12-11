@@ -170,15 +170,26 @@ import type { Query } from "./types";
       <div class="filters-panel" id="book-filters">
         @if (!dayMode()) {
           <div class="filter-date-range">
-            <button
-              #rangeButton
-              mat-stroked-button
-              type="button"
-              aria-describedby="applied-period"
-              [attr.aria-expanded]="rangeOpen()"
-              [attr.aria-controls]="rangeOpen() ? 'book-date-range' : null"
-              (click)="toggleRange()"
-            >Rango de fechas</button>
+            <div class="filter-date-actions">
+              <button
+                #rangeButton
+                mat-stroked-button
+                type="button"
+                aria-describedby="applied-period"
+                [attr.aria-expanded]="rangeOpen()"
+                [attr.aria-controls]="rangeOpen() ? 'book-date-range' : null"
+                (click)="toggleRange()"
+              >Rango de fechas</button>
+              <button
+                #todayButton
+                mat-button
+                disabledInteractive
+                type="button"
+                aria-describedby="applied-period"
+                [disabled]="blocked() || todaySelected(localDay())"
+                (click)="goToday(todayButton)"
+              >Hoy</button>
+            </div>
             @if (rangeOpen()) {
               <div id="book-date-range" (keydown.escape)="closeRange($event)">
                 <nx-date-range
@@ -250,6 +261,7 @@ import type { Query } from "./types";
 })
 export class QueryControlsComponent {
   store = inject(BookService);
+  readonly localDay = input.required<string>();
   readonly dayMode = input(false);
   readonly blocked = input(false);
   private readonly periodSelect = viewChild<MatSelect>("periodSelect");
@@ -260,7 +272,7 @@ export class QueryControlsComponent {
   private readonly rangeEditor = viewChild(DateRangeComponent);
   private readonly monthEditor = viewChild(MonthFieldComponent);
   private readonly editMonth = signal(false);
-  readonly period = computed(() => inferPeriod(this.store.query()));
+  readonly period = computed(() => inferPeriod(this.store.query(), this.localDay()));
   readonly monthOpen = computed(() => this.editMonth() || this.period() === "specific");
   readonly rangeOpen = signal(false);
   private periodEditRevision = 0;
@@ -392,16 +404,31 @@ export class QueryControlsComponent {
     }
   }
 
-  async choosePeriod(p: PeriodPreset, select: MatSelect) {
+  todaySelected(day: string) {
+    const requested = this.store.requestedQuery();
+    if (requested.from !== day || requested.to !== day) return false;
+    const applied = this.store.query();
+    return this.store.loading() ||
+      (!this.store.error() && applied.from === day && applied.to === day);
+  }
+
+  goToday(trigger: MatButton) {
+    const day = today();
+    if (this.blocked() || this.dayMode() || this.todaySelected(day)) return;
+    trigger.focus();
+    void this.choosePeriod("today", undefined, day);
+  }
+
+  async choosePeriod(p: PeriodPreset, select?: MatSelect, day = today()) {
     this.closeRange();
-    select.writeValue(this.period());
+    select?.writeValue(this.period());
     this.editMonth.set(p === "specific");
     if (p === "specific") {
       this.month.set((this.store.query().from || today()).slice(0, 7));
       afterNextRender(() => this.monthEditor()?.open(), { injector: this.injector });
       return;
     }
-    await this.store.load(presetRange(p));
+    await this.store.load(presetRange(p, day));
   }
 
   private shiftedMonth(delta: number) {

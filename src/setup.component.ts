@@ -316,6 +316,7 @@ export class SetupComponent {
   private injector = inject(Injector);
   private readonly destroy = inject(DestroyRef);
   private readonly security = inject(BookSecurity);
+  private readonly initialName = this.security.state()?.bookAlias?.trim() ?? "";
   readonly desktop = desktop;
   readonly steps = desktop ? [1, 2, 3, 4, 5] : [1, 2, 3, 4];
   readonly lastStep = this.steps.length;
@@ -326,7 +327,7 @@ export class SetupComponent {
       .filter((b) => b.active)
       .map((b) => b.name)
       .join(" · ");
-  step = signal(1);
+  step = signal(this.initialName ? 2 : 1);
   error = signal("");
   readonly operation = signal("");
   readonly busy = computed(() => !!this.operation());
@@ -384,7 +385,7 @@ export class SetupComponent {
     active: true,
   }));
   form = new FormGroup({
-    business: new FormControl("", {
+    business: new FormControl(this.initialName, {
       nonNullable: true,
       validators: [Validators.required],
     }),

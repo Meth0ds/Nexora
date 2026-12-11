@@ -1,187 +1,13 @@
 use super::AppState;
-use crate::store::{ImportBatch, ImportColumns, ImportMapping, ImportPreview, ImportSource, ImportTable};
-
-async fn load_import(source: ImportSource) -> Result<ImportTable> {
-    tokio::task::spawn_blocking(move || ImportTable::read(&source)).await.map_err(|error| error.to_string())?
-}
-
-#[tauri::command]
-pub(super) async fn import_sheet(state: State<'_, AppState>, session: Option<Uuid>, source: ImportSource) -> CommandResult<ImportColumns> {
-    state.security.admit_webview(session).map_err(CommandError::from)?;
-    let table = load_import(source).await.map_err(CommandError::from)?;
-    state.security.admit_webview(session).map_err(CommandError::from)?;
-    Ok(table.columns())
-}
-
-#[tauri::command]
-pub(super) async fn preview_import(state: State<'_, AppState>, session: Option<Uuid>, source: ImportSource, mapping: ImportMapping, duplicates: bool) -> CommandResult<ImportPreview> {
-    state.security.admit_webview(session).map_err(CommandError::from)?;
-    let table = load_import(source).await.map_err(CommandError::from)?;
-    let mut store = state.store_for(session).await.map_err(CommandError::from)?;
-    let (review, _, _) = store.prepare_import(table, mapping, duplicates).await.map_err(CommandError::from)?;
-    state.security.admit_webview(session).map_err(CommandError::from)?;
-    Ok(review)
-}
-
-#[derive(serde::Deserialize)]
-pub(super) struct ImportConfirmation {
-    source: ImportSource,
-    mapping: ImportMapping,
-    operation: Uuid,
-    fingerprint: String,
-    duplicates: bool,
-    skip_invalid: bool,
-}
-
-#[tauri::command]
-pub(super) async fn commit_import(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    session: Option<Uuid>,
-    request: ImportConfirmation,
-) -> CommandResult<String> {
-    let result: Result<_> = async {
-        state.licensing.admit_edit(&app).await?;
-        state.security.admit_webview(session)?;
-        let table = load_import(request.source).await?;
-        let mut store = state.store_for(session).await?;
-        state.writable()?;
-        state.licensing.require_edit()?;
-        store.commit_import(
-            request.operation,
-            table,
-            request.mapping,
-            request.fingerprint,
-            request.duplicates,
-            request.skip_invalid,
-        ).await
-    }.await;
-    result.map_err(CommandError::from)
-}
-
-#[tauri::command]
-pub(super) async fn import_batches(state: State<'_, AppState>, session: Option<Uuid>) -> CommandResult<Vec<ImportBatch>> {
-    let mut store = state.store_for(session).await.map_err(CommandError::from)?;
-    let result = store.import_batches().await.map_err(CommandError::from)?;
-    state.security.admit_webview(session).map_err(CommandError::from)?;
-    Ok(result)
-}
-
-#[tauri::command]
-pub(super) async fn movement_attachments(state: State<'_, AppState>, session: Option<Uuid>, entry: String) -> CommandResult<Vec<crate::store::AttachmentInfo>> {
-    let mut store = state.store_for(session).await.map_err(CommandError::from)?;
-    let result = store.movement_attachments(&entry).await.map_err(CommandError::from)?;
-    state.security.admit_webview(session).map_err(CommandError::from)?;
-    Ok(result)
-}
-
-#[tauri::command]
-pub(super) async fn attachment_bytes(state: State<'_, AppState>, session: Option<Uuid>, id: Uuid) -> CommandResult<tauri::ipc::Response> {
-    let mut store = state.store_for(session).await.map_err(CommandError::from)?;
-    let (_, mut bytes) = store.attachment_content(id).await.map_err(CommandError::from)?;
-    state.security.admit_webview(session).map_err(CommandError::from)?;
-    Ok(tauri::ipc::Response::new(std::mem::take(&mut *bytes)))
-}
-
-#[tauri::command]
-pub(super) async fn export_attachment(state: State<'_, AppState>, session: Option<Uuid>, id: Uuid, path: String) -> CommandResult<()> {
-    let result: Result<()> = async {
-        let mut store = state.store_for(session).await?;
-        let (mime, bytes) = store.attachment_content(id).await?;
-        let path = std::path::PathBuf::from(path);
-        let extension = path.extension().and_then(|x| x.to_str()).unwrap_or_default().to_ascii_lowercase();
-        if !matches!((mime.as_str(), extension.as_str()), ("application/pdf", "pdf") | ("image/png", "png") | ("image/jpeg", "jpg" | "jpeg")) {
-            return Err("La extensión del destino no corresponde al comprobante.".into());
-        }
-        let parent = path.parent().ok_or("Selecciona una carpeta válida.")?;
-        state.security.admit_webview(session)?;
-        crate::security::replace(parent, &path, &bytes)
-    }.await;
-    result.map_err(CommandError::from)
-}
-
-#[tauri::command]
-pub(super) async fn recurrences(state: State<'_, AppState>, session: Option<Uuid>) -> CommandResult<Vec<crate::store::RecurrenceItem>> {
-    let mut store = state.store_for(session).await.map_err(CommandError::from)?;
-    let result = store.recurrences().await.map_err(CommandError::from)?;
-    state.security.admit_webview(session).map_err(CommandError::from)?;
-    Ok(result)
-}
-
-#[tauri::command]
-pub(super) async fn compare_periods(state: State<'_, AppState>, session: Option<Uuid>, filters: Query, first: (String, String), second: (String, String)) -> CommandResult<[crate::store::ComparisonPeriod; 2]> {
-    let mut store = state.store_for(session).await.map_err(CommandError::from)?;
-    let result = store.compare_periods(filters, first, second).await.map_err(CommandError::from)?;
-    state.security.admit_webview(session).map_err(CommandError::from)?;
-    Ok(result)
-}
-
-#[tauri::command]
-pub(super) async fn day_review(state: State<'_, AppState>, session: Option<Uuid>, date: String) -> CommandResult<crate::store::DayReview> {
-    let mut store = state.store_for(session).await.map_err(CommandError::from)?;
-    let result = store.day_review(&date).await.map_err(CommandError::from)?;
-    state.security.admit_webview(session).map_err(CommandError::from)?;
-    Ok(result)
-}
-
-#[tauri::command]
-pub(super) async fn saved_queries(state: State<'_, AppState>, session: Option<Uuid>) -> CommandResult<Vec<crate::store::SavedQueryResult>> {
-    let mut store = state.store_for(session).await.map_err(CommandError::from)?;
-    let result = store.saved_queries().await.map_err(CommandError::from)?;
-    state.security.admit_webview(session).map_err(CommandError::from)?;
-    Ok(result)
-}
+use crate::{domain::Result, CommandError, CommandResult};
 use crate::{
-    domain::{
-        Audit, BookView, HistoryPage, HistoryQuery, HistoryRecoveryPreview,
-        HistoryRecoverySelection, Query, Result,
-    },
-    store::{
-        Action, CashCountPage, CashCountSnapshot, MovementTemplate, ReportKind, ReportPreferences,
-    },
-    CommandError, CommandResult,
+    domain::{BookView, Query},
+    store::{Action, Store},
 };
 use std::sync::atomic::Ordering;
 use tauri::{AppHandle, State};
-use tokio::io::AsyncWriteExt;
+use tokio::{io::AsyncWriteExt, sync::MappedMutexGuard};
 use uuid::Uuid;
-
-#[tauri::command]
-pub async fn movement_templates(
-    state: State<'_, AppState>,
-    session: Option<Uuid>,
-) -> CommandResult<Vec<MovementTemplate>> {
-    let result: Result<_> =
-        async { state.store_for(session).await?.movement_templates().await }.await;
-    result.map_err(CommandError::from)
-}
-
-#[tauri::command]
-pub async fn cash_count_snapshot(
-    state: State<'_, AppState>,
-    session: Option<Uuid>,
-) -> CommandResult<CashCountSnapshot> {
-    let result: Result<_> =
-        async { state.store_for(session).await?.cash_count_snapshot().await }.await;
-    result.map_err(CommandError::from)
-}
-
-#[tauri::command]
-pub async fn cash_count_history(
-    state: State<'_, AppState>,
-    before: Option<i64>,
-    session: Option<Uuid>,
-) -> CommandResult<CashCountPage> {
-    let result: Result<_> = async {
-        state
-            .store_for(session)
-            .await?
-            .cash_count_history(before)
-            .await
-    }
-    .await;
-    result.map_err(CommandError::from)
-}
 
 #[tauri::command]
 pub async fn get_book(
@@ -194,19 +20,211 @@ pub async fn get_book(
         let started = std::time::Instant::now();
         let result = store.view(query).await;
         let elapsed = started.elapsed().as_micros();
-        drop(store);
-        if result.is_ok() && !state.first_query_logged.swap(true, Ordering::SeqCst) {
-            if let Ok(mut log) = tokio::fs::OpenOptions::new()
-                .append(true)
-                .open(state.data_dir.join("startup.log"))
-                .await
-            {
-                let _ = log
-                    .write_all(format!("Primera consulta: {elapsed} µs\n").as_bytes())
-                    .await;
-            }
-        }
         let book = result?;
+        log_first_book_query(&state, &store.data_dir, elapsed).await;
+        state.security.admit_webview(session)?;
+        Ok(book)
+    }
+    .await;
+    result.map_err(CommandError::from)
+}
+
+async fn log_first_book_query(state: &AppState, directory: &std::path::Path, elapsed: u128) {
+    if !state.first_query_logged.swap(true, Ordering::SeqCst) {
+        if let Ok(mut log) = tokio::fs::OpenOptions::new()
+            .append(true)
+            .open(directory.join("startup.log"))
+            .await
+        {
+            let _ = log
+                .write_all(format!("Primera consulta: {elapsed} µs\n").as_bytes())
+                .await;
+        }
+    }
+}
+
+#[tauri::command]
+pub(super) async fn open_ledger(
+    state: State<'_, AppState>,
+    query: Query,
+    session: Option<Uuid>,
+    request: Option<Uuid>,
+) -> CommandResult<crate::store::LedgerOpen> {
+    let result: Result<_> = async {
+        let admitted = state.admit_book_job(session)?;
+        let job = request
+            .map(|id| {
+                state
+                    .book_jobs
+                    .start(admitted, id, super::book_jobs::JobKind::Ledger)
+            })
+            .transpose()?;
+        let mut store = state.store_for(session).await?;
+        let started = std::time::Instant::now();
+        let book = store
+            .open_ledger_checked(query, || {
+                state.admit_book_job(session)?;
+                job.as_ref().map_or(Ok(()), |job| job.check())
+            })
+            .await?;
+        let elapsed = started.elapsed().as_micros();
+        log_first_book_query(&state, &store.data_dir, elapsed).await;
+        state.security.admit_webview(session)?;
+        Ok(book)
+    }
+    .await;
+    result.map_err(CommandError::from)
+}
+
+#[tauri::command]
+pub(super) async fn cancel_book_job(
+    state: State<'_, AppState>,
+    session: Option<Uuid>,
+    request: Uuid,
+) -> CommandResult<()> {
+    let admitted = state
+        .security
+        .admit_webview(session)
+        .map_err(CommandError::from)?;
+    state
+        .book_jobs
+        .cancel(admitted, request)
+        .map_err(CommandError::from)
+}
+
+#[tauri::command]
+pub(super) async fn ledger_page(
+    state: State<'_, AppState>,
+    view: Uuid,
+    target: crate::store::LedgerTarget,
+    session: Option<Uuid>,
+) -> CommandResult<crate::store::LedgerPage> {
+    let mut store = state.store_for(session).await.map_err(CommandError::from)?;
+    let result = store
+        .ledger_page_checked(view, target, || {
+            state.security.admit_webview(session).map(|_| ())
+        })
+        .await
+        .map_err(CommandError::from)?;
+    state
+        .security
+        .admit_webview(session)
+        .map_err(CommandError::from)?;
+    Ok(result)
+}
+
+#[tauri::command]
+pub(super) async fn pending_allocations(
+    state: State<'_, AppState>,
+    view: Uuid,
+    after: Option<String>,
+    session: Option<Uuid>,
+) -> CommandResult<crate::store::PendingAllocationsPage> {
+    let mut store = state.store_for(session).await.map_err(CommandError::from)?;
+    let result = store
+        .pending_allocations_checked(view, after, || {
+            state.security.admit_webview(session).map(|_| ())
+        })
+        .await
+        .map_err(CommandError::from)?;
+    state
+        .security
+        .admit_webview(session)
+        .map_err(CommandError::from)?;
+    Ok(result)
+}
+
+#[tauri::command]
+pub(super) async fn ledger_entry(
+    state: State<'_, AppState>,
+    id: String,
+    session: Option<Uuid>,
+) -> CommandResult<crate::domain::Entry> {
+    let result = state
+        .store_for(session)
+        .await
+        .map_err(CommandError::from)?
+        .ledger_entry(&id)
+        .await
+        .map_err(CommandError::from)?;
+    state
+        .security
+        .admit_webview(session)
+        .map_err(CommandError::from)?;
+    Ok(result)
+}
+
+#[tauri::command]
+pub(super) async fn update_ledger_selection(
+    state: State<'_, AppState>,
+    session: Option<Uuid>,
+    view: Uuid,
+    change: crate::store::SelectionChange,
+    page_ids: Vec<String>,
+) -> CommandResult<crate::store::LedgerSelection> {
+    let result = state
+        .store_for(session)
+        .await
+        .map_err(CommandError::from)?
+        .update_ledger_selection(view, change, page_ids)
+        .await
+        .map_err(CommandError::from)?;
+    state
+        .security
+        .admit_webview(session)
+        .map_err(CommandError::from)?;
+    Ok(result)
+}
+
+#[tauri::command]
+pub(super) async fn review_ledger_selection(
+    state: State<'_, AppState>,
+    session: Option<Uuid>,
+    view: Uuid,
+    version: Uuid,
+    start: usize,
+) -> CommandResult<crate::store::SelectionPage> {
+    let result = state
+        .store_for(session)
+        .await
+        .map_err(CommandError::from)?
+        .review_ledger_selection(view, version, start)
+        .await
+        .map_err(CommandError::from)?;
+    state
+        .security
+        .admit_webview(session)
+        .map_err(CommandError::from)?;
+    Ok(result)
+}
+
+async fn writable_ledger<'a>(
+    app: &AppHandle,
+    state: &'a AppState,
+    session: Option<Uuid>,
+    action: &Action,
+) -> Result<MappedMutexGuard<'a, Store>> {
+    if matches!(action, Action::ImportMovements { .. }) {
+        return Err("Usa el asistente de importación.".into());
+    }
+    state.licensing.admit_edit(app).await?;
+    let store = state.store_for(session).await?;
+    state.writable()?;
+    state.licensing.require_edit()?;
+    Ok(store)
+}
+
+#[tauri::command]
+pub(super) async fn mutate_and_open_ledger(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    session: Option<Uuid>,
+    action: Action,
+    query: Query,
+) -> CommandResult<crate::store::LedgerOpen> {
+    let result: Result<_> = async {
+        let mut store = writable_ledger(&app, &state, session, &action).await?;
+        let book = store.mutate_and_open_ledger(action, query).await?;
         state.security.admit_webview(session)?;
         Ok(book)
     }
@@ -222,11 +240,7 @@ pub async fn mutate(
     session: Option<Uuid>,
 ) -> CommandResult<String> {
     let result: Result<_> = async {
-        if matches!(action, Action::ImportMovements { .. }) { return Err("Usa el asistente de importación.".into()); }
-        state.licensing.admit_edit(&app).await?;
-        let mut store = state.store_for(session).await?;
-        state.writable()?;
-        state.licensing.require_edit()?;
+        let mut store = writable_ledger(&app, &state, session, &action).await?;
         store.mutate(action).await
     }
     .await;
@@ -242,92 +256,8 @@ pub async fn mutate_and_get_book(
     query: Query,
 ) -> CommandResult<BookView> {
     let result: Result<_> = async {
-        if matches!(action, Action::ImportMovements { .. }) { return Err("Usa el asistente de importación.".into()); }
-        state.licensing.admit_edit(&app).await?;
-        let mut store = state.store_for(session).await?;
-        state.writable()?;
-        state.licensing.require_edit()?;
+        let mut store = writable_ledger(&app, &state, session, &action).await?;
         store.mutate_and_view(action, query).await
-    }
-    .await;
-    result.map_err(CommandError::from)
-}
-
-#[tauri::command]
-pub async fn history(
-    state: State<'_, AppState>,
-    session: Option<Uuid>,
-    query: HistoryQuery,
-) -> CommandResult<HistoryPage> {
-    let result: Result<_> =
-        async { state.store_for(session).await?.query_history(query).await }.await;
-    result.map_err(CommandError::from)
-}
-
-#[tauri::command]
-pub async fn history_order(
-    state: State<'_, AppState>,
-    session: Option<Uuid>,
-    operation: String,
-) -> CommandResult<Vec<Audit>> {
-    let result = async {
-        state
-            .store_for(session)
-            .await?
-            .history_order(&operation)
-            .await
-    }
-    .await;
-    result.map_err(CommandError::from)
-}
-
-#[tauri::command]
-pub async fn preview_history_recovery(
-    state: State<'_, AppState>,
-    session: Option<Uuid>,
-    selection: HistoryRecoverySelection,
-) -> CommandResult<HistoryRecoveryPreview> {
-    let result = async {
-        state
-            .store_for(session)
-            .await?
-            .preview_history_recovery(selection)
-            .await
-    }
-    .await;
-    result.map_err(CommandError::from)
-}
-
-#[tauri::command]
-pub async fn report_preferences(
-    state: State<'_, AppState>,
-    session: Option<Uuid>,
-) -> CommandResult<Option<ReportPreferences>> {
-    let result: Result<_> =
-        async { state.store_for(session).await?.report_preferences().await }.await;
-    result.map_err(CommandError::from)
-}
-
-#[tauri::command]
-pub async fn report_snapshot(
-    state: State<'_, AppState>,
-    session: Option<Uuid>,
-    query: Query,
-    ids: Option<Vec<String>>,
-    report_kind: ReportKind,
-    include_notes: Option<bool>,
-) -> CommandResult<BookView> {
-    let result: Result<_> = async {
-        let mut book = state
-            .store_for(session)
-            .await?
-            .report_with_kind(query, ids, report_kind)
-            .await?;
-        if include_notes == Some(false) {
-            book.discard_notes();
-        }
-        state.security.admit_webview(session)?;
-        Ok(book)
     }
     .await;
     result.map_err(CommandError::from)

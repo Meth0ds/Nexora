@@ -101,7 +101,6 @@ pub(crate) fn recovery_read_error(error: String) -> String {
     }
 }
 
-#[cfg(any(feature = "desktop", test))]
 pub(crate) fn random<const N: usize>() -> Result<Zeroizing<[u8; N]>> {
     let mut value = Zeroizing::new([0; N]);
     getrandom::fill(&mut *value)

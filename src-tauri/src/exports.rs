@@ -7,6 +7,8 @@ use std::{
 
 #[cfg(any(feature = "desktop", test))]
 pub(crate) mod pdf;
+#[cfg(any(feature = "desktop", test))]
+pub(crate) mod stream;
 
 pub async fn write_export_file(target: PathBuf, bytes: Vec<u8>) -> Result<()> {
     write_with(target, bytes, tokio::fs::write).await

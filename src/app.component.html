@@ -1,6 +1,25 @@
-@if (protectedScreen()) {
+@if (security.catalogRecovery()) {
+  @defer (on immediate) {
+    <nx-catalog-recovery />
+  } @placeholder {
+    <main class="boot-screen">
+      <p class="boot-status" role="status">Comprobando el catálogo…</p>
+    </main>
+  }
+} @else if (security.switchingBook(); as targetBook) {
+  <main class="boot-screen book-opening">
+    <section class="boot-panel" aria-labelledby="book-opening-title">
+      <div class="boot-brand">
+        <img src="/app-icon.png" alt="" width="56" height="56" />
+        <h1 class="boot-title" id="book-opening-title">Abriendo libro</h1>
+      </div>
+      <p class="boot-status" role="status">{{ targetBook }}</p>
+      <mat-progress-bar mode="indeterminate" aria-label="Abriendo el libro seleccionado" />
+    </section>
+  </main>
+} @else if (protectedScreen()) {
   @if (desktop) {
-    <button mat-button class="protected-books" (click)="openWorkflow({mode: 'catalog'})">Cambiar libro</button>
+    <button mat-button class="protected-books" (click)="openWorkflow({mode: 'catalog', unavailableActive: security.state()?.phase === 'recovery'})">Cambiar libro</button>
   }
   <nx-book-lock [restoring]="restoringBook()" (restore)="recover()" (restoreRecent)="recoverRecent()" />
 } @else if (!store.book()) {
@@ -18,6 +37,9 @@
         <button mat-flat-button type="button" (click)="security.connect()">
           Volver a intentar
         </button>
+        @if (desktop) {
+          <button mat-button type="button" (click)="openWorkflow({mode: 'catalog', unavailableActive: true})">Cambiar libro</button>
+        }
       } @else if (store.error()) {
         <nx-error
           heading="No se ha podido abrir el libro"
@@ -41,6 +63,7 @@
             Recuperar libro
           </button>
           @if (desktop) {
+            <button mat-stroked-button type="button" [disabled]="restoringBook()" (click)="openWorkflow({mode: 'catalog', unavailableActive: true})">Cambiar libro</button>
             <button mat-button type="button" [disabled]="restoringBook()" (click)="recoverRecent()">Copias recientes</button>
           }
         </div>
@@ -119,15 +142,12 @@
         ><span class="brand-name">Nexora</span></a
       >
       <div class="header-divider"></div>
-      <span
-        class="business"
-        tabindex="0"
-        [matTooltip]="store.book()!.settings!.business"
-        >{{ store.book()!.settings!.business }}</span
-      >
+      <span class="business" tabindex="0" [matTooltip]="activeBookName()">{{ activeBookName() }}</span>
       <div class="header-end">
         @if (desktop) {
-          <button mat-button aria-label="Cambiar libro" (click)="openWorkflow({mode: 'catalog'})">Libros</button>
+          <button type="button" mat-button class="books-button" aria-label="Cambiar libro"
+            aria-haspopup="dialog" [disabled]="store.saving() || updater.locked()"
+            (click)="openWorkflow({mode: 'catalog'})">Libros</button>
         }
         <span class="local-status"><nx-icon name="book" />Libro local</span>
         @if (
@@ -327,7 +347,7 @@
             }}
           </button>
           @if (viewPending() && !store.refreshRequired()) {
-            <button mat-button type="button" (click)="cancelViewNavigation()">
+            <button mat-button type="button" (click)="views.cancelViewNavigation()">
               Mantener la vista actual
             </button>
           }
@@ -353,15 +373,15 @@
               [date]="store.query().from"
               [requestedDate]="viewPending()?.mode === 'day' ? viewPending()!.query.from : ''"
               [opening]="openingDate()"
-              [count]="store.book()!.entries.length"
+              [count]="store.movementCount()"
               [totals]="store.book()!.totals"
               [blocked]="store.saving() || store.refreshRequired()"
-              (chooseDay)="openDay($event)"
-              (stepDay)="stepDay($event)"
+              (chooseDay)="views.openDay($event)"
+              (stepDay)="views.stepDay($event)"
             />
           }
         }
-        <nx-query-controls [dayMode]="dayMode()" [blocked]="!!viewPending()" [attr.inert]="viewPending() ? '' : null">
+        <nx-query-controls [localDay]="localDay()" [dayMode]="dayMode()" [blocked]="!!viewPending()" [attr.inert]="viewPending() ? '' : null">
           @if (!dayMode()) {
             <nx-financial-summary [book]="store.book()!" />
           }
@@ -450,7 +470,7 @@
               aria-label="Vista del libro"
               [value]="viewMode()"
               [disabled]="store.saving() || store.refreshRequired()"
-              (change)="chooseView($event.value); viewSwitch.writeValue(viewMode())"
+              (change)="views.chooseView($event.value); viewSwitch.writeValue(viewMode())"
             >
               <mat-button-toggle value="movements">Movimientos</mat-button-toggle>
               <mat-button-toggle value="summary">Resumen diario</mat-button-toggle>
@@ -463,18 +483,19 @@
               </span>
             }
           </div>
-          @if (dayMode() && store.book()!.entries.length) {
+          @if (dayMode() && store.movementCount()) {
             <mat-checkbox
               [checked]="ledger()?.allSelected(store.query().from) ?? false"
               [indeterminate]="ledger()?.someSelected(store.query().from) ?? false"
-              (change)="store.selectDay(store.book()!.entries)"
+              [disabled]="store.selectingDay()"
+              (change)="store.selectDay(store.visibleEntries(), store.query().from)"
               aria-label="Seleccionar todos los movimientos del día"
             >Seleccionar todo</mat-checkbox>
           }
           <span class="muted"
-            >{{ store.book()!.entries.length }}
+            >{{ store.movementCount() }}
             {{
-              store.book()!.entries.length === 1 ? "movimiento" : "movimientos"
+              store.movementCount() === 1 ? "movimiento" : "movimientos"
             }}</span
           >
           @if (store.book()!.totals.pending_count) {
@@ -482,19 +503,19 @@
               Revisar pendientes ({{ store.book()!.totals.pending_count }})
             </button>
           }
-          @if (store.selected().size) {
+          @if (store.selectedCount()) {
             <div
               class="selection-info"
               role="group"
               aria-label="Acciones de selección"
             >
               <strong role="status"
-                >{{ store.selected().size }}
+                >{{ store.selectedCount() }}
                 {{
-                  store.selected().size === 1 ? "seleccionado" : "seleccionados"
+                  store.selectedCount() === 1 ? "seleccionado" : "seleccionados"
                 }}</strong
               >
-              @if (store.selectedOutside().size; as outside) {
+              @if (store.selectedOutsideCount(); as outside) {
                 <span class="selection-scope"
                   >{{ outside }} fuera de esta consulta</span
                 >
@@ -535,12 +556,12 @@
         @if (store.loading() || store.saving()) {
           <mat-progress-bar mode="indeterminate" />
         }
-        @if (store.filtered() && !summary() && store.book()!.entries.length) {
+        @if (store.filtered() && !summary() && store.movementCount()) {
           <p class="drag-note">
             {{ dayMode() ? "Limpia los filtros para reordenar los movimientos." : "Para reordenar, limpia los filtros y muestra el día completo." }}
           </p>
         }
-        @if (dayMode() && !store.book()!.entries.length) {
+        @if (dayMode() && !store.movementCount()) {
           <div class="empty-state day-empty">
             <nx-icon name="book" />
             @if (store.filtered()) {
@@ -602,7 +623,7 @@
             </button>
           </div>
         }
-        @if (dayMode() ? store.book()!.entries.length : days().length) {
+        @if (dayMode() ? store.movementCount() : days().length) {
           <nx-ledger
             [summary]="summary()"
             [singleDay]="dayMode()"
@@ -610,7 +631,7 @@
             [activeDate]="dayMode() ? '' : activeDate()"
             [collapsed]="collapsed()"
             (toggle)="toggleDay($event)"
-            (viewDay)="openDay($event)"
+            (viewDay)="views.openDay($event)"
             (selectDate)="activeDate.set($event)"
             (edit)="openEntry($event.kind, { initial: $event })"
             (duplicate)="duplicateEntry($event)"

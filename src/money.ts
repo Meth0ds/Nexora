@@ -76,16 +76,26 @@ export function monthRange(month = today().slice(0, 7)): {
   const [y, m] = month.split("-").map(Number);
   return { from: `${month}-01`, to: `${month}-${new Date(Date.UTC(y, m, 0)).getUTCDate()}` };
 }
+const dateFormats = new Map<string, Intl.DateTimeFormat>();
+const defaultDateFormat = { day: "2-digit", month: "short", year: "numeric" } as const;
+
 export function dateLabel(
   date: string,
-  options: Intl.DateTimeFormatOptions = {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  },
+  options: Intl.DateTimeFormatOptions = defaultDateFormat,
 ): string {
-  return new Date(`${date}T00:00:00Z`).toLocaleDateString("es-ES", {
-    ...options,
-    timeZone: "UTC",
-  });
+  const value = new Date(`${date}T00:00:00Z`);
+  // Keep the native behavior for invalid dates and unusual option combinations.
+  if (!Number.isFinite(value.getTime()) || options.timeStyle ||
+      !(options.dateStyle || options.year || options.month || options.day ||
+        options.weekday)) {
+    return value.toLocaleDateString("es-ES", { ...options, timeZone: "UTC" });
+  }
+  const key = JSON.stringify(options);
+  let format = dateFormats.get(key);
+  if (!format) {
+    format = new Intl.DateTimeFormat("es-ES", { ...options, timeZone: "UTC" });
+    if (dateFormats.size >= 24) dateFormats.clear();
+    dateFormats.set(key, format);
+  }
+  return format.format(value);
 }

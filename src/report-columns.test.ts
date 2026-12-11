@@ -169,6 +169,36 @@ it("CSV protege fórmulas y conserva comillas, separadores y saltos de línea", 
   expect(csvCell("  @SUM(A1)")).toBe('"\'  @SUM(A1)"');
   expect(csvCell('a;"b"\nc')).toBe('"a;""b""\nc"');
 });
+it("CSV por bloques conserva el orden y los caracteres de las filas", () => {
+  const book = preview(emptyQuery());
+  book.entries = Array.from({ length: 1_000 }, (_, index): EntryView => ({
+    id: String(index),
+    position: index,
+    date: "2026-11-07",
+    kind: "expense",
+    concept: `Factura "${index}"; café 🧾`,
+    cents: "100",
+    query_cents: "100",
+    balance_cents: "300",
+    boxes: [],
+    category: "",
+    notes: "Adjunto\nPágina 2",
+    allocations: [],
+    allocated: false,
+    voided: false,
+    pending: false,
+    version: 1,
+    created_at: "",
+    updated_at: "",
+  }));
+  const report = { ...options, notes: true };
+  const table = reportRows(book, report);
+  const expected = [table.headers, ...table.rows].map((row) => row.map(csvCell).join(";")).join("\r\n");
+  const csv = generateCsv(book, report);
+  expect(Array.from(csv.subarray(0, 3))).toEqual([239, 187, 191]);
+  expect(csv.length).toBeGreaterThan(64 * 1024);
+  expect(new TextDecoder().decode(csv).endsWith("\r\n" + expected)).toBe(true);
+});
 it("CSV conserva negocio, alcance, fecha y aviso parcial aunque no haya movimientos", () => {
   const book = preview(emptyQuery());
   book.settings!.business = '=Negocio; "Norte"';

@@ -32,5 +32,22 @@ export interface DayReview {
 }
 export interface BookCatalog {
   active: string;
-  books: { id: string; alias: string }[];
+  books: CatalogBook[];
+  candidates?: CatalogCandidate[];
+  scan_issue?: string | null;
+}
+
+export interface CatalogCandidate {
+  id: string;
+  issue: string | null;
+}
+
+export interface CatalogBook extends CatalogCandidate {
+  alias: string;
+}
+
+export interface CatalogRecovery extends BookCatalog {
+  token: string;
+  reason: "active_unavailable" | "damaged" | "missing";
+  using_snapshot: boolean;
 }

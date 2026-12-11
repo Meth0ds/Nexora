@@ -222,7 +222,7 @@ pub(super) async fn security_history(
 ) -> CommandResult<SecurityPage> {
     let result: Result<_> = async {
         let admitted = state.security.admit_webview(session)?;
-        let page = state.security.audit.page(&state.data_dir, query).await?;
+        let page = state.security.audit.page(&state.data_dir(), query).await?;
         if state.security.admit_webview(session)? != admitted {
             return Err(security::LOCKED.into());
         }

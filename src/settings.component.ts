@@ -49,7 +49,7 @@ import {
   ProtectionChange,
 } from "./book-security.service";
 import { SecurityChangeComponent } from "./security-change.component";
-import { discardBackup, inspectBackup } from "./security-backup.component";
+import { SettingsCopyInspection } from "./settings-copy-inspection";
 import { backupFileName, backupReviewDetails, backupTimestamp } from "./backup-display";
 type SettingsSection = "general" | "boxes" | "backups" | "app" | "security" | "license";
 type SaveSection = "general" | "backups" | "app";
@@ -92,7 +92,6 @@ export class SettingsComponent {
   private host = inject<ElementRef<HTMLElement>>(ElementRef);
   private injector = inject(Injector);
   private readonly destroyRef = inject(DestroyRef);
-  private inspectionRevision = 0;
   readonly restorePending = signal(false);
   store = inject(BookService);
   readonly appearance = inject(AppearanceService);
@@ -120,8 +119,16 @@ export class SettingsComponent {
   readonly bookWriteBlocked = computed(() =>
     this.busy() || this.updater.locked() || this.store.refreshRequired() || this.licensing.readOnly(),
   );
-  readonly checkingBackup = signal("");
-  readonly backupError = signal<{ heading: string; message: string; canRetry: boolean } | null>(null);
+  readonly copies = new SettingsCopyInspection(
+    this.dialogs,
+    this.ref,
+    this.busy,
+    () => {
+      this.error.set("");
+      this.message.set("");
+    },
+    (selector) => this.focusRestoreResult(selector),
+  );
   readonly backupDestinations = computed(() => {
     const health = this.store.book()?.backup_health;
     return health ? [
@@ -132,23 +139,15 @@ export class SettingsComponent {
   readonly backupCheckBlocked = computed(() =>
     this.store.backupRepairing() || this.busy() || this.store.saving() || this.updater.locked(),
   );
-  candidate = signal<RestorePreview | null>(null);
   readonly otherBookCopy = computed(() => {
     const active = this.store.book()?.book_id;
-    const source = this.candidate()?.book_id;
+    const source = this.copies.candidate()?.book_id;
     return !!active && !!source && active !== source;
   });
   readonly currentBusiness = computed(() => this.store.book()?.settings?.business ?? "");
-  restorePath = new FormControl("", { nonNullable: true });
   desktop = desktop;
   mac = isMacPlatform();
   constructor() {
-    this.destroyRef.onDestroy(() => this.clearCandidate());
-    this.restorePath.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => {
-      ++this.inspectionRevision;
-      this.clearCandidate();
-      this.backupError.set(null);
-    });
     this.ref
       .keydownEvents()
       .pipe(takeUntilDestroyed())
@@ -626,8 +625,8 @@ export class SettingsComponent {
     const recent = this.recentCopy();
     if (!recent || this.busy() || this.updater.locked()) return;
     if (
-      this.restorePath.value &&
-      this.restorePath.value !== recent.path &&
+      this.copies.path.value &&
+      this.copies.path.value !== recent.path &&
       !(await this.confirm(
         "¿Comprobar la copia recién creada?",
         "Esto sustituirá la copia que tienes seleccionada para restaurar.",
@@ -635,14 +634,8 @@ export class SettingsComponent {
       ))
     )
       return;
-    this.restorePath.setValue(recent.path);
-    await this.inspect();
-  }
-
-  private clearCandidate() {
-    const candidate = this.candidate();
-    this.candidate.set(null);
-    if (desktop && candidate) void discardBackup(candidate);
+    this.copies.path.setValue(recent.path);
+    await this.copies.inspect();
   }
 
   async changeProtection(change: ProtectionChange, event: Event) {
@@ -665,7 +658,7 @@ export class SettingsComponent {
           .afterClosed(),
       );
       if (updated && !this.destroyRef.destroyed) {
-        this.clearCandidate();
+        this.copies.clearCandidate();
         this.message.set(
           change === "disable"
             ? "Cifrado desactivado."
@@ -684,80 +677,6 @@ export class SettingsComponent {
     }
   }
 
-  async pickRestore() {
-    if (this.busy() || this.updater.locked()) return;
-    try {
-      const { open } = await import("@tauri-apps/plugin-dialog");
-      const path = await open({
-        multiple: false,
-        filters: [
-          { name: "Copia de Nexora", extensions: ["sqlite", "nexora"] },
-        ],
-        title: "Seleccionar copia de Nexora",
-      });
-      if (typeof path === "string" && !this.destroyRef.destroyed) {
-        this.restorePath.setValue(path);
-        await this.inspect();
-      }
-    } catch (e) {
-      if (!this.destroyRef.destroyed) this.showInspectionError(e);
-    }
-  }
-  async pickRecentRestore() {
-    if (this.busy() || this.updater.locked()) return;
-    try {
-      const { chooseRecentBackup } = await import("./recent-backups.component");
-      if (this.destroyRef.destroyed || this.dialogs.openDialogs.at(-1) !== this.ref) return;
-      const path = await chooseRecentBackup(this.dialogs);
-      if (!path || this.destroyRef.destroyed) return;
-      this.restorePath.setValue(path);
-      await this.inspect();
-    } catch (error) {
-      if (!this.destroyRef.destroyed) this.showInspectionError(error);
-    }
-  }
-  async inspect() {
-    if (this.busy() || this.updater.locked() || this.destroyRef.destroyed)
-      return;
-    const revision = ++this.inspectionRevision;
-    const path = this.restorePath.value;
-    if (!path.trim()) return;
-    this.clearCandidate();
-    this.checkingBackup.set(backupFileName(path));
-    this.busy.set(true);
-    this.error.set("");
-    this.message.set("");
-    try {
-      const inspected = desktop
-        ? await inspectBackup(this.dialogs, path)
-        : await api.inspect(path);
-      if (!inspected) return;
-      if (this.destroyRef.destroyed || revision !== this.inspectionRevision) {
-        if (desktop) void discardBackup(inspected);
-        return;
-      }
-      this.backupError.set(null);
-      this.candidate.set(inspected);
-      this.focusRestoreResult("#backup-review-title");
-    } catch (error) {
-      if (!this.destroyRef.destroyed && revision === this.inspectionRevision)
-        this.showInspectionError(error, path);
-    } finally {
-      this.checkingBackup.set("");
-      this.busy.set(false);
-    }
-  }
-  private showInspectionError(error: unknown, path?: string) {
-    this.showBackupError(
-      path ? "No se ha podido comprobar " + backupFileName(path) : "No se ha podido seleccionar la copia",
-      errorText(error),
-      !!path,
-    );
-  }
-  private showBackupError(heading: string, message: string, canRetry: boolean) {
-    this.backupError.set({ heading, message, canRetry });
-    this.focusRestoreResult(canRetry ? "#backup-retry" : "#backup-operation-error");
-  }
   private focusRestoreResult(selector: string) {
     afterNextRender(() => {
       if (this.dialogs.openDialogs.at(-1) === this.ref)
@@ -765,10 +684,10 @@ export class SettingsComponent {
     }, { injector: this.injector });
   }
   async restore() {
-    const c = this.candidate();
+    const c = this.copies.candidate();
     if (
       !c || this.otherBookCopy() || this.bookWriteBlocked() ||
-      c.path !== this.restorePath.value ||
+      c.path !== this.copies.path.value ||
       !(await this.confirm(
         "¿Restaurar esta copia?",
         "Se sustituirá el libro actual después de conservar una copia de recuperación." +
@@ -784,13 +703,13 @@ export class SettingsComponent {
     if (
       this.destroyRef.destroyed ||
       this.licensing.readOnly() ||
-      this.candidate()?.token !== c.token ||
-      c.path !== this.restorePath.value
+      this.copies.candidate()?.token !== c.token ||
+      c.path !== this.copies.path.value
     )
       return;
     let applied = false;
     const restored = await this.work(async () => {
-      this.candidate.set(null);
+      this.copies.candidate.set(null);
       await api.restore(c.token);
       applied = true;
       this.store.selected.set(new Set());
@@ -802,7 +721,7 @@ export class SettingsComponent {
       this.restorePending.set(true);
       this.focusRestoreResult("#settings-refresh-book");
     } else if (this.error()) {
-      this.showBackupError(
+      this.copies.showProblem(
         "No se ha podido restaurar " + backupFileName(c.path),
         this.error(),
         true,
@@ -811,16 +730,16 @@ export class SettingsComponent {
     }
   }
   async importBookCopy() {
-    const copy = this.candidate();
+    const copy = this.copies.candidate();
     if (!copy || !this.data?.importBookCopy || this.bookWriteBlocked()) return;
     if (this.hasChanges() && !(await this.confirm(
       "¿Descartar los cambios?",
       "Hay ajustes que todavía no has guardado.",
       "Descartar",
     ))) return;
-    if (this.destroyRef.destroyed || this.bookWriteBlocked() || this.candidate()?.token !== copy.token) return;
+    if (this.destroyRef.destroyed || this.bookWriteBlocked() || this.copies.candidate()?.token !== copy.token) return;
     const open = this.data.importBookCopy;
-    this.candidate.set(null);
+    this.copies.candidate.set(null);
     this.ref.afterClosed().subscribe(() => open(copy));
     this.ref.close();
   }

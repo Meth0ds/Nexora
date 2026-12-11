@@ -85,7 +85,7 @@ const preferenceFields = ["kind", "paper", "landscape", "corporate", "notes", "b
         <strong>{{ labels[r.options.kind] }}</strong>
         @if (r.options.scope.startsWith("Movimientos seleccionados")) {
           <p class="report-summary">
-            {{ r.snapshot.entries.length }} de {{ selected.length }} movimientos seleccionados
+            {{ r.pages?.count ?? r.snapshot.entries.length }} de {{ selectedCount }} movimientos seleccionados
           </p>
           <span class="report-dates">
             {{ reportDates() }}
@@ -95,8 +95,8 @@ const preferenceFields = ["kind", "paper", "landscape", "corporate", "notes", "b
           </span>
         } @else {
           <p class="report-summary">
-            {{ r.options.scope }} · {{ r.snapshot.entries.length }}
-            {{ r.snapshot.entries.length === 1 ? "movimiento" : "movimientos" }}
+            {{ r.options.scope }} · {{ r.pages?.count ?? r.snapshot.entries.length }}
+            {{ (r.pages?.count ?? r.snapshot.entries.length) === 1 ? "movimiento" : "movimientos" }}
           </p>
         }
       } @else {
@@ -164,8 +164,8 @@ const preferenceFields = ["kind", "paper", "landscape", "corporate", "notes", "b
             ><mat-label>Contenido</mat-label
             ><mat-select formControlName="scope"
               ><mat-option value="query">{{ data.day ? "Movimientos de la jornada" : "Consulta completa" }}</mat-option
-              ><mat-option value="selection" [disabled]="!selected.length"
-                >Movimientos seleccionados ({{ selected.length }})</mat-option
+              ><mat-option value="selection" [disabled]="!selectedCount"
+                >Movimientos seleccionados ({{ selectedCount }})</mat-option
               ></mat-select
             ></mat-form-field
           ><mat-form-field appearance="outline" subscriptSizing="dynamic"
@@ -290,6 +290,9 @@ export class ReportsComponent implements OnDestroy {
   snack = inject(MatSnackBar);
   sanitizer = inject(DomSanitizer);
   selected = Array.from(this.store.selected());
+  readonly selectedCount = this.store.selectedCount();
+  private readonly nativeSelection = this.store.nativeSelection();
+
   private readonly selectedOutside = this.store.selectedOutside();
   protected data = inject<{ scope: "query" | "selection"; filters?: string[]; day?: boolean }>(
     MAT_DIALOG_DATA,
@@ -386,7 +389,11 @@ export class ReportsComponent implements OnDestroy {
     await this.generate();
   }
   readonly reportDates = computed(() => {
-    const entries = this.report()?.snapshot.entries ?? [];
+    const report = this.report();
+    const first = report?.pages?.first_date;
+    const last = report?.pages?.last_date;
+    if (first && last) return first === last ? dateLabel(first) : dateLabel(first) + " — " + dateLabel(last);
+    const entries = report?.snapshot.entries ?? [];
     if (!entries.length) return "Sin movimientos en este alcance";
     let from = entries[0].date;
     let to = from;
@@ -399,12 +406,16 @@ export class ReportsComponent implements OnDestroy {
       : dateLabel(from) + " — " + dateLabel(to);
   });
   readonly reportOutsideCount = computed(
-    () => this.report()?.snapshot.entries.filter(({ id }) => this.selectedOutside.has(id)).length ?? 0,
+    () => {
+      const report = this.report();
+      if (report?.pages) return report.pages.count === this.nativeSelection?.total ? this.nativeSelection.outside : 0;
+      return report?.snapshot.entries.filter(({ id }) => this.selectedOutside.has(id)).length ?? 0;
+    },
   );
   scopeText() {
     const q = this.query;
     if (this.form.controls.scope.value === "selection")
-      return `Movimientos seleccionados · ${this.selected.length} registros seleccionados`;
+      return `Movimientos seleccionados · ${this.selectedCount} registros seleccionados`;
     if (this.data.day)
       return `Consulta de la jornada · ${dateLabel(q.from, {
         day: "numeric", month: "long", year: "numeric",
@@ -427,9 +438,12 @@ export class ReportsComponent implements OnDestroy {
     this.busy.set(true);
     this.releaseUrl();
     this.safeUrl.set(null);
+    void this.service.release(this.report()).catch(() => undefined);
     this.report.set(null);
     this.errorTitle.set("No se ha preparado el informe");
     this.error.set("");
+    const controller = new AbortController();
+    this.pdfAbort = controller;
     let generatingPdf = false;
     try {
       const v = this.form.getRawValue();
@@ -453,8 +467,14 @@ export class ReportsComponent implements OnDestroy {
         q,
         v.scope === "selection" ? this.selected : null,
         options,
+        !!this.store.ledgerPage() && this.store.movementCount() >= 1_000,
+        controller.signal,
+        v.scope === "selection" ? this.nativeSelection?.version : undefined,
       );
-      if (id !== this.generation || !this.sessionCurrent()) return;
+      if (id !== this.generation || !this.sessionCurrent()) {
+        if (this.sessionCurrent()) await this.service.release(r);
+        return;
+      }
       this.report.set(r);
       this.busy.set(false);
       this.changed.set(
@@ -462,8 +482,7 @@ export class ReportsComponent implements OnDestroy {
       );
       this.previewBusy.set(true);
       generatingPdf = true;
-      this.pdfAbort = new AbortController();
-      const blob = await this.service.pdf(r, this.pdfAbort.signal);
+      const blob = await this.service.pdf(r, controller.signal);
       if (id !== this.generation || !this.sessionCurrent()) return;
       this.url = URL.createObjectURL(blob);
       this.safeUrl.set(this.sanitizer.bypassSecurityTrustResourceUrl(this.url));
@@ -635,6 +654,7 @@ export class ReportsComponent implements OnDestroy {
     this.url = "";
   }
   ngOnDestroy() {
+    if (this.sessionCurrent()) void this.service.release(this.report()).catch(() => undefined);
     this.dispose();
   }
   private dispose() {

@@ -1,5 +1,5 @@
-use super::{err, Store};
-use crate::domain::{Query, Result, Totals};
+use super::{err, Store, ENTRY_DATE_RANGE};
+use crate::domain::{amount, validate_query, Query, Result, Totals, ViewAccumulator, ViewOptions};
 use serde::Serialize;
 use std::collections::BTreeMap;
 
@@ -37,37 +37,63 @@ impl Store {
         }
         query.from = from;
         query.to = to;
-        // Comparison only uses totals and categories. Summarize the filtered
-        // rows from the book directly, without rebuilding a detailed report
-        // or materializing empty days.
-        let mut data = self
-            .query_view(Query {
-                show_empty: false,
-                ..query.clone()
-            })
-            .await?;
-        data.discard_notes();
+        let scope = Query {
+            show_empty: false,
+            ..query.clone()
+        };
+        validate_query(&scope)?;
+        let settings = self.settings().await?;
+        let boxes = self.boxes().await?;
+        let initial = settings
+            .as_ref()
+            .map(|settings| amount(&settings.opening_cents, true))
+            .transpose()?
+            .unwrap_or(0);
+        let prior = self.opening_for_query(initial, &scope.from, None).await?;
+        let mut view = ViewAccumulator::new(
+            settings.as_ref(),
+            &boxes,
+            &scope,
+            ViewOptions {
+                initial_balance: Some(prior),
+                collect_suggestions: false,
+            },
+        )?;
         let mut amounts = BTreeMap::<String, i128>::new();
         let (mut income, mut outgoing, mut adjustments) = (0i128, 0i128, 0i128);
-        for item in data.entries {
-            if item.entry.voided {
-                continue;
-            }
-            let gross = item.entry.cents.parse::<i128>().map_err(err)?;
-            let sign = i128::from(item.entry.kind.sign());
-            if item.entry.kind.is_adjustment() {
-                adjustments += gross * sign;
-                continue;
-            } else if sign > 0 {
-                income += gross;
-            } else {
-                outgoing += gross;
-            }
-            if let Some(value) = item.query_cents {
-                let cents = value.parse::<i128>().map_err(err)?;
-                *amounts.entry(item.entry.category).or_default() += cents * sign;
-            }
-        }
+        self.visit_entries_projected(
+            ENTRY_DATE_RANGE,
+            Some(&scope.from),
+            Some(&scope.to),
+            None,
+            !scope.text.trim().is_empty(),
+            |entry| {
+                let Some(item) = view.push(entry)? else {
+                    return Ok(());
+                };
+                if item.entry.voided {
+                    return Ok(());
+                }
+                let gross = item.entry.cents.parse::<i128>().map_err(err)?;
+                let sign = i128::from(item.entry.kind.sign());
+                if item.entry.kind.is_adjustment() {
+                    adjustments += gross * sign;
+                } else {
+                    if sign > 0 {
+                        income += gross;
+                    } else {
+                        outgoing += gross;
+                    }
+                    if let Some(value) = item.attributed_amount() {
+                        *amounts.entry(item.entry.category).or_default() +=
+                            i128::from(value) * sign;
+                    }
+                }
+                Ok(())
+            },
+        )
+        .await?;
+        let mut data = view.finish(settings, None, None, Vec::new(), None, None)?;
         data.totals.income_cents = income.to_string();
         data.totals.outgoing_cents = outgoing.to_string();
         data.totals.adjustment_cents = adjustments.to_string();

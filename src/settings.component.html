@@ -4,7 +4,7 @@
     @if (!restorePending()) {
       <p class="save-state" [class.unsaved]="hasChanges()" role="status">
         {{
-          checkingBackup()
+          copies.checking()
             ? "Comprobando copia…"
             : busy()
               ? "Guardando…"
@@ -81,7 +81,7 @@
         <nx-icon name="check" />{{ message() }}
       </p>
     }
-    @if (busy() && !checkingBackup()) {
+    @if (busy() && !copies.checking()) {
       <mat-progress-bar mode="indeterminate" />
     }
     @switch (restorePending() ? "restore" : tab()) {
@@ -418,41 +418,41 @@
                 type="button"
                 disabledInteractive
                 [disabled]="busy() || updater.locked()"
-                (click)="pickRestore()"
+                (click)="copies.pickRestore()"
               >
                 Elegir copia para restaurar
               </button>
-              <button mat-button type="button" disabledInteractive [disabled]="busy() || updater.locked()" (click)="pickRecentRestore()">
+              <button mat-button type="button" disabledInteractive [disabled]="busy() || updater.locked()" (click)="copies.pickRecentRestore()">
                 Ver copias recientes
               </button>
             </div>
           } @else {
-            <form class="restore-source" (submit)="$event.preventDefault(); inspect()">
+            <form class="restore-source" (submit)="$event.preventDefault(); copies.inspect()">
               <mat-form-field appearance="outline" subscriptSizing="dynamic">
                 <mat-label>Ruta de copia</mat-label>
-                <input matInput [formControl]="restorePath" [readOnly]="busy() && !checkingBackup()" />
+                <input matInput [formControl]="copies.path" [readOnly]="busy() && !copies.checking()" />
               </mat-form-field>
-              <button mat-stroked-button type="submit" disabledInteractive [disabled]="busy() || !restorePath.value.trim()">Comprobar copia</button>
+              <button mat-stroked-button type="submit" disabledInteractive [disabled]="busy() || !copies.path.value.trim()">Comprobar copia</button>
             </form>
           }
-          @if (checkingBackup(); as checkingFile) {
+          @if (copies.checking(); as checkingFile) {
             <div class="backup-inspection" role="status">
               <span>Comprobando {{ checkingFile }}…</span>
               <mat-progress-bar mode="indeterminate" aria-label="Comprobando la copia" />
             </div>
           }
-          @if (backupError(); as problem) {
+          @if (copies.problem(); as problem) {
             <nx-error id="backup-operation-error" tabindex="-1"
               [heading]="problem.heading"
               [message]="problem.message"
             />
             @if (problem.canRetry) {
               <div class="action-row">
-                <button id="backup-retry" mat-button type="button" disabledInteractive [disabled]="busy() || updater.locked()" (click)="inspect()">Comprobar de nuevo</button>
+                <button id="backup-retry" mat-button type="button" disabledInteractive [disabled]="busy() || updater.locked()" (click)="copies.inspect()">Comprobar de nuevo</button>
               </div>
             }
           }
-          @if (candidate(); as c) {
+          @if (copies.candidate(); as c) {
             <section class="restore-card" aria-labelledby="backup-review-title">
               <h5 id="backup-review-title" tabindex="-1">Copia comprobada</h5>
               <dl class="restore-details">
@@ -493,7 +493,7 @@
                 mat-flat-button
                 [disabled]="
                   bookWriteBlocked() ||
-                  c.path !== restorePath.value
+                  c.path !== copies.path.value
                 "
                 (click)="restore()"
               >

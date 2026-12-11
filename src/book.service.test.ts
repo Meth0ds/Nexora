@@ -1,9 +1,18 @@
 import "@angular/compiler";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-const mocks = vi.hoisted(() => ({ book: vi.fn(), mutateAndRead: vi.fn() }));
-vi.mock("./api", () => ({ api: mocks }));
+const mocks = vi.hoisted(() => ({
+  book: vi.fn(),
+  mutateAndRead: vi.fn(),
+  openLedger: vi.fn(),
+  ledgerEntry: vi.fn(),
+  ledgerPage: vi.fn(),
+  cancelBookJob: vi.fn(),
+  paged: false,
+}));
+vi.mock("./api", () => ({ api: mocks, get usePagedLedger() { return mocks.paged; } }));
 import { BookService, SavedRefreshError } from "./book.service";
-import type { Book, Action } from "./types";
+import { IpcError } from "./ipc-error";
+import type { Book, Action, EntryView, LedgerPage } from "./types";
 const action: Action = {
   type: "void_entry",
   id: "entry",
@@ -14,6 +23,7 @@ const book = (business: string) =>
   ({ settings: { business }, entries: [], days: [] }) as unknown as Book;
 beforeEach(() => {
   vi.resetAllMocks();
+  mocks.paged = false;
   localStorage.clear();
 });
 describe("estado del libro durante consultas y guardados", () => {
@@ -300,4 +310,49 @@ it("el guardado espera la última consulta si otra sustituye a su recarga", asyn
     await Promise.all([write, last]);
   }
   expect(store.book()?.settings?.business).toBe("Último resultado");
+});
+
+it("lee un movimiento de otra página por ID sin sustituir el resumen ni la página visible", async () => {
+  const summary = book("Paginado");
+  const visible = { id: "primera", date: "2026-11-01" } as EntryView;
+  const offscreen = { id: "siguiente", date: "2026-11-01", version: 7 } as EntryView;
+  const first: LedgerPage = {
+    cursor: { view: "registro", page: 0 }, entries: [visible], start: 0, has_previous: false, has_next: true,
+  };
+  const last: LedgerPage = {
+    cursor: { view: "registro", page: 1 }, entries: [offscreen], start: 1, has_previous: true, has_next: false,
+  };
+  mocks.paged = true;
+  mocks.openLedger.mockResolvedValue({ summary, page: first, movement_count: 2 });
+  mocks.ledgerEntry.mockResolvedValue(offscreen);
+  mocks.ledgerPage.mockResolvedValueOnce(last).mockRejectedValueOnce(
+    new IpcError({ code: "LEDGER_OUTSIDE_QUERY", message: "Fuera del filtro" }),
+  );
+  const store = new BookService();
+  expect(await store.load()).toBe(true);
+  expect(await store.movementById(offscreen.id)).toBe(offscreen);
+  expect(await store.movementLocation(offscreen.id)).toBe("in-query");
+  expect(await store.movementLocation("fuera")).toBe("outside");
+  expect(store.book()).toBe(summary);
+  expect(store.book()?.entries).toEqual([]);
+  expect(store.visibleEntries()).toEqual([visible]);
+  expect(store.ledgerPage()).toBe(first);
+});
+
+it("descarta una lectura por ID que termina después de cambiar de libro", async () => {
+  mocks.paged = true;
+  mocks.openLedger.mockResolvedValue({
+    summary: book("Primero"),
+    page: { cursor: { view: "inicial", page: 0 }, entries: [], start: 0, has_previous: false, has_next: false },
+    movement_count: 0,
+  });
+  let finish!: (entry: EntryView) => void;
+  mocks.ledgerEntry.mockReturnValue(new Promise<EntryView>((resolve) => { finish = resolve; }));
+  const store = new BookService();
+  await store.load();
+  const read = store.movementById("anterior");
+  store.clearSession();
+  finish({ id: "anterior" } as EntryView);
+  expect(await read).toBeUndefined();
+  expect(store.book()).toBeNull();
 });

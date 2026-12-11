@@ -51,6 +51,12 @@ pub struct Snapshot {
     auto_lock_error: Option<&'static str>,
     auto_locked: bool,
     system_locked: bool,
+    book_alias: Option<String>,
+}
+impl Snapshot {
+    pub(super) fn is_plain(&self) -> bool {
+        self.phase == Phase::Plain
+    }
 }
 
 struct PendingCode {
@@ -75,7 +81,7 @@ pub(super) struct Security {
 }
 
 impl Security {
-    pub(super) fn new(directory: &Path) -> Self {
+    pub(super) fn new(directory: &Path, book_alias: Option<String>) -> Self {
         let current = Generation::load(directory);
         let notice = current.as_ref().ok().and_then(|generation| {
             match Generation::resume(directory, generation.as_ref()) {
@@ -113,6 +119,7 @@ impl Security {
                 error_code: error.map(|e| e.code),
                 notice,
                 metadata_available,
+                book_alias,
                 auto_lock,
                 auto_lock_error,
                 auto_locked: false,
@@ -133,6 +140,27 @@ impl Security {
 
     pub(super) fn snapshot(&self) -> Snapshot {
         self.current.lock().unwrap().clone()
+    }
+
+    pub(super) fn prepare_book(directory: &Path, alias: Option<String>) -> Result<Snapshot> {
+        let next = Self::new(directory, alias).snapshot();
+        if next.phase == Phase::Recovery {
+            return Err(security::DAMAGED.into());
+        }
+        Ok(next)
+    }
+
+    pub(super) fn activate_book(&self, app: &AppHandle, mut next: Snapshot) {
+        *self.attempt.lock().unwrap() = None;
+        *self.pending_code.lock().unwrap() = None;
+        *self.idle_timer.lock().unwrap() = Timer::default();
+        self.cancelled.store(false, Ordering::SeqCst);
+        self.update(app, |snapshot| {
+            next.revision = snapshot.revision;
+            next.lock_revision = snapshot.lock_revision + 1;
+            *snapshot = next;
+            self.closing.store(false, Ordering::SeqCst);
+        });
     }
 
     pub(super) fn set_metadata_available(&self, app: &AppHandle, available: bool) {
@@ -391,8 +419,10 @@ fn log_failure(app: &AppHandle, line: &str) {
 #[tauri::command]
 pub async fn security_status(
     app: AppHandle,
-    state: State<'_, AppState>,
 ) -> CommandResult<Snapshot> {
+    let state = app.try_state::<AppState>().ok_or_else(||
+        CommandError::from(super::book_catalog::RECOVERY_REQUIRED.to_owned())
+    )?;
     check_idle_lock(&state, &app).await;
     Ok(state.security.snapshot())
 }
@@ -404,13 +434,14 @@ pub async fn security_new_code(
     current: Option<Zeroizing<String>>,
 ) -> CommandResult<String> {
     let at = chrono::Utc::now();
+    let directory = state.data_dir();
     let result = prepare_code(&state, change, current).await;
     if change == ProtectionAction::RecoverPassword {
         state
             .security
             .audit
             .record(
-                &state.data_dir,
+                &directory,
                 at,
                 Method::RescueKey,
                 "recover_password",
@@ -484,12 +515,14 @@ pub async fn security_unlock(
     credential: Zeroizing<String>,
 ) -> CommandResult<()> {
     let at = chrono::Utc::now();
+    let mut directory = state.data_dir();
     let result = async {
         let _transition = state
             .security
             .exclusive
             .try_lock()
             .map_err(|_| security::BUSY)?;
+        directory = state.data_dir();
         let previous = state.security.snapshot().phase;
         if state.security.system_lock_pending() {
             return Err(security::BUSY.into());
@@ -505,7 +538,7 @@ pub async fn security_unlock(
             .security
             .begin(&app, Phase::Unlocking, "checking_credential");
         let result = async {
-            let generation = Generation::load(&state.data_dir);
+            let generation = Generation::load(&state.data_dir());
             match &generation {
                 Ok(generation) => state.security.set_metadata_available(
                     &app,
@@ -523,11 +556,11 @@ pub async fn security_unlock(
             let key = key?;
             state.security.step(&app, "opening");
             let (mut store, _) =
-                Store::open_generation(state.data_dir.clone(), Some(&generation), Some(key))
+                Store::open_generation(state.data_dir(), Some(&generation), Some(key))
                     .await
                     .map_err(security::storage_error)?;
-            generation.cleanup(&state.data_dir)?;
-            Generation::finish_pending(&state.data_dir)?;
+            generation.cleanup(&state.data_dir())?;
+            Generation::finish_pending(&state.data_dir())?;
             store.enable_durable_backups().await;
             *state.store.lock().await = Some(store);
             Ok(())
@@ -553,7 +586,7 @@ pub async fn security_unlock(
     state
         .security
         .audit
-        .record(&state.data_dir, at, Method::Password, "unlock", &result)
+        .record(&directory, at, Method::Password, "unlock", &result)
         .await;
     result.map_err(CommandError::from)
 }
@@ -710,7 +743,7 @@ pub(super) async fn security_set_auto_lock(
         if state.security.snapshot().phase != Phase::Unlocked {
             return Err(security::LOCKED.into());
         }
-        let directory = state.data_dir.clone();
+        let directory = state.data_dir();
         let result = tokio::task::spawn_blocking(move || preference.save(&directory))
             .await
             .map_err(|_| {
@@ -783,7 +816,7 @@ async fn authenticate_change(
     if change == ProtectionAction::Enable {
         return Ok(None);
     }
-    let generation = Generation::load(&state.data_dir)?.ok_or(security::DAMAGED)?;
+    let generation = Generation::load(&state.data_dir())?.ok_or(security::DAMAGED)?;
     let envelope = generation.envelope.clone().ok_or(security::DAMAGED)?;
     let key = if let Some(secret) = current {
         unlock_key(
@@ -940,7 +973,7 @@ async fn apply_security_change(
             let source = if change == ProtectionAction::RecoverPassword {
                 let (generation, key) = credentials.ok_or(security::DAMAGED)?;
                 let (source, _) =
-                    Store::open_generation(state.data_dir.clone(), Some(&generation), Some(key))
+                    Store::open_generation(state.data_dir(), Some(&generation), Some(key))
                         .await
                         .map_err(|e| {
                             if e.starts_with("NEXORA_") {
@@ -980,7 +1013,7 @@ async fn apply_security_change(
                 return Err(security::CANCELLED.into());
             }
             let generation = Generation::new(envelope);
-            generation.record_pending(&state.data_dir)?;
+            generation.record_pending(&state.data_dir())?;
             staged = Some(generation.clone());
             state.security.step(&app, "converting");
             let mut candidate = source
@@ -1003,7 +1036,7 @@ async fn apply_security_change(
                 let _ = candidate.close().await;
                 return Err(error);
             }
-            let publish = generation.publish(&state.data_dir);
+            let publish = generation.publish(&state.data_dir());
             if publish
                 .as_ref()
                 .err()
@@ -1021,14 +1054,14 @@ async fn apply_security_change(
             }
             publish?;
             generation
-                .cleanup(&state.data_dir)
-                .and_then(|_| Generation::finish_pending(&state.data_dir))
+                .cleanup(&state.data_dir())
+                .and_then(|_| Generation::finish_pending(&state.data_dir()))
                 .map_err(|_| security::COMMITTED_CLEANUP.into())
         }
         .await;
         if published.is_none() {
             if let Some(generation) = staged {
-                if let Err(error) = generation.rollback(&state.data_dir) {
+                if let Err(error) = generation.rollback(&state.data_dir()) {
                     result = Err(error);
                 }
             }
@@ -1068,7 +1101,7 @@ async fn apply_security_change(
             .security
             .audit
             .record(
-                &state.data_dir,
+                &state.data_dir(),
                 at,
                 Method::RescueKey,
                 "recover_password",
@@ -1086,7 +1119,7 @@ mod tests {
     #[test]
     fn security_snapshots_remember_a_lock_after_unlocking_begins() {
         let directory = tempfile::tempdir().unwrap();
-        let security = Security::new(directory.path());
+        let security = Security::new(directory.path(), None);
         let mut snapshot = security.snapshot();
         security.start_transition(&mut snapshot, Phase::Working, "converting");
         assert_eq!(snapshot.lock_revision, 0);
@@ -1099,7 +1132,7 @@ mod tests {
     #[test]
     fn a_system_lock_closes_admission_even_with_the_idle_timer_disabled() {
         let directory = tempfile::tempdir().unwrap();
-        let security = Security::new(directory.path());
+        let security = Security::new(directory.path(), None);
         let session = {
             let mut snapshot = security.current.lock().unwrap();
             snapshot.phase = Phase::Unlocked;
@@ -1133,12 +1166,14 @@ mod tests {
         legacy.close().await.unwrap();
         generation.cleanup(&directory).unwrap();
         let state = AppState {
+            catalog_root: directory.clone(),
             licensing: Default::default(),
-            security: Security::new(&directory),
+            security: Security::new(&directory, None),
             store: tokio::sync::Mutex::new(None),
-            data_dir: directory,
+            data_dir: std::sync::RwLock::new(directory),
             updating: AtomicBool::new(false),
             first_query_logged: AtomicBool::new(false),
+            book_jobs: Default::default(),
             restore_candidate: tokio::sync::Mutex::new(None),
             imported_book_code: tokio::sync::Mutex::new(None),
             legacy_backups: tokio::sync::Mutex::default(),
@@ -1207,12 +1242,14 @@ mod tests {
         legacy.close().await.unwrap();
         generation.cleanup(&path).unwrap();
         let state = AppState {
+            catalog_root: path.clone(),
             licensing: Default::default(),
-            security: Security::new(&path),
+            security: Security::new(&path, None),
             store: tokio::sync::Mutex::new(None),
-            data_dir: path,
+            data_dir: std::sync::RwLock::new(path),
             updating: AtomicBool::new(false),
             first_query_logged: AtomicBool::new(false),
+            book_jobs: Default::default(),
             restore_candidate: tokio::sync::Mutex::new(None),
             imported_book_code: tokio::sync::Mutex::new(None),
             legacy_backups: tokio::sync::Mutex::default(),
@@ -1276,18 +1313,18 @@ mod tests {
         .await
         .is_ok());
         assert_eq!(
-            Generation::load(&state.data_dir)
+            Generation::load(&state.data_dir())
                 .unwrap()
                 .unwrap()
-                .path(&state.data_dir),
-            generation.path(&state.data_dir)
+                .path(&state.data_dir()),
+            generation.path(&state.data_dir())
         );
     }
 
     #[test]
     fn book_commands_reject_missing_and_previous_protected_sessions() {
         let root = tempfile::tempdir().unwrap();
-        let security = Security::new(root.path());
+        let security = Security::new(root.path(), None);
         let plain = security.admit_webview(None).unwrap();
         let active = Uuid::new_v4();
         {

@@ -14,9 +14,9 @@ const bold = "/fonts/inter-latin-600-normal.woff";
 import type { Book } from "./types";
 import type { ComparisonDocument } from "./comparison-model";
 import { reportLabels, reportOpeningCash, type ReportOptions } from "./report-model";
-import { reportRows } from "./report-data";
+import { reportRows } from "./report-table";
 export * from "./report-model";
-export * from "./report-data";
+export * from "./report-table";
 import { debitMoney, money } from "./money";
 Font.register({
   family: "Inter",
@@ -141,6 +141,7 @@ export function ReportDocument({
   book,
   options: o,
   part,
+  section,
   preparedTable,
 }: {
   book: Book;
@@ -150,6 +151,7 @@ export function ReportDocument({
     begin: number;
     end: number;
   };
+  section?: { first: boolean; last: boolean };
 }) {
   const table = preparedTable ?? reportRows(book, { ...o, notes: false });
   const detailed = !["daily", "monthly", "boxes"].includes(o.kind);
@@ -200,7 +202,7 @@ export function ReportDocument({
                 </Text>
               ))}
             </View>
-            {start === 0 && !o.partial && (o.kind === "detailed" || opening) && (
+            {section?.first !== false && start === 0 && !o.partial && (o.kind === "detailed" || opening) && (
               <View style={styles.opening} wrap={false}>
                 <Text>
                   Saldo al inicio del periodo:{" "}
@@ -239,7 +241,7 @@ export function ReportDocument({
                 No hay movimientos en este alcance.
               </Text>
             )}
-            {end === table.rows.length && batch === batchCount - 1 && (
+            {section?.last !== false && end === table.rows.length && batch === batchCount - 1 && (
               <>
                 <View style={styles.totals} wrap={false}>
                   <Text style={{ fontWeight: 600, marginBottom: 10 }}>
@@ -293,7 +295,7 @@ export function ReportDocument({
               <Text>
                 Generado: {new Date(book.generated_at).toLocaleString("es-ES")}
               </Text>
-              {!part && (
+              {!part && !section && (
                 <Text
                   render={({ pageNumber, totalPages }) =>
                     `Página ${pageNumber} de ${totalPages}`
@@ -323,28 +325,63 @@ export async function generatePdf(
     return blob;
   }
 
-  // Only one part is laid out at a time. Retain compressed page objects
-  // rather than a React/PDF layout tree for every row in the book.
+  async function* parts() {
+    for (let begin = 0; begin < table.rows.length; begin += partSize) {
+      yield pdf(
+        <ReportDocument
+          book={book}
+          options={options}
+          preparedTable={table}
+          part={{ begin, end: Math.min(begin + partSize, table.rows.length) }}
+        />,
+      ).toBlob();
+    }
+  }
+  return assemblePdf(book, options, parts(), profile?.sample);
+}
+
+export async function generatePagedPdf(
+  summary: Book,
+  options: ReportOptions,
+  count: number,
+  read: (index: number) => Promise<Book["entries"]>,
+): Promise<Blob> {
+  if (!count || ["daily", "monthly", "boxes"].includes(options.kind))
+    return generatePdf(summary, options);
+  async function* parts() {
+    for (let index = 0; index < count; index++) {
+      const book = { ...summary, entries: await read(index) };
+      yield pdf(
+        <ReportDocument
+          book={book}
+          options={options}
+          part={{ begin: 0, end: book.entries.length }}
+          section={{ first: index === 0, last: index === count - 1 }}
+        />,
+      ).toBlob();
+    }
+  }
+  return assemblePdf(summary, options, parts());
+}
+
+async function assemblePdf(
+  book: Book,
+  options: ReportOptions,
+  parts: AsyncIterable<Blob>,
+  sample?: (phase: string) => void,
+): Promise<Blob> {
+  // Keep compressed pages while laying out one block of movements at a time.
   const { PDFDocument, StandardFonts, rgb } = await import("pdf-lib");
   const output = await PDFDocument.create();
   output.setTitle(reportLabels[options.kind]);
   output.setAuthor(book.settings?.business ?? "");
   output.setSubject(options.scope);
-  for (let begin = 0; begin < table.rows.length; begin += partSize) {
-    const end = Math.min(begin + partSize, table.rows.length);
-    const blob = await pdf(
-      <ReportDocument
-        book={book}
-        options={options}
-        preparedTable={table}
-        part={{ begin, end }}
-      />,
-    ).toBlob();
-    profile?.sample("render");
+  for await (const blob of parts) {
+    sample?.("render");
     const source = await PDFDocument.load(await blob.arrayBuffer());
     for (const page of await output.copyPages(source, source.getPageIndices()))
       output.addPage(page);
-    profile?.sample("merge");
+    sample?.("merge");
   }
   const pages = output.getPages();
   const font = await output.embedFont(StandardFonts.Helvetica);
@@ -359,9 +396,9 @@ export async function generatePdf(
       color: rgb(1 / 3, 1 / 3, 1 / 3),
     });
   }
-  profile?.sample("numbering");
+  sample?.("numbering");
   const bytes = await output.save();
-  profile?.sample("serialization");
+  sample?.("serialization");
   return new Blob([new Uint8Array(bytes).buffer], {
     type: "application/pdf",
   });

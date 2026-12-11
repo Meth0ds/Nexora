@@ -922,6 +922,10 @@ impl Store {
             auto_day: None,
             durability: None,
             suggestions: Default::default(),
+            opening_cache: Default::default(),
+            ledger: Default::default(),
+            report_spool: None,
+            selection: Default::default(),
         };
         let result: Result<BackupInfo> = async {
             if !sqlx::query("PRAGMA foreign_key_check")
@@ -938,8 +942,6 @@ impl Store {
                 .ok_or("NEXORA_INVALID_DATA:La copia no contiene ajustes.")?;
             let book_id = Self::book_identity(&mut probe.conn).await?;
             validate_settings(&settings).map_err(invalid_book_data)?;
-            // Validate complete domain data, not just the SQLite file structure.
-            let entries = probe.entries().await?;
             let boxes = probe.boxes().await?;
             validate_boxes(&boxes).map_err(invalid_book_data)?;
             probe.report_preferences().await?;
@@ -949,12 +951,12 @@ impl Store {
                     .validate(&boxes, false)
                     .map_err(invalid_book_data)?;
             }
-            validate_book_entries(&settings, &boxes, &entries).map_err(invalid_book_data)?;
+            let entries = probe.validate_entries(&settings, &boxes).await?;
             Ok(BackupInfo {
                 path: path.to_string_lossy().into(),
                 created_at: Self::backup_date(path)?,
                 business: settings.business,
-                entries: entries.len() as i64,
+                entries,
                 opening_date: settings.opening_date,
                 book_id: Some(book_id),
             })
@@ -1011,6 +1013,10 @@ impl Store {
             auto_day: self.auto_day.clone(),
             durability: None,
             suggestions: Default::default(),
+            opening_cache: Default::default(),
+            ledger: Default::default(),
+            report_spool: None,
+            selection: Default::default(),
         };
         let restored = restore
             .apply_prepared_restore(&path, candidate, local_backup_dir)

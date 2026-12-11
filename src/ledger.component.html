@@ -1,3 +1,36 @@
+@if (store.ledgerPage(); as page) {
+  @if (page.has_previous || page.has_next || choosingDate()) {
+    <nav class="ledger-pages" aria-label="Navegar por el histórico">
+      <button mat-button type="button" [disabled]="!page.has_previous || store.ledgerPageLoading()"
+        (click)="navigatePage({ type: 'previous', cursor: page.cursor })">Anterior</button>
+      <span class="ledger-pages-range" aria-live="polite">
+        @if (page.entries.length) {
+          {{ page.start + 1 }}–{{ page.start + page.entries.length }} de {{ store.movementCount() }}
+        } @else {
+          Sin movimientos en estas fechas
+        }
+      </span>
+      <button mat-button type="button" [disabled]="!page.has_next || store.ledgerPageLoading()"
+        (click)="navigatePage({ type: 'next', cursor: page.cursor })">Siguiente</button>
+      <button mat-button type="button" (click)="openDatePicker()">Ir a fecha</button>
+      @if (page.has_previous && store.movementCount()) {
+        <button mat-button type="button" [disabled]="store.ledgerPageLoading()"
+          (click)="navigatePage({ type: 'first' })">Ir al primer movimiento</button>
+      }
+    </nav>
+  }
+  @if (choosingDate()) {
+    <form class="ledger-jump-date" (submit)="$event.preventDefault(); jumpToDate()">
+      <nx-date-field #jumpDateField label="Fecha del movimiento" [formControl]="browseDate"
+        [min]="store.query().from || '0001-01-01'" [max]="store.query().to || '9999-12-31'" required/>
+      <button mat-flat-button type="submit" [disabled]="browseDate.invalid || store.ledgerPageLoading()">Ir a la fecha</button>
+      <button mat-button type="button" (click)="choosingDate.set(false)">Cancelar</button>
+    </form>
+  }
+  @if (store.ledgerPageError(); as message) {
+    <p class="ledger-page-error" role="alert">{{ message }}</p>
+  }
+}
 <div
   #viewport
   class="ledger-scroll"
@@ -62,12 +95,13 @@
         (cdkDropListDropped)="drop($event)"
       >
         @if (singleDay()) {
-          <tr class="day-origin" [attr.data-day]="day.date" aria-hidden="true">
+          <tr #dayOrigin class="day-origin" [attr.data-day]="day.date" aria-hidden="true">
             <td [attr.colspan]="narrow() ? 6 : 8"></td>
           </tr>
         } @else {
         @let labels = dayLabels().get(day.date);
         <tr
+          #dayOrigin
           class="day-divider"
           [class.summarized]="summary() || !expanded(day.date)"
           [attr.data-day]="day.date"
@@ -77,9 +111,9 @@
               <mat-checkbox
                 [checked]="allSelected(day.date)"
                 [indeterminate]="someSelected(day.date)"
-                [disabled]="!dayEntries.length"
+                [disabled]="!day.count || store.selectingDay()"
                 [aria-label]="labels?.selection ?? ''"
-                (change)="store.selectDay(dayEntries)"
+                (change)="store.selectDay(dayEntries, day.date)"
               /><button
                 class="day-toggle"
                 (click)="toggle.emit(day.date)"
@@ -171,12 +205,12 @@
               [cdkDragData]="e"
               [cdkDragDisabled]="e.voided"
               [class.voided]="e.voided"
-              [class.selected]="store.selected().has(e.id)"
+              [class.selected]="store.isSelected(e.id)"
               [class.highlighted]="store.highlighted() === e.id"
             >
               <td>
                 <mat-checkbox
-                  [checked]="store.selected().has(e.id)"
+                  [checked]="store.isSelected(e.id)"
                   [aria-label]="'Seleccionar ' + e.concept"
                   (change)="store.toggle(e.id)"
                 />

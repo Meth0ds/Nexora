@@ -1,9 +1,12 @@
 import { Injectable, computed, signal } from "@angular/core";
 import { api } from "./api";
+import { BookReadQueue, type BookReadResult } from "./book-read-queue";
+export type { BookReadResult } from "./book-read-queue";
 import { monthRange } from "./money";
-import { sameDaySelectionTotals } from "./selection-totals";
-import type { Action, BackupHealth, Book, EntryView, Query } from "./types";
-import { errorText, writeCommitted } from "./ipc-error";
+import { BookSelection } from "./book-selection";
+import { LedgerPages } from "./ledger-pages";
+import type { Action, BackupHealth, Book, Entry, EntryView, LedgerOpen, LedgerPage, LedgerTarget, Query } from "./types";
+import { errorCode, errorText, writeCommitted } from "./ipc-error";
 export { errorText } from "./ipc-error";
 
 export function emptyQuery(): Query {
@@ -43,19 +46,20 @@ export class SavedRefreshError extends Error {
     );
   }
 }
-export type BookReadResult = "applied" | "failed" | "superseded";
-
-interface BookRead {
-  id: number;
-  query: Query;
-  finish: (result: BookReadResult) => void;
-}
+const EMPTY_ENTRIES: readonly EntryView[] = [];
 
 @Injectable({ providedIn: "root" })
 export class BookService {
   readonly book = signal<Book | null>(null);
+  readonly visibleEntries = computed(() => this.ledgerPage()?.entries ?? this.book()?.entries ?? EMPTY_ENTRIES);
+  private readonly pages = new LedgerPages();
+  readonly ledgerPage = this.pages.page.asReadonly();
+  readonly ledgerPageLoading = this.pages.loading.asReadonly();
+  readonly ledgerPageError = this.pages.error.asReadonly();
+  readonly movementCount = computed(() => this.pages.count() ?? this.visibleEntries().length);
+  private readonly bookDays = computed(() => this.book()?.days);
   readonly days = computed(() =>
-    [...(this.book()?.days ?? [])].sort((a, b) => a.date.localeCompare(b.date)),
+    [...(this.bookDays() ?? [])].sort((a, b) => (a.date > b.date ? 1 : a.date < b.date ? -1 : 0)),
   );
   readonly query = signal<Query>(emptyQuery());
   readonly requestedQuery = signal<Query>(this.query());
@@ -70,48 +74,48 @@ export class BookService {
     () => this.book()?.backup_health?.blocked ?? false,
   );
   readonly error = signal("");
-  readonly selected = signal(new Set<string>());
-  private readonly visibleEntries = computed(() =>
-    new Map((this.book()?.entries ?? []).map((entry) => [entry.id, entry])),
+  private readonly visibleById = computed(() => {
+    const entries = new Map<string, EntryView>();
+    for (const entry of this.visibleEntries()) entries.set(entry.id, entry);
+    return entries;
+  });
+  private readonly selection = new BookSelection(
+    this.ledgerPage,
+    this.visibleById,
+    (message) => this.pages.error.set(message),
   );
-  private readonly selection = computed(() => {
-    const outside = new Set<string>();
-    const byDay = new Map<string, number>();
-    const selected = this.selected();
-    if (selected.size) {
-      const entries = this.visibleEntries();
-      for (const id of selected) {
-        const date = entries.get(id)?.date;
-        if (date === undefined) outside.add(id);
-        else byDay.set(date, (byDay.get(date) ?? 0) + 1);
-      }
-    }
-    return { outside, byDay };
-  });
-  readonly selectedOutside = computed<ReadonlySet<string>>(() => this.selection().outside);
-  readonly selectedByDay = computed<ReadonlyMap<string, number>>(() => this.selection().byDay);
-  readonly selectedDayTotals = computed(() => {
-    const selected = this.selected();
-    return selected.size < 2 ? null : sameDaySelectionTotals(selected, this.visibleEntries());
-  });
+  readonly selected = this.selection.selected;
+  readonly nativeSelection = this.selection.nativeSelection;
+  readonly selectedCount = this.selection.selectedCount;
+  readonly selectedOutsideCount = this.selection.selectedOutsideCount;
+  readonly selectedOutside = this.selection.selectedOutside;
+  readonly selectedByDay = this.selection.selectedByDay;
+  readonly selectedDayTotals = this.selection.selectedDayTotals;
+  readonly selectingDay = this.selection.selectingDay;
+  readonly isSelected = this.selection.isSelected;
   readonly highlighted = signal("");
   readonly density = signal(this.readDensity());
   readonly filtered = computed(() => {
     const q = this.query();
     return hasMovementFilters(q) || q.include_voided;
   });
-  private revision = 0;
   private sessionRevision = 0;
-  private readContext = 0;
-  private activeRead?: BookRead;
-  private pendingRead?: BookRead;
-  private latestRead?: Promise<BookReadResult>;
+  private readonly reads = new BookReadQueue({
+    apply: (book, query) => {
+      this.applyRead(book);
+      this.refreshRequired.set(false);
+      this.query.set(query);
+    },
+    loading: (loading) => this.loading.set(loading),
+    error: (message) => this.error.set(message),
+  });
   private highlightTimer?: ReturnType<typeof setTimeout>;
   clearSession() {
     ++this.sessionRevision;
-    this.discardReads();
+    this.reads.discard();
     clearTimeout(this.highlightTimer);
     this.book.set(null);
+    this.pages.reset();
     const query = emptyQuery();
     this.query.set(query);
     this.requestedQuery.set(query);
@@ -121,75 +125,73 @@ export class BookService {
     this.backupRepairing.set(false);
     this.backupRetryError.set("");
     this.error.set("");
-    this.selected.set(new Set());
+    this.selection.reset();
     this.highlighted.set("");
   }
   async load(patch?: Partial<Query>): Promise<boolean> {
     return (await this.loadResult(patch)) === "applied";
   }
   loadResult(patch?: Partial<Query>): Promise<BookReadResult> {
-    const requested = patch
-      ? { ...this.requestedQuery(), ...patch }
-      : this.requestedQuery();
+    const requested = patch ? { ...this.requestedQuery(), ...patch } : this.requestedQuery();
     this.requestedQuery.set(requested);
-    const id = ++this.revision;
-    this.loading.set(true);
-    this.error.set("");
-    const read = new Promise<BookReadResult>((finish) => {
-      this.pendingRead?.finish("superseded");
-      this.pendingRead = { id, query: requested, finish };
-    });
-    this.latestRead = read;
-    void this.readNext();
-    return read;
+    return this.reads.request(requested);
   }
-  async refresh(): Promise<BookReadResult> {
-    const context = this.readContext;
-    let read = this.loadResult();
-    let result = await read;
-    while (
-      result === "superseded" &&
-      context === this.readContext &&
-      this.latestRead &&
-      this.latestRead !== read
-    ) {
-      read = this.latestRead;
-      result = await read;
-    }
-    return context === this.readContext ? result : "superseded";
+  refresh(): Promise<BookReadResult> {
+    return this.reads.refresh(this.requestedQuery);
   }
-  private async readNext() {
-    const read = this.pendingRead;
-    if (this.activeRead || !read) return;
-    const { id, query: requested, finish } = read;
-    this.pendingRead = undefined;
-    if (id !== this.revision) {
-      finish("superseded");
-      return;
+
+  private applyRead(book: Book | LedgerOpen): Book {
+    if ("summary" in book) {
+      this.pages.reset(book);
+      book = book.summary;
+    } else {
+      this.pages.reset();
     }
-    this.activeRead = read;
-    let result: BookReadResult = "superseded";
+    this.book.set(book);
+    this.selection.inspectPage();
+    return book;
+  }
+
+  async readLedgerPage(target: LedgerTarget, onOutsideQuery?: () => void): Promise<LedgerPage | null> {
+    if (this.loading() || this.saving() || this.refreshRequired()) return null;
+    const revision = this.reads.revision;
+    const page = await this.pages.read(
+      target, () => revision === this.reads.revision, () => this.refresh(), onOutsideQuery,
+    );
+    if (page && this.ledgerPage() === page) this.selection.inspectPage();
+    return page;
+  }
+
+  visibleMovement(id: string | undefined): EntryView | undefined {
+    return id ? this.visibleById().get(id) : undefined;
+  }
+
+  async movementById(id: string): Promise<Entry | undefined> {
+    const session = this.sessionRevision;
+    const movement = this.ledgerPage() ? await api.ledgerEntry(id) : this.visibleMovement(id);
+    return session === this.sessionRevision ? movement : undefined;
+  }
+
+  async movementLocation(id: string | undefined): Promise<"visible" | "in-query" | "outside" | "unknown"> {
+    if (!id) return "unknown";
+    if (this.visibleMovement(id)) return "visible";
+    const view = this.ledgerPage()?.cursor.view;
+    if (!view) return this.book() && !this.loading() ? "outside" : "unknown";
+    const session = this.sessionRevision;
+    const sameView = () => session === this.sessionRevision && this.ledgerPage()?.cursor.view === view;
     try {
-      const book = await api.book(requested);
-      if (id === this.revision) {
-        this.book.set(book);
-        this.refreshRequired.set(false);
-        this.query.set(requested);
-        result = "applied";
-      }
-    } catch (e) {
-      if (id === this.revision) {
-        this.error.set(errorText(e));
-        result = "failed";
-      }
-    } finally {
-      if (id === this.revision) this.loading.set(false);
-      finish(result);
-      if (this.activeRead === read) {
-        this.activeRead = undefined;
-        void this.readNext();
-      }
+      await api.ledgerPage(view, { type: "movement", id });
+      return sameView() ? "in-query" : "unknown";
+    } catch (error) {
+      return sameView() && errorCode(error) === "LEDGER_OUTSIDE_QUERY" ? "outside" : "unknown";
     }
+  }
+
+  async completeEntry<T extends Entry>(entry: T): Promise<T> {
+    if (!this.ledgerPage()) return entry;
+    const full = await this.movementById(entry.id);
+    if (!full) throw new Error("La sesión del libro ha cambiado.");
+    return { ...entry, ...full };
   }
   async mutate(action: Action): Promise<Book> {
     if (this.refreshRequired())
@@ -199,17 +201,19 @@ export class BookService {
     const session = this.sessionRevision;
     this.saving.set(true);
     this.error.set("");
-    ++this.revision; // invalidate reads started before this write
+    this.reads.invalidate(); // invalidate reads started before this write
     this.loading.set(false);
     try {
       const requested = this.query();
-      const book = await api.mutateAndRead(action, requested);
+      const readBook = this.ledgerPage()
+        ? await api.mutateAndOpenLedger(action, requested)
+        : await api.mutateAndRead(action, requested);
       if (session !== this.sessionRevision)
         throw new Error("La sesión del libro ha cambiado.");
-      ++this.revision;
+      this.reads.invalidate();
       this.loading.set(false);
       this.error.set("");
-      this.book.set(book);
+      const book = this.applyRead(readBook);
       const latest = this.requestedQuery();
       if (JSON.stringify(requested) === JSON.stringify(latest)) {
         this.query.set(latest);
@@ -223,7 +227,7 @@ export class BookService {
     } catch (e) {
       if (session !== this.sessionRevision) throw e;
       if (writeCommitted(e)) {
-        ++this.revision; // reads already in flight cannot clear the recovery barrier
+        this.reads.invalidate(); // reads already in flight cannot clear the recovery barrier
         this.loading.set(false);
         throw this.requireRefresh();
       }
@@ -274,17 +278,8 @@ export class BookService {
     return this.navigate(resetMovementFilters);
   }
 
-  private discardReads() {
-    ++this.revision;
-    ++this.readContext;
-    this.activeRead?.finish("superseded");
-    this.activeRead = undefined;
-    this.pendingRead?.finish("superseded");
-    this.pendingRead = undefined;
-    this.latestRead = undefined;
-  }
   private replaceRequestedQuery(query: Query) {
-    this.discardReads();
+    this.reads.discard();
     this.requestedQuery.set(query);
     this.loading.set(false);
     this.navigation.update((n) => n + 1);
@@ -292,6 +287,7 @@ export class BookService {
   }
   resetQueryForRestore() {
     ++this.sessionRevision;
+    this.selection.reset();
     this.replaceRequestedQuery(emptyQuery());
     this.saving.set(false);
     this.backupRepairing.set(false);
@@ -310,21 +306,12 @@ export class BookService {
       this.periodNavigation.update((n) => n + 1);
     return this.load();
   }
-  toggle(id: string) {
-    this.selected.update((old) => {
-      const next = new Set(old);
-      next.has(id) ? next.delete(id) : next.add(id);
-      return next;
-    });
+  toggle(id: string) { return this.selection.toggle(id); }
+  selectDay(entries: readonly EntryView[], day?: string) {
+    return this.selection.selectDay(entries, day);
   }
-  selectDay(entries: EntryView[]) {
-    this.selected.update((old) => {
-      const next = new Set(old);
-      const all = entries.every((e) => next.has(e.id));
-      entries.forEach((e) => (all ? next.delete(e.id) : next.add(e.id)));
-      return next;
-    });
-  }
+  clearSelection() { this.selection.clearSelection(); }
+
   private readDensity() {
     try {
       if (localStorage.getItem("nexora.density") === "compact")

@@ -21,7 +21,7 @@ it("reintenta solo la lectura tras una inicialización confirmada", async () => 
   const injector = Injector.create({
     providers: [
       { provide: BookService, useValue: { load } },
-      { provide: BookSecurity, useValue: {} },
+      { provide: BookSecurity, useValue: { state: () => null } },
       {
         provide: ElementRef,
         useValue: new ElementRef(document.createElement("nx-setup")),

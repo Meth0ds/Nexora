@@ -151,7 +151,7 @@ test("muestra la hora exacta de Seguridad y permite reintentar y comprobar copia
             case "discard_backup_preview":
               return;
             default:
-              throw new Error("Comando de prueba desconocido: " + command);
+              throw new Error("Comando inesperado: " + command);
           }
         },
       },
@@ -379,7 +379,7 @@ test("guarda el bloqueo del equipo y cierra los ajustes cuando vence la sesión"
               publish();
               return;
             default:
-              throw new Error("Comando de prueba desconocido: " + command);
+              throw new Error("Comando inesperado: " + command);
           }
         },
       },
@@ -522,11 +522,17 @@ for (const setup of ["encrypted", "plain"] as const) {
                 case "security_status":
                   return state;
                 case "get_book":
+                case "open_ledger": {
                   if (args.session !== state.session)
                     throw new Error("Sesión incorrecta");
                   if (state.protected && probe.readsBlocked)
                     throw new Error("Lectura temporalmente interrumpida");
-                  return { ...book, settings };
+                  const summary = { ...book, settings };
+                  if (command === "get_book") return summary;
+                  return { view: "setup", summary, movement_count: 0,
+                    page: { cursor: { view: "setup", page: 0 }, start: 0, entries: [],
+                      has_previous: false, has_next: false } };
+                }
                 case "security_new_code":
                   probe.generated++;
                   return probe.generated === 1 ? recovery : replacementRecovery;
@@ -568,7 +574,7 @@ for (const setup of ["encrypted", "plain"] as const) {
                 case "update_configured":
                   return false;
                 default:
-                  throw new Error("Comando de prueba desconocido: " + command);
+                  throw new Error("Comando inesperado: " + command);
               }
             },
           },
@@ -827,7 +833,7 @@ test("cifra desde Ajustes y bloquea el libro sin mostrar datos ni aceptar evento
                 change({ phase: "unlocked", session: "reopened" });
                 return;
               default:
-                throw new Error("Comando de prueba desconocido: " + command);
+                throw new Error("Comando inesperado: " + command);
             }
           },
         },
@@ -1075,7 +1081,7 @@ test("reintenta la credencial del libro sin seleccionar ni comprobar otra vez la
                 previewDiscarded = true;
                 return;
               default:
-                throw new Error("Comando de prueba desconocido: " + command);
+                throw new Error("Comando inesperado: " + command);
             }
           },
         },

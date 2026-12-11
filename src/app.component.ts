@@ -30,6 +30,7 @@ import { MatDialog, MatDialogState } from "@angular/material/dialog";
 import { MatSnackBar } from "@angular/material/snack-bar";
 import { firstValueFrom } from "rxjs";
 import { Icon, ErrorMessage } from "./ui";
+import { BookViewNavigation } from "./book-view-navigation";
 import { BookService, emptyQuery, errorText, resetMovementFilters, SavedRefreshError } from "./book.service";
 import { DayViewComponent } from "./day-view.component";
 import { LicenseComponent } from "./license.component";
@@ -39,11 +40,12 @@ import { SetupComponent } from "./setup.component";
 import type { EntryData } from "./entry.component";
 import { ConfirmComponent } from "./confirm.component";
 import { kindFilterLabels, kindLabels } from "./domain";
-import { dateLabel, isBookDate, money, shiftBookDay, today } from "./money";
+import { dateLabel, money, today } from "./money";
 import type { BackupHealth, Entry, EntryView, Kind, Query } from "./types";
 import { isTemplateKind } from "./movement-templates";
 import { api, call, currentBookSession, desktop, previewOnly } from "./api";
 import { BookSecurity } from "./book-security.service";
+import { CatalogRecoveryComponent } from "./catalog-recovery.component";
 import { SecurityLockComponent } from "./security-lock.component";
 import { listen } from "@tauri-apps/api/event";
 import { errorCode } from "./ipc-error";
@@ -58,13 +60,6 @@ interface SelectionRead {
   ids: ReadonlySet<string>;
   query: Query;
   session: string | null;
-}
-
-type BookViewMode = "movements" | "summary" | "day";
-interface ViewNavigation {
-  mode: BookViewMode;
-  query: Query;
-  reveal?: string;
 }
 
 type EntryOptions = Omit<EntryData, "kind" | "restoreReading" | "reveal"> & {
@@ -86,6 +81,7 @@ type EntryOptions = Omit<EntryData, "kind" | "restoreReading" | "reveal"> & {
     ErrorMessage,
     SetupComponent,
     SecurityLockComponent,
+    CatalogRecoveryComponent,
     MatChipsModule,
     FinancialSummaryComponent,
     DayViewComponent,
@@ -100,11 +96,11 @@ type EntryOptions = Omit<EntryData, "kind" | "restoreReading" | "reveal"> & {
 })
 export class AppComponent {
   private readonly injector = inject(Injector);
-  private readonly recurrenceDay = signal(today());
+  protected readonly localDay = signal(today());
   private readonly recurrenceDates = signal<string[]>([]);
   private recurrenceRequest = 0;
   readonly pendingRecurrences = computed(() => {
-    const now = this.recurrenceDay();
+    const now = this.localDay();
     return this.recurrenceDates().filter((due) => due <= now).length;
   });
   async openWorkflow(data: WorkflowDialogData) {
@@ -121,10 +117,18 @@ export class AppComponent {
         },
       );
       ref.afterClosed().subscribe((result) => {
-        if (!result || this.destroy.destroyed || session !== currentBookSession()) return;
+        if (this.destroy.destroyed || session !== currentBookSession()) return;
+        if (data.mode === "catalog" && document.activeElement === document.body) {
+          requestAnimationFrame(() => {
+            if (!this.destroy.destroyed && session === currentBookSession() && !this.dialogs.openDialogs.length) {
+              document.querySelector<HTMLElement>(".books-button, .protected-books")?.focus({ preventScroll: true });
+            }
+          });
+        }
+        if (!result) return;
         if ("refresh" in result) void this.refreshAfterWorkflow();
         else if ("pendingDate" in result) void this.openDayAllocations(result.pendingDate);
-        else if (this.dayMode()) void this.navigateView("movements", { ...emptyQuery(), ...result.query });
+        else if (this.dayMode()) void this.views.navigateView("movements", { ...emptyQuery(), ...result.query });
         else void this.store.navigate({ ...emptyQuery(), ...result.query });
       });
     } catch (error) {
@@ -160,7 +164,7 @@ export class AppComponent {
         } else if ("changed" in instance && instance.changed()) {
           void this.refreshAfterWorkflow();
         } else if (typeof result === "object" && result) {
-          if (this.dayMode()) void this.navigateView("movements", result);
+          if (this.dayMode()) void this.views.navigateView("movements", result);
           else void this.store.navigate(result);
         }
       });
@@ -174,7 +178,7 @@ export class AppComponent {
     if (result === "failed") this.store.requireRefresh();
   }
   private async openDayAllocations(date: string) {
-    const result = await this.navigateView("day", { ...emptyQuery(), from: date, to: date });
+    const result = await this.views.navigateView("day", { ...emptyQuery(), from: date, to: date });
     if (result) await this.reviewPending();
   }
   private async updatePendingRecurrences() {
@@ -195,6 +199,7 @@ export class AppComponent {
   }
   store = inject(BookService);
   private readonly selectionRead = computed<SelectionRead | null>(() => {
+    if (this.store.ledgerPage()) return null;
     const ids = this.store.selected();
     if (ids.size < 2 || !this.store.selectedOutside().size ||
         this.store.selectedByDay().size > 1 || this.protectedScreen()) return null;
@@ -207,6 +212,8 @@ export class AppComponent {
     return request && current?.request === request ? current.totals : this.store.selectedDayTotals();
   });
   readonly security = inject(BookSecurity);
+  protected readonly activeBookName = computed(() => this.security.state()?.bookAlias ||
+    this.store.book()?.settings?.business || "");
   readonly licensing = inject(LicensingService);
   private readonly destroy = inject(DestroyRef);
   private showedProtectionNotice = false;
@@ -229,29 +236,22 @@ export class AppComponent {
   retryOperation: (() => Promise<void>) | null = null;
   money = money;
   previewOnly = previewOnly;
-  private readonly appliedMode = signal<BookViewMode>("movements");
-  private readonly viewNavigation = signal<ViewNavigation | null>(null);
-  private overviewQuery: Query | null = null;
-  private overviewAnchor: ReturnType<LedgerComponent["captureAnchor"]> | null = null;
-  private overviewScroll = { page: 0, surface: 0 };
-  private dailyQuery: Query | null = null;
-  readonly viewMode = computed(() => {
-    const navigation = this.viewNavigation();
-    return navigation?.query === this.store.query() ? navigation.mode : this.appliedMode();
-  });
-  readonly summary = computed(() => this.viewMode() === "summary");
-  readonly dayMode = computed(() => this.viewMode() === "day");
-  readonly viewPending = computed(() => {
-    const navigation = this.viewNavigation();
-    return navigation && navigation.query !== this.store.query() ? navigation : null;
-  });
-  readonly openingDate = computed(() => this.store.book()?.settings?.opening_date ?? today());
+  readonly views = new BookViewNavigation(
+    this.store,
+    () => this.ledger(),
+    () => this.ledgerSurface()?.nativeElement,
+    () => this.queryControls()?.filtersForDayChange(),
+    (date, id) => this.revealMovement(date, id),
+  );
+  readonly viewMode = this.views.viewMode;
+  readonly summary = this.views.summary;
+  readonly dayMode = this.views.dayMode;
+  readonly viewPending = this.views.viewPending;
+  readonly openingDate = this.views.openingDate;
+  readonly queryUnconfirmed = this.views.queryUnconfirmed;
   readonly writesBlocked = computed(() =>
     this.updater.locked() || this.store.saving() || this.store.backupBlocked()
     || this.store.refreshRequired() || this.queryUnconfirmed() || this.licensing.readOnly()
-  );
-  readonly queryUnconfirmed = computed(() =>
-    !!this.viewPending() || (this.dayMode() && this.store.requestedQuery() !== this.store.query())
   );
   readonly dayLabel = (date: string) => dateLabel(date, {
     weekday: "long", day: "numeric", month: "long", year: "numeric",
@@ -366,23 +366,18 @@ export class AppComponent {
       void this.store.load();
     }
     effect(() => {
-      const navigation = this.viewNavigation();
-      if (navigation?.query === this.store.query())
-        untracked(() => this.finishViewNavigation(navigation));
-    });
-    effect(() => {
       this.updater.configure(
         this.store.book()?.settings?.check_updates ?? false,
       );
     });
+    const refreshLocalDay = () => this.localDay.set(today());
+    const clock = window.setInterval(refreshLocalDay, 60_000);
+    window.addEventListener("focus", refreshLocalDay);
+    this.destroy.onDestroy(() => {
+      window.clearInterval(clock);
+      window.removeEventListener("focus", refreshLocalDay);
+    });
     if (desktop) {
-      const refreshRecurrenceDay = () => this.recurrenceDay.set(today());
-      const clock = window.setInterval(refreshRecurrenceDay, 60_000);
-      window.addEventListener("focus", refreshRecurrenceDay);
-      this.destroy.onDestroy(() => {
-        window.clearInterval(clock);
-        window.removeEventListener("focus", refreshRecurrenceDay);
-      });
       this.nativeEvent("nexora:settings", () => void this.settings());
       this.nativeEvent("nexora:about", () => void this.about());
       void listen<[string, BackupHealth]>("nexora:backup-status", ({ payload }) => {
@@ -435,7 +430,7 @@ export class AppComponent {
   }
   toggleDay(date: string) {
     if (this.summary()) {
-      this.chooseView("movements");
+      this.views.chooseView("movements");
       this.collapsed.update(
         (days) => new Set([...days].filter((day) => day !== date)),
       );
@@ -461,7 +456,7 @@ export class AppComponent {
   }
   clearSelection() {
     document.getElementById("ledger-toolbar")?.focus({ preventScroll: true });
-    this.store.selected.set(this.newSet);
+    this.store.clearSelection();
   }
   setDensity(value: string) {
     const anchor = this.ledger()?.captureAnchor();
@@ -469,139 +464,62 @@ export class AppComponent {
     if (anchor)
       requestAnimationFrame(() => this.ledger()?.restoreAnchor(anchor));
   }
-  jumpToLast() {
-    const last = this.ledger()?.lastEntry();
+  async jumpToLast() {
+    const ledger = this.ledger();
+    if (ledger && this.store.ledgerPage() && this.store.movementCount()) {
+      this.views.showMovements();
+      const lastDay = this.store.book()?.days.find((day) => day.count > 0)?.date;
+      if (lastDay) this.expandForReveal(lastDay);
+      await ledger.navigatePage({ type: "last" });
+      return;
+    }
+    const last = ledger?.lastEntry();
     if (last) this.revealMovement(last.date, last.id);
   }
-  chooseView(mode: BookViewMode) {
-    if (this.store.saving() || this.store.refreshRequired()) return;
-    const current = this.viewMode();
-    const pending = this.viewPending();
-    if (mode === current && !pending) return;
-    if (mode === "day") {
-      const date = current === "day"
-        ? this.store.query().from
-        : this.dailyQuery?.from ?? today();
-      void this.openDay(date, current === "day");
-      return;
-    }
-    if (current === "day") {
-      this.dailyQuery = this.store.query();
-      void this.navigateView(mode, this.overviewQuery ?? emptyQuery());
-      return;
-    }
-    if (pending) {
-      void this.navigateView(mode, this.store.query());
-      return;
-    }
-    this.appliedMode.set(mode);
-  }
-
-  stepDay(delta: -1 | 1) {
-    const pending = this.viewPending();
-    const date = shiftBookDay(pending?.mode === "day" ? pending.query.from : this.store.query().from, delta);
-    if (date && date >= this.openingDate()) void this.openDay(date);
-  }
-
-  openDay(date: string, keepAppliedFilters = false) {
-    if (this.store.saving() || this.store.refreshRequired() || !isBookDate(date)) return;
-    const current = this.viewMode();
-    const applied = this.store.query();
-    if (current !== "day" && this.viewPending()?.mode !== "day") {
-      this.overviewQuery = applied;
-      this.overviewAnchor = this.ledger()?.captureAnchor() ?? null;
-      this.overviewScroll = {
-        page: window.scrollY,
-        surface: this.ledgerSurface()?.nativeElement.scrollTop ?? 0,
-      };
-    }
-    const pending = this.viewPending();
-    const returningToOverview = pending && pending.mode !== "day";
-    const base = current === "day"
-      ? (keepAppliedFilters || returningToOverview ? applied : this.store.requestedQuery())
-      : this.dailyQuery ?? emptyQuery();
-    const day = date < this.openingDate() ? this.openingDate() : date;
-    return this.navigateView("day", {
-      ...base,
-      ...(current === "day" && !keepAppliedFilters && !returningToOverview
-        ? this.queryControls()?.filtersForDayChange()
-        : null),
-      from: day,
-      to: day,
-      show_empty: false,
-    });
-  }
-
-  private navigateView(mode: BookViewMode, query: Query, reveal?: string) {
-    const result = this.store.navigate(query);
-    this.viewNavigation.set({ mode, query: this.store.requestedQuery(), reveal });
-    return result;
-  }
-
-  cancelViewNavigation() {
-    if (!this.viewPending() || this.store.refreshRequired()) return;
-    this.viewNavigation.set(null);
-    this.store.cancelQueryChange();
-    document.getElementById("ledger-toolbar")?.focus({ preventScroll: true });
-  }
-
-  private finishViewNavigation(navigation: ViewNavigation) {
-    const previous = this.appliedMode();
-    this.appliedMode.set(navigation.mode);
-    this.viewNavigation.set(null);
-    const anchor = previous === "day" ? this.overviewAnchor : null;
-    const scroll = this.overviewScroll;
-    if (previous === "day" && navigation.mode !== "day")
-      this.overviewAnchor = null;
-    afterNextRender(() => {
-      if (this.destroy.destroyed || this.viewPending() || this.store.query() !== navigation.query) return;
-      const ledger = this.ledger();
-      const surface = this.ledgerSurface()?.nativeElement;
-      if (navigation.reveal) {
-        this.revealMovement(navigation.query.from, navigation.reveal);
-      } else if (navigation.mode === "day") {
-        ledger?.resetScroll();
-        if (previous !== "day") {
-          if (surface) surface.scrollTop = 0;
-          if (surface && surface.getBoundingClientRect().top < 0)
-            surface.scrollIntoView({ block: "start" });
-          if (document.activeElement === document.body)
-            document.querySelector<HTMLButtonElement>('.workspace .view-switch [aria-checked="true"]')
-              ?.focus({ preventScroll: true });
-        }
-      } else if (previous === "day") {
-        if (anchor) ledger?.restoreAnchor(anchor);
-        if (surface) surface.scrollTop = scroll.surface;
-        window.scrollTo({ top: scroll.page, behavior: "instant" });
-      }
-    }, { injector: this.injector });
-  }
-
   private resetDayView() {
     ++this.bookRevision;
-    this.appliedMode.set("movements");
-    this.viewNavigation.set(null);
-    this.dailyQuery = null;
-    this.overviewQuery = null;
-    this.overviewAnchor = null;
-    this.overviewScroll = { page: 0, surface: 0 };
+    this.views.reset();
   }
 
   private revealMovement(date: string, id?: string) {
-    if (!this.dayMode()) this.appliedMode.set("movements");
-    this.collapsed.update(
-      (days) => new Set([...days].filter((day) => day !== date)),
-    );
+    this.views.showMovements();
+    this.expandForReveal(date);
     requestAnimationFrame(() => {
       const ledger = this.ledger();
       const target = id ?? ledger?.entries(date).at(-1)?.id;
-      if (target) ledger?.focusMovement(target, { jump: true });
+      if (!target) return;
+      if (this.store.ledgerPage() && !ledger?.entries(date).some((entry) => entry.id === target)) {
+        void ledger?.navigatePage({ type: "movement", id: target });
+      } else {
+        ledger?.focusMovement(target, { date, jump: true });
+      }
+    });
+  }
+  private expandForReveal(date: string) {
+    this.collapsed.update((days) => {
+      if (!days.has(date)) return days;
+      const copy = new Set(days);
+      copy.delete(date);
+      return copy;
     });
   }
   private async revealFromHistory(entry: Pick<Entry, "id" | "date" | "voided">) {
-    const alreadyVisible = this.store.book()?.entries.some(({ id }) => id === entry.id);
-    if (alreadyVisible && this.viewPending()) this.cancelViewNavigation();
+    const alreadyVisible = this.store.visibleMovement(entry.id);
+    if (alreadyVisible && this.viewPending()) this.views.cancelViewNavigation();
     if (!alreadyVisible) {
+      if (this.store.ledgerPage()) {
+        if (this.viewPending() || this.store.loading()) this.views.cancelViewNavigation();
+        let outsideQuery = false;
+        const page = await this.store.readLedgerPage(
+          { type: "movement", id: entry.id },
+          () => { outsideQuery = true; },
+        );
+        if (page) {
+          this.revealMovement(entry.date, entry.id);
+          return;
+        }
+        if (!outsideQuery) return;
+      }
       const patch = {
         ...resetMovementFilters,
         from: entry.date,
@@ -609,7 +527,7 @@ export class AppComponent {
         include_voided: entry.voided,
       };
       if (this.dayMode() || this.viewPending()) {
-        await this.navigateView(this.dayMode() ? "day" : "movements", {
+        await this.views.navigateView(this.dayMode() ? "day" : "movements", {
           ...this.store.query(), ...patch,
         }, entry.id);
         return;
@@ -659,12 +577,17 @@ export class AppComponent {
       ?? (this.dayMode() ? query.from : this.activeDate() || today());
     this.loadingEntry = true;
     try {
-      const { EntryComponent } = await import("./entry.component");
+      const [{ EntryComponent }, initial, duplicate] = await Promise.all([
+        import("./entry.component"),
+        options.initial ? this.store.completeEntry(options.initial) : undefined,
+        options.duplicate ? this.store.completeEntry(options.duplicate) : undefined,
+      ]);
       if (!isCurrent() || this.writesBlocked() || query !== this.store.query() ||
           parent !== this.dialogs.openDialogs.at(-1) ||
           (parent && parent.getState() !== MatDialogState.OPEN)) return;
       if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({ preventScroll: true });
-      return this.showEntry(EntryComponent, { ...options, kind, date }, session);
+      if (initial?.voided || duplicate?.voided) return;
+      return this.showEntry(EntryComponent, { ...options, initial, duplicate, kind, date }, session);
     } catch (error) {
       if (isCurrent()) this.snack.open(errorText(error), "Cerrar", { duration: 6000 });
     } finally {
@@ -721,12 +644,14 @@ export class AppComponent {
     if (previewOnly || source?.voided || (source && !isTemplateKind(source.kind))) return;
     const session = currentBookSession();
     try {
-      const { MovementTemplatesComponent, movementTemplatesDialog } =
-        await import("./movement-templates.component");
+      const [{ MovementTemplatesComponent, movementTemplatesDialog }, full] = await Promise.all([
+        import("./movement-templates.component"),
+        source ? this.store.completeEntry(source) : undefined,
+      ]);
       if (this.protectedScreen() || session !== currentBookSession() || this.dialogs.openDialogs.length) return;
       const ref = this.dialogs.open(MovementTemplatesComponent, {
         ...movementTemplatesDialog,
-        data: { source },
+        data: { source: full },
       });
       ref.afterClosed().subscribe((template) => {
         if (template && session === currentBookSession() && !this.protectedScreen())
@@ -748,7 +673,7 @@ export class AppComponent {
       delayFocusTrap: false,
       width: "620px",
       maxWidth: "calc(100vw - 24px)",
-      data: { open: (entry: EntryView) => this.openEntry(entry.kind, { initial: entry, allocationOnly: true }) },
+      data: { open: (entry: Entry) => this.openEntry(entry.kind, { initial: entry, allocationOnly: true }) },
     });
     ref.afterClosed().subscribe(() => {
       if (!this.protectedScreen() && document.activeElement === document.body)
@@ -776,7 +701,7 @@ export class AppComponent {
     });
   }
   async persistMove(
-    e: EntryView,
+    e: Pick<Entry, "id" | "date" | "version">,
     before_id: string | null,
     after_id: string | null,
     autoRetried = false,
@@ -786,7 +711,7 @@ export class AppComponent {
     const useHandle = document.activeElement?.classList.contains("drag-handle");
     const restoreFocus = () =>
       requestAnimationFrame(() => {
-        if (isCurrent()) this.ledger()?.focusMovement(e.id, { handle: useHandle });
+        if (isCurrent()) this.ledger()?.focusMovement(e.id, { date: e.date, handle: useHandle });
       });
     this.operationError.set("");
     this.retryOperation = null;
@@ -805,24 +730,23 @@ export class AppComponent {
     } catch (err) {
       if (!isCurrent() || err instanceof SavedRefreshError) return;
       const text = errorText(err);
-      if (!autoRetried && errorCode(err) === "CONFLICT") {
-        await this.store.load();
-        if (!isCurrent()) return;
-        const fresh = this.store.book()?.entries.find((x) => x.id === e.id);
-        if (fresh && fresh.version !== e.version) {
+      const retryWithLatest = async (changedOnly: boolean) => {
+        try {
+          if (!isCurrent() || !await this.store.load() || !isCurrent()) return false;
+          const fresh = await this.store.movementById(e.id);
+          if (!isCurrent() || !fresh || (changedOnly && fresh.version === e.version)) return false;
           await this.persistMove(fresh, before_id, after_id, true);
-          return;
+          return true;
+        } catch (error) {
+          if (isCurrent()) this.operationError.set(errorText(error));
+          return false;
         }
-      }
-      this.operationError.set(text);
-      restoreFocus();
-      this.retryOperation = async () => {
-        if (!isCurrent()) return;
-        const applied = await this.store.load();
-        if (!applied || !isCurrent()) return;
-        const fresh = this.store.book()?.entries.find((x) => x.id === e.id);
-        if (fresh) await this.persistMove(fresh, before_id, after_id, true);
       };
+      this.operationError.set(text);
+      if (!autoRetried && errorCode(err) === "CONFLICT" && await retryWithLatest(true)) return;
+      if (!isCurrent()) return;
+      restoreFocus();
+      this.retryOperation = async () => { await retryWithLatest(false); };
     }
   }
   private currentBookGuard() {
@@ -851,7 +775,7 @@ export class AppComponent {
       if (!yes || !isCurrent() || this.writesBlocked()) return;
     }
     try {
-      const updated = await this.store.mutate({
+      await this.store.mutate({
         type: "void_entry",
         id: e.id,
         version: e.version,
@@ -859,7 +783,7 @@ export class AppComponent {
       });
       if (!isCurrent()) return;
       if (!e.voided) {
-        const fresh = updated.entries.find((x) => x.id === e.id);
+        const fresh = this.store.visibleMovement(e.id);
         this.undo.set(fresh ?? { ...e, version: e.version + 1, voided: true });
         const ref = this.snack.open("Movimiento anulado.", "Deshacer", {
           duration: 10000,
@@ -892,7 +816,7 @@ export class AppComponent {
       const { SelectionComponent } = await import("./selection.component");
       if (this.destroy.destroyed || this.protectedScreen() ||
           session !== currentBookSession() || this.dialogs.openDialogs.length ||
-          !this.store.selected().size) return;
+          !this.store.selectedCount()) return;
       const ref = this.dialogs.open(SelectionComponent, {
         width: "680px",
         maxWidth: "calc(100vw - 24px)",
@@ -992,7 +916,7 @@ export class AppComponent {
         if (result === "restored") {
           this.snack.open("Copia restaurada.", "Cerrar", { duration: 5000 });
         } else if (this.dayMode() && this.store.query().from < this.openingDate()) {
-          void this.openDay(this.openingDate());
+          void this.views.openDay(this.openingDate());
         }
       });
     } catch (e) {

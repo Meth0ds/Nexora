@@ -123,6 +123,80 @@ test("el historial encuentra el concepto anterior y recupera solo el importe tra
   await expect(page.locator(`#entry-${id} .concept-button`)).toBeFocused();
 });
 
+test("el registro paginado muestra los días vacíos y el historial conserva la consulta al saltar de bloque", async ({
+  page, request, isolatedBridge,
+}) => {
+  const command = async (name: string, data: unknown) => {
+    const response = await request.post(`${isolatedBridge}/${name}`, { data });
+    expect(response.ok(), await response.text()).toBe(true);
+    return response.json();
+  };
+  const opening = "2024-01-01";
+  await command("mutate", { action: {
+    type: "initialize",
+    settings: { business: "Libro paginado", opening_date: opening, opening_cents: "10000",
+      backup_dir: await command("default_backup_dir", {}), retention: 2, check_updates: false },
+    boxes: [1, 2, 3, 10, 11].map((number) => ({
+      id: String(number), name: "Caja " + number, active: true,
+    })),
+    confirm_zero: false,
+  } });
+  const save = (date: string, concept: string) => command("mutate", { action: {
+    type: "save_entry", before_id: null, after_id: null,
+    entry: { id: "", date, concept, kind: "expense", cents: "100", category: "", notes: "",
+      boxes: [], allocations: [], allocated: false, voided: false, version: 0,
+      position: 0, created_at: "", updated_at: "" },
+  } });
+  const first = await save("2024-01-03", "Taller del primer trimestre");
+  const last = await save("2024-08-03", "Taller de agosto");
+  const excluded = await save("2024-08-04", "Proveedor de agosto");
+  const openings: unknown[] = [];
+  await page.route("**/bridge/**", async (route) => {
+    const command = new URL(route.request().url()).pathname.split("/").at(-1);
+    if (command === "open_ledger") openings.push(route.request().postDataJSON().query);
+    await route.fulfill({ response: await route.fetch({ url: isolatedBridge + "/" + command }) });
+  });
+  await page.goto("/?ledger=paged");
+  const period = page.getByRole("combobox", { name: "Periodo", exact: true });
+  await period.click();
+  await page.getByRole("option", { name: "Todo el historial" }).click();
+  await expect(page.locator(`#entry-${first}`)).toBeVisible();
+  await page.getByRole("button", { name: "Opciones de visualización" }).click();
+  await page.getByRole("menuitem", { name: "Mostrar días sin actividad" }).click();
+  const pages = page.getByRole("navigation", { name: "Navegar por el histórico" });
+  await expect(page.locator("[data-day='2024-01-01']")).toBeVisible();
+  await pages.getByRole("button", { name: "Siguiente", exact: true }).click();
+  await expect(page.locator(`#entry-${first}`)).toBeVisible();
+  await pages.getByRole("button", { name: "Siguiente", exact: true }).click();
+  await expect(pages).toContainText("Sin movimientos en estas fechas");
+  await expect(page.locator("[data-day='2024-02-01']")).toHaveCount(1);
+  const search = page.getByRole("textbox", { name: "Buscar movimientos" });
+  const filtered = page.waitForResponse((response) =>
+    response.url().endsWith("/open_ledger") && response.request().postDataJSON().query.text === "Taller",
+  );
+  await search.fill("Taller");
+  await filtered;
+  await expect(page.locator("[data-day='2024-01-01']")).toBeVisible();
+  const reveal = async (concept: string) => {
+    await page.getByRole("button", { name: "Más acciones del libro" }).click();
+    await page.getByRole("menuitem", { name: "Historial del libro" }).click();
+    const history = page.getByRole("dialog");
+    const event = history.locator("article").filter({ hasText: concept });
+    await event.getByRole("button").click();
+    await event.getByRole("button", { name: "Historial del movimiento" }).click();
+    await history.getByRole("button", { name: "Ver en el libro" }).click();
+  };
+  const before = openings.length;
+  await reveal("Taller de agosto");
+  await expect(page.locator(`#entry-${last} .concept-button`)).toBeFocused();
+  await expect(search).toHaveValue("Taller");
+  await expect(period).toContainText("Todo el historial");
+  expect(openings).toHaveLength(before);
+  await reveal("Proveedor de agosto");
+  await expect(page.locator(`#entry-${excluded} .concept-button`)).toBeFocused();
+  expect(openings.at(-1)).toMatchObject({ from: "2024-08-04", to: "2024-08-04", text: "" });
+});
+
 test("una escritura confirmada con lectura fallida nunca se repite al recuperar la vista", async ({
   page,
   request,

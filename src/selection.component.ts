@@ -35,8 +35,8 @@ import { sameDaySelectionTotals } from "./selection-totals";
     <mat-dialog-content
       ><div class="selection-summary" role="status">
         <strong>
-          {{ store.selected().size }}
-          {{ store.selected().size === 1 ? "movimiento seleccionado" : "movimientos seleccionados" }}
+          {{ store.selectedCount() }}
+          {{ store.selectedCount() === 1 ? "movimiento seleccionado" : "movimientos seleccionados" }}
         </strong>
         @if (outsideCount(); as count) {
           <span>
@@ -71,7 +71,7 @@ import { sameDaySelectionTotals } from "./selection-totals";
                   }}{{
                       e.voided ? " · Anulado · Sin efecto en el fondo" : ""
                   }}</small
-                >@if (store.selectedOutside().has(e.id)) {
+                >@if (isOutside(e.id)) {
                   <small class="selection-location">Fuera de la consulta actual</small>
                 }</span
               ><strong
@@ -83,7 +83,13 @@ import { sameDaySelectionTotals } from "./selection-totals";
           }
         </section>
       }
-      @if (!store.selected().size) {
+      @if (store.ledgerPage() && (start() || hasNext())) {
+        <nav aria-label="Páginas de la selección">
+          <button mat-button [disabled]="loading() || !start()" (click)="loadPage(-1)">Anterior</button>
+          <button mat-button [disabled]="loading() || !hasNext()" (click)="loadPage(1)">Siguiente</button>
+        </nav>
+      }
+      @if (!store.selectedCount()) {
         <p class="selection-empty">Selecciona movimientos en el libro para preparar un informe.</p>
       }
       @if (!loading() && !error() && unavailable()) {
@@ -101,7 +107,7 @@ import { sameDaySelectionTotals } from "./selection-totals";
       ><button
         mat-flat-button
         [disabled]="
-          loading() || !!error() || !store.selected().size || !!unavailable()
+          loading() || !!error() || !store.selectedCount() || !!unavailable()
         "
         (click)="ref.close('report')"
       >
@@ -117,6 +123,9 @@ export class SelectionComponent {
   loading = signal(false);
   error = signal("");
   entries = signal<EntryView[]>([]);
+  readonly start = signal(0);
+  readonly hasNext = signal(false);
+  private readonly nativeOutside = signal(new Set<string>());
   money = money;
   labels = kindLabels;
   sign = sign;
@@ -125,7 +134,7 @@ export class SelectionComponent {
   groups = computed(() => {
     const map = new Map<string, EntryView[]>();
     for (const e of this.entries()) {
-      if (!this.store.selected().has(e.id)) continue;
+      if (!this.store.ledgerPage() && !this.store.selected().has(e.id)) continue;
       const list = map.get(e.date) ?? [];
       list.push(e);
       map.set(e.date, list);
@@ -135,27 +144,35 @@ export class SelectionComponent {
       .map(([date, entries]) => ({ date, entries }));
   });
   availableIds = computed(() => new Set(this.entries().map((e) => e.id)));
-  readonly totals = computed(() => this.loading() || this.error() ? null : sameDaySelectionTotals(
+  readonly totals = computed(() => this.loading() || this.error() ? null : this.store.ledgerPage() ? this.store.selectedDayTotals() : sameDaySelectionTotals(
     this.store.selected(),
     new Map(this.entries().map((entry) => [entry.id, entry])),
   ));
+  isOutside(id: string) {
+    return this.store.ledgerPage() ? this.nativeOutside().has(id) : this.store.selectedOutside().has(id);
+  }
   outsideCount = computed(() => {
+    if (this.store.ledgerPage()) return this.store.selectedOutsideCount();
     const available = this.availableIds();
     return [...this.store.selectedOutside()].filter((id) => available.has(id)).length;
   });
   unavailable = computed(
-    () =>
+    () => this.store.ledgerPage() ? 0 :
       [...this.store.selected()].filter((id) => !this.availableIds().has(id))
         .length,
   );
   constructor() {
     void this.load();
   }
-  remove(id: string) {
+  async remove(id: string) {
     const entries = this.groups().flatMap((group) => group.entries);
     const index = entries.findIndex((entry) => entry.id === id);
     const next = entries[index + 1] ?? entries[index - 1];
-    this.store.toggle(id);
+    await this.store.toggle(id);
+    if (this.store.ledgerPage()) {
+      if (this.start() >= this.store.selectedCount()) this.start.set(Math.max(0, this.start() - 200));
+      await this.load();
+    }
     requestAnimationFrame(() => {
       if (this.destroy.destroyed) return;
       const target = next
@@ -171,6 +188,17 @@ export class SelectionComponent {
     this.loading.set(true);
     this.error.set("");
     try {
+      const page = this.store.ledgerPage();
+      const selection = this.store.nativeSelection();
+      if (page && selection) {
+        const result = await api.reviewLedgerSelection(page.cursor.view, selection.version, this.start());
+        if (!this.destroy.destroyed) {
+          this.entries.set(result.entries);
+          this.hasNext.set(result.has_next);
+          this.nativeOutside.set(new Set(result.outside));
+        }
+        return;
+      }
       const { entries } = await api.snapshot(
         this.store.query(),
         [...this.store.selected()],
@@ -183,6 +211,10 @@ export class SelectionComponent {
     } finally {
       this.loading.set(false);
     }
+  }
+  loadPage(delta: number) {
+    this.start.update((start) => Math.max(0, start + delta * 200));
+    void this.load();
   }
   removeUnavailable() {
     this.store.selected.update(

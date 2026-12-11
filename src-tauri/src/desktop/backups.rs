@@ -34,7 +34,7 @@ pub async fn recover_book(
         let _exclusive = state.security.exclusive.try_lock().map_err(|_| security::BUSY)?;
         state.writable()?;
         let mut slot = state.store.lock().await;
-        let generation = Generation::load(&state.data_dir);
+        let generation = Generation::load(&state.data_dir());
         let metadata_damaged = generation.as_ref().err().is_some_and(|error| error == security::DAMAGED);
         let generation = match generation {
             Ok(generation) => generation,
@@ -60,17 +60,17 @@ pub async fn recover_book(
                 drop(pending);
                 let (envelope, key) = current.or_else(|| candidate.backup_protection())
                     .ok_or("NEXORA_CREDENTIAL_REQUIRED:Para recuperar un libro con metadatos dañados, selecciona una copia cifrada.")?;
-                let directory = state.data_dir.clone();
+                let directory = state.data_dir();
                 tokio::task::spawn_blocking(move || Generation::preserve_recovery_source(&directory))
                     .await.map_err(|error| error.to_string())??;
                 let next = Generation::new(Some(envelope));
-                next.record_pending(&state.data_dir)?;
+                next.record_pending(&state.data_dir())?;
                 staged = Some(next.clone());
                 state.security.step(&app, "converting");
-                let mut store = Store::stage_recovery(&state.data_dir, &candidate, &next, key).await?;
+                let mut store = Store::stage_recovery(&state.data_dir(), &candidate, &next, key).await?;
                 let publish = state.writable()
                     .and_then(|_| state.security.publishing(&app))
-                    .and_then(|_| next.publish(&state.data_dir));
+                    .and_then(|_| next.publish(&state.data_dir()));
                 if publish.as_ref().err().is_some_and(|e| !e.starts_with("NEXORA_WRITE_COMMITTED:")) {
                     let _ = store.close().await;
                     return publish;
@@ -84,13 +84,13 @@ pub async fn recover_book(
                 let closed = store.close().await;
                 publish?;
                 closed
-                    .and_then(|_| next.cleanup(&state.data_dir))
-                    .and_then(|_| Generation::finish_pending(&state.data_dir))
+                    .and_then(|_| next.cleanup(&state.data_dir()))
+                    .and_then(|_| Generation::finish_pending(&state.data_dir()))
                     .map_err(|_| security::COMMITTED_CLEANUP.into())
             }.await;
             if !published {
                 if let Some(next) = staged {
-                    if let Err(error) = next.rollback(&state.data_dir) {
+                    if let Err(error) = next.rollback(&state.data_dir()) {
                         result = Err(error);
                     }
                 }
@@ -98,7 +98,7 @@ pub async fn recover_book(
             state.security.end(&app, if published { Phase::Locked } else { Phase::Recovery }, true, true, &result);
             return result;
         }
-        Store::guard_plain_startup_recovery(&state.data_dir, generation.as_ref(), slot.as_mut()).await?;
+        Store::guard_plain_startup_recovery(&state.data_dir(), generation.as_ref(), slot.as_mut()).await?;
         let mut prepared = state.restore_candidate.lock().await;
         let candidate = PreparedRestore::take(&mut prepared, &token)?;
         drop(prepared);
@@ -109,19 +109,19 @@ pub async fn recover_book(
             if let Some(store) = slot.take() { store.close().await?; }
         }
         if generation.is_some() {
-            let directory = state.data_dir.clone();
+            let directory = state.data_dir();
             tokio::task::spawn_blocking(move || Generation::preserve_recovery_source(&directory))
                 .await.map_err(|error| error.to_string())??;
-            Store::replace_plain_generation(&state.data_dir, &candidate).await
+            Store::replace_plain_generation(&state.data_dir(), &candidate).await
         } else {
-            Store::recover_startup(&state.data_dir, candidate).await
+            Store::recover_startup(&state.data_dir(), candidate).await
         }
     }.await;
     if let Some(method) = method {
         state
             .security
             .audit
-            .record(&state.data_dir, at, method, "recover_book", &result)
+            .record(&state.data_dir(), at, method, "recover_book", &result)
             .await;
     }
     result.map_err(CommandError::from)
@@ -182,7 +182,7 @@ pub async fn inspect_backup(
         let scratch = security::random::<32>()?;
         let uses_credential = credential.is_some();
         let candidate = PreparedRestore::with_credentials(
-            &state.data_dir,
+            &state.data_dir(),
             &PathBuf::from(path),
             credential,
             Some(&scratch),
@@ -210,7 +210,7 @@ pub async fn inspect_backup(
         state
             .security
             .audit
-            .record(&state.data_dir, at, method, "open_backup", &result)
+            .record(&state.data_dir(), at, method, "open_backup", &result)
             .await;
     }
     result.map_err(CommandError::from)
@@ -252,7 +252,7 @@ pub async fn restore_backup(
 
 #[tauri::command]
 pub async fn default_backup_dir(state: State<'_, AppState>) -> Result<String> {
-    Ok(state.data_dir.join("backups").to_string_lossy().into())
+    Ok(state.data_dir().join("backups").to_string_lossy().into())
 }
 
 #[tauri::command]
@@ -292,7 +292,7 @@ pub(super) async fn recent_book_backups(
 ) -> CommandResult<Vec<RecentBackup>> {
     let result: Result<_> = async {
         let admitted = admit_backup_read(&state, session)?;
-        let directory = state.data_dir.clone();
+        let directory = state.data_dir();
         let copies = tokio::task::spawn_blocking(move || Store::recent_backups(&directory))
             .await
             .map_err(|error| error.to_string())?;

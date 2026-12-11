@@ -1,11 +1,10 @@
-use super::{protection, AppState};
+use super::AppState;
 use crate::{
     domain::Result,
-    security::Generation,
-    store::{PreparedRestore, Store},
     CommandError, CommandResult,
 };
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::{
     io::ErrorKind,
     path::{Path, PathBuf},
@@ -15,7 +14,13 @@ use tauri::{AppHandle, Manager, State};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
+pub(super) mod recovery;
+mod switching;
+
 const CATALOG: &str = "book-catalog.json";
+const SNAPSHOT: &str = "book-catalog-verified.json";
+pub(super) const RECOVERY_REQUIRED: &str =
+    "NEXORA_CATALOG_RECOVERY:Revisa el catálogo para volver a abrir tus libros.";
 
 #[derive(Clone, Serialize, Deserialize)]
 struct BookAlias {
@@ -29,19 +34,27 @@ pub(super) struct Catalog {
     books: Vec<BookAlias>,
 }
 
+#[derive(Serialize, Deserialize)]
+struct CatalogSnapshot {
+    sha256: String,
+    catalog: Catalog,
+}
+
+fn catalog_digest(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+
 impl Catalog {
-    pub(super) fn load(root: &Path) -> Result<Self> {
-        let value: Self = match std::fs::read(root.join(CATALOG)) {
-            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|error| error.to_string())?,
-            Err(error) if error.kind() == ErrorKind::NotFound => Self {
-                active: Uuid::nil(),
-                books: vec![BookAlias {
-                    id: Uuid::nil(),
-                    alias: "Libro principal".into(),
-                }],
-            },
-            Err(error) => return Err(crate::security::io_error(error)),
-        };
+    fn legacy() -> Self {
+        Self {
+            active: Uuid::nil(),
+            books: vec![BookAlias { id: Uuid::nil(), alias: "Libro principal".into() }],
+        }
+    }
+
+    fn decode(bytes: &[u8]) -> Result<Self> {
+        let value: Self = serde_json::from_slice(bytes)
+            .map_err(|_| "El catálogo de libros no es válido.")?;
         let unique: std::collections::HashSet<_> = value.books.iter().map(|book| book.id).collect();
         if unique.len() != value.books.len()
             || !unique.contains(&value.active)
@@ -50,6 +63,31 @@ impl Catalog {
             return Err("El catálogo de libros no es válido.".into());
         }
         Ok(value)
+    }
+
+    pub(super) fn load(root: &Path) -> Result<Self> {
+        if let Some(bytes) = read_catalog(root, CATALOG)? {
+            return Self::decode(&bytes);
+        }
+        if read_catalog(root, SNAPSHOT)?.is_some() || !recovery::discover(root)?.is_empty() {
+            return Err(RECOVERY_REQUIRED.into());
+        }
+        Ok(Self::legacy())
+    }
+
+    pub(super) fn can_initialize_primary(root: &Path, directory: &Path) -> Result<bool> {
+        Ok(directory == root && read_catalog(root, CATALOG)?.is_none())
+    }
+
+    pub(super) fn startup_book(root: &Path) -> Result<(PathBuf, Option<String>)> {
+        std::fs::create_dir_all(root).map_err(crate::security::io_error)?;
+        let catalog = Self::load(root)?;
+        catalog.check_location(root, catalog.active)?;
+        let directory = catalog.data_dir(root);
+        let alias = catalog.books.into_iter()
+            .find(|book| book.id == catalog.active && (!book.id.is_nil() || book.alias != "Libro principal"))
+            .map(|book| book.alias);
+        Ok((directory, alias))
     }
 
     fn location(root: &Path, id: Uuid) -> PathBuf {
@@ -65,11 +103,66 @@ impl Catalog {
     }
 
     fn save(&self, root: &Path) -> Result<()> {
+        if read_catalog(root, SNAPSHOT).is_ok_and(|bytes| bytes.is_none()) {
+            if let Ok(Some(previous)) = read_catalog(root, CATALOG) {
+                if Self::decode(&previous).is_ok() {
+                    if let Err(error) = Self::save_snapshot(root, &previous) {
+                        eprintln!("No se pudo conservar la copia previa del catálogo: {error}");
+                    }
+                }
+            }
+        }
         let bytes = serde_json::to_vec(self).map_err(|error| error.to_string())?;
-        crate::security::replace(root, &root.join(CATALOG), &bytes)
+        // A visible replacement with uncertain durability keeps the previous snapshot.
+        crate::security::replace(root, &root.join(CATALOG), &bytes)?;
+        if let Err(error) = Self::save_snapshot(root, &bytes) {
+            eprintln!("No se pudo actualizar la copia del catálogo: {error}");
+        }
+        Ok(())
     }
 
-    fn select_for_restart(
+    fn save_snapshot(root: &Path, bytes: &[u8]) -> Result<()> {
+        let catalog = Self::decode(bytes)?;
+        let canonical = serde_json::to_vec(&catalog).map_err(|error| error.to_string())?;
+        let snapshot = CatalogSnapshot { sha256: catalog_digest(&canonical), catalog };
+        let payload = serde_json::to_vec(&snapshot).map_err(|error| error.to_string())?;
+        crate::security::replace(root, &root.join(SNAPSHOT), &payload)?;
+        let saved = read_catalog(root, SNAPSHOT)?
+            .ok_or("No se encuentra la copia del catálogo.")?;
+        Self::decode_snapshot(&saved)?;
+        if saved != payload {
+            return Err("La copia del catálogo no coincide con los datos guardados.".into());
+        }
+        Ok(())
+    }
+
+    fn decode_snapshot(payload: &[u8]) -> Result<Self> {
+        let snapshot: CatalogSnapshot = serde_json::from_slice(payload)
+            .map_err(|_| "La copia del catálogo no es válida.")?;
+        let bytes = serde_json::to_vec(&snapshot.catalog).map_err(|error| error.to_string())?;
+        if snapshot.sha256 != catalog_digest(&bytes) {
+            return Err("La copia del catálogo no supera la comprobación de integridad.".into());
+        }
+        Self::decode(&bytes)
+    }
+
+    fn check_location(&self, root: &Path, id: Uuid) -> Result<()> {
+        if !self.books.iter().any(|book| book.id == id) {
+            return Err("El libro no existe.".into());
+        }
+        Self::check_directory(root, id)
+    }
+
+    fn check_directory(root: &Path, id: Uuid) -> Result<()> {
+        std::fs::read_dir(Self::location(root, id))
+            .map(|_| ())
+            .map_err(|error| match error.kind() {
+                ErrorKind::NotFound | ErrorKind::NotADirectory => "No se encuentra la carpeta del libro.".into(),
+                _ => "No se puede acceder a la carpeta del libro. Revisa sus permisos.".into(),
+            })
+    }
+
+    fn select_book(
         &mut self,
         root: &Path,
         target: Uuid,
@@ -90,19 +183,58 @@ impl Catalog {
     }
 }
 
+fn read_catalog(root: &Path, name: &str) -> Result<Option<Vec<u8>>> {
+    match std::fs::read(root.join(name)) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(crate::security::io_error(error)),
+    }
+}
+
+#[derive(Serialize)]
+struct CatalogBook {
+    #[serde(flatten)]
+    book: BookAlias,
+    issue: Option<String>,
+}
+
+#[derive(Serialize)]
+pub(super) struct CatalogView {
+    active: Uuid,
+    books: Vec<CatalogBook>,
+    candidates: Vec<recovery::Candidate>,
+    scan_issue: Option<String>,
+}
+
 #[tauri::command]
-pub(super) fn book_catalog(app: AppHandle) -> CommandResult<Catalog> {
+pub(super) fn book_catalog(app: AppHandle) -> CommandResult<CatalogView> {
     let root = app
         .path()
         .app_data_dir()
         .map_err(|error| CommandError::from(error.to_string()))?;
-    Catalog::load(&root).map_err(CommandError::from)
+    let catalog = Catalog::load(&root).map_err(CommandError::from)?;
+    let (candidates, scan_issue) = match recovery::discover(&root) {
+        Ok(ids) => (recovery::unlisted(&root, &catalog, ids), None),
+        Err(error) => (vec![], Some(CommandError::from(error).message)),
+    };
+    Ok(CatalogView {
+        active: catalog.active,
+        books: catalog.books.into_iter().map(|book| CatalogBook {
+            issue: Catalog::check_directory(&root, book.id).err(),
+            book,
+        }).collect(),
+        candidates,
+        scan_issue,
+    })
 }
 
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub(super) enum CatalogAction {
     Open {
+        id: Uuid,
+    },
+    Recover {
         id: Uuid,
     },
     Create {
@@ -142,6 +274,7 @@ pub(super) async fn new_book_recovery_code(
 
 #[cfg(test)]
 mod tests {
+    use crate::store::{PreparedRestore, Store};
     use super::*;
     use crate::{
         domain::{default_boxes, Query, Settings},
@@ -182,16 +315,48 @@ mod tests {
         // A directory at the catalog path prevents publishing the replacement.
         std::fs::create_dir(root.path().join(CATALOG)).unwrap();
         assert!(catalog
-            .select_for_restart(root.path(), target, &closing)
+            .select_book(root.path(), target, &closing)
             .is_err());
         assert!(!closing.load(Ordering::SeqCst));
         assert_eq!(catalog.active, Uuid::nil());
         std::fs::remove_dir(root.path().join(CATALOG)).unwrap();
         catalog
-            .select_for_restart(root.path(), target, &closing)
+            .select_book(root.path(), target, &closing)
             .unwrap();
         assert!(closing.load(Ordering::SeqCst));
         assert_eq!(Catalog::load(root.path()).unwrap().active, target);
+    }
+
+    #[tokio::test]
+    async fn a_registered_book_with_a_missing_or_empty_database_is_never_initialized() {
+        let profile = tempfile::tempdir().unwrap();
+        let root = profile.path();
+        let mut catalog = Catalog::load(root).unwrap();
+        assert!(Catalog::can_initialize_primary(root, root).unwrap());
+        let main = AppState::open_plain_book(root, true).await.unwrap();
+        main.close().await.unwrap();
+        let main_file = root.join("nexora.sqlite");
+        let main_before = std::fs::read(&main_file).unwrap();
+
+        let active = Uuid::new_v4();
+        let folder = Catalog::location(root, active);
+        std::fs::create_dir_all(&folder).unwrap();
+        catalog.books.push(BookAlias { id: active, alias: "Secundario".into() });
+        catalog.active = active;
+        catalog.save(root).unwrap();
+        let (directory, _) = Catalog::startup_book(root).unwrap();
+        let allow_create = Catalog::can_initialize_primary(root, &directory).unwrap();
+        assert!(!allow_create);
+        let database = folder.join("nexora.sqlite");
+        assert!(AppState::open_plain_book(&directory, allow_create).await.is_err());
+        assert!(!database.exists());
+
+        std::fs::write(&database, []).unwrap();
+        assert!(AppState::open_plain_book(&directory, allow_create).await.is_err());
+        assert_eq!(std::fs::metadata(database).unwrap().len(), 0);
+        assert_eq!(Catalog::load(root).unwrap().active, active);
+        assert_eq!(std::fs::read(main_file).unwrap(), main_before);
+        assert!(!Catalog::can_initialize_primary(root, root).unwrap());
     }
 
     #[tokio::test]
@@ -254,147 +419,5 @@ pub(super) async fn change_book(
     state: State<'_, AppState>,
     action: CatalogAction,
 ) -> CommandResult<()> {
-    let result: Result<()> = async {
-        let root = app.path().app_data_dir().map_err(|e| e.to_string())?;
-        if state.security.closing.load(Ordering::SeqCst) {
-            return Err("Nexora está cerrando el libro.".into());
-        }
-        if !matches!(action, CatalogAction::Open { .. }) {
-            state.licensing.admit_edit(&app).await?;
-        }
-        if state.updating.swap(true, Ordering::SeqCst) {
-            return Err("Hay otra operación en curso. Espera a que termine.".into());
-        }
-        let _reservation = super::updates::UpdatePreparation::from_reservation(&state.updating);
-        let mut catalog = Catalog::load(&root)?;
-        let (target, created) = match action {
-            CatalogAction::Open { id } => {
-                if id == catalog.active {
-                    return Ok(());
-                }
-                if !catalog.books.iter().any(|entry| entry.id == id) {
-                    return Err("El libro no existe.".into());
-                }
-                if !Catalog::location(&root, id).is_dir() {
-                    return Err("No se encuentra la carpeta del libro.".into());
-                }
-                (id, None)
-            }
-            action => {
-                state.licensing.require_edit()?;
-                let (alias, import) = match action {
-                    CatalogAction::Create { alias } => (alias, None),
-                    CatalogAction::Import {
-                        alias,
-                        token,
-                        password,
-                        recovery_confirmation,
-                    } => (alias, Some((token, password, recovery_confirmation))),
-                    CatalogAction::Open { .. } => unreachable!(),
-                };
-                let alias = alias.trim();
-                if alias.is_empty()
-                    || alias.chars().count() > 80
-                    || alias.chars().any(char::is_control)
-                {
-                    return Err("Introduce un nombre de hasta 80 caracteres.".into());
-                }
-                if catalog
-                    .books
-                    .iter()
-                    .any(|book| book.alias.to_lowercase() == alias.to_lowercase())
-                {
-                    return Err("Ya hay un libro con ese nombre.".into());
-                }
-                let id = Uuid::new_v4();
-                let location = Catalog::location(&root, id);
-                std::fs::create_dir_all(location.parent().unwrap())
-                    .map_err(crate::security::io_error)?;
-                let staging = tempfile::tempdir_in(location.parent().unwrap())
-                    .map_err(crate::security::io_error)?;
-                if let Some((token, password, confirmation)) = import {
-                    // The checked copy stays available if staging or catalog
-                    // publication fails and the user tries the import again.
-                    let pending = state.restore_candidate.lock().await;
-                    let candidate = PreparedRestore::checked(&pending, &token)?;
-                    if candidate.is_encrypted() {
-                        let code = state
-                            .imported_book_code
-                            .lock()
-                            .await
-                            .as_ref()
-                            .filter(|(candidate, _)| candidate == &token)
-                            .map(|(_, code)| code.clone())
-                            .ok_or("Genera una clave de emergencia para el libro nuevo.")?;
-                        let confirmation =
-                            confirmation.ok_or("Confirma la nueva clave de emergencia.")?;
-                        crate::security::confirm_recovery(&code, &confirmation)?;
-                        let password = password.ok_or("Indica la contraseña del libro nuevo.")?;
-                        let (envelope, key) = tokio::task::spawn_blocking(move || {
-                            crate::security::Envelope::new(&password, &code)
-                        })
-                        .await
-                        .map_err(|error| error.to_string())??;
-                        let generation = Generation::new(Some(envelope));
-                        let mut store =
-                            Store::stage_recovery(staging.path(), candidate, &generation, key)
-                                .await?;
-                        store.new_workbook_identity().await?;
-                        store
-                            .set_restored_backup_dir(
-                                location.join("backups").to_string_lossy().into(),
-                            )
-                            .await?;
-                        store.verify_generation().await?;
-                        store.close().await?;
-                        generation.publish(staging.path())?;
-                    } else {
-                        let mut store = Store::open(staging.path().to_path_buf()).await?;
-                        store.import_new_book(candidate, &location).await?;
-                        store.close().await?;
-                    }
-                }
-                std::fs::rename(staging.path(), &location).map_err(crate::security::io_error)?;
-                if let Err(error) = crate::security::sync_directory(location.parent().unwrap()) {
-                    discard_unpublished_book(&location);
-                    return Err(crate::security::io_error(error));
-                }
-                catalog.books.push(BookAlias {
-                    id,
-                    alias: alias.into(),
-                });
-                (id, Some(location))
-            }
-        };
-        // Keep the current session usable if persisting the new selection fails.
-        // Once the catalog changes, finish the restart even if closing reports
-        // an error, since the next process will open the selected book.
-        if let Err(error) = catalog.select_for_restart(&root, target, &state.security.closing) {
-            if let Some(location) = created {
-                discard_unpublished_book(&location);
-            }
-            return Err(error);
-        }
-        if let Err(error) = protection::lock(&state, &app, true).await {
-            eprintln!("No se ha podido cerrar el libro antes del reinicio: {error}");
-        }
-        if let Some(store) = state.store.lock().await.take() {
-            if let Err(error) = store.close().await {
-                eprintln!("No se ha podido cerrar SQLite antes del reinicio: {error}");
-            }
-        }
-        state.legacy_backups.lock().await.clear();
-        *state.restore_candidate.lock().await = None;
-        *state.imported_book_code.lock().await = None;
-        app.request_restart();
-        Ok(())
-    }
-    .await;
-    result.map_err(CommandError::from)
-}
-
-fn discard_unpublished_book(path: &Path) {
-    if let Err(error) = std::fs::remove_dir_all(path) {
-        eprintln!("No se ha podido retirar el libro sin publicar: {error}");
-    }
+    switching::change_book(&app, &state, action).await.map_err(CommandError::from)
 }

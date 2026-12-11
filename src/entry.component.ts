@@ -1,3 +1,4 @@
+import { EntryPositions } from "./entry-positions";
 import { DateFieldComponent } from "./date-field.component";
 import { MoneyInputDirective } from "./money-input.directive";
 import { MatSelectModule } from "@angular/material/select";
@@ -36,14 +37,8 @@ import { MatExpansionModule, MatExpansionPanel } from "@angular/material/expansi
 import { firstValueFrom, Subscription } from "rxjs";
 import { Icon, ErrorMessage } from "./ui";
 import { ConfirmComponent } from "./confirm.component";
-import {
-  BookService,
-  emptyQuery,
-  errorText,
-  hasMovementFilters,
-  SavedRefreshError,
-} from "./book.service";
-import { api, desktop, previewOnly } from "./api";
+import { BookService, errorText, SavedRefreshError } from "./book.service";
+import { desktop, previewOnly } from "./api";
 import { errorCode } from "./ipc-error";
 import { LicensingService } from "./licensing.service";
 import { MovementAttachmentsComponent } from "./movement-attachments.component";
@@ -60,7 +55,7 @@ import {
   MAX_AMOUNT_CENTS,
 } from "./money";
 import { movementSeed } from "./movement-templates";
-import type { Entry, EntryDraft, EntryView, Kind, MovementTemplate } from "./types";
+import type { Entry, EntryDraft, Kind, MovementTemplate } from "./types";
 
 export interface EntryData {
   kind: Kind;
@@ -97,394 +92,7 @@ export interface EntryData {
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrl: "./entry.component.scss",
-  template: ` <header class="panel-header">
-      <div>
-        <h2 id="entry-title" tabindex="-1">
-          {{
-            data.allocationOnly
-              ? "Completar desglose"
-              : data.duplicate
-                ? "Duplicar movimiento"
-                : data.initial
-                  ? "Editar movimiento"
-                  : adjustment()
-                    ? "Ajustar el fondo"
-                    : outgoing()
-                      ? "Nueva salida"
-                      : "Nueva entrada"
-          }}
-        </h2>
-        @if (!data.allocationOnly) {
-          <div class="direction-note" [class.out]="outgoing()">
-            <nx-icon [name]="outgoing() ? 'up' : 'down'" /><span>{{
-              outgoing()
-                ? "Sale efectivo del fondo general"
-                : "Entra efectivo al fondo general"
-            }}</span>
-          </div>
-        }
-      </div>
-      <button
-        mat-icon-button
-        aria-label="Cerrar ventana"
-        [disabled]="busy()"
-        (click)="close()"
-      >
-        <nx-icon name="close" />
-      </button>
-    </header>
-    @if (busy()) {
-      <mat-progress-bar mode="indeterminate" />
-    }
-    <ng-template #conceptField>
-      <mat-form-field appearance="outline" subscriptSizing="dynamic"
-        ><mat-label>Concepto</mat-label
-        ><input
-          matInput
-          data-concept
-          [formControl]="form.controls.concept"
-          [required]="!collection()"
-          [errorStateMatcher]="conceptErrorState"
-          maxlength="500"
-          [matAutocomplete]="conceptSuggestions"
-          [placeholder]="suggested() || '¿A qué corresponde?'"
-        /><mat-hint>{{
-          suggested()
-            ? "Si lo dejas vacío, se utilizará «" + suggested() + "»."
-            : collection()
-              ? "Puedes dejarlo vacío para usar el nombre de las cajas."
-              : "Indica el motivo del movimiento."
-        }}</mat-hint>
-        @if (form.controls.concept.hasError("required") || form.controls.concept.hasError("missingConcept")) {
-          <mat-error>Escribe un concepto para este movimiento.</mat-error>
-        }</mat-form-field
-      ><mat-autocomplete #conceptSuggestions="matAutocomplete">
-        @for (c of matchingConcepts(); track c) {
-          <mat-option [value]="c">{{ c }}</mat-option>
-        }
-      </mat-autocomplete>
-    </ng-template>
-    <form [formGroup]="form" (ngSubmit)="save(false)" class="entry-form">
-      <div class="panel-scroll">
-        @if (data.allocationOnly && data.initial) {
-          <p class="editing-reference">
-            {{ data.initial.concept }} · {{ dateLabel(data.initial.date) }}
-          </p>
-          <p class="help">
-            Reparte el total de
-            <strong>{{ money(data.initial.cents) }}</strong> entre estas cajas.
-          </p>
-        } @else if (data.initial) {
-          <p class="editing-reference">
-            Corrigiendo: {{ data.initial.concept }}
-          </p>
-        }
-        @if (inactiveBoxesAmount() !== null) {
-          <p class="pending-note">
-            {{ appliedTemplate() ? "La plantilla usa cajas inactivas." : "El original usa cajas inactivas." }}
-            Selecciona las cajas actuales y revisa cómo repartir el importe.
-            @if (inactiveBoxesAmount(); as reference) {
-              Importe de referencia: {{ reference }} €.
-            }
-          </p>
-        }
-        @if (
-          !data.allocationOnly &&
-          form.controls.date.valid &&
-          form.controls.date.value !== today()
-        ) {
-          <p class="past-date-note">
-            {{ data.initial ? "Fecha del movimiento" : "Fecha de registro" }}
-            <strong>{{ dateLabel(form.controls.date.value) }}</strong>
-          </p>
-        }
-        @if (error()) {
-          <nx-error
-            data-save-error
-            tabindex="-1"
-            [message]="error()"
-            [heading]="
-              committed()
-                ? 'El movimiento ya está guardado'
-                : 'No se ha guardado el movimiento'
-            "
-          />
-        }
-        @if (committed() || allocationConflict()) {
-          <button
-            data-refresh-action
-            mat-stroked-button
-            type="button"
-            disabledInteractive
-            [disabled]="store.loading()"
-            (click)="refreshSaved()"
-          >
-            {{ committed() ? "Actualizar libro" : "Actualizar pendientes" }}
-          </button>
-        }
-        <div
-          class="entry-fields"
-          [attr.inert]="busy() || committed() || allocationConflict() ? '' : null"
-        >
-          @if (canUseTemplate()) {
-            <div class="template-tools">
-              <button mat-stroked-button type="button" disabledInteractive [disabled]="busy() || updaterLocked() || openingTemplatePicker()" (click)="pickTemplate()">
-                Usar plantilla
-              </button>
-              @if (appliedTemplate(); as name) {
-                <span role="status">{{ name }}</span>
-              }
-            </div>
-          }
-          @if (!data.allocationOnly) {
-            <div class="form-grid">
-              <nx-date-field
-                label="Fecha"
-                formControlName="date"
-                [min]="store.book()!.settings!.opening_date"
-                required
-              /><mat-form-field appearance="outline" subscriptSizing="dynamic"
-                ><mat-label>Clase</mat-label
-                ><mat-select formControlName="kind">
-                  @for (k of kinds(); track k) {
-                    <mat-option [value]="k">{{ labels[k] }}</mat-option>
-                  }
-                </mat-select></mat-form-field
-              >
-            </div>
-            @if (collection()) {
-              <fieldset>
-                <legend>¿De qué cajas viene?</legend>
-                <div class="box-choices">
-                  @for (b of availableBoxes(); track b.id) {
-                    <mat-checkbox
-                      [checked]="boxes().includes(b.id)"
-                      (change)="toggleBox(b.id)"
-                      >{{ b.name
-                      }}{{ b.active ? "" : " · inactiva" }}</mat-checkbox
-                    >
-                  }
-                </div>
-                @if (boxError()) {
-                  <p class="field-error">Selecciona al menos una caja.</p>
-                }
-              </fieldset>
-            }
-
-            @if (grouped()) {
-              <mat-button-toggle-group
-                aria-label="Distribución de la recaudación"
-                [value]="split()"
-                (change)="split.set($event.value); dirty = true"
-                ><mat-button-toggle [value]="true">Por caja</mat-button-toggle
-                ><mat-button-toggle [value]="false"
-                  >Sin desglose</mat-button-toggle
-                ></mat-button-toggle-group
-              >
-            }
-          }
-          @if (grouped() && split()) {
-            <div
-              class="allocation-fields"
-              role="group"
-              aria-label="Importes por caja"
-            >
-              @for (id of boxes(); track id) {
-                <div class="allocation-field">
-                  <label class="field-caption" [for]="'allocation-' + id">
-                    Importe {{ boxName(id) }}
-                  </label>
-                  <mat-form-field appearance="outline" subscriptSizing="dynamic"
-                    ><input
-                      matInput
-                      [id]="'allocation-' + id"
-                      inputmode="decimal" nxMoneyInput
-                      [value]="amounts()[id] || ''"
-                      [attr.aria-invalid]="allocationErrors()[id] ? true : null"
-                      [aria-describedby]="
-                        allocationErrors()[id] ? 'allocation-error-' + id : ''
-                      "
-                      (input)="setAmount(id, $any($event.target).value)"
-                      (blur)="formatAllocation(id)"
-                    /><span matTextSuffix>€</span></mat-form-field
-                  >
-                  @if (allocationErrors()[id]) {
-                    <p
-                      class="field-error"
-                      role="status"
-                      [id]="'allocation-error-' + id"
-                    >
-                      {{ boxName(id) }}: {{ allocationErrors()[id] }}
-                    </p>
-                  }
-                </div>
-              }
-              <div class="allocation-total">
-                <span>{{
-                  data.allocationOnly ? "Total repartido" : "Entrada total"
-                }}</span
-                ><strong>{{ total() }}</strong>
-              </div>
-              @if (allocationTotalError()) {
-                <p class="field-error" role="status">
-                  {{ allocationTotalError() }}
-                </p>
-              }
-            </div>
-          } @else {
-            <mat-form-field
-              appearance="outline"
-              subscriptSizing="dynamic"
-              class="amount-field"
-              ><mat-label>Importe</mat-label
-              ><input
-                matInput
-                formControlName="amount"
-                aria-label="Importe"
-                inputmode="decimal" nxMoneyInput
-                placeholder="0,00"
-                autocomplete="off"
-                (blur)="formatAmount()"
-              /><span matTextSuffix>€</span>
-              @if (form.controls.amount.hasError("invalid")) {
-                <mat-error>{{
-                  form.controls.amount.getError("invalid")
-                }}</mat-error>
-              }
-            </mat-form-field>
-          }
-          @if (!data.allocationOnly) {
-            <ng-container [ngTemplateOutlet]="conceptField" />
-            @if (grouped() && !split()) {
-              <p class="pending-note">
-                Se suma una sola vez al fondo. La distribución entre cajas quedará
-                pendiente.
-              </p>
-            }
-            @if (adjustment()) {
-              <p class="help">
-                Explica el motivo en el concepto. Los ajustes se muestran
-                separados de recaudaciones y gastos.
-              </p>
-            }
-            <mat-expansion-panel
-              class="additional-options"
-              (opened)="positionsExpanded = true; loadPositions()"
-              (closed)="positionsExpanded = false"
-              [expanded]="
-                !!seed.notes ||
-                !!seed.category ||
-                !!data.beforeId ||
-                !!data.afterId
-              "
-              ><mat-expansion-panel-header
-                ><mat-panel-title
-                  >Categoría, notas y posición</mat-panel-title
-                ></mat-expansion-panel-header
-              ><mat-form-field appearance="outline" subscriptSizing="dynamic"
-                ><mat-label>Categoría</mat-label
-                ><input
-                  matInput
-                  formControlName="category"
-                  maxlength="100"
-                  [matAutocomplete]="categorySuggestions" /></mat-form-field
-              ><mat-autocomplete #categorySuggestions="matAutocomplete">
-                @for (c of matchingCategories(); track c) {
-                  <mat-option [value]="c">{{ c }}</mat-option>
-                }</mat-autocomplete
-              ><mat-form-field appearance="outline" subscriptSizing="dynamic"
-                ><mat-label>Observaciones</mat-label
-                ><textarea
-                  matInput
-                  formControlName="notes"
-                  rows="3"
-                  maxlength="5000"
-                ></textarea>
-              </mat-form-field>
-              @if (positionsLoading()) {
-                <p class="help" role="status">Cargando movimientos del día…</p>
-              }
-              @if (positionError()) {
-                <p class="field-error" role="alert">{{ positionError() }}</p>
-                <button mat-button type="button" (click)="loadPositions()">
-                  Reintentar
-                </button>
-              }
-              @if (sameDay().length > 200) {
-                <mat-form-field appearance="outline" subscriptSizing="dynamic"
-                  ><mat-label>Buscar posición por concepto u orden</mat-label
-                  ><input matInput [formControl]="positionSearch"
-                /></mat-form-field>
-                <p class="help">
-                  Busca un movimiento para colocarlo antes o después.
-                </p>
-              }
-              <mat-form-field appearance="outline" subscriptSizing="dynamic"
-                ><mat-label>Posición</mat-label
-                ><mat-select formControlName="position"
-                  ><mat-option value="">{{
-                    data.initial && data.initial.date === form.controls.date.value
-                      ? "Mantener posición"
-                      : "Al final del día"
-                  }}</mat-option>
-                  @for (e of positionOptions(); track e.id) {
-                    <mat-option [value]="'before:' + e.id"
-                      >Antes de {{ e.concept }}</mat-option
-                    ><mat-option [value]="'after:' + e.id"
-                      >Después de {{ e.concept }}</mat-option
-                    >
-                  }
-                </mat-select></mat-form-field
-              ></mat-expansion-panel
-            >
-          }
-        </div>
-      @if (desktop && !data.initial && !committed()) {
-        <section class="draft-receipts" aria-label="Comprobantes del movimiento">
-          @for (path of attachmentPaths(); track path) {
-            <div class="draft-receipt">
-              <span>{{ attachmentName(path) }}</span>
-              <button mat-button type="button" [disabled]="busy()" (click)="removeDraftAttachment(path)"
-                [attr.aria-label]="'Quitar ' + attachmentName(path)">Quitar</button>
-            </div>
-          }
-          <button mat-button type="button" [disabled]="busy() || choosingAttachment() || updaterLocked() || attachmentPaths().length >= 5"
-            (click)="chooseAttachment()">Adjuntar PDF o imagen</button>
-        </section>
-      }
-      @if (data.initial && !data.allocationOnly && !committed()) {
-        @defer (on interaction) {
-          <nx-movement-attachments [entry]="data.initial.id" [blocked]="busy() || licensing.readOnly() || updaterLocked()" />
-        } @placeholder {
-          <button mat-button type="button">Comprobantes del movimiento</button>
-        }
-      }
-      </div>
-      <footer class="panel-footer" [class.allocation-footer]="data.allocationOnly">
-        <button mat-button type="button" [disabled]="busy()" (click)="close()">
-          {{ committed() ? "Cerrar" : "Cancelar" }}
-        </button>
-        <div>
-          @if (data.allocationOnly || (!data.initial && !data.duplicate)) {
-            <button
-              mat-stroked-button
-              type="button"
-              [disabled]="busy() || updaterLocked()"
-              (click)="save(true)"
-            >
-              {{
-                data.allocationOnly
-                  ? "Guardar y pasar al siguiente"
-                  : "Guardar y añadir otra"
-              }}
-            </button>
-          }
-          <button mat-flat-button [disabled]="busy() || updaterLocked()">
-            {{ busy() ? "Guardando…" : "Guardar" }}
-          </button>
-        </div>
-      </footer>
-    </form>`,
+  templateUrl: "./entry.component.html",
 })
 export class EntryComponent implements OnDestroy {
   data = inject<EntryData>(MAT_DIALOG_DATA);
@@ -558,7 +166,9 @@ export class EntryComponent implements OnDestroy {
     ),
   });
   today = today;
-  positionSearch = new FormControl("", { nonNullable: true });
+  readonly positions = new EntryPositions(
+    this.store, () => this.form.controls.date.value, () => this.form.controls.position.value, this.data.initial?.id,
+  );
   dateLabel = dateLabel;
   allocationErrors = signal<Record<string, string>>({});
   private baseline = this.snapshot();
@@ -627,13 +237,12 @@ export class EntryComponent implements OnDestroy {
     this.sub.add(
       this.form.controls.date.valueChanges.subscribe(() => {
         this.form.controls.position.setValue("");
-        this.positionSearch.setValue("");
-        void this.loadPositions();
+        this.positions.positionSearch.setValue("");
+        void this.positions.loadPositions();
       }),
     );
   }
   ngOnDestroy() {
-    ++this.positionRequest;
     this.sub.unsubscribe();
   }
   canUseTemplate() {
@@ -752,63 +361,6 @@ export class EntryComponent implements OnDestroy {
           .map((id) => this.boxName(id))
           .join(" + ")
       : "";
-  positionsExpanded = false;
-  readonly sameDay = signal<EntryView[]>([]);
-  readonly positionsLoading = signal(false);
-  readonly positionError = signal("");
-  private positionRequest = 0;
-
-  async loadPositions() {
-    const request = ++this.positionRequest;
-    const date = this.form.controls.date.value;
-    this.sameDay.set([]);
-    this.positionError.set("");
-    this.positionsLoading.set(false);
-    if (!this.positionsExpanded || !isBookDate(date)) return;
-    const current = this.store.book();
-    if (!current) return;
-    const q = current.query;
-    const completeDay =
-      !hasMovementFilters(q) &&
-      (!q.from || q.from <= date) &&
-      (!q.to || date <= q.to);
-    try {
-      this.positionsLoading.set(!completeDay);
-      const source = completeDay
-        ? current
-        : await api.book({ ...emptyQuery(), from: date, to: date });
-      if (request === this.positionRequest) {
-        this.sameDay.set(
-          source.entries.filter(
-            (e) =>
-              e.date === date && !e.voided && e.id !== this.data.initial?.id,
-          ),
-        );
-      }
-    } catch (error) {
-      if (request === this.positionRequest)
-        this.positionError.set(errorText(error));
-    } finally {
-      if (request === this.positionRequest) this.positionsLoading.set(false);
-    }
-  }
-  positionOptions() {
-    const entries = this.sameDay();
-    if (entries.length <= 200) return entries;
-    const query = this.positionSearch.value.trim().toLocaleLowerCase("es");
-    const selected = this.form.controls.position.value.split(":")[1];
-    const matches = entries
-      .filter(
-        (e) =>
-          !query ||
-          `${e.position} ${e.concept}`.toLocaleLowerCase("es").includes(query),
-      )
-      .slice(0, 100);
-    const anchor = entries.find((e) => e.id === selected);
-    if (anchor && !matches.some((e) => e.id === anchor.id))
-      matches.push(anchor);
-    return matches;
-  }
   toggleBox(id: string) {
     const previous = this.boxes();
     const next = previous.includes(id)
@@ -1020,21 +572,23 @@ export class EntryComponent implements OnDestroy {
         : { type: "save_entry", ...payload });
       if (this.destroy.destroyed || this.ref.getState() !== MatDialogState.OPEN) return;
       const savedId = book.saved_id ?? old?.id;
-      const saved = this.store.book()?.entries.find((e) => e.id === savedId);
+      const location = await this.store.movementLocation(savedId);
+      if (this.destroy.destroyed || this.ref.getState() !== MatDialogState.OPEN) return;
+      const saved = this.store.visibleMovement(savedId);
       const postedBalance = saved?.balance_cents ?? book.saved_balance_cents;
       if (saved) this.store.highlight(saved.id);
-      const visible = !!saved;
+      const reveal = !!savedId && !saved;
       const note = this.snack.open(
-        (visible
-          ? "Movimiento guardado."
-          : "Guardado fuera de la consulta actual.") +
+        (location === "outside"
+          ? "Guardado fuera de la consulta actual."
+          : "Movimiento guardado.") +
           (isNegative(postedBalance)
             ? ` Saldo tras esta operación el ${dateLabel(v.date)}: ${money(postedBalance)}.`
             : ""),
-        visible ? "" : "Ver movimiento",
-        { duration: visible ? 4000 : 10000 },
+        reveal ? "Ver movimiento" : "",
+        { duration: reveal ? 10000 : 4000 },
       );
-      if (!visible)
+      if (reveal)
         note.onAction().subscribe(() => {
           if (savedId) this.data.reveal?.(v.date, savedId);
         });
@@ -1059,7 +613,7 @@ export class EntryComponent implements OnDestroy {
         this.attachmentOperation = undefined;
         this.appliedTemplate.set("");
         this.inactiveBoxesAmount.set(null);
-        void this.loadPositions();
+        void this.positions.loadPositions();
         afterNextRender(() => this.focusEntry(true), { injector: this.injector });
         this.baseline = this.snapshot();
       } else this.ref.close();

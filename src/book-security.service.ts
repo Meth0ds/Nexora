@@ -1,7 +1,7 @@
 import { DestroyRef, Injectable, NgZone, inject, signal } from "@angular/core";
 import { listen } from "@tauri-apps/api/event";
 import { call, desktop, setBookSession } from "./api";
-import { errorText } from "./ipc-error";
+import { errorCode, errorText } from "./ipc-error";
 
 export type ProtectionPhase =
   | "plain"
@@ -39,6 +39,7 @@ export interface ProtectionSnapshot {
   autoLockError: string | null;
   autoLocked: boolean;
   systemLocked?: boolean;
+  bookAlias?: string | null;
 }
 export const protectionSteps: Record<string, string> = {
   checking_credential: "Comprobando credenciales…",
@@ -52,6 +53,8 @@ export const protectionSteps: Record<string, string> = {
 export class BookSecurity {
   readonly state = signal<ProtectionSnapshot | null>(null);
   readonly error = signal("");
+  readonly catalogRecovery = signal(false);
+  readonly switchingBook = signal<string | null>(null);
   private readonly destroy = inject(DestroyRef);
   private readonly zone = inject(NgZone);
   private connecting?: Promise<void>;
@@ -131,8 +134,10 @@ export class BookSecurity {
     if (desktop) {
       try {
         this.apply(await call<ProtectionSnapshot>("security_status"));
+        this.catalogRecovery.set(false);
         this.error.set("");
       } catch (error) {
+        this.catalogRecovery.set(errorCode(error) === "CATALOG_RECOVERY");
         this.error.set(errorText(error));
       }
     }
@@ -143,6 +148,16 @@ export class BookSecurity {
       await call(command, args);
     } finally {
       await this.sync();
+    }
+  }
+
+  async switchBook(action: object, title: string) {
+    if (this.switchingBook()) return;
+    this.switchingBook.set(title);
+    try {
+      await this.run("change_book", { action });
+    } finally {
+      if (!this.destroy.destroyed) this.switchingBook.set(null);
     }
   }
 }

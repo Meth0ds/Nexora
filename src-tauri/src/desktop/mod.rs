@@ -1,6 +1,11 @@
 mod backups;
 mod book;
+mod book_reports;
+mod book_workflows;
+mod book_attachments;
+mod book_imports;
 mod book_catalog;
+mod book_jobs;
 mod documents;
 mod idle_lock;
 mod legacy_backups;
@@ -20,11 +25,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{Emitter, Manager};
 use tokio::sync::{MappedMutexGuard, Mutex};
 pub struct AppState {
+    catalog_root: PathBuf,
     store: Mutex<Option<Store>>,
     security: protection::Security,
-    data_dir: PathBuf,
+    data_dir: std::sync::RwLock<PathBuf>,
     updating: AtomicBool,
     first_query_logged: AtomicBool,
+    book_jobs: book_jobs::BookJobs,
     restore_candidate: Mutex<Option<PreparedRestore>>,
     imported_book_code: Mutex<Option<(String, zeroize::Zeroizing<String>)>>,
     legacy_backups: Mutex<legacy_backups::VerifiedCopies>,
@@ -32,12 +39,27 @@ pub struct AppState {
     licensing: licensing::Licensing,
 }
 impl AppState {
+    fn data_dir(&self) -> PathBuf {
+        self.data_dir.read().unwrap_or_else(|error| error.into_inner()).clone()
+    }
+
+    fn set_data_dir(&self, directory: PathBuf) {
+        *self.data_dir.write().unwrap_or_else(|error| error.into_inner()) = directory;
+    }
+
     fn writable(&self) -> Result<()> {
         if self.updating.load(Ordering::SeqCst) {
             Err("NEXORA_UPDATE_IN_PROGRESS:La actualización está instalándose. Espera a que termine antes de modificar el libro.".into())
         } else {
             Ok(())
         }
+    }
+
+    fn admit_book_job(&self, session: Option<uuid::Uuid>) -> Result<uuid::Uuid> {
+        if self.updating.load(Ordering::SeqCst) {
+            return Err(book_jobs::CANCELLED.into());
+        }
+        self.security.admit_webview(session)
     }
     async fn store(&self) -> Result<MappedMutexGuard<'_, Store>> {
         self.open_store(None, false).await
@@ -65,8 +87,19 @@ impl AppState {
             return Err(security::LOCKED.into());
         }
         if slot.is_none() {
+            let directory = self.data_dir();
+            let allow_create = book_catalog::Catalog::can_initialize_primary(&self.catalog_root, &directory)?;
+            let opened = Self::open_plain_book(&directory, allow_create).await?;
+            *slot = Some(opened);
+        }
+        Ok(tokio::sync::MutexGuard::map(slot, |slot| {
+            slot.as_mut().unwrap()
+        }))
+    }
+
+    async fn open_plain_book(directory: &std::path::Path, allow_create: bool) -> Result<Store> {
             let (mut opened, timings) =
-                Store::open_measured(self.data_dir.clone())
+                Store::open_plain_measured(directory.to_path_buf(), allow_create)
                     .await
                     .map_err(|error| {
                         if error.starts_with("NEXORA_") {
@@ -86,17 +119,14 @@ impl AppState {
                 ),
             )
             .await;
-            if let Some(generation) = security::Generation::load(&self.data_dir)? {
-                generation.cleanup(&self.data_dir)?;
-                security::Generation::finish_pending(&self.data_dir)?;
+            if let Some(generation) = security::Generation::load(directory)? {
+                generation.cleanup(directory)?;
+                security::Generation::finish_pending(directory)?;
             }
             opened.enable_durable_backups().await;
-            *slot = Some(opened);
-        }
-        Ok(tokio::sync::MutexGuard::map(slot, |slot| {
-            slot.as_mut().unwrap()
-        }))
+        Ok(opened)
     }
+
 }
 fn show_main_window(app: &tauri::AppHandle) {
     if app
@@ -161,22 +191,27 @@ pub fn run() {
     let app = builder
         .setup(|app| {
             let root = app.path().app_data_dir()?;
-            std::fs::create_dir_all(&root)?;
-            let catalog = book_catalog::Catalog::load(&root).map_err(std::io::Error::other)?;
-            let data_dir = catalog.data_dir(&root);
-            if !data_dir.is_dir() {
-                return Err(std::io::Error::other("No se encuentra la carpeta del libro activo.").into());
-            }
+            let (data_dir, book_alias) = match book_catalog::Catalog::startup_book(&root) {
+                Ok(book) => book,
+                Err(error) => {
+                    eprintln!("El catálogo de libros requiere revisión: {error}");
+                    // Book commands have no state available until a book is selected.
+                    app.manage(book_catalog::recovery::RecoveryLock::default());
+                    return Ok(());
+                }
+            };
             app.manage(AppState {
-                security: protection::Security::new(&data_dir),
+                catalog_root: root.clone(),
+                security: protection::Security::new(&data_dir, book_alias),
                 #[cfg(feature = "license-pilot")]
                 licensing: licensing::Licensing::new(&app.config().identifier, root),
                 #[cfg(not(feature = "license-pilot"))]
                 licensing: licensing::Licensing,
                 store: Mutex::new(None),
-                data_dir,
+                data_dir: std::sync::RwLock::new(data_dir),
                 updating: AtomicBool::new(false),
                 first_query_logged: AtomicBool::new(false),
+                book_jobs: Default::default(),
                 restore_candidate: Mutex::new(None),
                 imported_book_code: Mutex::new(None),
                 legacy_backups: Mutex::default(),
@@ -224,7 +259,7 @@ pub fn run() {
             "lock-book" => {
                 let app = app.clone();
                 tauri::async_runtime::spawn(async move {
-                    let state = app.state::<AppState>();
+                    let Some(state) = app.try_state::<AppState>() else { return };
                     if let Err(error) = protection::lock(&state, &app, false).await {
                         let message = crate::CommandError::from(error).message;
                         let _ = app.emit("nexora:security-error", message);
@@ -237,7 +272,7 @@ pub fn run() {
             }
             _ => {}
         })
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(book_catalog::recovery::guard(tauri::generate_handler![
             licensing::license_status,
             licensing::license_activate,
             licensing::license_refresh,
@@ -255,23 +290,33 @@ pub fn run() {
             security_audit::security_history,
             backups::discard_backup_preview,
             book::get_book,
-            book::day_review,
-            book::saved_queries,
-            book::compare_periods,
-            book::recurrences,
-            book::movement_attachments,
-            book::attachment_bytes,
-            book::export_attachment,
-            book::import_sheet,
-            book::preview_import,
-            book::commit_import,
-            book::import_batches,
+            book::open_ledger,
+            book::cancel_book_job,
+            book::ledger_page,
+            book::ledger_entry,
+            book::pending_allocations,
+            book::update_ledger_selection,
+            book::review_ledger_selection,
+            book::mutate_and_open_ledger,
+            book_workflows::day_review,
+            book_workflows::saved_queries,
+            book_workflows::compare_periods,
+            book_workflows::recurrences,
+            book_attachments::movement_attachments,
+            book_attachments::attachment_bytes,
+            book_attachments::export_attachment,
+            book_imports::import_sheet,
+            book_imports::preview_import,
+            book_imports::commit_import,
+            book_imports::import_batches,
             book_catalog::book_catalog,
+            book_catalog::recovery::inspect_book_catalog,
+            book_catalog::recovery::restore_book_catalog,
             book_catalog::new_book_recovery_code,
             book_catalog::change_book,
-            book::cash_count_snapshot,
-            book::cash_count_history,
-            book::movement_templates,
+            book_workflows::cash_count_snapshot,
+            book_workflows::cash_count_history,
+            book_workflows::movement_templates,
             book::mutate,
             updates::prepare_update,
             updates::finish_update,
@@ -279,10 +324,10 @@ pub fn run() {
             updates::update_event,
             book::mutate_and_get_book,
             backups::recover_book,
-            book::history,
-            book::history_order,
-            book::preview_history_recovery,
-            book::report_preferences,
+            book_workflows::history,
+            book_workflows::history_order,
+            book_workflows::preview_history_recovery,
+            book_reports::report_preferences,
             backups::create_backup,
             legacy_backups::find_legacy_backups,
             legacy_backups::encrypt_legacy_backup,
@@ -292,23 +337,30 @@ pub fn run() {
             backups::default_backup_dir,
             backups::retry_book_backup,
             backups::recent_book_backups,
-            book::report_snapshot,
+            book_reports::report_snapshot,
+            book_reports::prepare_report_pages,
+            book_reports::report_page,
+            book_reports::release_report_pages,
             documents::write_export,
             documents::write_export_binary,
+            documents::begin_stream_export,
+            documents::write_csv_block,
+            documents::begin_xlsx_sheet,
+            documents::write_xlsx_rows,
+            documents::finish_stream_export,
             documents::write_encrypted_pdf,
             documents::print_pdf,
             documents::print_pdf_binary,
             updates::update_configured
-        ])
+        ]))
         .build(context)
         .expect("No se ha podido iniciar Nexora. Conserva tus datos y revisa el registro.");
     app.run(|app_handle, event| {
         #[cfg(feature = "license-pilot")]
         if matches!(event, tauri::RunEvent::Exit) {
-            app_handle
-                .state::<AppState>()
-                .licensing
-                .checkpoint_on_exit();
+            if let Some(state) = app_handle.try_state::<AppState>() {
+                state.licensing.checkpoint_on_exit();
+            }
         }
         #[cfg(target_os = "macos")]
         if let tauri::RunEvent::Reopen { .. } = event {

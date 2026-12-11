@@ -40,6 +40,21 @@ it("congela la instantánea sin cargar ni esperar al motor PDF", async () => {
   expect(report.blob).toBeUndefined();
   expect(mocks.render).not.toHaveBeenCalled();
 });
+it("captura el alcance y las cajas antes de esperar la instantánea", async () => {
+  const activeOptions = { ...options, kind: "boxes" as const, boxIds: ["1"] };
+  const query = emptyQuery();
+  const book = preview(query);
+  let finish!: (value: typeof book) => void;
+  mocks.snapshot.mockReturnValue(new Promise<typeof book>((resolve) => { finish = resolve; }));
+  const preparing = new ReportsService().prepare(query, null, activeOptions);
+  activeOptions.scope = "Nueva consulta";
+  activeOptions.boxIds.push("2");
+  finish(book);
+
+  const report = await preparing;
+  expect(report.options.scope).toBe(options.scope);
+  expect(report.options.boxIds).toEqual(["1"]);
+});
 it("exporta datos sin una vista PDF y conserva la instantánea elegida", async () => {
   const book = preview(emptyQuery());
   const report = { snapshot: book, options };
@@ -56,6 +71,7 @@ it("exporta datos sin una vista PDF y conserva la instantánea elegida", async (
       options,
       format: "csv",
     },
+    undefined,
     undefined,
   );
   expect(mocks.saveFile).toHaveBeenCalledWith(
