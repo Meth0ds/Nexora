@@ -145,6 +145,9 @@ struct Cache {
     ends: Option<u64>,
     seats: u32,
     used: u32,
+    target_seats: Option<u32>,
+    reduction_at: Option<u64>,
+    reserved_until: Option<u64>,
 }
 #[derive(Serialize, Default, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -159,6 +162,7 @@ pub(super) struct Status {
     expires: Option<u64>,
     license_expires_at: Option<u64>,
     seat_usage: Option<Value>,
+    reserved_until: Option<u64>,
     can_refresh: bool,
     transfer_available: bool,
 }
@@ -178,6 +182,9 @@ struct Remote {
     server_time: u64,
     seats: u32,
     used: u32,
+    target_seats: Option<u32>,
+    reduction_at: Option<u64>,
+    reserved_until: Option<u64>,
     ends: Option<u64>,
 }
 struct View {
@@ -268,8 +275,12 @@ impl Licensing {
         s.can_refresh = !matches!(cache.state.as_str(), "transferred" | "revoked");
         s.protection = Some("hardware");
         s.license_expires_at = cache.ends;
+        s.reserved_until = cache.reserved_until;
         if cache.seats > 0 {
-            s.seat_usage = Some(json!({"total":cache.seats,"occupied":cache.used}))
+            s.seat_usage = Some(json!({
+                "total":cache.seats,"occupied":cache.used,
+                "target":cache.target_seats,"reductionAt":cache.reduction_at
+            }))
         }
         if cache.checked > now().saturating_add(120) {
             s.state = "clock".into();
@@ -382,11 +393,17 @@ impl Licensing {
             self.cache()?.ok_or(LOCKED)?
         };
         if action == "release" {
-            c.request(
+            let receipt = c.request(
                 key,
                 json!({"intent":"release","binding":cache.binding,"op":stable_operation("release",&cache.binding)}),
             )
             .await?;
+            if receipt["id"].as_str() != Some(cache.binding.as_str())
+                || !matches!(receipt["state"].as_str(), Some("retiring" | "retired"))
+            {
+                return Err(RESPONSE.into());
+            }
+            cache.reserved_until = receipt["reservedUntil"].as_u64();
             cache.state = "transferred".into();
             cache.grant = None;
             self.set(View::new("transferred"));
@@ -435,6 +452,9 @@ impl Licensing {
         cache.ends = remote.ends;
         cache.seats = remote.seats;
         cache.used = remote.used;
+        cache.target_seats = remote.target_seats;
+        cache.reduction_at = remote.reduction_at;
+        cache.reserved_until = remote.reserved_until;
         let state = if remote.license == "revoked" {
             "revoked"
         } else if remote.license == "suspended" {

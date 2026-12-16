@@ -20,6 +20,7 @@ export type Device = {
   state: string;
   last_seen: string;
   held_until: string | null;
+  reserved: boolean;
 };
 export type Summary = {
   role: string;
@@ -45,6 +46,7 @@ export type Summary = {
         seats?: number;
         binding?: string;
         expires?: string;
+        effectiveAt?: string;
       };
     }[];
   };

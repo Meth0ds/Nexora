@@ -60,7 +60,7 @@ export function dashboard(pool, subject, filter = {}) {
       );
       requireThat(license, "unavailable");
       const devices = await db.rows(
-        `SELECT id,alias,platform,last_seen,held_until,
+        `SELECT id,alias,platform,last_seen,held_until,coalesce(held_until>now(),false) AS reserved,
  CASE WHEN (state='retiring' AND held_until<=now()) OR (state='pending' AND created_at<=now()-interval '24 hours') THEN 'retired' ELSE state END AS state
  FROM bindings WHERE license_id=$1 ORDER BY created_at DESC`,
         current,

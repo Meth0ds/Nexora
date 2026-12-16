@@ -171,7 +171,14 @@ test("panel → loopback admin API → isolated PostgreSQL", async (t) => {
     page.getByRole("button", { name, exact: true }).click();
   const confirm = async () => {
     await page.getByLabel("Motivo").fill("Prueba del panel");
+    const result = page.waitForResponse(
+      (r) =>
+        r.request().method() === "POST" &&
+        r.url() === url + "/api/control" &&
+        r.request().postDataJSON().action === "change",
+    );
     await click("Confirmar");
+    assert.equal((await result).status(), 200);
   };
   await click("Mostrar código QR");
   const image = await page
@@ -280,8 +287,20 @@ test("panel → loopback admin API → isolated PostgreSQL", async (t) => {
     binding.binding,
   );
 
+  await click("Actualizar");
+  await page
+    .getByText(/Permiso hasta /)
+    .first()
+    .waitFor();
+  await click("Retirar");
+  await page.getByText(/Plaza reservada hasta/).waitFor();
+  await click("Cerrar");
   await click("Cambiar plazas");
   await page.getByLabel("Plazas", { exact: true }).fill("5");
+  await page
+    .getByRole("dialog")
+    .getByText(/4 libres por cupo/)
+    .waitFor();
   await confirm();
   await page.getByText("5 plazas", { exact: false }).last().waitFor();
   await click("Gestión");
@@ -303,7 +322,56 @@ test("panel → loopback admin API → isolated PostgreSQL", async (t) => {
   await click("Reanudar");
   await confirm();
   await page.getByRole("button", { name: "Suspender" }).waitFor();
+  await pool.query(`INSERT INTO bindings(license_id,thumbprint,alias,platform,state,held_until)
+    SELECT id,'other','Caja secundaria','macos','active',now()+interval '1 hour' FROM licenses`);
+  await click("Actualizar");
+  await page.getByText(/2 en uso · 0 en reserva · 3 libres por cupo/).waitFor();
+  await click("Cambiar plazas");
+  await page.getByLabel("Plazas", { exact: true }).fill("1");
+  await page.getByText(/Falta seleccionar 1 equipo/).waitFor();
+  await page.getByLabel(/Caja secundaria/).check();
+  await page
+    .getByRole("dialog")
+    .getByText(/Reducción prevista para el/)
+    .waitFor();
+  await confirm();
+  await page.getByRole("dialog").waitFor({ state: "hidden" });
+  await page
+    .locator(".sheet")
+    .getByText(/1 en uso · 1 en reserva · 0 libres por cupo/)
+    .waitFor();
+  await page.getByText(/Reducción prevista para el/).waitFor();
+  const { status: receipt } = await proof("status", {
+    binding: binding.binding,
+  });
+  const [sh, sp, ss] = receipt.split(".");
+  assert.ok(
+    verify(
+      "sha256",
+      Buffer.from(sh + "." + sp),
+      { key: issuer.publicKey, dsaEncoding: "ieee-p1363" },
+      Buffer.from(ss, "base64url"),
+    ),
+  );
+  const signed = JSON.parse(Buffer.from(sp, "base64url"));
+  assert.equal(signed.targetSeats, 1);
+  assert.equal(signed.used, 2);
+  const {
+    rows: [hold],
+  } = await pool.query(
+    "SELECT held_until FROM bindings WHERE state='retiring'",
+  );
+  assert.equal(signed.reductionAt, Math.ceil(hold.held_until.getTime() / 1000));
+  const {
+    rows: [audit],
+  } = await pool.query(
+    "SELECT details FROM events WHERE action='resize' ORDER BY id DESC LIMIT 1",
+  );
+  assert.equal(audit.details.effectiveAt, hold.held_until.toISOString());
   await click("Revocar");
+  await page
+    .getByText(/Último permiso sin conexión registrado hasta/)
+    .waitFor();
   const {
     rows: [l],
   } = await pool.query("SELECT id FROM licenses");

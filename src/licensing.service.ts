@@ -44,7 +44,13 @@ export interface LicenseStatus {
   protection: "hardware" | "software" | null;
   expires: number | null;
   licenseExpiresAt?: number | null;
-  seatUsage?: { total: number; occupied: number } | null;
+  reservedUntil?: number | null;
+  seatUsage?: {
+    total: number;
+    occupied: number;
+    target?: number | null;
+    reductionAt?: number | null;
+  } | null;
   canRefresh: boolean;
   transferAvailable: boolean;
 }
@@ -60,6 +66,12 @@ export class LicensingService {
   readonly startupCheck = this.startup.asReadonly();
   readonly licenseExpiry = computed(() => formattedDate(this.current()?.licenseExpiresAt));
   readonly offlineUntil = computed(() => formattedDate(this.current()?.expires));
+  readonly reservedUntil = computed(() => formattedDate(this.current()?.reservedUntil));
+  readonly reductionAt = computed(() => formattedDate(this.current()?.seatUsage?.reductionAt));
+  readonly availableSeats = computed(() => {
+    const seats = this.current()?.seatUsage;
+    return seats ? Math.max(0, (seats.target ?? seats.total) - seats.occupied) : 0;
+  });
   readonly activationPending = computed(() => {
     const state = this.current()?.state;
     return state === "pending_approval" || state === "pending_seat";

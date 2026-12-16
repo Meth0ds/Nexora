@@ -65,6 +65,13 @@ impl Drop for Lab {
 }
 #[tokio::test]
 async fn native_device_and_postgres_authority_agree_on_lifecycle() {
+    lifecycle(false).await
+}
+#[tokio::test]
+async fn native_device_and_postgres_keep_release_receipt_after_restart() {
+    lifecycle(true).await
+}
+async fn lifecycle(release: bool) {
     let mut lab = Lab::start();
     let fixture: Value = serde_json::from_str(&lab.line()).unwrap();
     let _ = rustls::crypto::ring::default_provider().install_default();
@@ -104,6 +111,22 @@ async fn native_device_and_postgres_authority_agree_on_lifecycle() {
     let cached = service.cache().unwrap().unwrap();
     assert!(service.evaluate(&c, &cached, &key).read().can_write);
     assert!(!service.evaluate(&c, &cached, &Key::new()).read().can_write);
+    if release {
+        let retired = service
+            .sync_device(&c, &key, "release", None)
+            .await
+            .unwrap();
+        assert_eq!(retired.state, "transferred");
+        assert!(!retired.can_write && !retired.can_refresh);
+        assert!(retired.reserved_until.is_some());
+        assert_eq!(retired.reserved_until, active.expires);
+        let saved = service.cache().unwrap().unwrap();
+        assert!(saved.grant.is_none());
+        let restored = service.evaluate(&c, &saved, &key).read();
+        assert_eq!(restored.reserved_until, retired.reserved_until);
+        assert!(!restored.can_write);
+        return;
+    }
     lab.change("suspend");
     let suspended = service.sync_device(&c, &key, "poll", None).await.unwrap();
     assert_eq!(suspended.state, "suspended");

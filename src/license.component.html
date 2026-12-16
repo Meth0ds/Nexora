@@ -126,6 +126,12 @@
         } @else if (!info.canWrite && !opening()) {
           <p>Puedes consultar, exportar y hacer copias del libro.</p>
         }
+        @if (
+          info.state === "transferred" && licensing.reservedUntil();
+          as until
+        ) {
+          <p>Fin de la reserva de esta plaza · {{ until }}</p>
+        }
         @if (opening() && licenseExpiry(); as expiry) {
           <p>
             {{
@@ -173,14 +179,25 @@
               />
             </dd>
             <dd class="detail-note">
-              {{ seats.total - seats.occupied }}
+              {{ licensing.availableSeats() }}
               {{
-                seats.total - seats.occupied === 1
+                licensing.availableSeats() === 1
                   ? "plaza disponible"
                   : "plazas disponibles"
               }}
               según la última consulta.
             </dd>
+            @if (seats.target) {
+              <dd class="detail-note">
+                Nuevo límite · {{ seats.target }}
+                {{ seats.target === 1 ? "plaza" : "plazas" }}
+                {{
+                  licensing.reductionAt()
+                    ? "desde el " + licensing.reductionAt()
+                    : ""
+                }}
+              </dd>
+            }
           } @else {
             <dd>Sin datos de plazas</dd>
             <dd class="detail-note">

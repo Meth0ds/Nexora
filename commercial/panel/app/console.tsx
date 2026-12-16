@@ -14,6 +14,7 @@ import {
   Copy,
   RefreshCw,
 } from "lucide-react";
+import { Capacity, Resize, Consequences } from "./capacity";
 import { Keys } from "./keys";
 import { AccessLog } from "./access-log";
 import { PolicyFields, Expiry } from "./policy";
@@ -166,7 +167,21 @@ export default function Console({
       });
     if (kind === "resize" || kind === "issue")
       body.seats = Number(f.get("seats"));
-    if (kind === "resize") body.retire = f.getAll("retire");
+    if (kind === "resize") {
+      const retire = f.getAll("retire");
+      const required = Math.max(
+        0,
+        (detail?.devices.filter((d) => d.state === "active").length ?? 0) -
+          Number(body.seats),
+      );
+      if (retire.length !== required) {
+        setFormError(
+          "Selecciona los equipos que deben retirarse antes de confirmar.",
+        );
+        return;
+      }
+      body.retire = retire;
+    }
     if (kind === "renew" || kind === "issue")
       body.end = f.get("end")
         ? new Date(String(f.get("end"))).toISOString()
@@ -360,9 +375,13 @@ export default function Console({
                         ? "Fin de vigencia · " + date(l.expires_at)
                         : "Sin fecha de fin"}
                     </p>
+                    <Capacity license={l} devices={detail.devices} />
                     <div className="actions">
                       {edit && state(l) === "active" && action("invite")}
-                      {edit && state(l) === "active" && action("resize")}
+                      {edit &&
+                        state(l) === "active" &&
+                        (owner || !l.target_seats) &&
+                        action("resize")}
                       {edit && action("renew")}
                     </div>
                     <nav>
@@ -393,7 +412,16 @@ export default function Console({
                               {d.id.slice(0, 8)} · Último contacto{" "}
                               {date(d.last_seen)}
                             </small>
-                            <small>Permiso hasta {date(d.held_until)}</small>
+                            {d.held_until && (
+                              <small>
+                                {d.state === "retiring"
+                                  ? "Plaza reservada hasta"
+                                  : d.state === "retired"
+                                    ? "Último permiso hasta"
+                                    : "Permiso hasta"}{" "}
+                                {date(d.held_until)}
+                              </small>
+                            )}
                             <div className="actions">
                               {edit && d.state === "pending" && (
                                 <>
@@ -480,6 +508,12 @@ export default function Console({
                                 {e.details.before?.seats} → {e.details.seats}{" "}
                                 plazas
                               </p>
+                            )}
+                            {e.details.effectiveAt && (
+                              <small>
+                                Reducción prevista para el{" "}
+                                {date(e.details.effectiveAt)}
+                              </small>
                             )}
                             {e.action === "policy" && (
                               <p>
@@ -601,7 +635,7 @@ export default function Console({
                   current={kind === "policy" ? dialog.license : undefined}
                 />
               )}
-              {(kind === "issue" || kind === "resize") && (
+              {kind === "issue" && (
                 <label>
                   Plazas
                   <input
@@ -609,23 +643,27 @@ export default function Console({
                     type="number"
                     min={1}
                     max={owner ? 10000 : 25}
-                    defaultValue={kind === "issue" ? 1 : dialog.license?.seats}
+                    defaultValue={1}
                     required
                   />
                 </label>
               )}
-              {kind === "resize" && owner && (
-                <fieldset>
-                  <legend>Equipos que retirar al reducir plazas</legend>
-                  {detail?.devices
-                    .filter((d) => d.state === "active")
-                    .map((d) => (
-                      <label key={d.id}>
-                        <input type="checkbox" name="retire" value={d.id} />
-                        {d.alias}
-                      </label>
-                    ))}
-                </fieldset>
+              {kind === "resize" && dialog.license && detail && (
+                <Resize
+                  license={dialog.license}
+                  devices={detail.devices}
+                  owner={owner}
+                />
+              )}
+              {kind === "retire" && dialog.device && (
+                <p className="capacity">
+                  {dialog.device.reserved
+                    ? "Plaza reservada hasta " + date(dialog.device.held_until)
+                    : "En la última consulta no había un permiso vigente."}
+                </p>
+              )}
+              {(kind === "suspend" || kind === "revoke") && detail && (
+                <Consequences devices={detail.devices} kind={kind} />
               )}
               {(kind === "issue" || kind === "renew") && (
                 <Expiry owner={owner} />

@@ -69,6 +69,12 @@ async function fixture(page: Page, {
             event: "nexora:license", id: 1, payload: null,
           });
         },
+        scheduleReduction: () => {
+          Object.assign(status, {seatUsage:{total:5, occupied:3, target:2, reductionAt:deadline}});
+          if (licenseListener !== undefined) callbacks.get(licenseListener)?.({
+            event: "nexora:license", id: licenseListener, payload: null,
+          });
+        },
         adminChange: (state: "revoked" | "suspended") => {
           Object.assign(status,{state,canWrite:false,canRefresh:state==="suspended",expires:null});
           if(licenseListener!==undefined) callbacks.get(licenseListener)?.({
@@ -154,7 +160,8 @@ async function fixture(page: Page, {
                   canWrite: false,
                   canRefresh: false,
                   expires: null,
-                  transferAvailable: true,
+                  transferAvailable: !commercial,
+                  reservedUntil: commercial ? status.expires : null,
                   seatUsage: null,
                 });
                 return { ...status };
@@ -456,4 +463,36 @@ test("cancelar la sustitución conserva la solicitud y limpia el código", async
   ).toBeEnabled();
   await change.click();
   await expect(input).toHaveValue("");
+});
+
+test("una reducción programada bloquea altas y la devolución indica el fin de reserva", async ({
+  page,
+}) => {
+  await fixture(page, { commercial: true });
+  await page.goto(origin);
+  await page.getByRole("button", { name: "Gestionar licencia" }).click();
+  const view = page.locator("nx-license");
+  await view.getByLabel("Código de activación", { exact: true }).fill(code);
+  await view.getByRole("button", { name: "Activar equipo" }).click();
+  await expect(view.getByText("Edición habilitada")).toBeVisible();
+  await page.evaluate(() =>
+    (
+      window as unknown as { scheduleReduction: () => void }
+    ).scheduleReduction(),
+  );
+  await expect(view.getByText("3 de 5")).toBeVisible();
+  await expect(view.getByText(/0 plazas disponibles/)).toBeVisible();
+  await expect(
+    view.getByText(/Nuevo límite · 2 plazas desde el/),
+  ).toBeVisible();
+  await view.getByRole("button", { name: "Retirar este equipo" }).click();
+  await expect(page.getByText("Vencimiento del permiso local")).toBeVisible();
+  await page
+    .getByRole("button", { name: "Desactivar equipo", exact: true })
+    .click();
+  await expect(view.getByText(/Fin de la reserva de esta plaza/)).toBeVisible();
+  await expect(view.getByLabel("Código de traslado")).toHaveCount(0);
+  await expect(
+    view.getByLabel("Código de activación", { exact: true }),
+  ).toBeVisible();
 });

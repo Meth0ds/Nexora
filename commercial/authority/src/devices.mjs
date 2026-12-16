@@ -7,6 +7,7 @@ import {
   once,
   requireThat,
   lockLicense,
+  effectiveAt,
   audit,
   usable,
   space,
@@ -176,7 +177,13 @@ export function devices({ pool, secret, sign, environment, directory }) {
             l.id,
           );
           await audit(db, l.id, actor, "release", retired);
-          return retired;
+          return {
+            ...retired,
+            reservedUntil:
+              retired.state === "retiring"
+                ? Math.ceil(retired.held_until.getTime() / 1000)
+                : null,
+          };
         }
         const { now } = await db.one(
           "SELECT floor(extract(epoch from clock_timestamp()))::bigint::text AS now",
@@ -196,6 +203,17 @@ export function devices({ pool, secret, sign, environment, directory }) {
             thumbprint: thumb,
             seats: l.seats,
             used: l.used,
+            targetSeats: l.target_seats,
+            reductionAt: l.target_seats
+              ? Math.ceil(
+                  (await effectiveAt(db, l.id, l.target_seats))?.getTime() /
+                    1000,
+                ) || null
+              : null,
+            reservedUntil:
+              b.state === "retiring"
+                ? Math.ceil(b.held_until.getTime() / 1000)
+                : null,
             ends: l.expires_at
               ? Math.floor(l.expires_at.getTime() / 1000)
               : null,

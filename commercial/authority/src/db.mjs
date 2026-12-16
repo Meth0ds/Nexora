@@ -115,3 +115,21 @@ export async function usable(db, l) {
 export function space(l) {
   requireThat(l.used < (l.target_seats ?? l.seats), "capacity");
 }
+
+// Called under the parent lock. A reduction takes effect when the number
+// of remaining reservations fits the target, not always at the last expiry.
+export async function effectiveAt(db, id, target) {
+  if (!target) return null;
+  const row = await db.one(
+    `WITH occupied AS (
+  SELECT state,held_until FROM bindings WHERE license_id=$1
+  AND (state='active' OR (state='retiring' AND held_until>clock_timestamp()))
+ )
+ SELECT held_until FROM occupied WHERE state='retiring'
+ ORDER BY held_until OFFSET (SELECT greatest(count(*)-$2::integer-1,0) FROM occupied)
+ LIMIT 1`,
+    id,
+    target,
+  );
+  return row?.held_until ?? null;
+}

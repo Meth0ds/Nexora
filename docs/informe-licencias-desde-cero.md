@@ -161,7 +161,7 @@ Con conexión, la aplicación comprueba el estado al abrir, al recuperar conecti
 
 - **Equipo disponible.** Iniciar devolución desde Nexora, autenticar la solicitud y confirmar en el servidor. Retirar el permiso local. En política estricta mantener la plaza hasta el vencimiento del último permiso emitido si se exige evitar solapamientos incluso con copias restauradas.
 - **Equipo averiado o perdido.** El operador revisa la titularidad, bloquea futuras renovaciones y programa la liberación. Una plaza temporal extra requiere autorización explícita, fecha de fin y registro de la posible coincidencia.
-- **Reducción de cupo.** Seleccionar qué equipos conservar. Si quedan permisos vivos por encima del cupo nuevo, programar la reducción y mostrar la fecha efectiva. No elegir equipos por antigüedad de forma silenciosa.
+- **Reducción de cupo.** Seleccionar explícitamente qué equipos retirar y revisar el cupo resultante. Si quedan permisos vivos por encima del cupo nuevo, programar la reducción y mostrar la fecha efectiva. No elegir equipos por antigüedad de forma silenciosa.
 
 ## Cuando falla la red o el reloj
 
@@ -373,7 +373,7 @@ Objetivos propuestos para el servicio comercial, sujetos a ensayo, de recuperaci
 | Se repite una activación por pérdida de red | Misma operación y mismo vínculo, sin duplicados. |
 | Se usa una copia del permiso en otro perfil | La edición exige la clave vinculada. Leer el libro conserva sus controles normales. |
 | Se revoca durante la emisión | El permiso pendiente no se entrega tras el cambio de generación. |
-| Se reduce el límite de cinco equipos a dos | El gestor elige los dos equipos. La fecha efectiva respeta los permisos pendientes. |
+| Se reduce el límite de cinco equipos a dos | El propietario selecciona los equipos que retira. La fecha efectiva respeta los permisos pendientes. |
 | El servidor está caído o el reloj cambia | No se borran datos. Se explica el estado y se conserva la edición durante la vigencia comprobable. |
 | Caduca durante una importación | Transacción completa o revertida, sin datos parciales. Se conserva el material de origen. |
 | Se actualiza o reinstala Nexora | La actualización conserva la identidad. Si se perdió la clave, se ofrece traslado controlado. |
@@ -401,6 +401,10 @@ Repetir la migración de libros de 1.6.4 y 1.7.1, normales y cifrados, con adjun
 | 03 · Tras el alta inicial, pulsar de nuevo «Registrar llave» llevaba a una autorización ya consumida. | «Mis llaves» ofrece un alta de reserva autorizada con la primera llave. La segunda permite retirar la primera y seguir trabajando. |
 | 04 · Al cerrar la ficha de llaves y abrir «Accesos», la confirmación anterior seguía en el contenido oculto. | Cerrar limpia el estado del diálogo. El historial conserva la entrada de auditoría correspondiente. |
 
+## Plazas disponibles durante una reducción
+
+Con cinco plazas contratadas, tres ocupadas y un nuevo límite de dos, el contador anterior indicaba dos plazas disponibles. Ahora muestra cero. La prueba compara el vencimiento de la reserva en PostgreSQL con el historial de la operación y la respuesta firmada para Nexora. La consulta se realiza después de confirmar el cambio.
+
 ## Cómo se verifica una corrección
 
 1. Registrar versión, sistema operativo, rol, estado inicial, pasos mínimos, resultado observado y resultado esperado. Trabajar con datos sintéticos. Excluir códigos, cookies, claves, imágenes QR y contenido contable de capturas y registros.
@@ -409,7 +413,7 @@ Repetir la migración de libros de 1.6.4 y 1.7.1, normales y cifrados, con adjun
 
 3. Adjuntar la evidencia al cambio. Si la corrección afecta a identidad o datos, repetir también la recuperación y la actualización desde la última versión admitida. Reabrir el caso ante cualquier diferencia sin explicar.
 
-> Evidencia local · 14 pruebas superadas en la batería de autoridad, panel y restauración. El recorrido de Chromium utiliza dos autenticadores virtuales y PostgreSQL aislado. La prueba nativa de Rust se ejecuta por separado.
+> Evidencia local · 15 pruebas de autoridad, panel y restauración, 2 de integración nativa con PostgreSQL y 10 de licencia en WebKit superadas. Chromium utiliza dos autenticadores virtuales.
 
 ---
 

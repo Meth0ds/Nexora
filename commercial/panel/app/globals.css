@@ -351,3 +351,24 @@ header > div > button {
   min-height: 44px;
   width: 100%;
 }
+.capacity {
+  background: #e8f4f3;
+  color: #134a49;
+  padding: 12px 14px;
+  margin: 12px 0;
+  border-radius: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.capacity p {
+  margin: 4px 0;
+}
+.retire-list {
+  max-height: 34vh;
+  overflow: auto;
+  min-width: 0;
+}
+form .retire-list label {
+  display: flex;
+  align-items: flex-start;
+  overflow-wrap: anywhere;
+}

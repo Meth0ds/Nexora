@@ -191,11 +191,25 @@ export class LicenseComponent {
 
   async deactivate() {
     if (this.busy()) return;
+    const status = this.licensing.status();
+    const details = [];
+    if (status?.commercial) {
+      if (status.device)
+        details.push({ label: "Equipo", value: status.device });
+      if (status.licenseId)
+        details.push({ label: "Licencia", value: status.licenseId });
+      if (this.offlineUntil())
+        details.push({
+          label: "Vencimiento del permiso local",
+          value: this.offlineUntil(),
+        });
+    }
     const confirmed = await firstValueFrom(
       this.dialogs
         .open(ConfirmComponent, {
           data: {
             title: "Desactivar este equipo",
+            details: details.length ? details : undefined,
             message: this.licensing.status()?.commercial
               ? "Este equipo dejará de editar. La plaza quedará reservada hasta que venza el permiso sin conexión. Solicita otra invitación para el nuevo equipo."
               : "Se liberará una plaza y recibirás un código para el equipo nuevo. Aquí podrás seguir consultando y exportando el libro.",
@@ -204,7 +218,21 @@ export class LicenseComponent {
         })
         .afterClosed(),
     );
-    if (confirmed && !this.destroy.destroyed) await this.run("deactivate");
+    if (!confirmed || this.destroy.destroyed) return;
+    if (
+      status?.commercial &&
+      (status.device !== this.licensing.status()?.device ||
+        status.licenseId !== this.licensing.status()?.licenseId ||
+        status.expires !== this.licensing.status()?.expires ||
+        status.state !== this.licensing.status()?.state)
+    ) {
+      this.error.set(
+        "La autorización ha cambiado. Revisa los datos antes de retirar este equipo.",
+      );
+      this.focus("[data-license-error]");
+      return;
+    }
+    await this.run("deactivate");
   }
 
   async showTransfer() {

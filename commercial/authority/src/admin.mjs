@@ -5,6 +5,7 @@ import {
   once,
   requireThat,
   lockLicense,
+  effectiveAt,
   audit,
   usable,
   space,
@@ -202,13 +203,17 @@ export function administration(pool, secret) {
               c.retire.length === Math.max(0, active - c.seats),
               "select_devices",
             );
-            for (const id of c.retire) await retire(db, l.id, id);
+            details.retirements = [];
+            for (const id of c.retire)
+              details.retirements.push(await retire(db, l.id, id));
             const { used } = await db.one(
               "SELECT count(*)::int AS used FROM bindings WHERE license_id=$1 AND state IN ('active','retiring')",
               l.id,
             );
-            if (used > c.seats) l.target_seats = c.seats;
-            else {
+            if (used > c.seats) {
+              l.target_seats = c.seats;
+              details.effectiveAt = await effectiveAt(db, l.id, c.seats);
+            } else {
               l.seats = c.seats;
               l.target_seats = null;
             }

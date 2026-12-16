@@ -58,6 +58,12 @@ Si se pierden todas las llaves, suspender al operador desde la administración d
 - **Gestión → Cambiar política** permite al propietario modificar la aprobación y la duración sin conexión de una licencia activa. El paso a aprobación automática anula las invitaciones sin consumir. Las solicitudes anteriores siguen pendientes hasta que se decidan o caduquen. Se registra la política previa, la nueva, el motivo y el número de invitaciones vigentes anuladas.
 - Para emitir o renovar sin vencimiento, el propietario debe seleccionar la casilla correspondiente. Un gestor solo puede emitir con vencimiento o ampliar una fecha existente dentro de sus límites. Reducir el plazo de uso sin conexión o adelantar el vencimiento no elimina las reservas ya concedidas.
 
+## Plazas y traslados
+
+La ficha separa los equipos en uso de las plazas reservadas por permisos anteriores. Una reducción programada bloquea altas por encima del objetivo desde el momento de la confirmación. La fecha prevista corresponde al primer vencimiento que permita encajar la ocupación restante en el nuevo límite. Puede adelantarse si se retiran equipos sin permisos vigentes. La aplicación indica la última información recibida del servidor y no concede altas por su cuenta.
+
+En «Cambiar plazas», seleccionar los equipos que se retirarán y revisar el efecto antes de confirmar. Los permisos emitidos entre la consulta y la confirmación pueden cambiar la previsión. El evento de reducción registra la fecha calculada al confirmar. En el equipo retirado, Nexora conserva la fecha de fin de la reserva tras cerrar y volver a abrir. Una invitación nueva sigue siendo necesaria para otro equipo.
+
 ## Comprobación antes del despliegue
 
 Verificar que el proyecto privado de Sites coincide con el identificador de panel/.openai/hosting.json y que el acceso está limitado al propietario. Desplegar la autoridad compatible con OTP y las rutas /v1/access y /v1/keys antes del panel. Comprobar la identidad de Sites, la sesión, el alta de la llave y el cierre en el dominio definitivo con datos de prueba. La compilación local y el ensayo de Chromium con autenticador virtual no acreditan el despliegue remoto.
