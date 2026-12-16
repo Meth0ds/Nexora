@@ -1,5 +1,6 @@
 import { createHash, randomUUID, createPublicKey, verify } from "node:crypto";
 import { calculateJwkThumbprint } from "jose";
+import { budget } from "./limits.mjs";
 import { z } from "zod";
 import {
   transaction,
@@ -63,6 +64,9 @@ export function devices({ pool, secret, sign, environment, directory }) {
       secret?.length >= 32 &&
       typeof sign === "function",
   );
+  const ingress = budget({ burst: 300, perMinute: 6000, maxSubjects: 1 });
+  const registration = budget({ burst: 12, perMinute: 10, maxSubjects: 20000 });
+  const issuance = budget({ burst: 10, perMinute: 4, maxSubjects: 20000 });
   const audience = "nexora.cashbook." + environment;
   function message(id, target) {
     return "nexora-device-v1." + audience + "." + id + "." + target;
@@ -74,10 +78,12 @@ export function devices({ pool, secret, sign, environment, directory }) {
       )
       .digest("base64url");
   async function challenge(input) {
+    ingress("challenge");
     const r = parse(request, input);
     canonicalKey(r.key);
     const target = hash(r);
     const thumb = await calculateJwkThumbprint(r.key);
+    if (r.intent === "register") registration(thumb);
     const {
       rows: [row],
     } = await pool.query(
@@ -113,6 +119,7 @@ export function devices({ pool, secret, sign, environment, directory }) {
         "unavailable",
       );
     });
+    if (r.intent === "renew" || r.intent === "status") issuance(thumb);
     const result = await transaction(pool, async (db) => {
       return once(db, actor, r.op, { target }, async () => {
         if (r.intent === "register") {

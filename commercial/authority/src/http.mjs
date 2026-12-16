@@ -28,6 +28,12 @@ function listen(route) {
         const result = await route(req, raw);
         res.end(JSON.stringify(result));
       } catch (err) {
+        if (err instanceof Rejection && err.message === "rate_limited") {
+          res.setHeader("retry-after", "30");
+          res.statusCode = 429;
+          res.end(JSON.stringify({ error: "rate_limited" }));
+          return;
+        }
         const known = err instanceof Rejection || err instanceof SyntaxError;
         res.statusCode = !known ? 503 : err.message === "forbidden" ? 403 : 400;
         res.end(
