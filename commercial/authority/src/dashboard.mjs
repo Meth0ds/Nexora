@@ -4,13 +4,24 @@ import { z } from "zod";
 export function dashboard(pool, subject, filter = {}) {
   const parsed = z
     .strictObject({
+      filter: z
+        .enum([
+          "total",
+          "active",
+          "pending",
+          "expiring",
+          "expired",
+          "revoked",
+          "suspended",
+        ])
+        .default("total"),
       q: z.string().trim().max(100).default(""),
       page: z.int().min(0).max(100000).default(0),
       id: z.uuid().optional(),
     })
     .safeParse(filter);
   requireThat(parsed.success);
-  const { q, page, id } = parsed.data;
+  const { q, page, id, filter: category } = parsed.data;
   return transaction(pool, async (db) => {
     await db.one("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
     const role = await operator(db, subject);
@@ -23,11 +34,19 @@ export function dashboard(pool, subject, filter = {}) {
       `SELECT l.*,count(*) OVER()::int AS matches,
  (SELECT count(*)::int FROM bindings WHERE license_id=l.id AND (state='active' OR (state='retiring' AND held_until>now()))) AS used,
  (SELECT count(*)::int FROM bindings WHERE license_id=l.id AND state='pending' AND created_at>now()-interval '24 hours') AS pending
- FROM licenses l WHERE strpos(lower(customer),lower($1))>0 OR strpos(id::text,lower($1))>0 OR EXISTS
- (SELECT 1 FROM bindings WHERE license_id=l.id AND strpos(lower(alias),lower($1))>0)
+ FROM licenses l WHERE (strpos(lower(customer),lower($1))>0 OR strpos(id::text,lower($1))>0 OR EXISTS
+ (SELECT 1 FROM bindings WHERE license_id=l.id AND (strpos(lower(alias),lower($1))>0 OR strpos(id::text,lower($1))>0)))
+ AND CASE $3::text
+ WHEN 'total' THEN TRUE
+ WHEN 'active' THEN state='active' AND (expires_at IS NULL OR expires_at>now())
+ WHEN 'expired' THEN state='active' AND expires_at<=now()
+ WHEN 'expiring' THEN state='active' AND expires_at BETWEEN now() AND now()+interval '30 days'
+ WHEN 'pending' THEN EXISTS (SELECT 1 FROM bindings WHERE license_id=l.id AND state='pending' AND created_at>now()-interval '24 hours')
+ ELSE state=$3 END
  ORDER BY created_at DESC,id LIMIT 30 OFFSET $2`,
       q,
       page * 30,
+      category,
     );
     const current = id ?? licenses[0]?.id;
     let detail;
@@ -49,6 +68,15 @@ export function dashboard(pool, subject, filter = {}) {
       );
       detail = { license, devices, events };
     }
-    return { role, stats, licenses, detail };
+    const health = await db.one(`SELECT count(*)::int AS waiting,
+ min(e.occurred_at) AS oldest FROM outbox o JOIN events e ON o.event_id=e.id WHERE o.archived_at IS NULL`);
+    return {
+      role,
+      stats,
+      licenses,
+      detail,
+      health,
+      environment: process.env.LICENSE_ENV ?? "test",
+    };
   });
 }

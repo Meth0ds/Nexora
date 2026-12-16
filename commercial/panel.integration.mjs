@@ -221,6 +221,12 @@ test("panel → loopback admin API → isolated PostgreSQL", async (t) => {
     (await proof("renew", { binding: binding.binding })).error,
     "unavailable",
   );
+  await page.getByLabel("Filtrar licencias").selectOption("active");
+  await page.getByText("No hay licencias para mostrar.").waitFor();
+  await page.getByLabel("Filtrar licencias").selectOption("revoked");
+  await page.getByRole("heading", { name: "Taller Norte" }).waitFor();
+  await click("Actividad");
+  await page.getByText("3 → 5 plazas").waitFor();
   await page.setViewportSize({ width: 375, height: 812 });
   assert.equal(
     await page.evaluate(() => document.documentElement.scrollWidth),

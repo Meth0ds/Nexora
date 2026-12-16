@@ -108,7 +108,7 @@ small {
   gap: 16px;
   margin: 18px 0;
 }
-.metrics div,
+.metrics button,
 section,
 dialog {
   background: white;
@@ -117,7 +117,7 @@ dialog {
   box-shadow: 0 3px 6px #19395705;
   min-width: 0;
 }
-.metrics div {
+.metrics button {
   padding: 18px;
   color: #516b80;
 }
@@ -254,7 +254,7 @@ code {
   main {
     padding: 22px 12px;
   }
-  .metrics div {
+  .metrics button {
     padding: 10px;
   }
   .metrics svg {
@@ -307,4 +307,14 @@ header button {
 .setup code {
   display: block;
   margin-bottom: 0;
+}
+
+.metrics button {
+  display: block;
+  text-align: left;
+  white-space: normal;
+}
+.metrics button[aria-pressed="true"] {
+  border-color: #08776c;
+  box-shadow: 0 0 0 1px #08776c;
 }

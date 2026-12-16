@@ -38,6 +38,8 @@ type Device = {
 };
 type Summary = {
   role: string;
+  health: { waiting: number; oldest: string | null };
+  environment: string;
   stats: { total: number; active: number; pending: number; expiring: number };
   licenses: License[];
   detail?: {
@@ -49,6 +51,12 @@ type Summary = {
       action: string;
       reason: string;
       occurred_at: string;
+      details: {
+        before?: { seats: number };
+        seats?: number;
+        binding?: string;
+        expires?: string;
+      };
     }[];
   };
 };
@@ -153,6 +161,7 @@ function Badge({ value }: { value: string }) {
 export default function Console({ name }: { name: string }) {
   const [data, setData] = useState<Summary>();
   const [error, setError] = useState("");
+  const [filter, setFilter] = useState("total");
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -172,12 +181,15 @@ export default function Console({ name }: { name: string }) {
   const l = detail?.license;
   const owner = data?.role === "owner";
   const manage = owner || data?.role === "manager";
-  const edit = manage && l?.state !== "revoked";
+  const edit =
+    manage &&
+    l?.state !== "revoked" &&
+    (owner || ((l?.seats ?? 0) <= 25 && l?.offline_hours !== 168));
   async function load(q: string, p: number, id?: string) {
     const n = ++request.current;
     setError("");
     try {
-      const response = await rpc("dashboard", { q, page: p, id });
+      const response = await rpc("dashboard", { q, page: p, id, filter });
       if (n === request.current) setData(response);
     } catch (e) {
       if (n === request.current) {
@@ -189,7 +201,7 @@ export default function Console({ name }: { name: string }) {
   useEffect(() => {
     const timer = setTimeout(() => void load(query, page), 200);
     return () => clearTimeout(timer);
-  }, [query, page]);
+  }, [query, page, filter]);
   function open(kind: string, device?: Device) {
     setDialog({ kind, device, op: crypto.randomUUID(), license: l });
     setFormError("");
@@ -272,7 +284,14 @@ export default function Console({ name }: { name: string }) {
       <main>
         <div className="line">
           <div>
-            <small>ADMINISTRACIÓN</small>
+            <small>
+              ADMINISTRACIÓN ·{" "}
+              {data?.environment === "production"
+                ? "PRODUCCIÓN"
+                : data
+                  ? "PRUEBAS"
+                  : "CONECTANDO"}
+            </small>
             <h1>Licencias</h1>
           </div>
           <div className="actions">
@@ -302,13 +321,47 @@ export default function Console({ name }: { name: string }) {
               }).map(([k, title], i) => {
                 const Icon = [KeyRound, ShieldCheck, Monitor, Clock3][i];
                 return (
-                  <div key={k}>
+                  <button
+                    key={k}
+                    aria-pressed={filter === k}
+                    onClick={() => {
+                      setFilter(k);
+                      setPage(0);
+                      setQuery("");
+                    }}
+                  >
                     <Icon size={20} />
                     {title}
                     <strong>{data.stats[k as keyof Summary["stats"]]}</strong>
-                  </div>
+                  </button>
                 );
               })}
+            </div>
+            <div className="line">
+              <select
+                aria-label="Filtrar licencias"
+                value={filter}
+                onChange={(e) => {
+                  setFilter(e.target.value);
+                  setPage(0);
+                }}
+              >
+                <option value="total">Todas las licencias</option>
+                <option value="active">Activas</option>
+                <option value="pending">Con solicitudes pendientes</option>
+                <option value="expiring">Vencen en 30 días</option>
+                <option value="expired">Caducadas</option>
+                <option value="suspended">Suspendidas</option>
+                <option value="revoked">Revocadas</option>
+              </select>
+              <small>
+                Auditoría ·{" "}
+                {data.health.waiting
+                  ? data.health.waiting +
+                    " eventos por archivar desde " +
+                    date(data.health.oldest)
+                  : "Al día"}
+              </small>
             </div>
             <div className="workspace">
               <section>
@@ -445,6 +498,22 @@ export default function Console({ name }: { name: string }) {
                           <small>
                             {date(e.occurred_at)} · {e.actor}
                           </small>
+                          {e.action === "resize" && (
+                            <p>
+                              {e.details.before?.seats} → {e.details.seats}{" "}
+                              plazas
+                            </p>
+                          )}
+                          {e.details.binding && (
+                            <small>
+                              Equipo · {e.details.binding.slice(0, 8)}
+                            </small>
+                          )}
+                          {e.details.expires && (
+                            <small>
+                              Vigencia hasta {date(e.details.expires)}
+                            </small>
+                          )}
                           {e.reason}
                         </article>
                       ))}
