@@ -165,6 +165,10 @@ test("pg_dump and pg_restore quarantine stale copies and retain revocations and 
     testAuthenticator(image).generate(),
   );
   assert.equal(await otp.session("admin", session), true);
+  await pool.query(
+    "UPDATE operators SET otp_enroll_until=now()+interval '10 minutes' WHERE subject='read'",
+  );
+  await otp.start("read");
   const newest = await copy();
   const outdated = await restore("restore_old", old);
   await assert.rejects(releaseRestore(outdated, read()), /archive_divergence/);
@@ -180,6 +184,33 @@ test("pg_dump and pg_restore quarantine stale copies and retain revocations and 
   await assert.rejects(requireReady(fresh), /recovery_required/);
   objects.set(first, checksum);
   const stats = await releaseRestore(fresh, read());
+  assert.equal(stats.pausedOperators, 1);
+  assert.equal(
+    (await fresh.query("SELECT enabled FROM operators WHERE subject='read'"))
+      .rows[0].enabled,
+    false,
+  );
+  assert.equal(
+    (
+      await fresh.query(
+        "SELECT subject FROM panel_access_log WHERE action='recovery_hold'",
+      )
+    ).rows[0].subject,
+    "read",
+  );
+  assert.equal(
+    (
+      await fresh.query(
+        "SELECT subject FROM panel_factors WHERE subject='read'",
+      )
+    ).rowCount,
+    0,
+  );
+  assert.equal(
+    (await pool.query("SELECT enabled FROM operators WHERE subject='read'"))
+      .rows[0].enabled,
+    true,
+  );
   assert.equal(stats.revoked, 1);
   assert.equal(stats.occupied, 1);
   assert.equal(stats.verified, 5);

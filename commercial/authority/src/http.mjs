@@ -2,6 +2,7 @@ import { createServer } from "node:http";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { Rejection, requireThat } from "./db.mjs";
+import { listOperators, changeOperator } from "./operators.mjs";
 import { dashboard, accessHistory } from "./dashboard.mjs";
 
 async function read(req) {
@@ -74,6 +75,7 @@ export function adminServer({ pool, admin, serviceKey, approvals, otp }) {
         "/v1/dashboard",
         "/v1/access",
         "/v1/keys",
+        "/v1/operators",
         "/v1/change",
         "/v1/prepare",
       ].includes(req.url),
@@ -110,6 +112,7 @@ export function adminServer({ pool, admin, serviceKey, approvals, otp }) {
     requireThat(await otp.session(subject, session), "otp_required");
     if (req.url === "/v1/access") return accessHistory(pool, subject, body);
     if (req.url === "/v1/dashboard") return dashboard(pool, subject, body);
+    if (req.url === "/v1/operators") return listOperators(pool, subject, body);
     if (req.url === "/v1/keys") return approvals.keys(subject);
     if (req.url === "/v1/prepare")
       return approvals.prepare(subject, body, session);
@@ -123,6 +126,8 @@ export function adminServer({ pool, admin, serviceKey, approvals, otp }) {
     if (body.command.kind === "backup") return verified;
     if (["enroll", "enrollBackup", "removeKey"].includes(body.command.kind))
       return { updated: true };
+    if (body.command.kind === "operator")
+      return changeOperator(pool, subject, body.command);
     return admin(subject, body.command);
   });
 }

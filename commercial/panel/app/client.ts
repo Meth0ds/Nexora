@@ -70,7 +70,19 @@ export const date = (s: string | null) =>
         timeStyle: "short",
       })
     : "—";
+export type Operator = {
+  subject: string;
+  role: "owner" | "manager" | "support" | "auditor";
+  enabled: boolean;
+  revision: number;
+  enrolled: boolean;
+  keys: number;
+  otp_until: string | null;
+  key_until: string | null;
+  last_login: string | null;
+};
 export type Responses = {
+  operators: { items: Operator[]; more: boolean };
   keys: { ref: string; created_at: string }[];
   prepare: { id: string; options: unknown };
   dashboard: Summary;
@@ -80,6 +92,12 @@ export type Responses = {
       id: string;
       action: string;
       subject: string;
+      operator_change?: {
+        target: string;
+        reason: string;
+        before: Pick<Operator, "role" | "enabled"> | null;
+        after: Pick<Operator, "role" | "enabled">;
+      } | null;
       occurred_at: string;
     }[];
     more: boolean;

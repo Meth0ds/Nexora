@@ -76,6 +76,8 @@ export function approvals(pool, origin) {
     return transaction(pool, async (db) => {
       const op = await lock(db, subject);
       const rows = await list(db, subject);
+      if (command.kind === "operator")
+        requireThat(op.role === "owner", "forbidden");
       if (command.kind === "enroll") {
         requireThat(op.allowed && !rows.length, "forbidden");
         return register(db, subject, "enroll", session, rows);

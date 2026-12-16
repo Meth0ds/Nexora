@@ -15,6 +15,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { Capacity, Resize, Consequences } from "./capacity";
+import { Operators } from "./operators";
 import { Keys } from "./keys";
 import { AccessLog } from "./access-log";
 import { PolicyFields, Expiry } from "./policy";
@@ -210,6 +211,7 @@ export default function Console({
         </div>
         <div>
           {name} · {labels[data?.role ?? ""]}
+          {owner && <Operators />}
           {data && <AccessLog />}
           <button onClick={onLock}>Cerrar sesión</button>
           {manage && <Keys />}

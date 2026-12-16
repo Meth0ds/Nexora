@@ -22,6 +22,7 @@ export async function forward(
       "dashboard",
       "access",
       "keys",
+      "operators",
       "change",
       "prepare",
       "state",

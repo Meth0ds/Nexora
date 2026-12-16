@@ -372,3 +372,28 @@ form .retire-list label {
   align-items: flex-start;
   overflow-wrap: anywhere;
 }
+dialog.operators {
+  width: min(610px, 94vw);
+  overflow-wrap: anywhere;
+}
+.members {
+  max-height: 48vh;
+  overflow-y: auto;
+  margin: 14px 0;
+}
+.operators .line {
+  flex-wrap: wrap;
+}
+.operators input[type="search"] {
+  flex: 1 1 190px;
+}
+.operators .members strong {
+  flex: 1;
+  min-width: 120px;
+}
+.operators .actions {
+  flex-wrap: wrap;
+}
+.gate summary {
+  cursor: pointer;
+}

@@ -55,6 +55,9 @@ export async function temporaryDatabase(t, replicas = []) {
     await readFile(new URL("../src/otp.sql", import.meta.url), "utf8"),
   );
   await pool.query(
+    await readFile(new URL("../src/operators.sql", import.meta.url), "utf8"),
+  );
+  await pool.query(
     "INSERT INTO operators(subject,role) VALUES ('admin','owner'),('read','auditor')",
   );
   return pool;

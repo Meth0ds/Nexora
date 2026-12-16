@@ -36,7 +36,13 @@ async function request(action: string, body: Record<string, string> = {}) {
     );
   return result;
 }
-export default function Access({ name }: { name: string }) {
+export default function Access({
+  name,
+  subject,
+}: {
+  name: string;
+  subject?: string;
+}) {
   const [state, setState] = useState<AccessState>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -138,6 +144,16 @@ export default function Access({ name }: { name: string }) {
             {first ? "Configura tu autenticador" : "Verifica tu identidad"}
           </h1>
           <p>{name}</p>
+          {subject && !busy && !state?.enrolled && (
+            <details>
+              <summary>Mi referencia de operador</summary>
+              <p>
+                Comunica esta referencia al propietario por el canal acordado.
+                No compartas tu código de verificación.
+              </p>
+              <code>{subject}</code>
+            </details>
+          )}
           {!state && (
             <p>
               {busy ? (

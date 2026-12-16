@@ -110,6 +110,10 @@ export async function requireReady(pool) {
     "SELECT 1 FROM recovery_gate WHERE ready",
   );
   requireThat(rowCount === 1, "recovery_required");
+  // Check the commercial migrations before serving any requests.
+  await pool.query(
+    "SELECT o.revision,o.otp_enroll_until,l.operator_change FROM operators o CROSS JOIN panel_access_log l LIMIT 0",
+  );
 }
 
 // Only the separate recovery process can release a quarantined clone.
@@ -127,9 +131,18 @@ export async function releaseRestore(pool, index) {
     const result = await verifySnapshot(db, index);
     // Discard transient approvals, never carry over enrollment windows or unsigned work.
     await db.one("TRUNCATE challenges,approvals,service_nonces,panel_sessions");
+    await db.one("DELETE FROM panel_factors WHERE confirmed_at IS NULL");
     await db.one(
-      "UPDATE operators SET enroll_until=NULL,otp_enroll_until=NULL",
+      "UPDATE operators SET enroll_until=NULL,otp_enroll_until=NULL WHERE role='owner'",
     );
+    const { paused } = await db.one(`WITH paused AS (
+      UPDATE operators SET enabled=false,enroll_until=NULL,otp_enroll_until=NULL
+      WHERE role<>'owner' AND enabled RETURNING subject
+    ), logged AS (
+      INSERT INTO panel_access_log(subject,action)
+      SELECT subject,'recovery_hold' FROM paused RETURNING id
+    ) SELECT count(*)::int AS paused FROM logged`);
+    result.pausedOperators = paused;
     await db.one("UPDATE grants SET state='cancelled' WHERE state='reserved'");
     await db.one(
       "UPDATE invitations SET expires_at=least(expires_at,now()) WHERE consumed_at IS NULL",

@@ -66,7 +66,14 @@ export function dashboard(pool, subject, filter = {}) {
         current,
       );
       const events = await db.rows(
-        `SELECT id,actor,action,occurred_at,reason,details FROM events
+        `SELECT id,action,occurred_at,
+          CASE WHEN $4 THEN split_part(actor,':',1) ELSE actor END AS actor,
+          CASE WHEN NOT $4 THEN reason END AS reason,
+          CASE WHEN $4 THEN jsonb_strip_nulls(jsonb_build_object(
+            'binding',details->'binding','expires',details->'expires',
+            'seats',details->'seats','hours',details->'hours','manual',details->'manual',
+            'before',details->'before','effectiveAt',details->'effectiveAt'
+          )) ELSE details END AS details FROM events
           WHERE license_id=$1 AND ($2::bigint IS NULL OR id<$2)
           AND ($3::text IS NULL OR details->>'binding'=$3
             OR (action IN ('register','release') AND details->>'id'=$3)
@@ -75,6 +82,7 @@ export function dashboard(pool, subject, filter = {}) {
         current,
         before ?? null,
         binding ?? null,
+        role === "support",
       );
       detail = {
         license,
@@ -110,7 +118,7 @@ export function accessHistory(pool, subject, filter = {}) {
     const role = await operator(db, subject);
     const all = role === "owner" || role === "auditor";
     const events = await db.rows(
-      `SELECT id::text AS id,subject,action,occurred_at
+      `SELECT id::text AS id,subject,action,occurred_at,CASE WHEN $1::boolean THEN operator_change END AS operator_change
  FROM panel_access_log a WHERE ($1::boolean OR subject=$2)
  AND ($3::bigint IS NULL OR a.id<$3)
  AND (NOT $4 OR action IN ('rejected','locked'))

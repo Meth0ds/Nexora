@@ -10,7 +10,7 @@ export default async function Page() {
     PANEL_KEY?: string;
   };
   if (config.AUTHORITY_URL && config.PANEL_KEY)
-    return <Access name={user.displayName} />;
+    return <Access name={user.displayName} subject={user.userId} />;
   return (
     <>
       <header>

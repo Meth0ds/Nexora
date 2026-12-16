@@ -241,6 +241,8 @@ Configurar un Site privado. El Worker obtiene la identidad que Sites pone a disp
 | Soporte | Consultar datos mínimos, proponer traslados, añadir motivos | Activar, conceder días extra y cambiar condiciones |
 | Auditor | Consultar historial y exportar informes filtrados | Toda modificación |
 
+El panel permite al propietario crear cuentas delegadas, cambiar roles y suspender accesos. Cada cambio exige motivo y llave. El alta OTP y el primer registro de llave se autorizan por separado. La restauración pausa los accesos delegados hasta su revisión. La invitación privada de cada operador en Sites queda pendiente de verificación.
+
 ## Operaciones sensibles
 
 La API administrativa validará identidad de servicio, operador, alcance, revisión actual del recurso y contenido de la acción. La autorización del navegador no basta. Aplicar protección de origen y contra peticiones cruzadas, respuestas privadas sin caché y límites por actor. Evitar credenciales persistentes accesibles desde JavaScript.
@@ -413,7 +415,7 @@ Con cinco plazas contratadas, tres ocupadas y un nuevo límite de dos, el contad
 
 3. Adjuntar la evidencia al cambio. Si la corrección afecta a identidad o datos, repetir también la recuperación y la actualización desde la última versión admitida. Reabrir el caso ante cualquier diferencia sin explicar.
 
-> Evidencia local · 15 pruebas de autoridad, panel y restauración, 2 de integración nativa con PostgreSQL y 10 de licencia en WebKit superadas. Chromium utiliza dos autenticadores virtuales.
+> Evidencia local · 17 pruebas de autoridad, panel y restauración, 2 de integración nativa con PostgreSQL y 10 de licencia en WebKit superadas. Chromium utiliza dos autenticadores virtuales.
 
 ---
 

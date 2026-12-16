@@ -1,8 +1,16 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
+import { roleNames } from "./operators";
 import { date, rpc, type Responses } from "./client";
 const accessLabels: Record<string, string> = {
+  recovery_hold: "Acceso en revisión tras restauración",
+  operator_create: "Operador creado",
+  operator_role: "Cambio de rol",
+  operator_enable: "Acceso reactivado",
+  operator_disable: "Acceso deshabilitado",
+  operator_openOtp: "Alta OTP autorizada",
+  operator_openKey: "Alta de llave autorizada",
   setup_started: "Configuración de OTP iniciada",
   enrolled: "OTP registrado",
   login: "Inicio de sesión",
@@ -98,6 +106,19 @@ export function AccessLog() {
                   <small>
                     {date(e.occurred_at)} · {e.subject}
                   </small>
+                  {e.operator_change && (
+                    <div>
+                      <small>Cuenta · {e.operator_change.target}</small>
+                      {e.action === "operator_role" &&
+                        e.operator_change.before && (
+                          <small>
+                            {roleNames[e.operator_change.before.role]} →{" "}
+                            {roleNames[e.operator_change.after.role]}
+                          </small>
+                        )}
+                      {e.operator_change.reason}
+                    </div>
+                  )}
                 </article>
               ))}
               {!data.events.length && <p>Sin registros para este filtro.</p>}

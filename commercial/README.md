@@ -27,7 +27,7 @@ Las pruebas crean bases de PostgreSQL temporales. Las de navegador necesitan Chr
 
 ## Puesta en marcha de un entorno aislado
 
-1. Crear una base vacía y aplicar primero authority/src/schema.sql y después authority/src/otp.sql una vez. Separar el usuario de migraciones del de ejecución y usar PostgreSQL con transporte verificado. La tabla operators empieza vacía.
+1. Crear una base vacía y aplicar una vez, en este orden, authority/src/schema.sql, authority/src/otp.sql y authority/src/operators.sql. Separar el usuario de migraciones del de ejecución y usar PostgreSQL con transporte verificado. La tabla operators empieza vacía.
 2. Configurar la autoridad en un entorno con gestión de secretos. DATABASE_URL identifica la base. LICENSE_ENV vale staging o production. INVITATION_KEY es material aleatorio independiente de al menos 32 bytes en base64url. PANEL_KEY es un secreto de servicio de alta entropía compartido únicamente con el Worker privado. PANEL_ORIGIN es el origen HTTPS exacto del Site sin barra final.
 3. Preparar una clave asimétrica de firma P-256 en KMS. Configurar KMS_KEY_ID, LICENSE_KID, LICENSE_PUBLIC_JWK y la región de AWS. Conceder al servicio solo la firma necesaria mediante su identidad de ejecución. La clave pública JWK debe corresponder al firmante. La firma de cada respuesta se valida antes de la entrega. Configurar además LICENSE_ROOT_JWK, LICENSE_ROOT_KID y LICENSE_DIRECTORY según el apartado de rotación. AUDIT_BUCKET debe apuntar a un archivo S3 independiente con versiones, retención y prohibición de borrado por el proceso de la autoridad.
 4. Ejecutar npm start desde authority/. Publicar cada puerto tras su propio origen HTTPS. Limitar tamaño, tasa y concurrencia en la entrada y supervisar los errores. El escritorio solo debe alcanzar las rutas de dispositivos. Configurar AUTHORITY_URL y PANEL_KEY en el Worker del Site, nunca en el escritorio.
@@ -39,11 +39,21 @@ Las pruebas crean bases de PostgreSQL temporales. Las de navegador necesitan Chr
 
 La autoridad necesita PANEL_OTP_KEY, una clave independiente de 32 bytes aleatorios codificada en base64url. Conservarla en el gestor de secretos del servidor y mantener una copia de recuperación protegida. No enviarla a Sites, al navegador ni a Nexora. La base guarda la semilla TOTP cifrada con AES-256-GCM y vinculada al identificador de operador. No registrar cuerpos HTTP, cookies, QR ni códigos en el proxy o los logs de aplicación.
 
-1. Para una base existente con el esquema comercial anterior al OTP, aplicar únicamente authority/src/otp.sql después de comprobar que aún no se ha aplicado. Verificar los privilegios para las nuevas tablas y secuencia. No aplicar al piloto.
+1. Para una base comercial existente, detener la autoridad y verificar una copia restaurable. Aplicar solo las migraciones pendientes en orden, primero authority/src/otp.sql y después authority/src/operators.sql. Comprobar la columna operators.revision, la columna panel_access_log.operator_change y el disparador operator_revision antes del arranque. Verificar los privilegios de la cuenta de ejecución sobre las nuevas tablas, columnas y secuencia. No aplicar al piloto.
 2. Una vez comprobada la identidad por un canal independiente, el responsable de infraestructura habilita otp_enroll_until durante diez minutos para ese operador. El panel genera una imagen QR localmente en la autoridad y la entrega una sola vez. Escanear con la aplicación de autenticación y confirmar antes de cinco minutos. Si se perdió el QR antes de confirmar, esperar cinco minutos y volver a solicitarlo dentro de la ventana autorizada.
 3. En los accesos posteriores se pide un código de seis cifras de la aplicación cada vez que se abre una sesión. El paso es de 30 segundos y se admite una diferencia de un paso. Los códigos confirmados no se admiten de nuevo. Cinco fallos consecutivos bloquean la verificación durante 15 minutos. La sesión dura como máximo 30 minutos y vence a los diez minutos sin operaciones. Consultar el estado de sesión no amplía ese plazo.
 4. Los cambios requieren además una llave WebAuthn. Cada operador mantiene una sola sesión activa. Cambiar su rol o deshabilitarlo cierra la sesión. El historial panel_access_log registra las altas, accesos, rechazos, bloqueos y cierres sin almacenar los códigos.
 5. Ante la pérdida del autenticador, deshabilitar al operador. Tras identificación independiente y autorización documentada, retirar su factor y revisar las llaves registradas. Volver a habilitar el operador con una ventana de alta limitada. No existe una contraseña universal ni un restablecimiento por correo.
+
+## Delegación de operadores
+
+La pertenencia al Site privado se administra por separado. El acceso al Site no concede acceso a licencias. No abrir el Site al público para vincular operadores. Verificar antes que el espacio permite invitar a la persona concreta sin darle permisos de edición ni despliegue. Si solo admite al propietario, mantener la delegación sin usar hasta disponer de acceso privado por persona.
+
+1. Con la identidad de Sites confirmada, la persona consulta «Mi referencia de operador» en la pantalla de acceso. Verificar por un canal independiente que la referencia corresponde a esa persona. El propietario abre «Operadores», elige «Añadir operador» e introduce esa referencia, el rol y el motivo. La cuenta todavía no tiene un factor OTP.
+2. El propietario selecciona «Autorizar alta OTP». La persona tiene diez minutos para el alta y cinco para confirmar el QR dentro de esa ventana. Solo la persona autorizada ve el QR. Si la cuenta es de gestión, actualizar la lista después de vincular el OTP y autorizar la primera llave durante cinco minutos. Una ventana vencida se puede volver a abrir tras verificar la identidad.
+3. Los roles asignables son soporte, auditor y gestor. Soporte ve las referencias de licencia y equipo y el historial de operaciones sin motivos privados ni identificadores de los autores. El auditor también puede consultar el registro global de acceso. El gestor puede modificar licencias dentro de sus límites con llave. Por diseño, el panel no crea ni modifica propietarios.
+4. Cada cambio requiere motivo y confirmación WebAuthn. Un cambio de rol o la deshabilitación invalidan la sesión, los desafíos pendientes, las ventanas de alta y los registros OTP sin terminar. Los factores confirmados se conservan. Ante pérdida de un factor o duda de titularidad, no reactivar la cuenta hasta completar la recuperación independiente.
+5. Revisar «Accesos» para comprobar autor, cuenta afectada, motivo y cambio. Este registro se guarda en PostgreSQL y es independiente del archivo de eventos comerciales. La restauración pausa los accesos delegados. Revisar los roles contra el inventario autorizado antes de reactivar a cada operador.
 
 ## Llaves de reserva
 
@@ -66,7 +76,7 @@ En «Cambiar plazas», seleccionar los equipos que se retirarán y revisar el ef
 
 ## Comprobación antes del despliegue
 
-Verificar que el proyecto privado de Sites coincide con el identificador de panel/.openai/hosting.json y que el acceso está limitado al propietario. Desplegar la autoridad compatible con OTP y las rutas /v1/access y /v1/keys antes del panel. Comprobar la identidad de Sites, la sesión, el alta de la llave y el cierre en el dominio definitivo con datos de prueba. La compilación local y el ensayo de Chromium con autenticador virtual no acreditan el despliegue remoto.
+Verificar que el proyecto privado de Sites coincide con el identificador de panel/.openai/hosting.json y que el acceso está limitado al propietario. Desplegar la autoridad compatible con OTP y las rutas /v1/access, /v1/keys y /v1/operators antes del panel. Comprobar la identidad de Sites, la sesión, el alta de la llave y el cierre en el dominio definitivo con datos de prueba. La compilación local y el ensayo de Chromium con autenticador virtual no acreditan el despliegue remoto.
 
 ## Firma y rotación
 
