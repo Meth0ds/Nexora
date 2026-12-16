@@ -20,6 +20,7 @@ function formattedDate(value: number | null | undefined) {
 
 export interface LicenseStatus {
   required: boolean;
+  commercial?: boolean;
   state:
     | "disabled"
     | "inactive"

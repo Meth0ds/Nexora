@@ -1,0 +1,96 @@
+import { createServer } from "node:http";
+import { createHmac, timingSafeEqual } from "node:crypto";
+import { z } from "zod";
+import { Rejection, requireThat } from "./db.mjs";
+import { dashboard } from "./dashboard.mjs";
+
+async function read(req) {
+  requireThat(
+    req.headers["content-type"] === "application/json" && req.method === "POST",
+  );
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    requireThat(size <= 65536);
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+function listen(route) {
+  return createServer(
+    { requestTimeout: 15000, headersTimeout: 10000 },
+    async (req, res) => {
+      res.setHeader("content-type", "application/json");
+      res.setHeader("cache-control", "no-store");
+      try {
+        const raw = await read(req);
+        const result = await route(req, raw);
+        res.end(JSON.stringify(result));
+      } catch (err) {
+        const known = err instanceof Rejection || err instanceof SyntaxError;
+        res.statusCode = !known ? 503 : err.message === "forbidden" ? 403 : 400;
+        res.end(
+          JSON.stringify({
+            error:
+              err instanceof Rejection
+                ? err.message
+                : known
+                  ? "invalid"
+                  : "unavailable",
+          }),
+        );
+      }
+    },
+  );
+}
+export function deviceServer(api) {
+  return listen((req, raw) => {
+    requireThat(["/v1/challenge", "/v1/prove"].includes(req.url));
+    return req.url === "/v1/challenge"
+      ? api.challenge(JSON.parse(raw))
+      : api.prove(JSON.parse(raw));
+  });
+}
+export function adminServer({ pool, admin, serviceKey, approvals }) {
+  requireThat(
+    serviceKey?.length >= 32 && typeof approvals?.confirm === "function",
+  );
+  return listen(async (req, raw) => {
+    requireThat(
+      ["/v1/dashboard", "/v1/change", "/v1/prepare"].includes(req.url),
+    );
+    const expected = createHmac("sha256", serviceKey)
+      .update(req.url + "\n" + raw)
+      .digest();
+    const sig = Buffer.from(req.headers["x-panel-signature"] ?? "", "hex");
+    requireThat(
+      sig.length === expected.length && timingSafeEqual(sig, expected),
+      "forbidden",
+    );
+    const envelope = z
+      .strictObject({
+        subject: z.string().min(1).max(256),
+        at: z.int(),
+        nonce: z.uuid(),
+        body: z.record(z.string(), z.unknown()),
+      })
+      .safeParse(JSON.parse(raw));
+    requireThat(envelope.success, "forbidden");
+    const { subject, at, nonce, body } = envelope.data;
+    requireThat(Math.abs(Date.now() - at) < 60000, "forbidden");
+    const accepted = await pool.query(
+      "INSERT INTO service_nonces VALUES($1,now()+interval '2 minutes') ON CONFLICT DO NOTHING",
+      [nonce],
+    );
+    requireThat(accepted.rowCount === 1, "forbidden");
+    if (req.url === "/v1/dashboard") return dashboard(pool, subject, body);
+    if (req.url === "/v1/prepare") return approvals.prepare(subject, body);
+    requireThat(
+      await approvals.confirm(subject, body.command, body.proof),
+      "forbidden",
+    );
+    if (body.command.kind === "enroll") return { enrolled: true };
+    return admin(subject, body.command);
+  });
+}

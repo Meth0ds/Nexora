@@ -1,0 +1,41 @@
+# Nexora · Licencias comerciales
+
+Este proyecto tiene su propio protocolo, operadores, identificadores y material de firma. La rama conserva el contrato de comandos de escritorio para evitar cambios en la aplicación estable. No se conecta al servicio piloto ni usa sus claves o base de datos.
+
+## Componentes
+
+- [Panel privado de Sites](https://nexora-control-licencias.nativescarf64.chatgpt.site). El código de Vinext está en panel/. Sin configuración muestra el alta inicial. La identidad de ChatGPT es obligatoria. Un operador debe tener una fila habilitada y una llave WebAuthn registrada para hacer cambios.
+- authority/ contiene las dos API HTTP, las reglas de asignación, la base PostgreSQL, la cola de eventos y el adaptador de AWS KMS. Solo escuchan en la interfaz de bucle local. La API administrativa usa el puerto 8211 y la de dispositivos el 8212.
+- La opción de Cargo commercial-licenses selecciona el nuevo adaptador de escritorio. Es incompatible con license-pilot. La compilación normal conserva el comportamiento anterior. El actualizador Tauri continúa activo.
+- La aplicación identifica la instalación por una clave P-256 vinculada al perfil del sistema. La versión actual exige un proveedor de plataforma. No hay alternativa automática de software. Un equipo con varias cuentas puede consumir varias plazas y el servidor todavía no certifica el hardware remoto.
+
+## Pruebas locales
+
+Usar Node 22.13 o posterior, las dependencias de escritorio de Nexora y las del panel de Sites. Ejecutar desde la raíz con las dependencias del proyecto principal instaladas. Para el panel usar el instalador del complemento Sites en commercial/panel.
+
+```sh
+npm ci --prefix commercial/authority
+npm test --prefix commercial/authority
+node --test commercial/panel.integration.mjs
+cargo test --locked --manifest-path src-tauri/Cargo.toml --features commercial-licenses --lib --test commercial
+npm test
+npm run build
+```
+
+Las pruebas crean bases de PostgreSQL temporales. Las de navegador necesitan Chromium de Playwright. La prueba del panel utiliza el componente real, una identidad de prueba, un autenticador virtual, las dos API sobre HTTP local, un equipo simulado y firmas reales de una clave efímera. No usa datos de clientes. La prueba entre Node y Rust necesita las dependencias de authority instaladas.
+
+## Puesta en marcha de un entorno aislado
+
+1. Crear una base vacía y aplicar authority/src/schema.sql una vez. Separar el usuario de migraciones del de ejecución y usar PostgreSQL con transporte verificado. La tabla operators empieza vacía.
+2. Configurar la autoridad en un entorno con gestión de secretos. DATABASE_URL identifica la base. LICENSE_ENV vale staging o production. INVITATION_KEY es material aleatorio independiente de al menos 32 bytes en base64url. PANEL_KEY es un secreto de servicio de alta entropía compartido únicamente con el Worker privado. PANEL_ORIGIN es el origen HTTPS exacto del Site sin barra final.
+3. Preparar una clave asimétrica de firma P-256 en KMS. Configurar KMS_KEY_ID, LICENSE_KID, LICENSE_PUBLIC_JWK y la región de AWS. Conceder al servicio solo la firma necesaria mediante su identidad de ejecución. La clave pública JWK debe corresponder al firmante. La firma de cada respuesta se valida antes de la entrega.
+4. Ejecutar npm start desde authority/. Publicar cada puerto tras su propio origen HTTPS. Limitar tamaño, tasa y concurrencia en la entrada y supervisar los errores. El escritorio solo debe alcanzar las rutas de dispositivos. Configurar AUTHORITY_URL y PANEL_KEY en el Worker del Site, nunca en el escritorio.
+5. Con el identificador de usuario confirmado en el Site privado, provisionar el operador con rol owner y una ventana breve de alta en enroll_until. Verificar identidad y titularidad por un segundo canal antes del alta. La ventana se consume al registrar una llave. Habilitar una segunda ventana para el autenticador de reserva. No existe registro público de operadores.
+6. Para la aplicación, fijar en compilación NEXORA_COMMERCIAL_ORIGIN al origen HTTPS de dispositivos, NEXORA_COMMERCIAL_ENV al entorno, NEXORA_COMMERCIAL_KID al identificador de firma y NEXORA_COMMERCIAL_POINT al punto público SEC1 sin comprimir de 65 bytes en base64url sin relleno. No son secretos. Compilar con la opción commercial-licenses. En macOS la persistencia requiere comprobar la identidad de firma, permisos y acceso al Llavero protegido.
+7. Validar primero con licencias sintéticas. Comprobar altas, permisos sin red, reinstalación, sustitución y retirada en equipos físicos antes de pasar a producción.
+
+## Límites actuales
+
+El archivo independiente de eventos, la rotación mediante raíz fuera de línea, la supervisión operativa, las copias externas, los ensayos de restauración y la validación del hardware en producción requieren trabajo adicional. La cola outbox conserva los eventos a entregar. La revocación se aplica al consultar el estado o al vencer el permiso sin conexión. No se garantiza revocación instantánea de un equipo desconectado.
+
+No activar restricciones para clientes actuales sin validar la política de transición. El código de la rama no se ha entregado a los usuarios de la edición estable.

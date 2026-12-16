@@ -9,6 +9,9 @@ mod book_jobs;
 mod documents;
 mod idle_lock;
 mod legacy_backups;
+#[cfg(all(feature="commercial-licenses",feature="license-pilot"))]
+compile_error!("Choose a single licensing system");
+#[cfg_attr(feature="commercial-licenses",path="commercial_access.rs")]
 mod licensing;
 mod protection;
 mod security_audit;
@@ -207,9 +210,9 @@ pub fn run() {
             app.manage(AppState {
                 catalog_root: root.clone(),
                 security: protection::Security::new(&data_dir, book_alias),
-                #[cfg(feature = "license-pilot")]
+                #[cfg(any(feature="commercial-licenses",feature="license-pilot"))]
                 licensing: licensing::Licensing::new(&app.config().identifier, root),
-                #[cfg(not(feature = "license-pilot"))]
+                #[cfg(not(any(feature="commercial-licenses",feature="license-pilot")))]
                 licensing: licensing::Licensing,
                 store: Mutex::new(None),
                 data_dir: std::sync::RwLock::new(data_dir),
@@ -221,7 +224,7 @@ pub fn run() {
                 legacy_backups: Mutex::default(),
                 backup_mirror: Mutex::new(()),
             });
-            #[cfg(feature = "license-pilot")]
+            #[cfg(any(feature="commercial-licenses",feature="license-pilot"))]
             tauri::async_runtime::spawn(licensing::monitor(app.handle().clone()));
             tauri::async_runtime::spawn(backups::monitor_backups(app.handle().clone()));
             tauri::async_runtime::spawn(protection::monitor_idle_lock(app.handle().clone()));

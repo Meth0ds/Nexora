@@ -1,4 +1,8 @@
 fn main() {
+    #[cfg(feature = "commercial-licenses")]
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        commercial_bridge();
+    }
     // Rust can still emit a separate PDB on MSVC when stripping the executable.
     // Target the Windows release binary only, including when cross-compiling.
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows")
@@ -91,4 +95,56 @@ fn build_local_mac_license() {
     );
     println!("cargo:rustc-link-search=native={}", toolchain.display());
     println!("cargo:rustc-link-lib=static=nexora_macos_local_license");
+}
+
+#[cfg(feature = "commercial-licenses")]
+fn commercial_bridge() {
+    use std::{env, path::PathBuf, process::Command};
+    let source = "src/commercial/Enclave.swift";
+    println!("cargo:rerun-if-changed={source}");
+    let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    let target = match env::var("CARGO_CFG_TARGET_ARCH").unwrap().as_str() {
+        "aarch64" => "arm64-apple-macosx11.0",
+        "x86_64" => "x86_64-apple-macosx11.0",
+        _ => panic!("Unsupported Mac architecture"),
+    };
+    let status = Command::new("xcrun")
+        .args([
+            "swiftc",
+            "-parse-as-library",
+            "-emit-library",
+            "-static",
+            "-target",
+            target,
+            "-module-name",
+            "CommercialEnclave",
+            source,
+            "-o",
+        ])
+        .arg(out.join("libCommercialEnclave.a"))
+        .status()
+        .unwrap();
+    assert!(status.success(), "Could not build Secure Enclave bridge");
+    let sdk = Command::new("xcrun")
+        .arg("--show-sdk-path")
+        .output()
+        .unwrap();
+    assert!(sdk.status.success());
+    println!(
+        "cargo:rustc-link-search=native={}/usr/lib/swift",
+        String::from_utf8(sdk.stdout).unwrap().trim()
+    );
+    println!("cargo:rustc-link-search=native={}", out.display());
+    let output = Command::new("xcrun")
+        .args(["--find", "swiftc"])
+        .output()
+        .unwrap();
+    let compiler = String::from_utf8(output.stdout).unwrap();
+    let libs = PathBuf::from(compiler.trim())
+        .ancestors()
+        .nth(2)
+        .unwrap()
+        .join("lib/swift/macosx");
+    println!("cargo:rustc-link-search=native={}", libs.display());
+    println!("cargo:rustc-link-lib=static=CommercialEnclave");
 }

@@ -1,3 +1,5 @@
+#[cfg(feature = "commercial-licenses")]
+pub mod commercial;
 pub mod domain;
 pub mod exports;
 mod security;

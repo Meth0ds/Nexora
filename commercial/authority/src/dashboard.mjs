@@ -1,0 +1,54 @@
+import { transaction, requireThat } from "./db.mjs";
+import { operator } from "./admin.mjs";
+import { z } from "zod";
+export function dashboard(pool, subject, filter = {}) {
+  const parsed = z
+    .strictObject({
+      q: z.string().trim().max(100).default(""),
+      page: z.int().min(0).max(100000).default(0),
+      id: z.uuid().optional(),
+    })
+    .safeParse(filter);
+  requireThat(parsed.success);
+  const { q, page, id } = parsed.data;
+  return transaction(pool, async (db) => {
+    await db.one("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
+    const role = await operator(db, subject);
+    const stats = await db.one(`SELECT count(*)::int AS total,
+ count(*) FILTER(WHERE state='active' AND (expires_at IS NULL OR expires_at>now()))::int AS active,
+ count(*) FILTER(WHERE state='active' AND expires_at BETWEEN now() AND now()+interval '30 days')::int AS expiring,
+ (SELECT count(*)::int FROM bindings WHERE state='pending' AND created_at>now()-interval '24 hours') AS pending
+ FROM licenses`);
+    const licenses = await db.rows(
+      `SELECT l.*,count(*) OVER()::int AS matches,
+ (SELECT count(*)::int FROM bindings WHERE license_id=l.id AND (state='active' OR (state='retiring' AND held_until>now()))) AS used,
+ (SELECT count(*)::int FROM bindings WHERE license_id=l.id AND state='pending' AND created_at>now()-interval '24 hours') AS pending
+ FROM licenses l WHERE strpos(lower(customer),lower($1))>0 OR strpos(id::text,lower($1))>0 OR EXISTS
+ (SELECT 1 FROM bindings WHERE license_id=l.id AND strpos(lower(alias),lower($1))>0)
+ ORDER BY created_at DESC,id LIMIT 30 OFFSET $2`,
+      q,
+      page * 30,
+    );
+    const current = id ?? licenses[0]?.id;
+    let detail;
+    if (current) {
+      const license = await db.one(
+        "SELECT * FROM licenses WHERE id=$1",
+        current,
+      );
+      requireThat(license, "unavailable");
+      const devices = await db.rows(
+        `SELECT id,alias,platform,last_seen,held_until,
+ CASE WHEN (state='retiring' AND held_until<=now()) OR (state='pending' AND created_at<=now()-interval '24 hours') THEN 'retired' ELSE state END AS state
+ FROM bindings WHERE license_id=$1 ORDER BY created_at DESC`,
+        current,
+      );
+      const events = await db.rows(
+        "SELECT id,actor,action,occurred_at,reason,details FROM events WHERE license_id=$1 ORDER BY id DESC LIMIT 100",
+        current,
+      );
+      detail = { license, devices, events };
+    }
+    return { role, stats, licenses, detail };
+  });
+}

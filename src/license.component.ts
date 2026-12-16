@@ -82,8 +82,7 @@ const titles = {
             <p>El código sigue guardado. Libera una plaza en otro equipo o pide al administrador que la libere y vuelve a comprobar.</p>
           } @else if (info.state === "configuration") {
             <p>
-              Usa una compilación del piloto con el servicio de licencias
-              configurado.
+              Esta edición necesita un servicio de licencias configurado. Contacta con soporte.
             </p>
           } @else if (info.state === "storage_error") {
             <p>
@@ -155,7 +154,7 @@ const titles = {
               [readonly]="busy()"
               data-license-input
             />
-            <mat-hint>Pega el código de tu compra o de traslado.</mat-hint>
+            <mat-hint>{{ info.commercial ? "Pega la invitación de un solo uso para este equipo." : "Pega el código de tu compra o de traslado." }}</mat-hint>
           </mat-form-field>
           <button
             type="submit"
@@ -207,7 +206,7 @@ const titles = {
                 [disabled]="busy()"
                 (click)="deactivate()"
               >
-                Desactivar y trasladar
+                {{ info.commercial ? "Retirar este equipo" : "Desactivar y trasladar" }}
               </button>
             }
           }
@@ -481,8 +480,9 @@ export class LicenseComponent {
         .open(ConfirmComponent, {
           data: {
             title: "Desactivar este equipo",
-            message:
-              "Se liberará una plaza y recibirás un código para el equipo nuevo. Aquí podrás seguir consultando y exportando el libro.",
+            message: this.licensing.status()?.commercial
+              ? "Este equipo dejará de editar. La plaza quedará reservada hasta que venza el permiso sin conexión. Solicita otra invitación para el nuevo equipo."
+              : "Se liberará una plaza y recibirás un código para el equipo nuevo. Aquí podrás seguir consultando y exportando el libro.",
             action: "Desactivar equipo",
           },
         })

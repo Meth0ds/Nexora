@@ -11,6 +11,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 
 [features]
 default = ["desktop"]
+commercial-licenses = ["desktop", "dep:ring", "dep:rustls"]
 verify-updater = ["desktop", "tauri/test"]
 license-pilot = ["desktop", "dep:reqwest", "dep:ring", "dep:rustls", "dep:core-foundation", "dep:security-framework", "dep:security-framework-sys"]
 local-macos-license-pilot = ["license-pilot"]
