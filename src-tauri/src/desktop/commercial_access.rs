@@ -43,6 +43,7 @@ fn stable_operation(kind: &str, value: &str) -> Uuid {
 }
 
 struct Config {
+    http: reqwest::Client,
     origin: String,
     scope: String,
     audience: String,
@@ -68,7 +69,15 @@ impl Config {
         if key.len() != 65 || key[0] != 4 {
             return None;
         }
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let http = reqwest::Client::builder()
+            .https_only(true)
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_secs(12))
+            .build()
+            .ok()?;
         Some(Self {
+            http,
             origin,
             audience: format!("nexora.cashbook.{scope}"),
             scope,
@@ -77,14 +86,8 @@ impl Config {
         })
     }
     async fn post(&self, path: &str, data: &Value) -> Result<Value> {
-        let _ = rustls::crypto::ring::default_provider().install_default();
-        let http = reqwest::Client::builder()
-            .https_only(true)
-            .redirect(reqwest::redirect::Policy::none())
-            .timeout(Duration::from_secs(12))
-            .build()
-            .map_err(|_| NETWORK)?;
-        let mut response = http
+        let mut response = self
+            .http
             .post(format!("{}/v1/{path}", self.origin))
             .json(data)
             .send()
@@ -106,7 +109,7 @@ impl Config {
         }
         Ok(value)
     }
-    async fn request(&self, key: &PlatformKey, mut body: Value) -> Result<Value> {
+    async fn request(&self, key: &(impl DeviceKey + Sync), mut body: Value) -> Result<Value> {
         let point = key.public_point().map_err(|_| DEVICE)?;
         body["key"] = json!({"kty":"EC","crv":"P-256","x":B64.encode(&point[1..33]),"y":B64.encode(&point[33..])});
         body["key"].as_object_mut().unwrap().sort_keys();
@@ -257,7 +260,7 @@ impl Licensing {
     fn set(&self, view: View) {
         *self.view.write().unwrap_or_else(|e| e.into_inner()) = view
     }
-    fn evaluate(&self, c: &Config, cache: &Cache, key: &PlatformKey) -> View {
+    fn evaluate(&self, c: &Config, cache: &Cache, key: &(impl DeviceKey + Sync)) -> View {
         let mut v = View::new(&cache.state);
         let s = &mut v.status;
         s.license_id = Some(cache.license.clone());
@@ -309,7 +312,7 @@ impl Licensing {
         }
         v
     }
-    fn persist(&self, c: &Config, cache: &Cache, key: &PlatformKey, app: &AppHandle) -> Result<()> {
+    fn persist(&self, c: &Config, cache: &Cache, key: &(impl DeviceKey + Sync)) -> Result<()> {
         let view = self.evaluate(c, cache, key);
         let dir = self.path.parent().ok_or(STORAGE)?;
         let mut file = tempfile::NamedTempFile::new_in(dir).map_err(|_| STORAGE)?;
@@ -318,7 +321,6 @@ impl Licensing {
         file.as_file().sync_all().map_err(|_| STORAGE)?;
         file.persist(&self.path).map_err(|_| STORAGE)?;
         self.set(view);
-        let _ = app.emit("nexora:license", ());
         Ok(())
     }
     pub fn status(&self) -> Status {
@@ -338,6 +340,17 @@ impl Licensing {
         let _guard = self.serial.lock().await;
         let c = self.config.as_ref().ok_or(CONFIG)?;
         let key = PlatformKey::open(&c.scope, code.is_some()).map_err(|_| DEVICE)?;
+        let result = self.sync_device(c, &key, action, code).await;
+        let _ = app.emit("nexora:license", ());
+        result
+    }
+    async fn sync_device(
+        &self,
+        c: &Config,
+        key: &(impl DeviceKey + Sync),
+        action: &str,
+        code: Option<String>,
+    ) -> Result<Status> {
         let mut cache = if let Some(code) = code {
             if self.status().can_write {
                 return Err("Retira primero el equipo activo.".into());
@@ -356,34 +369,34 @@ impl Licensing {
                 "platform":platform,
                 "alias":alias
             });
-            let reply = c.request(&key, request).await?;
+            let reply = c.request(key, request).await?;
             let cache = Cache {
                 binding: reply["binding"].as_str().ok_or(RESPONSE)?.into(),
                 license: reply["licenseId"].as_str().ok_or(RESPONSE)?.into(),
                 state: "pending_approval".into(),
                 ..Default::default()
             };
-            self.persist(c, &cache, &key, app)?;
+            self.persist(c, &cache, key)?;
             cache
         } else {
             self.cache()?.ok_or(LOCKED)?
         };
         if action == "release" {
             c.request(
-                &key,
+                key,
                 json!({"intent":"release","binding":cache.binding,"op":stable_operation("release",&cache.binding)}),
             )
             .await?;
             cache.state = "transferred".into();
             cache.grant = None;
             self.set(View::new("transferred"));
-            self.persist(c, &cache, &key, app)?;
+            self.persist(c, &cache, key)?;
             return Ok(self.status());
         }
         let op = Uuid::new_v4();
         let reply = c
             .request(
-                &key,
+                key,
                 json!({"intent":"status","binding":cache.binding,"op":op}),
             )
             .await?;
@@ -446,21 +459,21 @@ impl Licensing {
             self.set(View::new(&cache.state));
         }
         cache.generation = remote.generation;
-        self.persist(c, &cache, &key, app)?;
+        self.persist(c, &cache, key)?;
         if state == "active" {
             let due = self.view.read().unwrap_or_else(|e| e.into_inner()).refresh <= now();
             if action != "poll" || due {
                 let reply = c
                     .request(
-                        &key,
+                        key,
                         json!({"intent":"renew","binding":cache.binding,"op":Uuid::new_v4()}),
                     )
                     .await?;
                 cache.grant = Some(reply["token"].as_str().ok_or(RESPONSE)?.to_string());
-                if !self.evaluate(c, &cache, &key).status.can_write {
+                if !self.evaluate(c, &cache, key).status.can_write {
                     return Err(RESPONSE.into());
                 }
-                self.persist(c, &cache, &key, app)?;
+                self.persist(c, &cache, key)?;
             }
         }
         Ok(self.status())
@@ -581,3 +594,7 @@ impl Default for Licensing {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "commercial_roundtrip.rs"]
+mod roundtrip;
