@@ -265,7 +265,7 @@ impl Licensing {
         let s = &mut v.status;
         s.license_id = Some(cache.license.clone());
         s.device = Some(cache.binding.clone());
-        s.can_refresh = cache.state != "transferred";
+        s.can_refresh = !matches!(cache.state.as_str(), "transferred" | "revoked");
         s.protection = Some("hardware");
         s.license_expires_at = cache.ends;
         if cache.seats > 0 {
@@ -437,6 +437,8 @@ impl Licensing {
         cache.used = remote.used;
         let state = if remote.license == "revoked" {
             "revoked"
+        } else if remote.license == "suspended" {
+            "suspended"
         } else if remote.license != "active" {
             "validation_required"
         } else if remote.expired {

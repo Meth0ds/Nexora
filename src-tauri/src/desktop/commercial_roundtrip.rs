@@ -105,13 +105,9 @@ async fn native_device_and_postgres_authority_agree_on_lifecycle() {
     assert!(service.evaluate(&c, &cached, &key).read().can_write);
     assert!(!service.evaluate(&c, &cached, &Key::new()).read().can_write);
     lab.change("suspend");
-    assert!(
-        !service
-            .sync_device(&c, &key, "poll", None)
-            .await
-            .unwrap()
-            .can_write
-    );
+    let suspended = service.sync_device(&c, &key, "poll", None).await.unwrap();
+    assert_eq!(suspended.state, "suspended");
+    assert!(suspended.can_refresh && !suspended.can_write);
     assert!(service.cache().unwrap().unwrap().grant.is_none());
     lab.change("resume");
     assert!(
@@ -124,5 +120,6 @@ async fn native_device_and_postgres_authority_agree_on_lifecycle() {
     lab.change("revoke");
     let revoked = service.sync_device(&c, &key, "poll", None).await.unwrap();
     assert_eq!(revoked.state, "revoked");
+    assert!(!revoked.can_refresh);
     assert!(service.require_edit().is_err());
 }

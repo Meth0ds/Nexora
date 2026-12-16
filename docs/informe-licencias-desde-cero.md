@@ -224,7 +224,7 @@ Activa · Profesional · Vigencia hasta el 31 de diciembre de 2027 · Política 
 
 ## Experiencia dentro de Nexora
 
-En Ajustes → Licencia, una tarjeta Angular Material muestra edición, equipo actual, plazas, próxima renovación y tiempo restante sin red. Las acciones principales serán «Activar», «Comprobar ahora» y «Trasladar equipo». Si hay una incidencia, mostrar una explicación breve y una referencia de soporte copiable que no incluya códigos ni datos contables.
+La vista de Angular Material separa la vigencia de la licencia, el tiempo sin conexión y las plazas ocupadas. Las acciones se adaptan al estado. La página 18 muestra la pantalla y los pasos para recuperar el acceso.
 
 ---
 
@@ -438,9 +438,27 @@ Repetir la migración de libros de 1.6.4 y 1.7.1, normales y cifrados, con adjun
 
 ---
 
+# La licencia dentro de Nexora
+
+**Ajustes → Licencia.** La primera línea responde a la pregunta más importante al abrir el libro. ¿Puedo editar en este equipo? La pantalla identifica el estado con texto e icono y presenta las acciones disponibles para ese caso.
+
+![Vista de la licencia activa en Ajustes de Nexora](licencia-nexora.png)
+
+**Captura de la aplicación en WebKit con datos simulados.** La licencia del ejemplo no caduca. El permiso para trabajar sin conexión sí vence. La fecha y el tiempo restante indican cuándo toca volver a conectarse. El contador de plazas refleja la última consulta al servicio.
+
+## Qué hacer si cambia el acceso
+
+- **En espera.** Comprobar la aprobación o sustituir el código. Cancelar el cambio limpia el campo y mantiene la solicitud pendiente.
+- **Suspensión temporal.** Conservar el acceso de consulta. Cuando el administrador reanude la licencia, actualizar la autorización. Una revocación definitiva requiere otra invitación.
+- **Ayuda.** Desplegar «Datos para soporte» y copiar la referencia de equipo o licencia. Nunca enviar el código de activación, un código OTP ni archivos contables.
+
+> El diseño se adapta al ancho del panel de Ajustes. En una ventana estrecha los datos se apilan y las acciones ocupan todo el ancho. La comprobación de accesibilidad debe incluir teclado, ampliación y lector de pantalla en las dos plataformas.
+
+---
+
 # Plan de ejecución por fases
 
-Estimación inicial para un desarrollador con experiencia en Tauri, infraestructura y aplicaciones web. Son semanas de trabajo efectivo, sin plazos de terceros ni revisión legal. Cada fase incluye depuración y revisión del acabado. La salida requiere las evidencias de las dos secciones anteriores.
+Estimación inicial para un desarrollador con experiencia en Tauri, infraestructura y aplicaciones web. Son semanas de trabajo efectivo, sin plazos de terceros ni revisión legal. Cada fase incluye depuración y revisión del acabado. La salida requiere las evidencias de las secciones de depuración y calidad.
 
 | Fase | Entrega y criterio de salida | Esfuerzo |
 | --- | --- | --- |

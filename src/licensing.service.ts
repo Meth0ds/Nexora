@@ -30,6 +30,7 @@ export interface LicenseStatus {
     | "renew_soon"
     | "expired"
     | "license_expired"
+    | "suspended"
     | "revoked"
     | "transferred"
     | "transfer_pending"

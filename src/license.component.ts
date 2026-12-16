@@ -32,6 +32,7 @@ const titles = {
   renew_soon: "Renueva el acceso sin conexión",
   expired: "Autorización sin conexión vencida",
   license_expired: "Licencia caducada",
+  suspended: "Licencia suspendida",
   revoked: "Equipo desactivado",
   transferred: "Equipo desactivado",
   transfer_pending: "Traslado pendiente",
@@ -54,330 +55,8 @@ const titles = {
     ErrorMessage,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  template: `
-    @if (licensing.status(); as info) {
-      <div
-        class="license-state"
-        [class.ready]="info.canWrite && info.state !== 'renew_soon'"
-        [class.attention]="info.state === 'renew_soon' || (!info.canWrite && info.state !== 'inactive')"
-      >
-        <nx-icon [name]="info.canWrite ? 'check' : 'lock'" />
-        <div>
-          <h4 tabindex="-1" data-license-state>{{ title() }}</h4>
-          @if (opening() && (info.state === "active" || info.state === "renew_soon")) {
-            <p>Disponible sin conexión hasta el {{ offlineUntil() }}.</p>
-          } @else if (info.state === "clock") {
-            <p>
-              Activa la fecha y hora automáticas del sistema y actualiza la
-              autorización.
-            </p>
-          } @else if (info.state === "transfer_pending") {
-            <p>
-              Conéctate a Internet para confirmar la desactivación y recuperar
-              el código de traslado.
-            </p>
-          } @else if (info.state === "pending_approval") {
-            <p>Nexora activará el equipo cuando se apruebe la solicitud y haya conexión.</p>
-          } @else if (info.state === "pending_seat") {
-            <p>El código sigue guardado. Libera una plaza en otro equipo o pide al administrador que la libere y vuelve a comprobar.</p>
-          } @else if (info.state === "configuration") {
-            <p>
-              Esta edición necesita un servicio de licencias configurado. Contacta con soporte.
-            </p>
-          } @else if (info.state === "storage_error") {
-            <p>
-              Comprueba el acceso al almacenamiento protegido del sistema y
-              vuelve a activar este equipo.
-            </p>
-          } @else if (info.state === "validation_required") {
-            <p>Actualiza la licencia para volver a modificar el libro. Puedes consultar y exportar tus datos.</p>
-          } @else if (info.state === "license_expired") {
-            <p>Solicita una renovación y actualiza la autorización. Puedes consultar, exportar y hacer copias del libro.</p>
-          } @else if (!info.canWrite && !opening()) {
-            <p>Puedes consultar, exportar y hacer copias del libro.</p>
-          }
-          @if (opening() && licenseExpiry(); as expiry) {
-            <p>{{ info.state === "license_expired" ? "Caducó el" : "La licencia caduca el" }} {{ expiry }}.</p>
-          }
-        </div>
-      </div>
-
-      @if (!opening() && (info.expires || info.licenseExpiresAt)) {
-        <dl class="license-details" aria-label="Vigencia y plazas de la licencia">
-          <div>
-            <dt>Vigencia de la licencia</dt>
-            <dd>{{ licenseExpiry() || "Sin caducidad" }}</dd>
-          </div>
-          @if (info.expires) {
-            <div>
-              <dt>Caducidad del permiso sin conexión</dt>
-              <dd>{{ offlineUntil() }}</dd>
-            </div>
-          }
-          <div>
-            <dt>Equipos activos</dt>
-            @if (info.seatUsage; as seats) {
-              <dd>{{ seats.occupied }} de {{ seats.total }}</dd>
-              <dd class="detail-note">
-                {{ seats.total - seats.occupied }}
-                {{ seats.total - seats.occupied === 1 ? "plaza disponible" : "plazas disponibles" }}
-                según la última consulta.
-              </dd>
-            } @else {
-              <dd>Sin datos de plazas</dd>
-              <dd class="detail-note">Se mostrarán tras una consulta al servicio de licencias.</dd>
-            }
-          </div>
-        </dl>
-      }
-
-      @if (error()) {
-        <div tabindex="-1" data-license-error>
-          <nx-error
-            heading="No se ha completado la operación"
-            [message]="error()"
-          />
-        </div>
-      }
-
-      @if (showActivation()) {
-        <form class="activation" (submit)="$event.preventDefault(); activate()">
-          <mat-form-field appearance="outline" subscriptSizing="dynamic">
-            <mat-label>Código de activación</mat-label>
-            <input
-              matInput
-              type="password"
-              maxlength="96"
-              [formControl]="code"
-              autocomplete="off"
-              spellcheck="false"
-              [readonly]="busy()"
-              data-license-input
-            />
-            <mat-hint>{{ info.commercial ? "Pega la invitación de un solo uso para este equipo." : "Pega el código de tu compra o de traslado." }}</mat-hint>
-          </mat-form-field>
-          <button
-            type="submit"
-            mat-flat-button
-            disabledInteractive
-            [disabled]="busy() || !code.value.trim()"
-          >
-            {{ licensing.activationPending() ? "Usar otro código" : "Activar equipo" }}
-          </button>
-        </form>
-      }
-
-      @if (info.canRefresh || info.transferAvailable) {
-        <div class="license-actions">
-          @if (info.canRefresh) {
-            @if (licensing.activationPending()) {
-              <button type="button" mat-flat-button disabledInteractive
-                [disabled]="busy()" (click)="run('refresh')">
-                {{ info.state === "pending_seat" ? "Comprobar plazas" : "Comprobar aprobación" }}
-              </button>
-              @if (!replacingCode()) {
-                <button type="button" mat-button [disabled]="busy()" (click)="replaceCode()">
-                  Usar otro código
-                </button>
-              }
-            } @else if (info.state === "transfer_pending") {
-              <button
-                type="button"
-                mat-flat-button
-                disabledInteractive
-                [disabled]="busy()"
-                (click)="run('deactivate')"
-              >
-                Completar traslado
-              </button>
-            } @else {
-              <button
-                type="button"
-                mat-flat-button
-                disabledInteractive
-                [disabled]="busy()"
-                (click)="run('refresh')"
-              >
-                Actualizar autorización
-              </button>
-              <button
-                type="button"
-                mat-stroked-button
-                [disabled]="busy()"
-                (click)="deactivate()"
-              >
-                {{ info.commercial ? "Retirar este equipo" : "Desactivar y trasladar" }}
-              </button>
-            }
-          }
-          @if (info.transferAvailable && !transfer()) {
-            <button
-              type="button"
-              mat-flat-button
-              [disabled]="busy()"
-              (click)="showTransfer()"
-              data-show-transfer
-            >
-              Ver código de traslado
-            </button>
-          }
-        </div>
-      }
-
-      @if (info.transferAvailable && transfer()) {
-        <mat-form-field
-          appearance="outline"
-          subscriptSizing="dynamic"
-          class="transfer"
-        >
-          <mat-label>Código de traslado</mat-label>
-          <input
-            matInput
-            readonly
-            [value]="transfer()"
-            data-transfer
-            autocomplete="off"
-            spellcheck="false"
-            (focus)="select($event)"
-          />
-          <mat-hint
-            >Guárdalo y pégalo en el equipo nuevo. Se usa una sola
-            vez.</mat-hint
-          >
-        </mat-form-field>
-        <div class="license-actions">
-          <button type="button" mat-flat-button (click)="copy(transfer())">
-            Copiar código
-          </button>
-          <button type="button" mat-button (click)="hideTransfer()">
-            Ocultar código
-          </button>
-        </div>
-      }
-      @if (busy()) {
-        <mat-progress-bar
-          mode="indeterminate"
-          aria-label="Comprobando licencia"
-        />
-      }
-      <span class="sr-only" role="status">{{ announcement() }}</span>
-
-      @if (info.device) {
-        <details class="device" [open]="approvalRequired() || info.state === 'pending_approval'">
-          <summary>Datos para soporte</summary>
-          <dl>
-            <dt>Identificador de equipo</dt>
-            <dd>
-              <code>{{ info.device }}</code>
-            </dd>
-            @if (info.licenseId) {
-              <dt>Licencia</dt>
-              <dd>
-                <code>{{ info.licenseId }}</code>
-              </dd>
-            }
-            @if (info.protection) {
-              <dt>Protección de este equipo</dt>
-              <dd>{{ info.protection === "hardware" ? "Clave protegida por hardware" : "Modo de compatibilidad" }}</dd>
-            }
-          </dl>
-          <button type="button" mat-button (click)="copy(info.device)">
-            Copiar identificador
-          </button>
-        </details>
-      }
-    }
-  `,
-  styles: `
-    :host {
-      display: grid;
-      gap: var(--space-4);
-      min-width: 0;
-    }
-    .license-state {
-      display: flex;
-      gap: var(--space-3);
-      padding: var(--space-4);
-      border: 1px solid var(--line);
-      border-radius: var(--radius-surface);
-      background: var(--surface-subtle);
-    }
-    .license-state.ready {
-      border-color: var(--success-border);
-      background: var(--success-surface);
-      color: var(--success-text);
-    }
-    .license-state.attention {
-      border-color: var(--warning-border);
-      background: var(--warning-surface);
-      color: var(--warning-text);
-    }
-    .license-state nx-icon {
-      flex: 0 0 auto;
-      align-self: flex-start;
-      margin-top: 2px;
-    }
-    .license-details {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
-      gap: var(--space-3);
-      margin: 0;
-    }
-    .license-details > div {
-      min-width: 0;
-      padding: var(--space-3) var(--space-4);
-      border: 1px solid var(--line);
-      border-radius: var(--radius-surface);
-      background: var(--surface-subtle);
-    }
-    .license-details dd {
-      margin: var(--space-1) 0 0;
-      overflow-wrap: anywhere;
-      font: var(--mat-sys-title-medium);
-    }
-    .license-details .detail-note {
-      color: var(--muted);
-      font: var(--mat-sys-body-small);
-    }
-    h4 {
-      font: var(--mat-sys-title-medium);
-      margin: 0;
-    }
-    p {
-      margin: 4px 0 0;
-    }
-    .activation {
-      display: grid;
-      gap: var(--space-4);
-      justify-items: start;
-    }
-    .license-actions {
-      display: flex;
-      flex-wrap: wrap;
-      gap: var(--space-2);
-    }
-    .device {
-      padding: var(--space-3) var(--space-4);
-      border: 1px solid var(--line);
-      border-radius: var(--radius-control);
-      background: var(--surface-subtle);
-    }
-    summary {
-      cursor: pointer;
-      font-weight: 500;
-    }
-    dl {
-      margin: var(--space-3) 0 4px;
-    }
-    dt {
-      color: var(--muted);
-      font: var(--mat-sys-label-large);
-    }
-    dd {
-      margin: 0 0 var(--space-2);
-      overflow-wrap: anywhere;
-    }
-  `,
+  templateUrl: "./license.component.html",
+  styleUrl: "./license.component.scss",
 })
 export class LicenseComponent {
   private readonly destroy = inject(DestroyRef);
@@ -386,7 +65,9 @@ export class LicenseComponent {
   private readonly dialogs = inject(MatDialog);
   readonly licensing = inject(LicensingService);
   readonly opening = input(false);
+  readonly rings = Array.from({ length: 24 }, (_, index) => index * 7.5);
   readonly code = new FormControl("", { nonNullable: true });
+  readonly copied = signal("");
   readonly busy = signal(false);
   readonly error = signal("");
   readonly transfer = signal("");
@@ -395,7 +76,13 @@ export class LicenseComponent {
   readonly replacingCode = signal(false);
   readonly title = computed(() => {
     const info = this.licensing.status();
-    if (info?.state === "renew_soon" && info.licenseExpiresAt && info.expires === info.licenseExpiresAt)
+    if (info?.commercial && info.state === "revoked")
+      return "Licencia revocada";
+    if (
+      info?.state === "renew_soon" &&
+      info.licenseExpiresAt &&
+      info.expires === info.licenseExpiresAt
+    )
       return "La licencia caduca pronto";
     return titles[info?.state ?? "disabled"];
   });
@@ -403,14 +90,30 @@ export class LicenseComponent {
     const status = this.licensing.status();
     return (
       !!status &&
-      (["inactive", "transferred", "revoked", "storage_error"].includes(status.state)
-        || (this.licensing.activationPending() && this.replacingCode()))
+      (["inactive", "transferred", "revoked", "storage_error"].includes(
+        status.state,
+      ) ||
+        (this.licensing.activationPending() && this.replacingCode()))
     );
+  });
+  private readonly now = signal(Date.now());
+  readonly remaining = computed(() => {
+    const status = this.licensing.status();
+    if (!status?.canWrite || !status.expires) return "";
+    const minutes = Math.floor((status.expires * 1000 - this.now()) / 60000);
+    if (minutes < 0) return "Comprueba la autorización.";
+    if (!minutes) return "Queda menos de un minuto.";
+    const hours = Math.floor(minutes / 60);
+    return hours
+      ? "Tiempo restante · " + hours + " h " + (minutes % 60) + " min"
+      : "Tiempo restante · " + minutes + " min";
   });
   readonly offlineUntil = this.licensing.offlineUntil;
   readonly licenseExpiry = this.licensing.licenseExpiry;
 
   constructor() {
+    const timer = setInterval(() => this.now.set(Date.now()), 30000);
+    this.destroy.onDestroy(() => clearInterval(timer));
     afterNextRender(
       () => {
         if (this.opening() && this.showActivation())
@@ -438,14 +141,23 @@ export class LicenseComponent {
     this.focus("[data-license-input]");
   }
 
+  cancelReplacement() {
+    this.code.reset();
+    this.error.set("");
+    this.replacingCode.set(false);
+    this.focus("[data-replace]");
+  }
+
   async run(action: "activate" | "refresh" | "deactivate", code?: string) {
     if (this.busy()) return false;
+    this.copied.set("");
     this.busy.set(true);
     this.error.set("");
     this.approvalRequired.set(false);
     this.announcement.set("");
     try {
       await this.licensing.run(action, code);
+      this.now.set(Date.now());
       if (this.destroy.destroyed) return false;
       if (
         action === "deactivate" &&
@@ -453,7 +165,11 @@ export class LicenseComponent {
       ) {
         await this.showTransfer();
       } else {
-        this.announcement.set(this.title());
+        this.announcement.set(
+          action === "refresh" && this.licensing.status()?.canWrite
+            ? "Autorización actualizada."
+            : this.title(),
+        );
       }
       return true;
     } catch (error) {
@@ -511,15 +227,20 @@ export class LicenseComponent {
 
   hideTransfer() {
     this.transfer.set("");
+    this.copied.set("");
+    this.announcement.set("");
     this.focus("[data-show-transfer]");
   }
 
-  async copy(value: string) {
+  async copy(value: string, field = "transfer") {
+    this.copied.set("");
     this.announcement.set("");
     try {
       await navigator.clipboard.writeText(value);
-      if (!this.destroy.destroyed)
+      if (!this.destroy.destroyed) {
+        this.copied.set(field);
         this.announcement.set("Copiado al portapapeles.");
+      }
     } catch {
       if (!this.destroy.destroyed) {
         this.error.set(

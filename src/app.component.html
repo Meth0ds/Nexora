@@ -302,6 +302,12 @@
             <div class="license-notice-message" role="status">
               @if (license.state === "license_expired") {
                 <span>Libro en solo lectura.</span>
+              } @else if (license.state === "suspended") {
+                <span>Libro en solo lectura. El administrador ha pausado la licencia.</span>
+              } @else if (license.commercial && license.state === "revoked") {
+                <span>Libro en solo lectura. Solicita una nueva invitación para editar.</span>
+              } @else if (license.state === "pending_approval") {
+                <span>Libro en solo lectura. Tu solicitud está pendiente de aprobación.</span>
               } @else if (license.state === "pending_seat") {
                 <span>Libro en solo lectura. Todas las plazas de la licencia están ocupadas.</span>
               } @else if (licensing.readOnly()) {
@@ -309,7 +315,7 @@
               } @else if (license.state === "renew_soon" && (!license.licenseExpiresAt || license.expires !== license.licenseExpiresAt)) {
                 <span>La autorización sin conexión está próxima a vencer.</span>
               }
-              @if (licensing.licenseExpiry(); as expiry) {
+              @if (license.state !== "revoked" && license.state !== "transferred" && licensing.licenseExpiry(); as expiry) {
                 <span>{{ license.state === "license_expired" ? "La licencia caducó el" : "La licencia caduca el" }} {{ expiry }}.</span>
               }
             </div>

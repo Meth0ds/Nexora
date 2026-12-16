@@ -12,6 +12,7 @@ async function fixture(page: Page, {
   approval = false,
   dated = false,
   waitForSeat = false,
+  commercial = false,
 } = {}) {
   const mock = preview({
     ...monthRange(),
@@ -26,17 +27,18 @@ async function fixture(page: Page, {
   });
   if (empty) mock.settings = null;
   await page.addInitScript(
-    ({ mock, code, pendingTransfer, controlStartup, approval, dated, waitForSeat }) => {
+    ({ mock, code, pendingTransfer, controlStartup, approval, dated, waitForSeat, commercial }) => {
       const hooks = window as unknown as {
         checkLicenseStartup: () => Promise<boolean>;
         recordLicenseRecovery: () => Promise<void>;
       };
       const status = {
         required: true,
+        commercial,
         state: pendingTransfer ? "transfer_pending" : "inactive",
         canWrite: false,
         device: "Equipo-de-prueba",
-        licenseId: null as string | null,
+        licenseId: commercial ? "07e3c2b9-98d2-485e-a447-9cdba751b242" : null as string | null,
         protection: "hardware",
         expires: null as number | null,
         licenseExpiresAt: null as number | null,
@@ -54,7 +56,7 @@ async function fixture(page: Page, {
         canWrite: true,
         canRefresh: true,
         transferAvailable: false,
-        expires: dated ? deadline : deadline + 20 * 86400,
+        expires: commercial ? Math.floor(Date.now()/1000) + 72*3600 : dated ? deadline : deadline + 20 * 86400,
         licenseExpiresAt: dated ? deadline : null,
         seatUsage: { total: 3, occupied: 2 },
       });
@@ -65,6 +67,12 @@ async function fixture(page: Page, {
           enable();
           if (licenseListener !== undefined) callbacks.get(licenseListener)?.({
             event: "nexora:license", id: 1, payload: null,
+          });
+        },
+        adminChange: (state: "revoked" | "suspended") => {
+          Object.assign(status,{state,canWrite:false,canRefresh:state==="suspended",expires:null});
+          if(licenseListener!==undefined) callbacks.get(licenseListener)?.({
+            event:"nexora:license",id:licenseListener,payload:null,
           });
         },
         expireLicenseFixture: () => {
@@ -159,7 +167,7 @@ async function fixture(page: Page, {
         },
       });
     },
-    { mock, code, pendingTransfer, controlStartup, approval, dated, waitForSeat },
+    { mock, code, pendingTransfer, controlStartup, approval, dated, waitForSeat, commercial },
   );
 }
 
@@ -364,4 +372,88 @@ test("una solicitud pendiente se activa en segundo plano sin volver a pegar el c
   await expect(setup).toHaveCount(0);
   await page.evaluate(() => (window as unknown as { approveFixture: () => void }).approveFixture());
   await expect(setup).toBeVisible();
+});
+
+test("licencia comercial distingue edición, permiso local y plazas en dos tamaños", async ({
+  page,
+}, testInfo) => {
+  await fixture(page, { commercial: true });
+  await page.goto(origin);
+  await page.getByRole("button", { name: "Gestionar licencia" }).click();
+  const view = page.locator("nx-license");
+  await expect(view.getByText("Solo consulta")).toBeVisible();
+  await expect(view.getByText(/invitación es de un solo uso/)).toBeVisible();
+  await view.screenshot({ path: testInfo.outputPath("activation.png") });
+  await view.getByLabel("Código de activación", { exact: true }).fill(code);
+  await view.getByRole("button", { name: "Activar equipo" }).click();
+  await expect(view.getByText("Edición habilitada")).toBeVisible();
+  await expect(
+    view.getByRole("progressbar", { name: "Ocupación de plazas" }),
+  ).toHaveAttribute("aria-valuenow", /^66|^67/);
+  await expect(
+    view.getByRole("button", { name: "Retirar este equipo" }),
+  ).toBeVisible();
+  await expect(view.getByText(/Tiempo restante/)).toBeVisible();
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 1280 });
+    await expect
+      .poll(() => view.evaluate((el) => el.scrollWidth - el.clientWidth))
+      .toBeLessThanOrEqual(1);
+    await view.screenshot({
+      path: testInfo.outputPath("license-" + width + ".png"),
+    });
+    await view.locator("summary").click();
+    const support = view.getByText("Clave protegida por hardware");
+    await support.scrollIntoViewIfNeeded();
+    await expect(support).toBeInViewport();
+    await expect(
+      view.getByRole("button", { name: "Copiar licencia" }),
+    ).toBeVisible();
+    await view.locator("summary").click();
+  }
+  const transition = (state: "suspended" | "revoked") =>
+    page.evaluate(
+      (value) =>
+        (
+          window as unknown as { adminChange: (state: string) => void }
+        ).adminChange(value),
+      state,
+    );
+  await transition("suspended");
+  await expect(
+    view.getByRole("heading", { name: "Licencia suspendida" }),
+  ).toBeVisible();
+  await expect(
+    view.getByRole("button", { name: "Actualizar autorización" }),
+  ).toBeEnabled();
+  await transition("revoked");
+  await expect(
+    view.getByRole("heading", { name: "Licencia revocada" }),
+  ).toBeVisible();
+  await expect(
+    view.getByRole("button", { name: "Retirar este equipo" }),
+  ).toHaveCount(0);
+  await expect(
+    view.getByLabel("Código de activación", { exact: true }),
+  ).toBeVisible();
+});
+
+test("cancelar la sustitución conserva la solicitud y limpia el código", async ({
+  page,
+}) => {
+  await fixture(page, { empty: true, commercial: true, approval: true });
+  await page.goto(origin);
+  const input = page.getByLabel("Código de activación", { exact: true });
+  await input.fill(code);
+  await input.press("Enter");
+  const change = page.getByRole("button", { name: "Usar otro código" });
+  await change.click();
+  await input.fill("prueba");
+  await page.getByRole("button", { name: "Cancelar cambio" }).click();
+  await expect(change).toBeFocused();
+  await expect(
+    page.getByRole("button", { name: "Comprobar aprobación" }),
+  ).toBeEnabled();
+  await change.click();
+  await expect(input).toHaveValue("");
 });
