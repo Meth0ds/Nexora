@@ -37,6 +37,7 @@ export function editDate(
 ): DateEdit | null {
   const digit = /^\d$/.test(key);
   const deleting = key === "Backspace" || key === "Delete";
+  if (key === "Home" || key === "End") return { value: raw, caret: key === "Home" ? 0 : raw.length };
   const moving = key === "ArrowLeft" || key === "ArrowRight";
   if (!digit && !deleting && !moving && key !== "/") return null;
   if (moving && start !== end) return null; // Preserve native selection collapse.

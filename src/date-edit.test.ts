@@ -26,6 +26,8 @@ describe("edición posicional de fechas", () => {
     expect(type("16/12/2026", ["5"], 9)).toEqual({ value: "16/12/2025", caret: 10 });
     expect(type("16/12/2026", ["ArrowRight"], 1).caret).toBe(3);
     expect(type("16/12/2026", ["ArrowLeft"], 3).caret).toBe(1);
+    expect(type("16/12/2026", ["Home"], 6).caret).toBe(0);
+    expect(type("16/12/2026", ["End"], 1).caret).toBe(10);
     expect(type("16/12/2026", ["9"], 10).value).toBe("16/12/2026");
   });
 

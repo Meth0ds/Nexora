@@ -6,9 +6,9 @@ test("las fechas se sobrescriben con números, conservan el año y mantienen la 
   const entry = page.getByRole("dialog", { name: "Nueva entrada" });
   const date = entry.getByLabel("Fecha", { exact: true });
   await date.fill("16/12/2026");
+  await expect(date).toHaveValue("16/12/2026");
   await date.press("Tab");
   await date.focus();
-  await date.press("Home");
   await date.dispatchEvent("keydown", { key: "2", code: "Numpad2", location: 3, bubbles: true, cancelable: true });
   await expect(date).toHaveValue("26/12/2026");
   await date.press("5");
@@ -41,6 +41,7 @@ test("los campos de un intervalo admiten la escritura numérica y conservan las 
   for (const key of "01032026") await from.press(key);
   await expect(from).toHaveValue("01/03/2026");
   await to.fill("31/03/2026");
+  await expect(to).toHaveValue("31/03/2026");
   await to.press("Home");
   await to.press("2");
   await to.press("5");
