@@ -4,10 +4,13 @@ export default defineConfig({
   testDir: "./tests/e2e",
   testMatch: [
     "appearance.spec.ts",
+    "updates.spec.ts",
     "licensing.spec.ts",
     "production.spec.ts",
     "book-security.spec.ts",
     "daily-workflows.spec.ts",
+    "deferred.spec.ts",
+    "corrections.spec.ts",
   ],
   timeout: 90_000,
   expect: { timeout: 15_000 },

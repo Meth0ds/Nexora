@@ -67,18 +67,6 @@
 .query-toolbar nx-icon[matPrefix] {
   margin: 0 10px 0 12px;
 }
-.filter-count {
-  display: inline-grid;
-  place-items: center;
-  min-width: 24px;
-  height: 24px;
-  margin-left: 6px;
-  border-radius: var(--radius-surface);
-  background: var(--selected);
-  color: var(--teal);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
 .effective-period {
   display: grid;
   text-align: center;

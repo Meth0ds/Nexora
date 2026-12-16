@@ -1,3 +1,4 @@
+import { calendarProviders } from "./calendar-providers";
 import {
   ChangeDetectionStrategy,
   ChangeDetectorRef,
@@ -32,7 +33,6 @@ import { MatFormFieldModule } from "@angular/material/form-field";
 import { MatInputModule } from "@angular/material/input";
 import {
   CalendarLayout,
-  calendarAnimations,
   calendarDate,
   calendarIso,
   parseCalendarDate,
@@ -50,7 +50,7 @@ import { isBookDate, MAX_BOOK_DATE, MIN_BOOK_DATE } from "./money";
     ReactiveFormsModule,
   ],
   providers: [
-    calendarAnimations,
+    ...calendarProviders,
     {
       provide: NG_VALUE_ACCESSOR,
       useExisting: DateFieldComponent,

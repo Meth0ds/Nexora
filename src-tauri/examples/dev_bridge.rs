@@ -24,8 +24,9 @@ async fn handle(
         let (store, prepared) = &mut *state;
         let parse = |key: &str| args.get(key).cloned().ok_or_else(|| format!("Falta {key}"));
         match command.as_str() {
-            "open_ledger" => Ok(json!(store.open_ledger(
+            "open_ledger" => Ok(json!(store.open_ordered_ledger(
                 serde_json::from_value(parse("query")?).map_err(|e| e.to_string())?,
+                args.get("newest").and_then(|v| v.as_bool()).unwrap_or(false),
             ).await?)),
             "ledger_page" => Ok(json!(store.ledger_page(
                 serde_json::from_value(parse("view")?).map_err(|e| e.to_string())?,
@@ -34,6 +35,20 @@ async fn handle(
             "pending_allocations" => Ok(json!(store.pending_allocations(
                 serde_json::from_value(parse("view")?).map_err(|e| e.to_string())?,
                 args.get("after").and_then(Value::as_str).map(str::to_owned),
+            ).await?)),
+            "preview_correction" => Ok(json!(store.preview_correction(
+                &serde_json::from_value(parse("draft")?).map_err(|e| e.to_string())?,
+            ).await?)),
+            "correction_links" => Ok(json!(store.correction_links(
+                args["id"].as_str().ok_or("Falta id")?,
+            ).await?)),
+            "day_review" => Ok(json!(store.day_review(
+                args["date"].as_str().ok_or("Falta fecha")?,
+            ).await?)),
+            "compare_periods" => Ok(json!(store.compare_periods(
+                serde_json::from_value(parse("filters")?).map_err(|e| e.to_string())?,
+                serde_json::from_value(parse("first")?).map_err(|e| e.to_string())?,
+                serde_json::from_value(parse("second")?).map_err(|e| e.to_string())?,
             ).await?)),
             "ledger_entry" => Ok(json!(store.ledger_entry(
                 args.get("id").and_then(Value::as_str).ok_or("Falta id")?,
@@ -48,9 +63,10 @@ async fn handle(
                 serde_json::from_value(parse("version")?).map_err(|e| e.to_string())?,
                 serde_json::from_value(parse("start")?).map_err(|e| e.to_string())?,
             ).await?)),
-            "mutate_and_open_ledger" => Ok(json!(store.mutate_and_open_ledger(
+            "mutate_and_open_ledger" => Ok(json!(store.mutate_and_open_ordered_ledger(
                 serde_json::from_value(parse("action")?).map_err(|e| e.to_string())?,
                 serde_json::from_value(parse("query")?).map_err(|e| e.to_string())?,
+                args.get("newest").and_then(|v| v.as_bool()).unwrap_or(false),
             ).await?)),
             "mutate_and_get_book" => Ok(json!(
                 store
@@ -139,8 +155,16 @@ async fn handle(
                 Ok(json!(book))
             }
             "update_configured" => Ok(json!(false)),
+            "named_reports" => Ok(json!(store.named_reports().await?)),
+            "monthly_budget" => Ok(json!(store.monthly_budget(args["month"].as_str().ok_or("Mes no válido.")?).await?)),
+            "review_items" => Ok(json!(store.review_items(serde_json::from_value(parse("query")?).map_err(|e| e.to_string())?).await?)),
+            "recycle_list" => Ok(json!(store.recycle_list().await?)),
+            "saved_queries" => Ok(json!(store.saved_queries().await?)),
             "report_preferences" => Ok(json!(store.report_preferences().await?)),
             "cash_count_snapshot" => Ok(json!(store.cash_count_snapshot().await?)),
+            "possible_duplicate" => Ok(json!(store.possible_duplicate(
+                serde_json::from_value(parse("candidate")?).map_err(|e| e.to_string())?,
+            ).await?)),
             "movement_templates" => Ok(json!(store.movement_templates().await?)),
             "cash_count_history" => Ok(json!(
                 store.cash_count_history(args["before"].as_i64()).await?

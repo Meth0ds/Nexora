@@ -41,7 +41,7 @@ function signed(
       ? createHash("blake2b512").update(bytes).digest()
       : bytes;
   const signature = sign(null, payload, privateKey);
-  const trusted = "timestamp:1234";
+  const trusted = "timestamp:1234\tversion:1.5.1";
   const global = sign(
     null,
     Buffer.concat([signature, Buffer.from(trusted)]),
@@ -77,6 +77,10 @@ function fixture() {
     JSON.stringify({ version, plugins: { updater: { pubkey: result.key } } }),
   );
   const name = artifactNames(version)["windows-x86_64"];
+  const manual = Buffer.from("larger offline installer with webview");
+  const setup = join(root, "input", name.replace("-update.exe", "-setup.exe"));
+  writeFileSync(setup, manual);
+  writeFileSync(setup + ".sig", signed(manual, "ED", result).signature);
   writeFileSync(join(root, "input", name), bytes);
   writeFileSync(join(root, "input", `${name}.sig`), result.signature);
   return {
@@ -294,6 +298,8 @@ test("publisher uploads and verifies binaries before the manifest and requires b
       run,
     });
     assert.deepEqual(Object.keys(manifest.platforms), ["windows-x86_64"]);
+    assert.match(manifest.platforms["windows-x86_64"].url, /-update.exe$/);
+    assert.ok(uploads[0].includes(f.name.replace("-update.exe", "-setup.exe")));
     assert.deepEqual(uploads.at(-1), ["latest.json"]);
     assert.ok(!uploads[0].includes("latest.json"));
     assert.throws(
@@ -535,3 +541,52 @@ test("a signed macOS archive containing AppleDouble is rejected before upload", 
     f.cleanup();
   }
 });
+
+test("historical Windows manifests still resolve to their offline installer", () => {
+  const f = fixture();
+  try {
+    const url = `https://github.com/Meth0ds/Nexora-releases/releases/download/v${f.version}/${f.name.replace("-update.exe", "-setup.exe")}`;
+    const manifest = {
+      version: f.version,
+      platforms: { "windows-x86_64": { signature: f.signature, url } },
+    };
+    assert.equal(
+      validateManifest(manifest, f.version, "Meth0ds/Nexora-releases"),
+      manifest,
+    );
+  } finally {
+    f.cleanup();
+  }
+});
+for (const swapped of [false, true])
+  test(
+    swapped
+      ? "reject swapped Windows signatures"
+      : "stop before promotion if offline installer is missing",
+    () => {
+      const f = fixture();
+      try {
+        const setup = join(
+          f.root,
+          "input",
+          f.name.replace("-update.exe", "-setup.exe"),
+        );
+        if (swapped) writeFileSync(setup + ".sig", f.signature);
+        else rmSync(setup);
+        assert.throws(
+          () =>
+            publishRelease({
+              root: f.root,
+              argv: ["--from-dir", "input"],
+              run: (args) => {
+                assert.equal(args[0], "api");
+                throw Object.assign(Error("missing"), { stderr: "(HTTP 404)" });
+              },
+            }),
+          swapped ? /firma/ : /instalador completo/,
+        );
+      } finally {
+        f.cleanup();
+      }
+    },
+  );

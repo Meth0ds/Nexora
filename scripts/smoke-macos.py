@@ -7,6 +7,7 @@ import argparse
 import json
 import os
 import pathlib
+import plistlib
 import shutil
 import sqlite3
 import subprocess
@@ -16,10 +17,23 @@ import time
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--fixture", type=pathlib.Path, help="Copia SQLite ficticia para probar un libro existente")
 parser.add_argument("--catalog", action="store_true", help="Abrir la copia desde el segundo libro del catálogo")
+parser.add_argument("--bundle", type=pathlib.Path, help="Paquete aislado para validar la reapertura")
+parser.add_argument("--upgrade",action="store_true",help="Exigir copia previa y conservación de todas las tablas de la 1.6.4")
 options = parser.parse_args()
 fixture = options.fixture
+if options.upgrade and not fixture:
+    parser.error("--upgrade requiere --fixture")
 if options.catalog and not fixture:
     parser.error("--catalog requiere --fixture")
+
+
+def snapshot(path, layout=None):
+    with sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True) as db:
+        if layout is None:
+            tables = db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT GLOB 'sqlite_*' AND name <> '_sqlx_migrations'").fetchall()
+            layout = {name: [r[1] for r in db.execute("SELECT * FROM pragma_table_info(?)", (name,))] for name, in tables}
+        quote = lambda s: '"' + s.replace('"', '""') + '"'
+        return layout, {name: db.execute("SELECT " + ",".join(map(quote, fields)) + " FROM " + quote(name) + " ORDER BY rowid").fetchall() for name, fields in layout.items()}
 
 
 def read_book(path):
@@ -33,13 +47,19 @@ def read_book(path):
 
 
 bundle = pathlib.Path("src-tauri/target/aarch64-apple-darwin/release/bundle/macos/Nexora.app/Contents/MacOS/nexora").resolve()
+if options.bundle:
+    bundle=options.bundle.resolve() / "Contents/MacOS/nexora"
 if not bundle.is_file():
     raise SystemExit("Genera primero el paquete macOS con npm run desktop:build.")
 pathlib.Path(".tools/qa/final").mkdir(parents=True, exist_ok=True)
+with (bundle.parents[1] / "Info.plist").open("rb") as info:
+    identity=plistlib.load(info)["CFBundleIdentifier"]
+if identity not in ("com.nexora.cashbook","com.nexora.cashbook.review.bridge"):
+    raise ValueError("Identificador de prueba desconocido")
 real_data = pathlib.Path.home() / "Library/Application Support/com.nexora.cashbook"
 with tempfile.TemporaryDirectory(prefix="nexora-native-smoke-") as directory:
     home = pathlib.Path(directory)
-    isolated_data = home / "Library/Application Support/com.nexora.cashbook"
+    isolated_data = home / "Library/Application Support" / identity
     book_dir = isolated_data
     if options.catalog:
         primary = "00000000-0000-0000-0000-000000000000"
@@ -56,13 +76,20 @@ with tempfile.TemporaryDirectory(prefix="nexora-native-smoke-") as directory:
     if fixture:
         book_dir.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(fixture, database)
+        if options.upgrade:
+            with sqlite3.connect(database) as db:
+                db.execute("UPDATE settings SET value=json_set(value, '$.backup_dir', ?) WHERE id=1", (str(home / "Copias"),))
         expected = read_book(database)
+        if options.upgrade:
+            layout, before = snapshot(database)
+            with sqlite3.connect(database) as original:
+                assert original.execute("PRAGMA user_version").fetchone()==(8,)
         if not expected[0] or len(expected[1]) != 1:
             raise ValueError("La copia de prueba debe contener un libro configurado con movimientos.")
     # Tauri's single-instance plugin uses a per-app socket in /tmp even when
     # HOME is isolated. Deny connections and writes so this process neither
     # hands off to the installed app nor replaces its socket.
-    socket = "/tmp/com_nexora_cashbook_si.sock"
+    socket = "/tmp/" + identity.replace(".", "_") + "_si.sock"
     resolved_socket = str(pathlib.Path(socket).resolve())
     profile = f"""(version 1)
     (allow default)
@@ -94,6 +121,15 @@ with tempfile.TemporaryDirectory(prefix="nexora-native-smoke-") as directory:
             else:
                 raise RuntimeError("No successful first query in the isolated app; see process log.")
             assert read_book(database) == expected
+            if options.upgrade:
+                _, after = snapshot(database, layout)
+                assert before == after, [t for t in layout if before[t] != after[t]]
+                with sqlite3.connect(database) as current:
+                    assert current.execute("PRAGMA user_version").fetchone()[0] >= 13
+                snapshots = list((book_dir / "recovery").glob("*"))
+                assert len(snapshots)==1
+                assert snapshot(snapshots[0],layout)[1]==before
+                print(f"Actualización verificada en {len(layout)} tablas y en la copia previa.")
             if options.catalog:
                 assert not (isolated_data / "nexora.sqlite").exists()
             print(startup_log.strip())

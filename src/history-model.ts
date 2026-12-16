@@ -18,6 +18,7 @@ export const historyActions = [
     label: "Anulación y recuperación",
     actions: ["anulación", "recuperación", "recuperación de valores"],
   },
+  { label: "Cierres y compensaciones", actions: ["cierre de jornada", "reapertura de jornada", "compensación vinculada", "cierre pendiente de revisión"] },
   { label: "Orden", actions: ["orden"] },
   {
     label: "Apertura y ajustes",
@@ -35,6 +36,7 @@ export const historyActions = [
 ] as const;
 
 const actionLabels: Record<string, string> = {
+  "compensación vinculada": "Compensación vinculada",
   creación: "Movimiento creado",
   edición: "Movimiento editado",
   anulación: "Movimiento anulado",
@@ -51,6 +53,8 @@ const actionLabels: Record<string, string> = {
 };
 
 const labels: Record<string, string> = {
+  reason: "Motivo",
+  adjustment_id: "Identificador de la compensación",
   date: "Fecha contable",
   position: "Orden",
   kind: "Clase",

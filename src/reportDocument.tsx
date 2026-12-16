@@ -14,6 +14,7 @@ const bold = "/fonts/inter-latin-600-normal.woff";
 import type { Book } from "./types";
 import type { ComparisonDocument } from "./comparison-model";
 import { reportLabels, reportOpeningCash, type ReportOptions } from "./report-model";
+import { reportScopeLabel } from "./report-model";
 import { reportRows } from "./report-table";
 export * from "./report-model";
 export * from "./report-table";
@@ -34,7 +35,7 @@ export function generateComparisonPdf(data: ComparisonDocument) {
       <Page size="A4" orientation="landscape" style={{ fontFamily: "Inter", padding: 32, fontSize: 9 }}>
         <View fixed style={{ paddingBottom: 14 }}>
           <Text style={{ fontSize: 15, fontWeight: 600, marginBottom: 6 }}>Comparación de periodos</Text>
-          <Text>{data.business}</Text>
+          <Text>{data.business}</Text><Text>{data.perspective}</Text>
           <Text>Periodo A · {data.first}</Text><Text>Periodo B · {data.second}</Text>
         </View>
         <View fixed style={{ flexDirection: "row", paddingVertical: 6, fontWeight: 600 }}>
@@ -172,7 +173,7 @@ export function ReportDocument({
     <Document
       title={reportLabels[o.kind]}
       author={book.settings?.business ?? ""}
-      subject={o.scope}
+      subject={reportScopeLabel(book, o)}
     >
       {Array.from({ length: batchCount }, (_, batch) => {
         const start = begin + batch * batchSize;
@@ -189,7 +190,7 @@ export function ReportDocument({
               <View style={styles.heading}>
                 <Text style={styles.title}>{reportLabels[o.kind]}</Text>
                 <Text style={styles.business}>{book.settings?.business}</Text>
-                <Text style={styles.scope}>{o.scope}</Text>
+                <Text style={styles.scope}>{reportScopeLabel(book, o)}</Text>
               </View>
             </View>
             <View style={styles.tableHead} fixed>
@@ -202,7 +203,7 @@ export function ReportDocument({
                 </Text>
               ))}
             </View>
-            {section?.first !== false && start === 0 && !o.partial && (o.kind === "detailed" || opening) && (
+            {section?.first !== false && start === 0 && !o.partial && !o.hide_balance && (o.kind === "detailed" || opening) && (
               <View style={styles.opening} wrap={false}>
                 <Text>
                   Saldo al inicio del periodo:{" "}
@@ -257,7 +258,7 @@ export function ReportDocument({
                     ["Entradas", book.totals.query_income_cents],
                     ["Salidas", book.totals.query_outgoing_cents],
                     ["Ajustes", book.totals.query_adjustment_cents],
-                    ...(!o.partial
+                    ...(!o.partial && !o.hide_balance
                       ? [
                           [
                             "Saldo real al final del periodo",
@@ -375,7 +376,7 @@ async function assemblePdf(
   const output = await PDFDocument.create();
   output.setTitle(reportLabels[options.kind]);
   output.setAuthor(book.settings?.business ?? "");
-  output.setSubject(options.scope);
+  output.setSubject(reportScopeLabel(book, options));
   for await (const blob of parts) {
     sample?.("render");
     const source = await PDFDocument.load(await blob.arrayBuffer());

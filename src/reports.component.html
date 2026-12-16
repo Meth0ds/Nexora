@@ -1,0 +1,277 @@
+<header class="panel-header">
+  <div>
+    <h2 id="report-title">Preparar informe</h2>
+    @if (session.closing()) {
+      <p class="preview-state" role="status">Guardando preferencias…</p>
+    }
+  </div>
+  <button
+    mat-icon-button
+    aria-label="Cerrar ventana"
+    disabledInteractive
+    [disabled]="session.exporting() || session.closing() || profiles.saving()"
+    (click)="close()"
+  >
+    <nx-icon name="close" />
+  </button>
+</header>
+<div class="report-context" aria-live="polite">
+  @if (report(); as r) {
+    <strong>{{ labels[r.options.kind] }}</strong>
+    <span class="report-perspective">{{ r.options.corrected ? "Vista corregida" : "Vista original" }}</span>
+    @if (r.options.scope.startsWith("Movimientos seleccionados")) {
+      <p class="report-summary">
+        {{ r.pages?.count ?? r.snapshot.entries.length }} de {{ selectedCount }}
+        {{ selectedCount === 1 ? "movimiento seleccionado" : "movimientos seleccionados" }}
+      </p>
+      <span class="report-dates">
+        {{ reportDates() }}
+        @if (reportOutsideCount(); as outside) {
+          · {{ outside }} fuera de la consulta actual
+        }
+      </span>
+    } @else {
+      <p class="report-summary">
+        {{ r.options.scope }} · {{ r.pages?.count ?? r.snapshot.entries.length }}
+        {{ (r.pages?.count ?? r.snapshot.entries.length) === 1 ? "movimiento" : "movimientos" }}
+      </p>
+    }
+  } @else {
+    <strong>{{ labels[form.controls.kind.value] }}</strong>
+    <p class="report-summary">{{ scopeText() }}</p>
+  }
+  @if (activeFilters.length) {
+    <details class="report-filters">
+      <summary>
+        {{ activeFilters.length }}
+        {{
+          activeFilters.length === 1 ? "filtro activo" : "filtros activos"
+        }}
+      </summary>
+      <ul>
+        @for (filter of activeFilters; track $index) {
+          <li>{{ filter }}</li>
+        }
+      </ul>
+    </details>
+  }
+  @if (openingCash(); as opening) {
+    <p class="report-opening-note">{{ opening.description }}</p>
+  }
+  @if (generation.changed() && !generation.busy() && !generation.previewBusy()) {
+    <p class="preview-state">
+      {{
+        session.error()
+          ? "Genera de nuevo la vista previa para continuar."
+          : "Las opciones han cambiado. Actualizando la vista previa…"
+      }}
+    </p>
+  }
+</div>
+@if (session.error()) {
+  <nx-error
+    class="report-error"
+    tabindex="0"
+    role="region"
+    aria-label="Error del informe"
+    [message]="session.error()"
+    [heading]="session.errorTitle()"
+  />
+}
+<div class="report-mobile-tabs">
+  <mat-button-toggle-group
+    class="view-switch"
+    aria-label="Vista del informe"
+    [value]="mobileSection()"
+    (change)="mobileSection.set($event.value)"
+  >
+    <mat-button-toggle value="options">Opciones</mat-button-toggle>
+    <mat-button-toggle value="preview">Vista previa</mat-button-toggle>
+  </mat-button-toggle-group>
+</div>
+<div
+  class="report-layout"
+  [class.show-options]="mobileSection() === 'options'"
+  [class.show-preview]="mobileSection() === 'preview'"
+>
+  <aside class="report-options">
+    <form [formGroup]="form" (ngSubmit)="generation.generate()" [attr.inert]="session.closing() ? '' : null">
+      <h3>¿Qué quieres incluir?</h3>
+      <mat-form-field appearance="outline" subscriptSizing="dynamic"
+        ><mat-label>Contenido</mat-label
+        ><mat-select formControlName="scope"
+          ><mat-option value="query">{{ data.day ? "Movimientos de la jornada" : "Consulta completa" }}</mat-option
+          ><mat-option value="selection" [disabled]="!selectedCount"
+            >Movimientos seleccionados ({{ selectedCount }})</mat-option
+          ></mat-select
+        ></mat-form-field
+      ><mat-form-field appearance="outline" subscriptSizing="dynamic"
+        ><mat-label>Tipo de informe</mat-label
+        ><mat-select formControlName="kind">
+          @for (k of kinds; track k) {
+            <mat-option [value]="k">{{ labels[k] }}</mat-option>
+          }
+        </mat-select></mat-form-field
+      >
+      @if (!previewOnly) {
+        <mat-checkbox formControlName="corrected">Vista corregida</mat-checkbox>
+        @if (form.controls.corrected.value) {
+          <p class="report-summary">Las compensaciones se aplican al periodo original. Los saldos conservan su fecha real.</p>
+        }
+      }
+      <mat-expansion-panel
+        ><mat-expansion-panel-header
+          ><mat-panel-title
+            >Presentación y detalle</mat-panel-title
+          ></mat-expansion-panel-header
+        ><mat-form-field appearance="outline" subscriptSizing="dynamic"
+          ><mat-label>Papel</mat-label
+          ><mat-select formControlName="paper"
+            ><mat-option value="A4">A4</mat-option
+            ><mat-option value="A3">A3</mat-option></mat-select
+          ></mat-form-field
+        ><mat-checkbox formControlName="landscape"
+          >Orientación horizontal</mat-checkbox
+        ><mat-checkbox formControlName="notes"
+          >Mostrar observaciones</mat-checkbox
+        ><mat-checkbox formControlName="breakdown"
+          >Mostrar desglose por caja</mat-checkbox>
+        <mat-checkbox formControlName="hide_balance">Ocultar saldos</mat-checkbox>
+        <mat-checkbox formControlName="hide_provenance">Ocultar procedencia</mat-checkbox>
+      </mat-expansion-panel>
+      @if (!previewOnly) {
+        <mat-expansion-panel class="report-profiles" (opened)="!profiles.collection() && profiles.load()">
+          <mat-expansion-panel-header><mat-panel-title>Perfiles de informe</mat-panel-title></mat-expansion-panel-header>
+          @if (profiles.busy()) {
+            <mat-progress-bar mode="indeterminate" aria-label="Procesando perfiles" />
+          }
+          @if (profiles.error()) {
+            <p class="profile-error" role="alert">{{profiles.error()}}</p>
+            <button type="button" mat-button (click)="profiles.load(); deleting.set(false)">Actualizar perfiles</button>
+          }
+          @if (profiles.collection(); as saved) {
+            @if (saved.items.length) {
+              <mat-form-field appearance="outline" subscriptSizing="dynamic" floatLabel="always">
+                <mat-label>Aplicar perfil</mat-label>
+                <mat-select placeholder="Selecciona un perfil" [disabled]="profiles.busy()" #profilePicker
+                  (selectionChange)="profiles.apply($event.value); deleting.set(false); profilePicker.value = null">
+                  @for (profile of saved.items; track profile.name) {
+                    <mat-option [value]="profile">{{profile.name}}</mat-option>
+                  }
+                </mat-select>
+              </mat-form-field>
+            } @else {
+              <p class="report-summary">No hay perfiles guardados.</p>
+            }
+            @if (!profiles.readOnly()) {
+              <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                <mat-label>Nombre del perfil</mat-label>
+                <input matInput maxlength="80" [value]="profiles.name()" [disabled]="profiles.busy()"
+                  (input)="profiles.name.set($any($event.target).value); deleting.set(false); profiles.status.set('')"
+                  (keydown.enter)="$event.preventDefault()" />
+              </mat-form-field>
+              @if (deleting()) {
+                <p class="report-summary">¿Eliminar «{{profiles.name()}}» de este libro?</p>
+                <button mat-button type="button" (click)="deleting.set(false)">Cancelar</button>
+                <button mat-button type="button" (click)="deleting.set(false); profiles.save(true)">Sí, eliminar</button>
+              } @else {
+                <button type="button" mat-stroked-button [disabled]="profiles.busy() || !profiles.name().trim()" (click)="profiles.save()">
+                  {{ profiles.matching() ? "Actualizar perfil" : "Guardar perfil" }}
+                </button>
+                @if (profiles.matching()) {
+                  <button type="button" mat-button [disabled]="profiles.busy()" (click)="deleting.set(true)">Eliminar perfil</button>
+                }
+              }
+            }
+            <p role="status" class="report-summary">{{profiles.status()}}</p>
+          }
+        </mat-expansion-panel>
+      }
+      <button
+        mat-stroked-button
+        class="generate-report"
+        [disabled]="generation.busy() || session.exporting()"
+      >
+        {{
+          generation.busy()
+            ? "Preparando…"
+            : report()
+              ? "Actualizar vista previa"
+              : "Generar vista previa"
+        }}
+      </button>
+    </form>
+  </aside>
+  <section class="report-preview">
+    @if (generation.busy() || generation.previewBusy() || session.exporting() || (generation.changed() && !session.error())) {
+      <mat-progress-bar mode="indeterminate"
+        [attr.aria-label]="session.exporting() ? 'Procesando el archivo' : 'Preparando el informe'" />
+    }
+    @if (report(); as r) {
+      @if (r.options.partial) {
+        <p class="pending-note">
+          Informe parcial. Sus totales no representan el efectivo disponible
+          y se omite la cadena de saldos.
+        </p>
+      }
+      @if (r.blob; as blob) {
+        @if (session.safeUrl(); as url) {
+          <nx-report-preview [blob]="blob" [systemUrl]="url" />
+        }
+      } @else {
+        <p class="report-preview-status" role="status">
+          {{
+            generation.previewBusy()
+              ? "Preparando vista previa PDF… Puedes exportar los datos."
+              : "Puedes exportar los datos en Excel o CSV."
+          }}
+        </p>
+      }
+    } @else {
+      <div class="empty-state">
+        <nx-icon name="file" />
+        <h3>
+          {{
+            generation.busy()
+              ? "Preparando tu documento…"
+              : "Elige el contenido de tu informe"
+          }}
+        </h3>
+        <p>Podrás revisar el mismo PDF que se imprimirá o guardará.</p>
+      </div>
+    }
+  </section>
+</div>
+<div class="report-actions" role="group" aria-label="Acciones del informe" [attr.inert]="session.closing() ? '' : null">
+  <button
+    #printButton mat-button class="print-action" disabledInteractive
+    [disabled]="!exports.canExportPdf()"
+    (click)="exports.exportFile('print', printButton)"
+  >
+    <nx-icon name="print" /> Imprimir</button
+  ><button
+    #savePdf mat-flat-button disabledInteractive
+    [disabled]="!exports.canExportPdf()"
+    (click)="exports.exportFile('pdf', savePdf)"
+  >
+    Guardar PDF</button
+  ><button matButton="tonal"
+    [disabled]="!exports.canExport()"
+    (click)="exports.exportFile('xlsx')">Exportar Excel</button>
+  <button mat-button class="csv-action"
+    [disabled]="!exports.canExport()"
+    (click)="exports.exportFile('csv')">Exportar CSV</button>
+  <button #moreActions mat-icon-button class="more-exports" [matMenuTriggerFor]="exportsMenu"
+    aria-label="Más acciones del informe" matTooltip="Más acciones del informe">
+    <nx-icon name="more" />
+  </button>
+  <mat-menu #exportsMenu="matMenu">
+    <button mat-menu-item [disabled]="!exports.canExportPdf()" (click)="exports.exportFile('print', moreActions)">Imprimir</button>
+    <button mat-menu-item [disabled]="!exports.canExport()" (click)="exports.exportFile('csv')">Exportar CSV</button>
+  </mat-menu>
+  @if (exports.canCancelExport()) {
+    <button mat-button type="button" class="cancel-export" (click)="exports.cancelExport()">
+      Cancelar exportación
+    </button>
+  }
+</div>

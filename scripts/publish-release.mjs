@@ -1,6 +1,8 @@
 import { execFileSync } from "node:child_process";
 import {
   readFileSync,
+  existsSync,
+  statSync,
   writeFileSync,
   mkdirSync,
   readdirSync,
@@ -17,7 +19,8 @@ import {
   sha256File,
   supportedPlatforms,
   validateManifest,
-  verifyUpdaterFile,
+  verifyReleasePackage,
+  windowsInstaller,
 } from "./release-safety.mjs";
 
 export function validateMacUpdater(path, version) {
@@ -112,6 +115,18 @@ export function publishRelease({
     ).plugins.updater.pubkey;
     const platforms = {};
     const uploadNames = new Set();
+    const setup = windowsInstaller(version);
+    const addManual = (directory) => {
+      const signature = readFileSync(
+        join(directory, setup + ".sig"),
+        "utf8",
+      ).trim();
+      verifyReleasePackage(join(directory, setup), signature, key, version);
+      for (const file of [setup, setup + ".sig"]) {
+        copyFileSync(join(directory, file), join(stage, file));
+        uploadNames.add(file);
+      }
+    };
     const addPackage = (platform, directory, filename, expectedSignature) => {
       const signature = readFileSync(
         join(directory, `${filename}.sig`),
@@ -121,7 +136,7 @@ export function publishRelease({
         throw new Error(
           `La firma descargada difiere del manifiesto: ${platform}`,
         );
-      verifyUpdaterFile(join(directory, filename), signature, key);
+      verifyReleasePackage(join(directory, filename), signature, key, version);
       if (platform === "darwin-aarch64")
         checkMacArchive(join(directory, filename), version);
       const name = names[platform];
@@ -174,6 +189,38 @@ export function publishRelease({
             "--pattern",
             `${filename}.sig`,
           ]);
+          if (platform === "windows-x86_64") {
+            if (filename === setup) {
+              // A legacy full installer must never be renamed as the lightweight package.
+              if (!existsSync(join(input, names[platform])))
+                throw new Error(
+                  "El borrador anterior requiere un paquete ligero firmado.",
+                );
+              if (
+                readFileSync(join(previous, setup + ".sig"), "utf8").trim() !==
+                value.signature
+              )
+                throw new Error("Firma anterior incompatible.");
+              addManual(previous);
+              continue;
+            }
+            if (!assets.has(setup) || !assets.has(setup + ".sig"))
+              throw new Error("Falta el instalador completo anterior.");
+            run([
+              "release",
+              "download",
+              tag,
+              "--repo",
+              distribution,
+              "--dir",
+              previous,
+              "--pattern",
+              setup,
+              "--pattern",
+              setup + ".sig",
+            ]);
+            addManual(previous);
+          }
           addPackage(platform, previous, filename, value.signature);
         }
       } else if (assets.size) {
@@ -183,6 +230,8 @@ export function publishRelease({
       }
     }
     const files = new Set(readdirSync(input));
+    if (files.has(setup) && !files.has(names["windows-x86_64"]))
+      throw new Error("Falta el paquete ligero de Windows.");
     let added = 0;
     for (const platform of supportedPlatforms) {
       const name = names[platform];
@@ -193,6 +242,11 @@ export function publishRelease({
           : null;
       if (!filename) continue;
       addPackage(platform, input, filename);
+      if (platform === "windows-x86_64") {
+        if (!files.has(setup) || !files.has(setup + ".sig"))
+          throw new Error("Falta el instalador completo firmado de Windows.");
+        addManual(input);
+      }
       ++added;
       if (platform === "darwin-aarch64") {
         const dmg = `Nexora_${version}_aarch64.dmg`;
@@ -202,6 +256,14 @@ export function publishRelease({
         uploadNames.add(dmg);
       }
     }
+    if (
+      platforms["windows-x86_64"] &&
+      statSync(join(stage, names["windows-x86_64"])).size >=
+        statSync(join(stage, setup)).size
+    )
+      throw new Error(
+        "El paquete ligero debe ser menor que el instalador completo.",
+      );
     if (!added)
       throw new Error(
         "No hay paquetes soportados y firmados para esta versión.",
@@ -272,10 +334,11 @@ export function publishRelease({
         throw new Error(`La verificación remota ha fallado: ${name}`);
     }
     for (const platform of Object.keys(platforms))
-      verifyUpdaterFile(
+      verifyReleasePackage(
         join(remote, names[platform]),
         readFileSync(join(remote, `${names[platform]}.sig`), "utf8"),
         key,
+        version,
       );
     // latest.json is the final promotion pointer; never upload it with binaries.
     run([

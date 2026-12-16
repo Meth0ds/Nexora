@@ -587,3 +587,14 @@
     grid-area: 1 / 4;
   }
 }
+
+.today .day-header { box-shadow: inset 3px 0 var(--teal); }
+.today .day-caption strong { color: var(--teal); }
+.closure-state {
+  color: var(--teal);
+  font: var(--mat-sys-label-small);
+  background: var(--selected);
+  padding: 2px 7px;
+  border-radius: 12px;
+}
+.closure-state.review { color: var(--warning-text); background: var(--surface); }

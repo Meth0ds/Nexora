@@ -114,6 +114,7 @@ impl Store {
             suggestions: BookSuggestions::default(),
             opening_cache: Default::default(),
             ledger: Default::default(),
+            report_preference_changes: 0,
             report_spool: None,
             selection: Default::default(),
         };
@@ -130,6 +131,13 @@ impl Store {
         ))
     }
     pub async fn validate_book(&mut self) -> Result<()> {
+        self.category_settings().await?;
+        self.book_alerts().await?;
+        self.validate_report_collections()
+            .await
+            .map_err(invalid_book_data)?;
+        self.report_preferences().await?;
+        self.projections(true).await.map_err(invalid_book_data)?;
         if let Some(settings) = self.settings().await? {
             validate_settings(&settings).map_err(invalid_book_data)?;
             let boxes = self.boxes().await?;

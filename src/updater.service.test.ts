@@ -1,218 +1,251 @@
 // @vitest-environment jsdom
 import "@angular/compiler";
-import { beforeEach, describe, it, expect, vi } from "vitest";
-const mocks = vi.hoisted(() => ({
-  call: vi.fn(),
-  check: vi.fn(),
-  download: vi.fn(),
-  install: vi.fn(),
-  close: vi.fn(),
+import { beforeEach, afterEach, describe, it, expect, vi } from "vitest";
+const mocks = vi.hoisted(() => ({ call: vi.fn(), session: vi.fn() }));
+vi.mock("./api", () => ({
+  desktop: true,
+  call: mocks.call,
+  currentBookSession: mocks.session,
 }));
-vi.mock("./api", () => ({ desktop: true, call: mocks.call }));
-vi.mock("@tauri-apps/plugin-updater", () => ({ check: mocks.check }));
-vi.mock("@tauri-apps/api/app", () => ({ getVersion: async () => "1.0.1" }));
+vi.mock("@tauri-apps/api/app", () => ({ getVersion: async () => "1.6.4" }));
 import { UpdaterService } from "./updater.service";
-const available = () => ({
-  version: "1.0.2",
-  body: "Mejoras de Nexora",
-  download: mocks.download,
-  install: mocks.install,
-  close: mocks.close,
-});
+const found = {
+  version: "1.7.0",
+  notes: "Novedades",
+  phase: "available",
+  received: 0,
+  total: 0,
+};
+const ready = { ...found, phase: "downloaded", received: 100, total: 100 };
+const calls = (name: string) =>
+  mocks.call.mock.calls.filter(([cmd]) => cmd === name);
+let handlers: Record<string, () => unknown>;
 beforeEach(() => {
+  localStorage.clear();
   vi.resetAllMocks();
+  mocks.session.mockReturnValue("A");
+  handlers = {
+    update_configured: () => true,
+    check_release: () => found,
+    download_release: () => ready,
+  };
   mocks.call.mockImplementation(async (command: string) =>
-    command === "update_configured"
-      ? true
-      : command === "prepare_update"
-        ? "C:/recovery/copy.sqlite"
-        : null,
+    handlers[command]?.(),
   );
-  mocks.check.mockResolvedValue(available());
-  mocks.close.mockResolvedValue(undefined);
 });
-
-describe("proceso de actualización", () => {
-  it("comprueba sin bloquear el libro y muestra la versión actual", async () => {
-    const service = new UpdaterService();
-    await service.check();
-    expect(service.status().phase).toBe("available");
-    expect(service.status().version).toBe("1.0.2");
-    await vi.waitFor(() => expect(service.currentVersion()).toBe("1.0.1"));
-    expect(service.locked()).toBe(false);
-    expect(mocks.check).toHaveBeenCalledWith({ timeout: 10000 });
+afterEach(() => vi.useRealTimers());
+async function prepared() {
+  const u = new UpdaterService();
+  await u.check();
+  await u.download();
+  return u;
+}
+describe("actualizaciones integradas", () => {
+  it("consulta una sola vez, sin bloquear el libro", async () => {
+    const u = new UpdaterService();
+    await Promise.all([u.check(), u.check()]);
+    expect(u.status().phase).toBe("available");
+    expect(calls("check_release")).toHaveLength(1);
+    await vi.waitFor(() => expect(u.currentVersion()).toBe("1.6.4"));
+    expect(u.locked()).toBe(false);
   });
-  it("muestra el progreso y copia el libro antes de instalar", async () => {
-    mocks.download.mockImplementation(async (listener) => {
-      listener({ event: "Started", data: { contentLength: 100 } });
-      listener({ event: "Progress", data: { chunkLength: 100 } });
-    });
-    const service = new UpdaterService();
-    await service.check();
-    await service.download();
-    expect(service.status().phase).toBe("downloaded");
-    expect(service.status().received).toBe(100);
-    expect(mocks.download).toHaveBeenCalledWith(expect.any(Function), {
-      timeout: 1_200_000,
-    });
-    expect(mocks.install).not.toHaveBeenCalled();
-    await service.install();
-    expect(service.status().phase).toBe("installing");
-    expect(service.locked()).toBe(true);
-    expect(mocks.call.mock.calls.some((c) => c[0] === "prepare_update")).toBe(
-      true,
-    );
-    expect(mocks.install).toHaveBeenCalledOnce();
+  it("distingue un resultado vacío de una plataforma ausente y permite repetir", async () => {
+    const u = new UpdaterService();
+    for (const failure of [
+      "the platform `darwin-aarch64` was not found in the response `platforms` object",
+      'None of the fallback platforms `["darwin-aarch64-app"]` were found in the response `platforms` object',
+    ]) {
+      handlers.check_release = () => {
+        throw Error(failure);
+      };
+      await u.check();
+      expect(u.status().phase).toBe("unavailable");
+    }
+    handlers.check_release = () => null;
+    await u.check();
+    expect(u.status().phase).toBe("current");
   });
-  it("rechaza firma inválida sin instalar ni crear copia", async () => {
-    mocks.download.mockRejectedValue(
-      new Error("signature verification failed"),
-    );
-    const service = new UpdaterService();
-    await service.check();
-    await service.download();
-    expect(service.status().phase).toBe("error");
-    expect(service.status().error).toContain("firma");
-    expect(mocks.install).not.toHaveBeenCalled();
-    expect(mocks.call.mock.calls.some((c) => c[0] === "prepare_update")).toBe(
-      false,
-    );
+  it("limita la descarga automática a la preferencia del libro y equipo", async () => {
+    vi.useFakeTimers();
+    const u = new UpdaterService();
+    u.configure(false);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(calls("check_release")).toHaveLength(0);
+    u.configure(true);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(u.status().phase).toBe("downloaded");
+    expect(calls("install_release")).toHaveLength(0);
+    localStorage.setItem("nexora.device.v1", '{"autoDownload":false}');
+    const second = new UpdaterService();
+    second.configure(true);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(second.status().phase).toBe("available");
   });
-  it("si falla la copia no inicia el instalador y libera el bloqueo", async () => {
-    mocks.call.mockImplementation(async (command: string) => {
-      if (command === "prepare_update") throw new Error("Disco lleno");
-      return command === "update_configured" ? true : null;
-    });
-    const service = new UpdaterService();
-    await service.check();
-    await service.download();
-    await service.install();
-    expect(service.status().phase).toBe("error");
-    expect(service.locked()).toBe(false);
-    expect(mocks.install).not.toHaveBeenCalled();
-    expect(service.retryInstall()).toBe(true);
-    mocks.call.mockResolvedValue("C:/recovery/copy.sqlite");
-    await service.install();
-    expect(mocks.download).toHaveBeenCalledOnce();
-    expect(mocks.install).toHaveBeenCalledOnce();
+  it("informa de progreso sin total y espera la verificación", async () => {
+    const u = new UpdaterService();
+    await u.check();
+    handlers.download_release = () => {
+      u.onProgress({ received: 25, total: 0 });
+      expect(u.progress()).toBe(0);
+      u.onProgress({ received: 100, total: 100, verifying: true });
+      expect(u.status().phase).toBe("verifying");
+      return ready;
+    };
+    await u.download();
+    expect(u.progress()).toBe(100);
+    await Promise.all([u.install(), u.install()]);
+    expect(calls("install_release")).toEqual([
+      ["install_release", { version: "1.7.0", restart: true, session: "A" }],
+    ]);
+    expect(u.locked()).toBe(true);
   });
-  it("reintenta una instalación rechazada con la descarga ya verificada", async () => {
-    mocks.install.mockRejectedValueOnce(new Error("Instalador ocupado"));
-    const service = new UpdaterService();
-    await service.check();
-    await service.download();
-    await service.install();
-    expect(mocks.call).toHaveBeenCalledWith("finish_update");
-    expect(service.retryInstall()).toBe(true);
-    await service.install();
-    expect(mocks.download).toHaveBeenCalledOnce();
-    expect(mocks.install).toHaveBeenCalledTimes(2);
+  it("impide instalar bytes sin firma", async () => {
+    handlers.download_release = () => {
+      throw Error("signature verification failed");
+    };
+    const u = await prepared();
+    expect(u.status().error).toContain("firma");
+    await u.install();
+    expect(calls("install_release")).toHaveLength(0);
   });
-  it("reintenta solo el reinicio si el instalador ya terminó", async () => {
-    let restarts = 0;
-    mocks.call.mockImplementation(async (command: string) => {
-      if (command === "restart_app" && ++restarts === 1)
-        throw new Error("No se pudo reabrir");
-      return command === "update_configured" ? true : null;
-    });
-    const service = new UpdaterService();
-    await service.check();
-    await service.download();
-    await service.install();
-    expect(service.status().phase).toBe("restart_pending");
-    expect(service.locked()).toBe(false);
-    await service.check();
-    await service.install();
-    await service.restart();
-    expect(mocks.check).toHaveBeenCalledOnce();
-    expect(mocks.install).toHaveBeenCalledOnce();
-    expect(restarts).toBe(2);
+  it("no repite la descarga al fallar la copia", async () => {
+    const u = await prepared();
+    handlers.install_release = () => {
+      throw Error("Disco lleno");
+    };
+    await u.install();
+    expect(u.retryInstall()).toBe(true);
+    expect(u.locked()).toBe(false);
+    expect(calls("restart_app")).toHaveLength(0);
+    delete handlers.install_release;
+    await u.install();
+    expect(calls("download_release")).toHaveLength(1);
+    expect(calls("restart_app")).toHaveLength(1);
   });
-  it("reinicia el progreso tras una descarga interrumpida", async () => {
-    const service = new UpdaterService();
-    mocks.download.mockImplementationOnce(async (listener) => {
-      listener({ event: "Progress", data: { chunkLength: 25 } });
-      expect(service.status().received).toBe(25);
-      throw new Error("network interrupted");
-    });
-    mocks.download.mockImplementationOnce(async (listener) => {
-      expect(service.status().received).toBe(0);
-      listener({ event: "Progress", data: { chunkLength: 40 } });
-    });
-    await service.check();
-    await service.download();
-    expect(service.retryDownload()).toBe(true);
-    expect(service.locked()).toBe(false);
-    expect(service.status().error).toContain("Internet");
-    await service.install();
-    expect(mocks.install).not.toHaveBeenCalled();
-    await service.download();
-    expect(service.status()).toMatchObject({
-      phase: "downloaded",
+  it("recupera el reinicio sin reinstalar", async () => {
+    const u = await prepared();
+    handlers.restart_app = () => {
+      throw Error("ocupado");
+    };
+    await u.install();
+    expect(u.status().phase).toBe("restart_pending");
+    expect(calls("finish_update")).toHaveLength(1);
+    delete handlers.restart_app;
+    await u.install();
+    await u.restart();
+    expect(calls("install_release")).toHaveLength(1);
+    expect(calls("restart_app")).toHaveLength(2);
+  });
+  it("una extracción fallida exige otro paquete", async () => {
+    const u = await prepared();
+    handlers.install_release = () => {
+      u.onInstalling();
+      throw Error("failed to unpack");
+    };
+    await u.install();
+    expect(u.status().error).toContain("extraer");
+    expect(u.retryInstall()).toBe(false);
+  });
+  it("recupera la red y comprueba la versión antes de reanudar", async () => {
+    handlers.download_release = () => {
+      throw Error("network interrupted");
+    };
+    const u = await prepared();
+    expect(u.status().error).toContain("Internet");
+    expect(u.retryDownload()).toBe(true);
+    handlers.check_release = () => ({ ...found, version: "2.0.0" });
+    await u.download();
+    expect(u.status().version).toBe("2.0.0");
+    expect(calls("download_release")).toHaveLength(1);
+  });
+  it("conserva un parcial entre sesiones y permite descartarlo", async () => {
+    handlers.restore_release = () => ({
+      ...ready,
+      phase: "paused",
       received: 40,
     });
-  });
-
-  it("una extracción fallida libera el libro y exige buscar otro paquete", async () => {
-    mocks.install.mockRejectedValueOnce(
-      new Error("failed to unpack ._Nexora.app"),
+    const u = new UpdaterService();
+    await u.initialize(
+      () => null,
+      () => true,
     );
-    const service = new UpdaterService();
-    await service.check();
-    await service.download();
-    await service.install();
-    expect(service.status().error).toContain("No se ha podido extraer");
-    expect(service.locked()).toBe(false);
-    expect(service.retryInstall()).toBe(false);
-    expect(mocks.call).toHaveBeenCalledWith("finish_update");
-    await service.install();
-    expect(mocks.install).toHaveBeenCalledOnce();
-    await service.check();
-    expect(mocks.close).toHaveBeenCalledOnce();
-    expect(service.status().phase).toBe("available");
+    expect(u.progress()).toBe(40);
+    await u.stop(true);
+    expect(u.status().phase).toBe("idle");
+    expect(calls("discard_release")).toHaveLength(1);
   });
-
-  it("permite reintentar después de perder la conexión", async () => {
-    mocks.check
-      .mockRejectedValueOnce(new Error("network error"))
-      .mockResolvedValueOnce(null);
-    const service = new UpdaterService();
-    await service.check();
-    expect(service.status().error).toContain("Internet");
-    await service.check();
-    expect(service.status().phase).toBe("current");
+  it("no instala al salir si cambia el libro o hay trabajo pendiente", async () => {
+    const u = await prepared();
+    await u.schedule(true);
+    mocks.session.mockReturnValue("B");
+    expect(await u.exit()).toBe(false);
+    expect(calls("install_release")).toHaveLength(0);
+    await u.schedule(true);
+    await u.exit();
+    expect(calls("restart_app")[0][1]).toEqual({ exitOnly: true });
+    const b = new UpdaterService();
+    handlers.restore_release = () => ready;
+    await b.initialize(
+      () => null,
+      () => false,
+    );
+    await b.install();
+    expect(calls("install_release")).toHaveLength(1);
   });
-
-  it.each([
-    "the platform `darwin-aarch64` was not found in the response `platforms` object",
-    'None of the fallback platforms `["darwin-aarch64-app", "darwin-aarch64"]` were found in the response `platforms` object',
-  ])(
-    "informa de la ausencia de paquete y permite volver a comprobar",
-    async (failure) => {
-      mocks.check.mockRejectedValueOnce(failure);
-      const service = new UpdaterService();
-      await service.check();
-      expect(service.status()).toMatchObject({
-        phase: "unavailable",
-        error: "",
-      });
-      expect(service.status().checkedAt).not.toBe("");
-      expect(service.locked()).toBe(false);
-      expect(mocks.call).toHaveBeenCalledWith("update_event", {
-        event: "platform_unavailable",
-        detail: "",
-      });
-      await service.check();
-      expect(service.status().phase).toBe("available");
-    },
-  );
-
-  it("busca otra versión aunque el recurso anterior ya esté cerrado", async () => {
-    mocks.close.mockRejectedValueOnce(new Error("bad resource id"));
-    const service = new UpdaterService();
-    await service.check();
-    await service.check();
-    expect(mocks.check).toHaveBeenCalledTimes(2);
-    expect(service.status().phase).toBe("available");
+  it("al salir solicita una sola instalación sin relanzar la aplicación", async () => {
+    const u = await prepared();
+    await u.schedule(true);
+    await Promise.all([u.exit(), u.exit()]);
+    expect(calls("install_release")).toEqual([
+      ["install_release", { version: "1.7.0", restart: false, session: "A" }],
+    ]);
+    expect(calls("restart_app")).toEqual([["restart_app", { exitOnly: true }]]);
+    expect(u.scheduled()).toBe(false);
+  });
+  it("conserva la sesión si falla la copia al salir y exige otra decisión", async () => {
+    const u = await prepared();
+    await u.schedule(true);
+    handlers.install_release = () => {
+      throw Error("No se pudo crear la copia de recuperación");
+    };
+    expect(await u.exit()).toBe(false);
+    expect(u.retryInstall()).toBe(true);
+    expect(u.locked()).toBe(false);
+    expect(u.scheduled()).toBe(false);
+    expect(await u.exit()).toBe(false);
+    expect(calls("install_release")).toHaveLength(1);
+    expect(calls("restart_app")).toHaveLength(0);
+  });
+  it("reconcilia sin red y restaura exclusivamente el periodo del libro", async () => {
+    const u = new UpdaterService();
+    const view = {
+      id: "libro",
+      mode: "summary" as const,
+      from: "2026-03-01",
+      to: "2026-03-31",
+    };
+    handlers.restore_release = () => ready;
+    await u.initialize(
+      () => view,
+      () => true,
+    );
+    await u.install();
+    handlers.restore_release = () => ({ ...ready, phase: "installed" });
+    const b = new UpdaterService();
+    await b.initialize(
+      () => null,
+      () => true,
+    );
+    expect(b.pendingView()).toMatchObject(view);
+    expect(calls("check_release")).toHaveLength(0);
+    expect(localStorage.getItem("nexora.updates.view")).toBeNull();
+  });
+  it("aplaza el aviso por versión durante 24 horas", async () => {
+    vi.useFakeTimers();
+    const u = await prepared();
+    u.defer();
+    expect(u.notice()).toBe("");
+    await vi.advanceTimersByTimeAsync(86400000);
+    expect(u.notice()).toContain("reiniciar");
   });
 });

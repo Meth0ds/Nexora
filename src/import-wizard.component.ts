@@ -1,4 +1,5 @@
-import { afterNextRender, ChangeDetectionStrategy, Component, DestroyRef, ElementRef, inject, Injector, signal } from "@angular/core";
+import { importFields, suggestImportMapping, type DateFormat, type Mapping } from "./import-mapping";
+import { afterNextRender, ChangeDetectionStrategy, Component, computed, DestroyRef, ElementRef, inject, Injector, signal } from "@angular/core";
 import { FormsModule } from "@angular/forms";
 import { MatButtonModule } from "@angular/material/button";
 import { MatCheckboxModule, type MatCheckboxChange } from "@angular/material/checkbox";
@@ -13,13 +14,13 @@ import { LicensingService } from "./licensing.service";
 import { ErrorMessage } from "./ui";
 import { money } from "./money";
 
-type Column = "date" | "concept" | "amount" | "debit" | "credit" | "kind" | "cash_box" | "category" | "notes" | "reference";
-type DateFormat = "auto" | "iso" | "day_first" | "month_first";
 type DetectedDates = "unknown" | "iso" | "day_first" | "month_first" | "ambiguous" | "mixed" | "same_day_and_month";
-type Mapping = Partial<Record<Column, number>> & { cents?: boolean; decimal_comma?: boolean; date_format?: DateFormat };
 interface ImportSource { path: string; sheet?: string; separator?: string }
 interface Sheet { headers: string[]; sheets: string[]; rows: number; separator: string | null; separator_ambiguous: boolean; sheet: string | null }
-interface PreviewRow { row: number; concept: string | null; date: string | null; cents: string | null; problem: string | null }
+interface PreviewRow {
+  row: number; concept: string | null; date: string | null; cents: string | null; problem: string | null;
+  category_change?: [string, string] | null; above_limit?: boolean; included?: boolean;
+}
 interface Preview { fingerprint: string; valid: number; invalid: number; duplicates: number; previously_imported: number; rows: PreviewRow[]; detected_dates: DetectedDates }
 interface ImportBatch { id: string; label: string; created_at: string; reversed_at: string | null; movements: number }
 
@@ -131,10 +132,17 @@ interface ImportBatch { id: string; label: string; created_at: string; reversed_
           @if (result.invalid) {
             <mat-checkbox [(ngModel)]="skipInvalid" [disabled]="busy() || staleReview()">Excluir las filas con incidencias</mat-checkbox>
           }
+          @if (limitCount(); as count) {
+            <mat-checkbox [(ngModel)]="approveLimit" [disabled]="busy() || staleReview()">Confirmo los importes superiores al límite ({{ count }})</mat-checkbox>
+          }
           <ul class="workflow-list workflow-reveal" aria-label="Vista previa de movimientos">
             @for (row of result.rows.slice(page() * 20, page() * 20 + 20); track row.row) {
               <li><span><strong>Fila {{ row.row }}{{ row.concept ? " · " + row.concept : "" }}</strong>
                 <small>{{ row.date }} {{ row.cents ? money(row.cents) : "" }}</small>
+                @if (row.category_change; as change) {
+                  <small>Categoría · {{ change[0] }} → {{ change[1] }}</small>
+                }
+                @if (row.above_limit) { <small>Supera el límite configurado</small> }
                 @if (row.problem) { <small>{{ row.problem }}</small> }
               </span></li>
             }
@@ -149,7 +157,7 @@ interface ImportBatch { id: string; label: string; created_at: string; reversed_
               <button mat-flat-button id="import-recheck" [disabled]="busy()" (click)="reloadColumns()">Volver a comprobar el archivo</button>
             } @else {
               <button mat-button [disabled]="busy()" (click)="backToColumns()">Volver a las columnas</button>
-              <button mat-flat-button [disabled]="busy() || !result.valid || (result.invalid > 0 && !skipInvalid)" (click)="commit(result)">
+              <button mat-flat-button [disabled]="busy() || readOnly() || !result.valid || (result.invalid > 0 && !skipInvalid) || (limitCount() > 0 && !approveLimit)" (click)="commit(result)">
                 Importar {{ result.valid }} {{ result.valid === 1 ? "movimiento" : "movimientos" }}
               </button>
             }
@@ -174,6 +182,8 @@ export class ImportWizardComponent {
   readonly filename = signal("");
   readonly sheet = signal<Sheet | null>(null);
   readonly review = signal<Preview | null>(null);
+  readonly limitCount = computed(() => this.review()?.rows.filter(row => row.above_limit && row.included !== false).length ?? 0);
+  approveLimit = false;
   readonly staleReview = signal(false);
   readonly history = signal<ImportBatch[] | null>(null);
   readonly remove = signal<ImportBatch | null>(null);
@@ -204,12 +214,7 @@ export class ImportWizardComponent {
   skipInvalid = false;
   private operation = crypto.randomUUID();
 
-  readonly fields: { key: Column; label: string }[] = [
-    { key: "date", label: "Fecha" }, { key: "concept", label: "Concepto" },
-    { key: "amount", label: "Importe" }, { key: "debit", label: "Debe" }, { key: "credit", label: "Haber" },
-    { key: "kind", label: "Clase" }, { key: "cash_box", label: "Caja" }, { key: "category", label: "Categoría" },
-    { key: "notes", label: "Observaciones" }, { key: "reference", label: "Referencia" },
-  ];
+  readonly fields = importFields;
 
   private async run(task: () => Promise<void>, cancellable = false) {
     if (this.busy()) return;
@@ -249,22 +254,7 @@ export class ImportWizardComponent {
     this.sheet.set(data);
     this.review.set(null);
     this.staleReview.set(false);
-    this.mapping = { decimal_comma: true, date_format: "auto" };
-    for (const field of this.fields) {
-      const index = data.headers.findIndex((header) => header.toLowerCase() === field.label.toLowerCase());
-      if (index >= 0) this.mapping[field.key] = index;
-    }
-    const cents = data.headers.findIndex((header) => header.toLowerCase() === "importe céntimos");
-    const provenance = data.headers.indexOf("Procedencia");
-    if (provenance >= 0 && this.mapping.cash_box === undefined) this.mapping.cash_box = provenance;
-    if (cents >= 0) {
-      this.mapping.amount = cents;
-      this.mapping.debit = undefined;
-      this.mapping.credit = undefined;
-      this.mapping.cents = true;
-    }
-    const external = data.headers.indexOf("ID");
-    if (external >= 0 && cents >= 0) this.mapping.reference = external;
+    this.mapping = suggestImportMapping(data.headers);
     this.duplicates = false;
     this.skipInvalid = false;
   }
@@ -279,6 +269,7 @@ export class ImportWizardComponent {
       const review = await call<Preview>("preview_import", { source: this.source, mapping: this.mapping, duplicates });
       if (this.destroy.destroyed) return;
       if (review.fingerprint !== this.review()?.fingerprint) {
+        this.approveLimit = false;
         this.operation = crypto.randomUUID();
         this.skipInvalid = false;
       }
@@ -296,6 +287,8 @@ export class ImportWizardComponent {
 
   backToColumns() {
     this.review.set(null);
+    this.duplicates = false;
+    this.skipInvalid = false;
     this.focus("#import-review-button");
   }
 
@@ -314,7 +307,8 @@ export class ImportWizardComponent {
 
   commit(result: Preview) {
     const source = this.source;
-    if (!source || this.staleReview()) return;
+    if (!source || this.staleReview() || this.readOnly() || result !== this.review() ||
+      !result.valid || (result.invalid > 0 && !this.skipInvalid) || (this.limitCount() && !this.approveLimit)) return;
     return this.run(async () => {
       try {
         await call("commit_import", { request: {
@@ -333,9 +327,15 @@ export class ImportWizardComponent {
     });
   }
 
-  showHistory() { return this.run(async () => { this.history.set(await call("import_batches")); }); }
+  showHistory() {
+    return this.run(async () => {
+      this.remove.set(null);
+      this.history.set(await call("import_batches"));
+    });
+  }
 
   reverse(batch: ImportBatch) {
+    if (this.readOnly() || this.remove() !== batch || batch.reversed_at) return;
     return this.run(async () => {
       const operation = this.reversalOperations.get(batch.id) ?? crypto.randomUUID();
       this.reversalOperations.set(batch.id, operation);

@@ -12,6 +12,7 @@ interface BookRead {
 }
 
 interface ReadEvents {
+  newest?: () => boolean;
   apply: (book: Book | LedgerOpen, query: Query) => void;
   loading: (loading: boolean) => void;
   error: (message: string) => void;
@@ -93,7 +94,7 @@ export class BookReadQueue {
     if (this.paging) {
       try {
         read.request = crypto.randomUUID();
-        return await api.openLedger(query, read.request);
+        return await api.openLedger(query, read.request, this.events.newest?.());
       } catch (error) {
         // Demo integrations and older desktop bridges can lack the new command.
         if (!/\b(open_ledger\b.*(?:not found|unknown|unsupported)|(?:unknown|unexpected|unsupported|comando inesperado).*\bopen_ledger\b)/i.test(errorText(error)))

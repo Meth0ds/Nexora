@@ -4,7 +4,7 @@ import { encodeCsvRow } from "./report-csv";
 import { EXCEL_CURRENCY, spreadsheetAmount } from "./report-xlsx";
 
 export async function generateComparisonData(data: ComparisonDocument, format: "csv" | "xlsx") {
-  const info = [["Comparación de periodos", data.business], ["Periodo A", data.first], ["Periodo B", data.second]];
+  const info = [["Comparación de periodos", data.business], ["Perspectiva y fecha de cálculo", data.perspective], ["Periodo A", data.first], ["Periodo B", data.second]];
   const headers = ["Indicador", "Periodo A", "Periodo B", "Diferencia", "Variación"];
   if (format === "csv") {
     const rows = data.rows.map((row) => [row.label, money(row.first), money(row.second), money(row.difference), row.variation]);
@@ -20,6 +20,6 @@ export async function generateComparisonData(data: ComparisonDocument, format: "
     const output = sheet.addRow([row.label, ...[row.first, row.second, row.difference].map(spreadsheetAmount), row.variation]);
     for (const column of [2, 3, 4]) output.getCell(column).numFmt = EXCEL_CURRENCY;
   }
-  sheet.views = [{ state: "frozen", ySplit: 4 }];
+  sheet.views = [{ state: "frozen", ySplit: info.length + 1 }];
   return new Uint8Array(await workbook.xlsx.writeBuffer());
 }

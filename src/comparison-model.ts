@@ -1,5 +1,5 @@
 import type { Book, Query } from "./types";
-import { dateLabel, MIN_BOOK_DATE, monthRange } from "./money";
+import { dateLabel, MIN_BOOK_DATE, monthRange, today } from "./money";
 import { shiftMonth } from "./query-state";
 
 type Range = [from: string, to: string];
@@ -46,6 +46,7 @@ export interface ComparisonRow {
 }
 export interface ComparisonDocument {
   business: string;
+  perspective: string;
   first: string;
   second: string;
   rows: ComparisonRow[];
@@ -82,7 +83,7 @@ export function comparisonDocument([a, b]: [ComparisonPeriod, ComparisonPeriod],
   const categories = [...new Set([...Object.keys(a.categories), ...Object.keys(b.categories)])]
     .sort((left, right) => left.localeCompare(right, "es"));
   for (const category of categories) {
-    rows.push(row("Neto por categoría · " + (category || "Sin categoría"),
+    rows.push(row(category ? "Neto por categoría · " + category : "Neto sin categoría",
       Object.hasOwn(a.categories, category) ? a.categories[category] : "0",
       Object.hasOwn(b.categories, category) ? b.categories[category] : "0",
       { kind: kind || "ordinary", category, without_category: !category }));
@@ -94,5 +95,11 @@ export function comparisonDocument([a, b]: [ComparisonPeriod, ComparisonPeriod],
     rows.push(row("Recaudación atribuida · " + name,
       firstBoxes.get(id) ?? "0", secondBoxes.get(id) ?? "0", { attributed_box: id }));
   }
-  return { business, first: title(a.query), second: title(b.query), rows };
+  // The ledger always shows posted amounts. Corrected aggregates cannot link to
+  // a filtered ledger that may have different rows, especially at amount limits.
+  if (a.query.corrected) {
+    for (const item of rows) if (!item.showBalanceHistory) delete item.filter;
+  }
+  const perspective = (a.query.corrected ? "Vista corregida" : "Vista original") + " · " + dateLabel(today());
+  return { business, perspective, first: title(a.query), second: title(b.query), rows };
 }

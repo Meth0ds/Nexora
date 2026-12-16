@@ -75,6 +75,7 @@ export function reportTable<T extends string | number>(
   provenance = reportProvenance(book, o),
 ) {
   const c = reportColumns;
+  const showBalance = !o.partial && !o.hide_balance;
   const formatDebit = (cents: string | null) => {
     if (cents === null) return formatAmount(null);
     const amount = BigInt(cents);
@@ -97,9 +98,9 @@ export function reportTable<T extends string | number>(
         c.income,
         c.outgoing,
         c.adjustment,
-        ...(!o.partial ? [c.dayClosing] : []),
+        ...(showBalance ? [c.dayClosing] : []),
       ],
-      o.partial ? [28, 24, 24, 24] : [24, 19, 19, 19, 19],
+      showBalance ? [24, 19, 19, 19, 19] : [28, 24, 24, 24],
       [...book.days]
         .reverse()
         .map((d) => [
@@ -107,7 +108,7 @@ export function reportTable<T extends string | number>(
           formatAmount(d.income_cents),
           formatDebit(d.outgoing_cents),
           formatAmount(d.adjustment_cents),
-          ...(!o.partial ? [formatAmount(d.closing_cents)] : []),
+          ...(showBalance ? [formatAmount(d.closing_cents)] : []),
         ]),
     );
   if (o.kind === "monthly")
@@ -121,8 +122,10 @@ export function reportTable<T extends string | number>(
         formatAmount(m.adjustment_cents),
       ]),
     );
-  const balance = !o.partial
-    ? c.balance
+  const balance = o.hide_balance
+    ? null
+    : !o.partial
+    ? o.corrected ? c.reference : c.balance
     : referenceBalance
       ? c.reference
       : null;
@@ -138,8 +141,8 @@ export function reportTable<T extends string | number>(
       const direction = sign(e.kind);
       yield [
         date,
-        `${e.concept}\n${e.voided ? `Anulado (${money(e.cents)}) · ` : ""}${kindLabels[e.kind]}${e.category ? ` · ${e.category}` : ""}${o.notes && e.notes ? `\n${e.notes}` : ""}`,
-        provenance(e),
+        `${e.concept}\n${e.voided ? `Anulado (${money(e.cents)}) · ` : ""}${kindLabels[e.kind]}${e.category ? ` · ${e.category}` : ""}${o.corrected && e.correction_date ? " · Compensado el " + dateLabel(e.correction_date) : ""}${o.notes && e.notes ? `\n${e.notes}` : ""}`,
+        ...(o.hide_provenance ? [] : [provenance(e)]),
         !e.voided && direction < 0 ? formatDebit(e.query_cents) : "—",
         !e.voided && direction > 0 ? formatAmount(e.query_cents) : "—",
         ...(balance ? [formatAmount(e.balance_cents)] : []),
@@ -147,8 +150,10 @@ export function reportTable<T extends string | number>(
     }
   }
   return table(
-    [c.date, c.concept, c.provenance, c.debit, c.credit, ...(balance ? [balance] : [])],
-    balance ? [12, 27, 19, 14, 14, 14] : [12, 32, 24, 16, 16],
+    [c.date, c.concept, ...(o.hide_provenance ? [] : [c.provenance]), c.debit, c.credit, ...(balance ? [balance] : [])],
+    o.hide_provenance
+      ? balance ? [15, 40, 15, 15, 15] : [16, 48, 18, 18]
+      : balance ? [12, 27, 19, 14, 14, 14] : [12, 32, 24, 16, 16],
     detailedRows(),
   );
 }

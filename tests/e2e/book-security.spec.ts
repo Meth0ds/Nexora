@@ -850,8 +850,12 @@ test("cifra desde Ajustes y bloquea el libro sin mostrar datos ni aceptar evento
   await page.getByRole("button", { name: "Ajustes", exact: true }).click();
   const settings = page.getByRole("dialog", { name: "Ajustes" });
   const sections = settings.getByRole("navigation").getByRole("button");
-  await expect(sections).toHaveCount(5);
+  await expect(sections).toHaveText([
+    "Negocio y apertura", "Cajas", "Categorías y reglas", "Presupuestos", "Avisos",
+    "Aplicación", "Espacio de trabajo", "Restablecer", "Papelera", "Copias de seguridad", "Seguridad",
+  ]);
   for (const item of await sections.all()) {
+    await item.scrollIntoViewIfNeeded();
     await expect(item).toBeInViewport();
   }
   await settings

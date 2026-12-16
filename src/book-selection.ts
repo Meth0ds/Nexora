@@ -6,7 +6,9 @@ import type { EntryView, LedgerPage, LedgerSelection, LedgerSelectionChange } fr
 
 export class BookSelection {
   private revision = 0;
-  private queued = 0;
+  private readonly queued = signal(0);
+  readonly pending = computed(() => this.queued() > 0);
+  private inspectionQueued = false;
   constructor(
     private readonly page: Signal<LedgerPage | null>,
     private readonly visibleById: Signal<ReadonlyMap<string, EntryView>>,
@@ -19,7 +21,6 @@ export class BookSelection {
   readonly selectedOutsideCount = computed(() => this.page() ? this.nativeSelection()?.outside ?? 0 : this.selectedOutside().size);
   private readonly markedRows = computed(() => new Set(this.nativeSelection()?.marked ?? []));
   isSelected = (id: string) => this.page() ? this.markedRows().has(id) : this.selected().has(id);
-  readonly selectingDay = signal(false);
   private readonly selection = computed(() => {
     const outside = new Set<string>();
     const byDay = new Map<string, number>();
@@ -45,10 +46,9 @@ export class BookSelection {
     const selected = this.selected();
     return selected.size < 2 ? null : sameDaySelectionTotals(selected, this.visibleById());
   });
-  async toggle(id: string) {
+  async toggle(id: string, onError?: (message: string) => void) {
     if (this.page()) {
-      await this.updateNativeSelection({ type: "toggle", id });
-      return;
+      return this.updateNativeSelection({ type: "toggle", id }, onError);
     }
     this.selected.update((old) => {
       const next = new Set(old);
@@ -58,8 +58,7 @@ export class BookSelection {
   }
   async selectDay(entries: readonly EntryView[], day?: string) {
     if (this.page() && day) {
-      await this.updateNativeSelection({ type: "day", date: day });
-      return;
+      return this.updateNativeSelection({ type: "day", date: day });
     }
     this.selected.update((old) => {
       const next = new Set(old);
@@ -75,45 +74,52 @@ export class BookSelection {
     if (this.page()) void this.updateNativeSelection({ type: "clear" });
     else this.selected.set(new Set());
   }
-  private selectionWork: Promise<void> = Promise.resolve();
-  private updateNativeSelection(change: LedgerSelectionChange): Promise<void> {
+  private selectionWork: Promise<void | string> = Promise.resolve();
+  private updateNativeSelection(change: LedgerSelectionChange, onError = this.reportError) {
     const session = this.revision;
+    const requested = this.page();
+    const inspect = change.type === "inspect";
+    this.queued.update((count) => count + 1);
     const run = async () => {
-      const current = this.page();
-      if (!current || session !== this.revision) return;
-      this.selectingDay.set(true);
+      if (session !== this.revision) return;
+      // A day is defined by the filters in effect at click time. An inspection
+      // only needs the most recent page, even after several navigations.
+      if (inspect) this.inspectionQueued = false;
+      const current = inspect ? this.page() : requested;
+      if (!current) return;
       this.reportError("");
       try {
-        const selection = await api.updateLedgerSelection(current.cursor.view, change, current.entries.map(({ id }) => id));
+        const selection = await api.updateLedgerSelection(
+          current.cursor.view, change, current.entries.map(({ id }) => id),
+        );
         if (session !== this.revision) return;
-        const latest = this.page();
-        if (latest?.cursor.view === current.cursor.view) {
-          this.nativeSelection.set(selection);
-          if (latest !== current) void this.updateNativeSelection({ type: "inspect" });
-        }
+        if (this.page() === current) this.nativeSelection.set(selection);
+        else this.inspectPage();
       } catch (error) {
-        if (session === this.revision && this.page()?.cursor.view === current.cursor.view)
-          this.reportError(errorText(error));
-      } finally {
-        if (session === this.revision) this.selectingDay.set(false);
+        if (session !== this.revision || this.page()?.cursor.view !== current.cursor.view) return;
+        const message = errorText(error) || "No se ha podido actualizar la selección.";
+        onError(message);
+        return message;
       }
     };
-    ++this.queued;
     this.selectionWork = this.selectionWork.then(run).finally(() => {
-      if (session === this.revision) --this.queued;
+      if (session === this.revision) this.queued.update((count) => count - 1);
     });
     return this.selectionWork;
   }
+
   reset() {
     ++this.revision;
-    this.queued = 0;
+    this.queued.set(0);
+    this.inspectionQueued = false;
     this.selected.set(new Set());
     this.nativeSelection.set(null);
-    this.selectingDay.set(false);
     this.selectionWork = Promise.resolve();
   }
 
   inspectPage() {
-    if (this.queued || this.nativeSelection()?.total) void this.updateNativeSelection({ type: "inspect" });
+    if (this.inspectionQueued || !this.page() || (!this.pending() && !this.nativeSelection()?.total)) return;
+    this.inspectionQueued = true;
+    void this.updateNativeSelection({ type: "inspect" });
   }
 }

@@ -208,7 +208,7 @@ impl Store {
         sqlx::query("INSERT INTO day_closures(date,status,revision,opening_cents,closing_cents,counted_cents,cash_count_id,closed_at,reason) VALUES(?,'closed',?,?,?,?,?,?,?) ON CONFLICT(date) DO UPDATE SET status='closed',revision=excluded.revision,opening_cents=excluded.opening_cents,closing_cents=excluded.closing_cents,counted_cents=excluded.counted_cents,cash_count_id=excluded.cash_count_id,closed_at=excluded.closed_at,reason=excluded.reason")
             .bind(&day).bind(report.revision + 1).bind(opening).bind(closing).bind(counted)
             .bind(draft.count.id.to_string()).bind(now()).bind(reason).execute(&mut self.conn).await.map_err(err)?;
-        self.audit(None, "cierre de jornada", report.saved_cents, Some(serde_json::json!({"date": day,"cents": closing.to_string(),"counted": counted.to_string(),"reason": reason}).to_string())).await?;
+        self.audit(None, "cierre de jornada", report.saved_cents.map(|v|serde_json::json!({"cents":v}).to_string()), Some(serde_json::json!({"date": day,"cents": closing.to_string(),"counted": counted.to_string(),"reason": reason}).to_string())).await?;
         Ok(day)
     }
 
@@ -330,6 +330,7 @@ impl Store {
         if old.is_none() {
             return Err("NEXORA_CONFLICT:La consulta guardada ha cambiado.".into());
         }
+        if let Some(value) = &old { self.recycle("query", value).await?; }
         self.audit(None, "consulta retirada", old, None).await?;
         Ok(id)
     }

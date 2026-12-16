@@ -7,15 +7,16 @@ export function movementShortcut(
     "key" | "altKey" | "ctrlKey" | "metaKey" | "shiftKey" | "isComposing"
   >,
   mac = isMacPlatform(),
+  keys = { incomeKey: "e", expenseKey: "s" },
 ): "collection" | "expense" | null {
   if (event.isComposing) return null;
   const modifier = mac
     ? event.metaKey && event.shiftKey && !event.ctrlKey && !event.altKey
     : event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
   if (!modifier) return null;
-  return event.key.toLowerCase() === "e"
+  return event.key.toLowerCase() === keys.incomeKey
     ? "collection"
-    : event.key.toLowerCase() === "s"
+    : event.key.toLowerCase() === keys.expenseKey
       ? "expense"
       : null;
 }

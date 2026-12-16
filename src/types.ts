@@ -36,6 +36,7 @@ export interface Entry {
   updated_at: string;
 }
 export interface EntryView extends Entry {
+  correction_date?: string;
   balance_cents: string;
   query_cents: string | null;
   pending: boolean;
@@ -81,6 +82,7 @@ export interface Day {
   count: number;
 }
 export interface Query {
+  corrected?: boolean;
   from: string;
   to: string;
   text: string;
@@ -89,12 +91,17 @@ export interface Query {
   kind: string;
   category: string;
   without_category?: boolean;
+  category_group?: boolean;
   min_cents: string;
   max_cents: string;
   include_voided: boolean;
   show_empty: boolean;
 }
+export interface BookAlerts { revision: number; minimum: string; closing_time: string }
 export interface Book {
+  alerts?: BookAlerts;
+  below_minimum?: boolean;
+  last_closed_day?: string | null;
   book_id?: string | null;
   closed_days?: Record<string, "closed" | "review">;
   settings: Settings | null;
@@ -117,6 +124,8 @@ export interface Book {
   backup_status_warning?: string;
   backup_health?: BackupHealth;
   categories: string[];
+  category_settings?: import("./category-model").CategorySettings;
+  category_counts?: Record<string, number>;
   concepts: string[];
   query: Query;
   generated_at: string;
@@ -145,6 +154,8 @@ export type LedgerTarget =
   | { type: "date"; date: string }
   | { type: "movement"; id: string };
 export interface LedgerPage {
+  contains_latest?: boolean;
+  contains_earliest?: boolean;
   cursor: LedgerCursor;
   start: number;
   entries: EntryView[];
@@ -276,12 +287,21 @@ export interface RestorePreview extends BackupInfo {
   encrypted?: boolean;
 }
 export type Action =
+  | { type: "correct_movement"; operation: string; draft: import("./correction-model").CorrectionDraft; preview: import("./correction-model").CorrectionPreview }
+  | { type: "save_category_settings"; operation: string; settings: import("./category-model").CategorySettings }
+  | { type: "save_monthly_budget"; operation: string; month: string; revision: number; items: { category: string; cents: string }[] }
+  | { type: "save_named_reports"; operation: string; revision: number; items: import("./report-model").ReportPreset[] }
   | {
       type: "initialize";
       settings: Settings;
       boxes: CashBox[];
       confirm_zero: boolean;
     }
+  | { type: "recover_item"; operation: string; token: string }
+  | { type: "recycle_days"; days: number }
+  | { type: "reset_preferences"; operation: string; revision: number }
+  | { type: "undo_preferences"; operation: string; reset: string; revision: number }
+  | { type: "save_alerts"; alerts: BookAlerts; reset: boolean }
   | { type: "save_settings"; settings: Settings }
   | { type: "save_box"; cash_box: CashBox }
   | {

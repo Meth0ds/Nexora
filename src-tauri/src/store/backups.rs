@@ -924,6 +924,7 @@ impl Store {
             suggestions: Default::default(),
             opening_cache: Default::default(),
             ledger: Default::default(),
+            report_preference_changes: 0,
             report_spool: None,
             selection: Default::default(),
         };
@@ -944,7 +945,11 @@ impl Store {
             validate_settings(&settings).map_err(invalid_book_data)?;
             let boxes = probe.boxes().await?;
             validate_boxes(&boxes).map_err(invalid_book_data)?;
+            probe.category_settings().await?;
             probe.report_preferences().await?;
+            probe.validate_report_collections().await.map_err(invalid_book_data)?;
+            probe.book_alerts().await?;
+            probe.projections(true).await.map_err(invalid_book_data)?;
             for template in probe.movement_templates().await? {
                 template
                     .draft
@@ -1015,6 +1020,7 @@ impl Store {
             suggestions: Default::default(),
             opening_cache: Default::default(),
             ledger: Default::default(),
+            report_preference_changes: 0,
             report_spool: None,
             selection: Default::default(),
         };
@@ -1063,6 +1069,7 @@ impl Store {
             "movement_attachments",
             "workflow_operations",
             "saved_queries",
+            "movement_compensations",
             "day_closures",
             "cash_counts",
             "movement_templates",
@@ -1072,7 +1079,12 @@ impl Store {
             "cash_boxes",
             "settings",
             "audit_events",
+            "recycle_items",
+            "recycle_policy",
+            "book_alerts",
+            "category_settings",
             "report_profiles",
+            "report_collections",
             "book_identity",
         ] {
             sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM main.{table}")))
@@ -1085,6 +1097,7 @@ impl Store {
             "cash_boxes",
             "journal_entries",
             "cash_counts",
+            "movement_compensations",
             "movement_attachments",
             "recurring_movements",
             "recurrence_history",
@@ -1097,7 +1110,12 @@ impl Store {
             "entry_box_members",
             "entry_allocations",
             "audit_events",
+            "recycle_items",
+            "recycle_policy",
+            "book_alerts",
+            "category_settings",
             "report_profiles",
+            "report_collections",
             "book_identity",
         ] {
             sqlx::query(sqlx::AssertSqlSafe(format!(

@@ -1,5 +1,9 @@
 mod backups;
 mod cash_counts;
+mod corrections;
+pub use corrections::{Correction, CorrectionPreview, CorrectionLink};
+mod categories;
+pub use categories::{Category, CategoryRule, CategorySettings, DuplicateCandidate};
 mod durability;
 mod history;
 mod ledger;
@@ -11,8 +15,15 @@ pub(crate) use protection::Protection;
 mod writes;
 mod mutation;
 mod open;
+mod alerts;
+mod review;
+mod recycle;
+pub use recycle::RecycleList;
+pub use review::ReviewItem;
 mod reads;
 mod reports;
+mod report_collections;
+pub use report_collections::{BudgetLimit, MonthlyBudget, NamedReports, ReportPreset};
 mod transaction;
 use transaction::StoreTransaction;
 
@@ -61,6 +72,7 @@ fn now() -> String {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Action {
+    CorrectMovement { operation: Uuid, draft: Correction, preview: CorrectionPreview },
     CloseDay { operation: Uuid, draft: CloseDay },
     ReopenDay { operation: Uuid, date: String, revision: i64, reason: String },
     SaveQuery { operation: Uuid, item: SavedQuery },
@@ -78,6 +90,9 @@ pub enum Action {
     RemoveAttachment { operation: Uuid, id: Uuid },
     ImportMovements { operation: Uuid, label: String, request_hash: String, entries: Vec<ImportEntry> },
     ReverseImport { operation: Uuid, id: Uuid },
+    SaveCategorySettings { operation: Uuid, settings: CategorySettings },
+    SaveMonthlyBudget { operation: Uuid, month: String, revision: i64, items: Vec<BudgetLimit> },
+    SaveNamedReports { operation: Uuid, revision: i64, items: Vec<ReportPreset> },
     SaveReportPreferences {
         preferences: ReportPreferencesPatch,
     },
@@ -86,6 +101,11 @@ pub enum Action {
         boxes: Vec<CashBox>,
         confirm_zero: bool,
     },
+    RecoverItem { operation: Uuid, token: Uuid },
+    RecycleDays { days: i64 },
+    ResetPreferences { operation: Uuid, revision: i64 },
+    UndoPreferences { operation: Uuid, reset: Uuid, revision: i64 },
+    SaveAlerts { alerts: BookAlerts, reset: bool },
     SaveSettings {
         settings: Settings,
     },
@@ -132,7 +152,10 @@ pub enum Action {
 impl Action {
     fn workflow_id(&self) -> Option<Uuid> {
         match self {
-            Self::CloseDay { operation, .. } | Self::ReopenDay { operation, .. } |
+            Self::ResetPreferences { operation, .. } | Self::UndoPreferences { operation, .. } |
+            Self::SaveCategorySettings { operation, .. } | Self::SaveMonthlyBudget { operation, .. } |
+            Self::SaveNamedReports { operation, .. } | Self::CorrectMovement { operation, .. } |
+            Self::RecoverItem { operation, .. } | Self::CloseDay { operation, .. } | Self::ReopenDay { operation, .. } |
             Self::SaveQuery { operation, .. } | Self::DeleteQuery { operation, .. } |
             Self::SaveRecurrence { operation, .. } | Self::HandleOccurrence { operation, .. } |
             Self::AddAttachment { operation, .. } | Self::RemoveAttachment { operation, .. } |
@@ -227,6 +250,7 @@ pub struct Store {
     backup_status_warning: Option<String>,
     auto_day: Option<String>,
     durability: Option<durability::Durability>,
+    report_preference_changes: i64,
     suggestions: BookSuggestions,
     opening_cache: OpeningBalanceCache,
     ledger: std::collections::VecDeque<std::sync::Arc<ledger::LedgerIndex>>,
@@ -243,6 +267,7 @@ struct OpeningBalanceCache {
 #[derive(Default)]
 struct BookSuggestions {
     revision: Option<(i64, i64)>,
+    category_counts: std::collections::BTreeMap<String, i64>,
     categories: Vec<String>,
     concepts: Vec<String>,
 }

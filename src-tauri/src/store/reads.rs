@@ -30,22 +30,31 @@ impl Store {
         )
     }
     pub async fn entries(&mut self) -> Result<Vec<Entry>> {
-        self.read_entries(None, None, None).await
+        self.read_entries(None, None).await
     }
+    pub(super) async fn entry_by_id(&mut self, id: &str) -> Result<Option<Entry>> {
+        let mut entry = None;
+        self.visit_entries_matching(
+            "e.id=?3 AND e.date>=?1 AND e.date<=?2",
+            None,
+            None,
+            Some(id),
+            |row| {
+                entry = Some(row);
+                Ok(())
+            },
+        )
+        .await?;
+        Ok(entry)
+    }
+
+    // Explicit range predicates allow SQLite to use journal_date_position.
     pub(super) async fn read_entries(
         &mut self,
         from: Option<&str>,
         to: Option<&str>,
-        id: Option<&str>,
     ) -> Result<Vec<Entry>> {
-        // Explicit range predicates let SQLite use journal_date_position; an OR
-        // around each optional bound would force a scan even for a single month.
-        let predicate = if id.is_some() {
-            "e.id=?3 AND e.date>=?1 AND e.date<=?2"
-        } else {
-            ENTRY_DATE_RANGE
-        };
-        self.read_entries_matching(predicate, from, to, id).await
+        self.read_entries_matching(ENTRY_DATE_RANGE, from, to, None).await
     }
 
     pub(super) async fn read_entries_matching(
@@ -193,6 +202,19 @@ impl Store {
         view.backup_status_warning = self.backup_status_warning.clone();
         view.backup_health = self.backup_health();
         view.book_id = Some(Self::book_identity(&mut self.conn).await?);
+        view.alerts = self.book_alerts().await?;
+        let today = chrono::Local::now().date_naive().to_string();
+        if !view.alerts.minimum.is_empty() {
+            if let Some(settings) = &view.settings {
+                let opening = amount(&settings.opening_cents, true)?;
+                view.below_minimum = today >= settings.opening_date
+                    && self.fund_balance(opening, &today, true).await? < amount(&view.alerts.minimum, true)?;
+            }
+        }
+        if !view.alerts.closing_time.is_empty() {
+            view.last_closed_day = sqlx::query_scalar("SELECT date FROM day_closures WHERE date=? AND status='closed'")
+                .bind(&today).fetch_optional(&mut self.conn).await.map_err(err)?;
+        }
         view.closed_days = sqlx::query_as::<_, (String, String)>(
             "SELECT date,status FROM day_closures WHERE status<>'open' AND date>=? AND date<=?",
         )
@@ -207,15 +229,19 @@ impl Store {
         .map_err(err)?
         .into_iter()
         .collect();
+        view.category_settings = self.category_settings().await?;
         let suggestions = self.book_suggestions(revision).await?;
+        view.category_counts.clone_from(&suggestions.category_counts);
         view.categories.clone_from(&suggestions.categories);
         view.concepts.clone_from(&suggestions.concepts);
         Ok(())
     }
 
     pub(super) async fn read_revision(&mut self) -> Result<(i64, i64)> {
-        // data_version tracks other connections. total_changes() tracks this one.
-        sqlx::query_as("SELECT data_version, total_changes() FROM pragma_data_version")
+        // Preserve invalidation by other connections and all local writes except
+        // committed report and budget metadata, including their audit trails.
+        sqlx::query_as("SELECT data_version, total_changes() - ? FROM pragma_data_version")
+            .bind(self.report_preference_changes)
             .fetch_one(&mut self.conn)
             .await
             .map_err(err)
@@ -226,8 +252,8 @@ impl Store {
         revision: (i64, i64),
     ) -> Result<&BookSuggestions> {
         if self.suggestions.revision != Some(revision) {
-            let categories = sqlx::query_scalar(
-                "SELECT DISTINCT category FROM journal_entries WHERE category<>'' ORDER BY category",
+            let counts = sqlx::query_as::<_, (String, i64)>(
+                "SELECT category, SUM(voided=0) FROM journal_entries WHERE category<>'' GROUP BY category ORDER BY category",
             )
             .fetch_all(&mut self.conn)
             .await
@@ -235,7 +261,8 @@ impl Store {
             let concepts = self.book_concepts().await?;
             self.suggestions = BookSuggestions {
                 revision: Some(revision),
-                categories,
+                categories: counts.iter().map(|(name, _)| name.clone()).collect(),
+                category_counts: counts.into_iter().collect(),
                 concepts,
             };
         }
@@ -315,6 +342,8 @@ impl Store {
         revision: Option<(i64, i64)>,
     ) -> Result<BookView> {
         validate_query(&q)?;
+        let mut q=q;
+        self.resolve_category(&mut q).await?;
         let settings = self.settings().await?;
         let boxes = self.boxes().await?;
         let opening = settings
@@ -327,7 +356,6 @@ impl Store {
             .read_entries(
                 (!q.from.is_empty()).then_some(q.from.as_str()),
                 (!q.to.is_empty()).then_some(q.to.as_str()),
-                None,
             )
             .await?;
         let mut view = build_view_with_metadata(

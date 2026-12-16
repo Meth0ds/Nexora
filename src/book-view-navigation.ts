@@ -1,8 +1,8 @@
 import { afterNextRender, computed, DestroyRef, effect, inject, Injector, signal, untracked } from "@angular/core";
-import { BookService, emptyQuery } from "./book.service";
+import { BookService, emptyQuery, resetMovementFilters } from "./book.service";
 import type { LedgerComponent } from "./ledger.component";
 import { isBookDate, shiftBookDay, today } from "./money";
-import type { Query } from "./types";
+import type { Entry, Query } from "./types";
 
 type BookViewMode = "movements" | "summary" | "day";
 interface ViewNavigation {
@@ -40,7 +40,6 @@ export class BookViewNavigation {
     private readonly ledger: () => LedgerComponent | undefined,
     private readonly surface: () => HTMLElement | undefined,
     private readonly dayFilters: () => Partial<Query> | null | undefined,
-    private readonly reveal: (date: string, id: string) => void,
   ) {
     effect(() => {
       const navigation = this.viewNavigation();
@@ -138,7 +137,7 @@ export class BookViewNavigation {
       const ledger = this.ledger();
       const surface = this.surface();
       if (navigation.reveal) {
-        this.reveal(navigation.query.from, navigation.reveal);
+        this.revealMovement(navigation.query.from, navigation.reveal);
       } else if (navigation.mode === "day") {
         ledger?.resetScroll();
         if (previous !== "day") {
@@ -157,7 +156,107 @@ export class BookViewNavigation {
     }, { injector: this.injector });
   }
 
+  readonly collapsed = signal(new Set<string>());
+  expandAll() { this.collapsed.set(new Set()); }
+  toggleDay(date: string) {
+    if (this.summary()) {
+      this.chooseView("movements");
+      this.collapsed.update(
+        (days) => new Set([...days].filter((day) => day !== date)),
+      );
+      return;
+    }
+    this.collapsed.update((s) => {
+      const n = new Set(s);
+      n.has(date) ? n.delete(date) : n.add(date);
+      return n;
+    });
+  }
+  collapseAll() {
+    this.collapsed.set(new Set(this.store.days().map((d) => d.date)));
+  }
+  setDensity(value: string) {
+    const ledger = this.ledger();
+    const anchor = ledger?.captureAnchor();
+    this.store.setDensity(value);
+    if (anchor)
+      requestAnimationFrame(() => {
+        if (!this.destroy.destroyed && this.ledger() === ledger) ledger?.restoreAnchor(anchor);
+      });
+  }
+  async jumpToLast() {
+    const ledger = this.ledger();
+    if (ledger && this.store.ledgerPage() && this.store.movementCount()) {
+      this.showMovements();
+      const lastDay = this.store.book()?.days.find((day) => day.count > 0)?.date;
+      if (lastDay) this.expandForReveal(lastDay);
+      await ledger.navigatePage({ type: "last" });
+      return;
+    }
+    const last = ledger?.lastEntry();
+    if (last) this.revealMovement(last.date, last.id);
+  }
+  private revealMovement(date: string, id?: string) {
+    this.showMovements();
+    this.expandForReveal(date);
+    const query = this.store.query();
+    requestAnimationFrame(() => {
+      if (this.destroy.destroyed || query !== this.store.query()) return;
+      const ledger = this.ledger();
+      const target = id ?? ledger?.entries(date).at(-1)?.id;
+      if (!target) return;
+      if (this.store.ledgerPage() && !ledger?.entries(date).some((entry) => entry.id === target)) {
+        void ledger?.navigatePage({ type: "movement", id: target });
+      } else {
+        ledger?.focusMovement(target, { date, jump: true });
+      }
+    });
+  }
+  private expandForReveal(date: string) {
+    this.collapsed.update((days) => {
+      if (!days.has(date)) return days;
+      const copy = new Set(days);
+      copy.delete(date);
+      return copy;
+    });
+  }
+  async revealFromHistory(entry: Pick<Entry, "id" | "date" | "voided">) {
+    const alreadyVisible = this.store.visibleMovement(entry.id);
+    if (alreadyVisible && this.viewPending()) this.cancelViewNavigation();
+    if (!alreadyVisible) {
+      if (this.store.ledgerPage()) {
+        if (this.viewPending() || this.store.loading()) this.cancelViewNavigation();
+        let outsideQuery = false;
+        const page = await this.store.readLedgerPage(
+          { type: "movement", id: entry.id },
+          () => { outsideQuery = true; },
+        );
+        if (page) {
+          this.revealMovement(entry.date, entry.id);
+          return;
+        }
+        if (!outsideQuery) return;
+      }
+      const patch = {
+        ...resetMovementFilters,
+        from: entry.date,
+        to: entry.date,
+        include_voided: entry.voided,
+      };
+      if (this.dayMode() || this.viewPending()) {
+        await this.navigateView(this.dayMode() ? "day" : "movements", {
+          ...this.store.query(), ...patch,
+        }, entry.id);
+        return;
+      }
+      const applied = await this.store.navigate(patch);
+      if (!applied) return;
+    }
+    this.revealMovement(entry.date, entry.id);
+  }
+
   reset() {
+    this.expandAll();
     this.appliedMode.set("movements");
     this.viewNavigation.set(null);
     this.dailyQuery = null;

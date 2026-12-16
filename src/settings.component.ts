@@ -1,3 +1,7 @@
+import { UpdateCenterComponent } from "./update-center.component";
+import { RecycleComponent } from "./recycle.component";
+import { CategorySettingsComponent } from "./category-settings.component";
+import { BudgetSettingsComponent } from "./budget-settings.component";
 import { DateFieldComponent } from "./date-field.component";
 import { MoneyInputDirective } from "./money-input.directive";
 import { MatButtonModule } from "@angular/material/button";
@@ -9,6 +13,7 @@ import { MatSelectModule } from "@angular/material/select";
 import { MatTooltipModule } from "@angular/material/tooltip";
 import {
   afterNextRender,
+  viewChild,
   Component,
   ChangeDetectionStrategy,
   computed,
@@ -18,14 +23,14 @@ import {
   signal,
   DestroyRef,
 } from "@angular/core";
-import { ReactiveFormsModule, FormControl, FormGroup } from "@angular/forms";
+import { ReactiveFormsModule } from "@angular/forms";
 import { MatSlideToggleModule } from "@angular/material/slide-toggle";
 import {
   MAT_DIALOG_DATA,
   MatDialog,
   MatDialogRef,
 } from "@angular/material/dialog";
-import { firstValueFrom } from "rxjs";
+import { firstValueFrom, map } from "rxjs";
 import { Icon, ErrorMessage } from "./ui";
 import { BookService, errorText } from "./book.service";
 import { UpdaterService } from "./updater.service";
@@ -34,25 +39,20 @@ import { LicenseComponent } from "./license.component";
 import { LegacyBackupsComponent } from "./legacy-backups.component";
 import { LicensingService } from "./licensing.service";
 import { ConfirmComponent } from "./confirm.component";
-import { api, chooseDirectory, currentBookSession, desktop } from "./api";
-import {
-  inputMoney,
-  parseMoney,
-  isBookDate,
-} from "./money";
-import type { BackupInfo, RestorePreview, CashBox, Entry, Settings } from "./types";
-import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
+import { api, chooseDirectory, desktop } from "./api";
+import type { BackupInfo, RestorePreview, CashBox, Entry } from "./types";
+import { takeUntilDestroyed, toSignal } from "@angular/core/rxjs-interop";
+import { SettingsDraft, type SaveSection } from "./settings-draft";
 import { isMacPlatform } from "./platform";
-import {
-  BookSecurity,
-  defaultAutoLock,
-  ProtectionChange,
-} from "./book-security.service";
-import { SecurityChangeComponent } from "./security-change.component";
+import { BookSecurity } from "./book-security.service";
+import { SettingsOperations } from "./settings-operations";
+import { SettingsProtection } from "./settings-protection";
+import { SettingsBoxes } from "./settings-boxes";
 import { SettingsCopyInspection } from "./settings-copy-inspection";
 import { backupFileName, backupReviewDetails, backupTimestamp } from "./backup-display";
-type SettingsSection = "general" | "boxes" | "backups" | "app" | "security" | "license";
-type SaveSection = "general" | "backups" | "app";
+import { settingsIndex, settingsMatches, normalizeSearch, type SettingsSection } from "./settings-index";
+import { SettingsPreferences } from "./settings-preferences";
+import { deviceOptions } from "./device-preferences";
 interface SettingsDialogData {
   section?: SettingsSection;
   setDensity: (value: string) => void;
@@ -61,13 +61,10 @@ interface SettingsDialogData {
   importBookCopy?: (copy: RestorePreview) => void;
 }
 
-function acceptSavedValue<T>(control: FormControl<T>, submitted: T, saved: T) {
-  if (control.value === submitted) control.reset(saved);
-}
-
 @Component({
   standalone: true,
   imports: [
+    RecycleComponent, CategorySettingsComponent, BudgetSettingsComponent,
     DateFieldComponent,
     MoneyInputDirective,
     MatButtonModule,
@@ -80,6 +77,7 @@ function acceptSavedValue<T>(control: FormControl<T>, submitted: T, saved: T) {
     ReactiveFormsModule,
     Icon,
     ErrorMessage,
+    UpdateCenterComponent,
     MatSlideToggleModule,
     LicenseComponent,
     LegacyBackupsComponent,
@@ -97,15 +95,6 @@ export class SettingsComponent {
   readonly appearance = inject(AppearanceService);
   readonly security = inject(BookSecurity);
   readonly licensing = inject(LicensingService);
-  readonly autoLockForm = new FormGroup({
-    enabled: new FormControl(this.savedAutoLock().enabled, { nonNullable: true }),
-    minutes: new FormControl<number | null>(
-      this.savedAutoLock().minutes,
-      ({ value }) => Number.isInteger(value) && value >= 1 && value <= 120
-        ? null
-        : { minutes: true },
-    ),
-  });
   updater = inject(UpdaterService);
   ref = inject(MatDialogRef<SettingsComponent>);
   dialogs = inject(MatDialog);
@@ -113,22 +102,28 @@ export class SettingsComponent {
   readonly tab = signal<SettingsSection>(this.data?.section ?? "general");
   readonly showIndex = signal(!this.data?.section);
   readonly recentCopy = signal<BackupInfo | null>(null);
-  error = signal("");
-  message = signal("");
-  busy = signal(false);
+  private readonly operations = new SettingsOperations();
+  readonly error = this.operations.error;
+  readonly message = this.operations.message;
+  readonly trash = viewChild(RecycleComponent);
+  readonly categoryPanel = viewChild(CategorySettingsComponent);
+  readonly budgetPanel = viewChild(BudgetSettingsComponent);
+  readonly visited = signal(new Set<SettingsSection>());
+  readonly busy = computed(() => this.operations.busy() || !!this.trash()?.busy() || !!this.categoryPanel()?.busy() || !!this.budgetPanel()?.busy());
   readonly bookWriteBlocked = computed(() =>
     this.busy() || this.updater.locked() || this.store.refreshRequired() || this.licensing.readOnly(),
   );
   readonly copies = new SettingsCopyInspection(
     this.dialogs,
     this.ref,
-    this.busy,
+    this.operations.busy,
     () => {
       this.error.set("");
       this.message.set("");
     },
     (selector) => this.focusRestoreResult(selector),
   );
+  readonly protection = new SettingsProtection(this.operations, () => this.copies.clearCandidate());
   readonly backupDestinations = computed(() => {
     const health = this.store.book()?.backup_health;
     return health ? [
@@ -148,6 +143,16 @@ export class SettingsComponent {
   desktop = desktop;
   mac = isMacPlatform();
   constructor() {
+    const narrow = matchMedia("(max-width: 599px)");
+    const adapt = () => {
+      const current = document.activeElement;
+      if (current?.closest(".settings-body")) this.showIndex.set(false);
+      if (current?.closest(".settings-nav")) this.showIndex.set(true);
+      if (!narrow.matches && current?.closest(".back-to-settings"))
+        this.host.nativeElement.querySelector<HTMLElement>("#settings-section-title")?.focus();
+    };
+    narrow.addEventListener("change", adapt);
+    this.destroyRef.onDestroy(() => narrow.removeEventListener("change", adapt));
     this.ref
       .keydownEvents()
       .pipe(takeUntilDestroyed())
@@ -162,34 +167,46 @@ export class SettingsComponent {
         }
       });
   }
-  original = { ...this.store.book()!.settings! };
-  boxes = signal(this.store.book()!.boxes.map((b) => ({ ...b })));
-  newBox = new FormControl("", { nonNullable: true });
-  form = new FormGroup({
-    business: new FormControl(this.original.business, { nonNullable: true }),
-    opening_date: new FormControl(this.original.opening_date, {
-      nonNullable: true,
-    }),
-    opening: new FormControl(inputMoney(this.original.opening_cents), {
-      nonNullable: true,
-    }),
-    backup_dir: new FormControl(this.original.backup_dir, {
-      nonNullable: true,
-    }),
-    retention: new FormControl(this.original.retention, { nonNullable: true }),
-    check_updates: new FormControl(this.original.check_updates, {
-      nonNullable: true,
-    }),
-    density: new FormControl(this.store.density(), { nonNullable: true }),
-  });
-  readonly tabs = computed(() => [
-    ["general", "Negocio y apertura", "book"],
-    ["boxes", "Cajas", "folder"],
-    ["backups", "Copias de seguridad", "shield"],
-    ...(desktop ? [["security", "Seguridad", "lock"] as const] : []),
-    ...(this.licensing.status()?.required ? [["license", "Licencia", "check"] as const] : []),
-    ["app", "Aplicación", "settings"],
-  ] as const);
+  private readonly draft = new SettingsDraft(this.store.book()!.settings!);
+  readonly form = this.draft.form;
+  readonly original = this.draft.original;
+  private readonly values = toSignal(
+    this.form.valueChanges.pipe(map(() => this.form.getRawValue())),
+    { initialValue: this.form.getRawValue() },
+  );
+  private readonly changes = computed(() => this.draft.changes(this.values()));
+  readonly boxEditor = new SettingsBoxes(
+    this.store.book()!.boxes,
+    () => this.busy() || this.updater.locked() || this.store.refreshRequired(),
+  );
+  readonly preferences = new SettingsPreferences(this.operations, this.draft, value =>
+    this.data ? this.data.setDensity(value) : this.store.setDensity(value));
+  readonly options = deviceOptions;
+  readonly search = signal("");
+  readonly tabs = computed(() => (Object.keys(settingsIndex) as SettingsSection[])
+
+    .filter(id => id !== "security" || desktop)
+    .filter(id => id !== "license" || this.licensing.status()?.required)
+    .map(id => [id, ...settingsIndex[id]] as const));
+  readonly results = computed(() => this.tabs().filter(([id]) => settingsMatches(id, this.search())));
+  readonly discard = (section: SaveSection) => this.draft.discard(section);
+  async resetPreferences() {
+    const book = !this.bookWriteBlocked() && this.preferences.retry() !== "device";
+    if (this.busy() || this.updater.locked() || this.store.refreshRequired()) return;
+    if (book && (this.preferences.dirty() || this.hasSectionChanges("app"))) {
+      this.error.set("Guarda o descarta los cambios pendientes en Avisos y Aplicación antes de restablecer.");
+      return;
+    }
+    const group = this.preferences.retry();
+    if (group === "book" && !book) return;
+    const action = group ? "Reintentar pendientes" : book ? "Restablecer preferencias" : "Restablecer equipo";
+    if (!(await this.confirm("¿" + action + "?", "Se conservarán los datos del negocio, los movimientos, las copias y la seguridad.", action, [
+      ...(group === "book" ? [] : [{label:"Este equipo",value:"Apariencia, columnas, inicio, privacidad y atajos."}]),
+      ...(book ? [{label:"Este libro",value:"Avisos, búsqueda de actualizaciones y opciones del último informe."}] : []),
+    ]))) return;
+    if (this.destroyRef.destroyed || (book && this.bookWriteBlocked())) return;
+    await this.preferences.resetAll(book);
+  }
 
   sectionTitle() {
     return (
@@ -198,6 +215,9 @@ export class SettingsComponent {
   }
 
   selectSection(section: SettingsSection) {
+    this.visited.update(old => new Set(old).add(section));
+    const term = normalizeSearch(this.search());
+    this.search.set("");
     this.showIndex.set(false);
     if (this.tab() !== section) {
       this.tab.set(section);
@@ -209,6 +229,16 @@ export class SettingsComponent {
         const panel =
           this.host.nativeElement.querySelector<HTMLElement>(".settings-body");
         if (panel) panel.scrollTop = 0;
+        if (panel && term) {
+          const field = Array.from(panel.querySelectorAll("mat-form-field, mat-checkbox, mat-slide-toggle"))
+            .find(el => normalizeSearch(el.textContent ?? "").includes(term))
+            ?.querySelector<HTMLElement>("input, mat-select, button");
+          if (field && !field.matches(":disabled")) {
+            field.focus();
+            field.scrollIntoView({block:"center"});
+            return;
+          }
+        }
         panel
           ?.querySelector<HTMLElement>("#settings-section-title")
           ?.focus({ preventScroll: true });
@@ -222,26 +252,6 @@ export class SettingsComponent {
     afterNextRender(() => this.host.nativeElement.querySelector<HTMLElement>(".settings-nav .active")?.focus(), { injector: this.injector });
   }
 
-  phaseLabels: Record<string, string> = {
-    idle: "Actualizaciones de Nexora",
-    checking: "Buscando actualizaciones…",
-    current: "Nexora está al día",
-    unavailable: "No hay una actualización para este equipo",
-    available: "Hay una nueva versión disponible",
-    downloading: "Descargando actualización…",
-    downloaded: "Actualización verificada y lista",
-    backing_up: "Protegiendo tu libro…",
-    installing: "Iniciando la instalación…",
-    restart_pending: "Actualización instalada",
-    error: "No se ha completado la actualización",
-  };
-  downloadedSize() {
-    return (
-      new Intl.NumberFormat("es-ES", { maximumFractionDigits: 1 }).format(
-        this.updater.status().received / (1024 * 1024),
-      ) + " MB"
-    );
-  }
   async confirm(
     title: string,
     message: string,
@@ -278,157 +288,30 @@ export class SettingsComponent {
     if (afterClose) this.ref.afterClosed().subscribe(afterClose);
     this.ref.close();
   }
-  originalBoxes = this.boxes().map((b) => ({ ...b }));
 
   hasChanges() {
     return this.tabs().some(([section]) => this.hasSectionChanges(section));
   }
 
   hasSectionChanges(section: SettingsSection) {
-    const v = this.form.getRawValue();
     switch (section) {
       case "general":
-        try {
-          return (
-            v.business.trim() !== this.original.business ||
-            v.opening_date !== this.original.opening_date ||
-            parseMoney(v.opening, true) !== this.original.opening_cents
-          );
-        } catch {
-          return true;
-        }
       case "backups":
-        return (
-          v.backup_dir !== this.original.backup_dir ||
-          v.retention !== this.original.retention
-        );
       case "app":
-        return (
-          v.check_updates !== this.original.check_updates ||
-          v.density !== this.store.density()
-        );
+        return this.changes()[section];
       case "boxes":
-        return (
-          !!this.newBox.value.trim() ||
-          this.boxes().some((box) => {
-            const saved = this.savedBox(box.id);
-            return (
-              !saved ||
-              box.name.trim() !== saved.name ||
-              box.active !== saved.active
-            );
-          })
-        );
-      case "security": {
-        const saved = this.savedAutoLock();
-        const draft = this.autoLockForm.getRawValue();
-        return (
-          this.security.state()?.protected === true &&
-          (draft.enabled !== saved.enabled || draft.minutes !== saved.minutes)
-        );
-      }
+        return this.boxEditor.hasChanges();
+      case "security": return this.protection.hasChanges();
+      case "trash": return !!this.trash()?.hasChanges();
+      case "categories": return !!this.categoryPanel()?.hasChanges();
+      case "budgets": return !!this.budgetPanel()?.hasChanges();
+      case "alerts": return this.preferences.dirty();
+      default: return false;
     }
   }
 
-  private savedAutoLock() {
-    return this.security.state()?.autoLock ?? defaultAutoLock;
-  }
-
-  async saveAutoLock() {
-    if (
-      this.busy() ||
-      this.updater.locked() ||
-      this.security.state()?.phase !== "unlocked"
-    )
-      return;
-    const { enabled, minutes } = this.autoLockForm.getRawValue();
-    const control = this.autoLockForm.controls.minutes;
-    if (enabled && (minutes === null || control.invalid)) {
-      control.markAsTouched();
-      this.host.nativeElement
-        .querySelector<HTMLInputElement>("#auto-lock-minutes")
-        ?.focus();
-      return;
-    }
-    const preference = {
-      enabled,
-      minutes: control.valid && minutes !== null ? minutes : this.savedAutoLock().minutes,
-    };
-    const saved = await this.work(
-      () => this.security.run("security_set_auto_lock", { preference }),
-      "Bloqueo automático guardado.",
-      "none",
-    );
-    if (saved && !this.destroyRef.destroyed) this.autoLockForm.reset(preference);
-  }
-
-  updateBox(id: string, patch: Partial<CashBox>) {
-    this.boxes.update((bs) =>
-      bs.map((b) => (b.id === id ? { ...b, ...patch } : b)),
-    );
-  }
-
-  savedBox(id: string) {
-    return this.originalBoxes.find((box) => box.id === id);
-  }
-
-  canSaveBox(box: CashBox) {
-    const saved = this.savedBox(box.id);
-    return !this.busy() &&
-      !this.updater.locked() &&
-      !this.store.refreshRequired() &&
-      !!box.name.trim() &&
-      (box.active || !this.lastActive(box)) &&
-      (!saved || box.name !== saved.name || box.active !== saved.active);
-  }
-
-  lastActive = (box: CashBox) =>
-    this.originalBoxes.some((saved) => saved.id === box.id && saved.active) &&
-    !this.originalBoxes.some((saved) => saved.id !== box.id && saved.active);
-
-  async work(
-    fn: () => Promise<void>,
-    success: string,
-    refresh: "write" | "backup" | "none" = "write",
-  ) {
-    if (
-      this.busy() ||
-      this.updater.locked() ||
-      (refresh === "write" && this.store.refreshRequired())
-    )
-      return false;
-    this.busy.set(true);
-    this.error.set("");
-    this.message.set("");
-    const session = currentBookSession();
-    const isCurrent = () => !this.destroyRef.destroyed && session === currentBookSession();
-    try {
-      await fn();
-      if (!isCurrent()) return false;
-      if (refresh !== "none") {
-        const result = await this.store.refresh();
-        if (!isCurrent()) return false;
-        if (result !== "applied") {
-          this.message.set(success);
-          this.error.set(
-            refresh === "write"
-              ? this.store.requireRefresh().message
-              : "La copia se ha creado. Actualiza el libro para consultar su estado.",
-          );
-          return false;
-        }
-      }
-      this.message.set(success);
-      return true;
-    } catch (e) {
-      if (isCurrent()) this.error.set(errorText(e));
-      return false;
-    } finally {
-      this.busy.set(false);
-    }
-  }
   async refreshBook() {
-    const refreshed = await this.work(
+    const refreshed = await this.operations.run(
       async () => {
         const result = await this.store.refresh();
         if (result !== "applied")
@@ -465,98 +348,33 @@ export class SettingsComponent {
       return;
     this.error.set("");
     this.message.set("");
-    const v = this.form.getRawValue();
-    const next: Settings = { ...this.original };
-
-    switch (section) {
-      case "general": {
-        if (!v.business.trim())
-          return this.invalidField(
-            "business",
-            "Escribe el nombre de tu negocio.",
-          );
-        if (!isBookDate(v.opening_date))
-          return this.invalidField(
-            "opening_date",
-            "Elige una fecha entre 1900 y 9999.",
-          );
-        try {
-          next.opening_cents = parseMoney(v.opening, true);
-        } catch (error) {
-          return this.invalidField("opening", errorText(error));
-        }
-        next.business = v.business.trim();
-        next.opening_date = v.opening_date;
-        if (
-          next.opening_cents !== this.original.opening_cents ||
-          next.opening_date !== this.original.opening_date
-        ) {
-          this.busy.set(true);
-          try {
-            if (
-              !(await this.confirm(
-                "¿Modificar la apertura?",
-                "Se recalcularán los saldos. Se conservarán una copia previa y el historial.",
-                "Guardar apertura",
-              ))
-            )
-              return;
-          } finally {
-            this.busy.set(false);
-          }
-        }
-        break;
+    const submission = this.draft.prepare(section);
+    if ("field" in submission)
+      return this.invalidField(submission.field, submission.message);
+    if (submission.openingChanged) {
+      this.operations.busy.set(true);
+      try {
+        if (!(await this.confirm(
+          "¿Modificar la apertura?",
+          "Se recalcularán los saldos. Se conservarán una copia previa y el historial.",
+          "Guardar apertura",
+        ))) return;
+      } finally {
+        this.operations.busy.set(false);
       }
-      case "backups":
-        if (!v.backup_dir.trim())
-          return this.invalidField(
-            "backup_dir",
-            "Indica dónde guardar tus copias.",
-          );
-        if (
-          !Number.isInteger(v.retention) ||
-          v.retention < 1 ||
-          v.retention > 365
-        ) {
-          return this.invalidField(
-            "retention",
-            "Conserva entre 1 y 365 copias automáticas.",
-          );
-        }
-        next.backup_dir = v.backup_dir;
-        next.retention = v.retention;
-        break;
-      case "app":
-        next.check_updates = v.check_updates;
-        break;
     }
-
-    const persistBook = JSON.stringify(next) !== JSON.stringify(this.original);
-    await this.work(
+    const { persistBook, settings } = submission;
+    const saved = await this.operations.run(
       async () => {
-        if (persistBook) {
-          await api.mutate({ type: "save_settings", settings: next });
-          this.original = next;
-        }
-        if (section === "general") {
-          this.form.controls.business.reset(next.business);
-          this.form.controls.opening_date.reset(next.opening_date);
-          this.form.controls.opening.reset(inputMoney(next.opening_cents));
-        } else if (section === "backups") {
-          this.form.controls.backup_dir.reset(next.backup_dir);
-          this.form.controls.retention.reset(next.retention);
-        } else {
-          if (v.density !== this.store.density()) {
-            if (this.data) this.data.setDensity(v.density);
-            else this.store.setDensity(v.density);
-          }
-          this.form.controls.density.reset(v.density);
-          this.form.controls.check_updates.reset(next.check_updates);
-        }
+        if (persistBook) await api.mutate({ type: "save_settings", settings });
+        if (this.destroyRef.destroyed) return;
+        this.draft.accept(submission);
       },
       "Ajustes guardados.",
       persistBook ? "write" : "none",
     );
+    if (saved && this.changes()[section])
+      this.message.set("Se guardaron los ajustes enviados. Quedan cambios sin guardar.");
   }
 
   async choose() {
@@ -571,44 +389,35 @@ export class SettingsComponent {
     }
   }
   async saveBox(input: CashBox) {
-    if (!this.canSaveBox(input)) return;
+    if (!this.boxEditor.canSaveBox(input)) return;
     const box = { ...input, name: input.name.trim() };
-    const saved = this.savedBox(box.id);
-    if (saved && saved.name === box.name && saved.active === box.active) {
-      this.updateBox(box.id, box);
+    if (this.boxEditor.matchesSaved(box)) {
+      this.boxEditor.updateBox(box.id, box);
       this.error.set("");
       this.message.set("Caja guardada.");
       return;
     }
-    await this.work(async () => {
+    await this.operations.run(async () => {
       const id = await api.mutate({ type: "save_box", cash_box: box });
-      this.boxes.update((bs) =>
-        box.id
-          ? bs.map((b) => (b.id === id ? { ...box, id } : b))
-          : [...bs, { ...box, id }],
-      );
-      if (!box.id) this.newBox.setValue("");
-      this.originalBoxes = this.originalBoxes.some((b) => b.id === id)
-        ? this.originalBoxes.map((b) => (b.id === id ? { ...box, id } : b))
-        : [...this.originalBoxes, { ...box, id }];
+      this.boxEditor.accept(box, id);
     }, "Caja guardada.");
   }
   async backup(alternate = false) {
     if (this.busy() || this.updater.locked()) return;
-    let destination = this.original.backup_dir;
+    let destination = this.original().backup_dir;
     if (alternate) {
-      this.busy.set(true);
+      this.operations.busy.set(true);
       try {
         destination = (await chooseDirectory()) ?? "";
       } catch (error) {
         this.error.set(errorText(error));
         return;
       } finally {
-        this.busy.set(false);
+        this.operations.busy.set(false);
       }
     }
     if (!destination.trim() || this.destroyRef.destroyed) return;
-    await this.work(
+    await this.operations.run(
       async () => {
         this.recentCopy.set(await api.backup(destination));
       },
@@ -636,45 +445,6 @@ export class SettingsComponent {
       return;
     this.copies.path.setValue(recent.path);
     await this.copies.inspect();
-  }
-
-  async changeProtection(change: ProtectionChange, event: Event) {
-    if (this.busy() || this.updater.locked()) return;
-    const trigger = event.currentTarget as HTMLButtonElement;
-    this.busy.set(true);
-    try {
-      const updated = await firstValueFrom(
-        this.dialogs
-          .open(SecurityChangeComponent, {
-            data: change,
-            width: "520px",
-            maxWidth: "calc(100vw - 24px)",
-            maxHeight: "calc(100dvh - 24px)",
-            disableClose: true,
-            delayFocusTrap: false,
-            restoreFocus: false,
-            ariaLabelledBy: "security-change-title",
-          })
-          .afterClosed(),
-      );
-      if (updated && !this.destroyRef.destroyed) {
-        this.copies.clearCandidate();
-        this.message.set(
-          change === "disable"
-            ? "Cifrado desactivado."
-            : "Protección del libro actualizada.",
-        );
-      }
-    } finally {
-      this.busy.set(false);
-      if (!this.destroyRef.destroyed) {
-        afterNextRender(() => {
-          if (this.dialogs.openDialogs.at(-1) !== this.ref) return;
-          if (trigger.isConnected && !trigger.disabled) trigger.focus();
-          else this.host.nativeElement.querySelector<HTMLElement>("#encryption-status")?.focus();
-        }, { injector: this.injector });
-      }
-    }
   }
 
   private focusRestoreResult(selector: string) {
@@ -708,7 +478,7 @@ export class SettingsComponent {
     )
       return;
     let applied = false;
-    const restored = await this.work(async () => {
+    const restored = await this.operations.run(async () => {
       this.copies.candidate.set(null);
       await api.restore(c.token);
       applied = true;
@@ -763,10 +533,4 @@ export class SettingsComponent {
   }
   readonly date = backupTimestamp;
   readonly fileName = backupFileName;
-  progress = () =>
-    this.updater.status().total
-      ? Math.round(
-          (100 * this.updater.status().received) / this.updater.status().total,
-        )
-      : 0;
 }

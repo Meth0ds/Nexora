@@ -1,0 +1,250 @@
+@let s = updater.status();
+<section
+  [class.standalone]="!embedded()"
+  aria-label="Actualizaciones de Nexora"
+>
+  @if (!embedded()) {
+    <header>
+      <img src="/app-icon.png" width="38" height="38" alt="" />
+      <div>
+        <h2>Actualizaciones</h2>
+        <p>Nexora {{ updater.currentVersion() }}</p>
+      </div>
+      <button
+        mat-icon-button
+        type="button"
+        aria-label="Cerrar actualizaciones"
+        [disabled]="updater.locked()"
+        (click)="dialog?.close()"
+      >
+        <nx-icon name="close" />
+      </button>
+    </header>
+  }
+  <div
+    class="state"
+    [class.problem]="s.phase === 'error' || s.phase === 'interrupted'"
+  >
+    <div class="heading" role="status">
+      <span class="marker"></span>
+      <h3>
+        {{ updater.scheduled() ? "Se instalará al salir" : labels[s.phase] }}
+      </h3>
+      @if (s.version && s.phase !== "superseded") {
+        <strong>v{{ s.version }}</strong>
+      }
+    </div>
+    @if (
+      s.phase === "downloading" ||
+      s.phase === "paused" ||
+      s.phase === "verifying"
+    ) {
+      <mat-progress-bar
+        aria-label="Progreso de actualización"
+        [mode]="s.total && !s.verifying ? 'determinate' : 'indeterminate'"
+        [value]="updater.progress()"
+      />
+      <div class="metrics">
+        <span
+          >{{ mb(s.received) }}
+          @if (s.total) {
+            de {{ mb(s.total) }}
+          }
+        </span>
+        @if (s.speed && s.phase === "downloading") {
+          <span>{{ mb(s.speed) }}/s · {{ eta() }}</span>
+        }
+        @if (s.total) {
+          <b>{{ updater.progress() }} %</b>
+        }
+      </div>
+    }
+    @switch (s.phase) {
+      @case ("downloading") {
+        <p>Puedes cerrar este panel y seguir trabajando.</p>
+      }
+      @case ("paused") {
+        <p>
+          Al reanudar comprobaremos si se puede continuar desde el último
+          bloque.
+        </p>
+      }
+      @case ("unavailable") {
+        <p>La publicación no incluye una versión para este equipo.</p>
+      }
+      @case ("interrupted") {
+        <p>
+          Sigues usando la versión {{ updater.currentVersion() }}. Busca de
+          nuevo para reintentar.
+        </p>
+      }
+      @case ("backing_up") {
+        <p>Comprobando el libro y creando una copia de recuperación.</p>
+      }
+      @case ("installing") {
+        <p>Nexora se cerrará unos instantes para aplicar la actualización.</p>
+      }
+      @case ("restart_pending") {
+        <p>El paquete ya está instalado. Solo queda volver a abrir Nexora.</p>
+      }
+      @case ("downloaded") {
+        <p>
+          Firma verificada. Antes de instalar guardaremos una copia del libro
+          activo.
+        </p>
+      }
+    }
+    @if (updater.locked() || s.phase === "checking") {
+      <mat-progress-bar
+        mode="indeterminate"
+        aria-label="Actualización en curso"
+      />
+    }
+    @if (s.error) {
+      <nx-error [message]="s.error" />
+    }
+    @if (
+      blocked() &&
+      (s.phase === "downloaded" ||
+        s.phase === "restart_pending" ||
+        updater.retryInstall())
+    ) {
+      <p role="status">
+        Termina las operaciones pendientes y guarda los cambios antes de
+        continuar.
+      </p>
+    }
+    <div class="actions">
+      @if (s.phase === "downloading") {
+        <button type="button" mat-stroked-button (click)="updater.stop()">
+          Pausar
+        </button>
+        <button type="button" mat-button (click)="updater.stop(true)">
+          Cancelar descarga
+        </button>
+      } @else if (s.phase === "paused" || updater.retryDownload()) {
+        <button type="button" mat-flat-button (click)="updater.download()">
+          Reanudar
+        </button>
+        <button type="button" mat-button (click)="updater.stop(true)">
+          Descartar descarga
+        </button>
+      } @else if (s.phase === "available") {
+        <button type="button" mat-flat-button (click)="updater.download()">
+          Descargar actualización
+        </button>
+      } @else if (s.phase === "downloaded" || updater.retryInstall()) {
+        <button
+          type="button"
+          mat-flat-button
+          [disabled]="blocked()"
+          (click)="updater.install()"
+        >
+          {{
+            updater.retryInstall()
+              ? "Reintentar instalación"
+              : "Reiniciar y actualizar"
+          }}
+        </button>
+        @if (s.phase === "downloaded") {
+          <button
+            type="button"
+            mat-stroked-button
+            [disabled]="blocked() && !updater.scheduled()"
+            (click)="updater.schedule(!updater.scheduled())"
+          >
+            {{
+              updater.scheduled()
+                ? "Cancelar instalación al salir"
+                : "Actualizar al salir"
+            }}
+          </button>
+        }
+      } @else if (s.phase === "restart_pending") {
+        <button
+          type="button"
+          mat-flat-button
+          [disabled]="blocked()"
+          (click)="updater.restart()"
+        >
+          Reiniciar Nexora
+        </button>
+      } @else if (
+        !updater.locked() && s.phase !== "verifying" && s.phase !== "checking"
+      ) {
+        <button type="button" mat-stroked-button (click)="updater.check()">
+          Buscar actualizaciones
+        </button>
+      }
+      @if (
+        (s.phase === "available" || s.phase === "downloaded") &&
+        !updater.scheduled()
+      ) {
+        <button type="button" mat-button (click)="defer()">Más tarde</button>
+      }
+    </div>
+    @if (lastCheck()) {
+      <small>Última comprobación · {{ lastCheck() }}</small>
+    }
+  </div>
+  @if (groups().length) {
+    <mat-expansion-panel
+      [hideToggle]="false"
+      [expanded]="s.phase === 'installed' && device.value().updateNotes"
+    >
+      <mat-expansion-panel-header>Qué hay de nuevo</mat-expansion-panel-header>
+      <div class="notes" tabindex="0">
+        @for (g of groups(); track g.title) {
+          <h4>{{ g.title }}</h4>
+          @for (item of g.items; track $index) {
+            <p>{{ item }}</p>
+          }
+        }
+      </div>
+    </mat-expansion-panel>
+  }
+  <mat-expansion-panel [hideToggle]="false">
+    <mat-expansion-panel-header
+      >Preferencias de este equipo</mat-expansion-panel-header
+    >
+    <div class="options">
+      <mat-slide-toggle
+        [checked]="device.value().autoDownload"
+        (change)="device.update({ autoDownload: $event.checked })"
+        >Descargar en segundo plano</mat-slide-toggle
+      >
+      @if (!(auto() ?? store.book()?.settings?.check_updates)) {
+        <small
+          >Activa la búsqueda al abrir en Ajustes para descargar automáticamente
+          en este libro.</small
+        >
+      }
+      <mat-slide-toggle
+        [checked]="device.value().resumeView"
+        (change)="device.update({ resumeView: $event.checked })"
+        >Recuperar la vista y el periodo</mat-slide-toggle
+      >
+      <mat-slide-toggle
+        [checked]="device.value().updateNotes"
+        (change)="device.update({ updateNotes: $event.checked })"
+        >Mostrar novedades tras actualizar</mat-slide-toggle
+      >
+      <mat-form-field appearance="outline" subscriptSizing="dynamic"
+        ><mat-label>Volver a avisar en</mat-label>
+        <mat-select
+          [value]="device.value().updateReminder"
+          (selectionChange)="device.update({ updateReminder: $event.value })"
+        >
+          @for (hours of [4, 24, 72]; track hours) {
+            <mat-option [value]="hours">{{ hours }} horas</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+      @if (device.temporary()) {
+        <small role="alert"
+          >Preferencias disponibles solo en esta sesión.</small
+        >
+      }
+    </div>
+  </mat-expansion-panel>
+</section>

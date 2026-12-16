@@ -162,3 +162,24 @@ La mediana de entrega al worker del mismo payload XLSX fue 1,2 ms, 14,7 ms y 59,
 | 50.000 | 519 ms | 97,8 ms | 91 MiB | 201 MiB |
 
 La interfaz conservó un máximo observado de 19 filas montadas. El benchmark impone un límite de 120 filas. En el libro, investiga un aumento superior al 25 % de cualquiera de las medianas o de los máximos de memoria al repetir el mismo caso en el mismo equipo. El RSS del proceso Rust incluye la preparación del libro ficticio.
+
+## Nexora 1.7.0 · Actualizaciones integradas
+
+El ensayo del 16 de diciembre utilizó perfiles sintéticos y versiones internas 1.6.5 y 1.6.6. Estos números identifican los paquetes del laboratorio. El canal público pasa de la 1.6.4 a la 1.7.0.
+
+- En Windows 11 x64 (compilación 26100) se abrió la instalación 1.6.4 y se aplicó el primer instalador mediante NSIS. Desde la nueva interfaz se pulsó **Reiniciar y actualizar** con la segunda descarga firmada precargada. La reapertura tardó unos 114 segundos bajo emulación x64. No extrapolar ese tiempo a un equipo nativo.
+- Se conservaron los dos libros, el libro activo, las columnas originales de 19 tablas y el saldo de 480,50 €. Se comprobaron ambas copias, la integridad SQLite, las claves externas, la versión y la huella SHA-256 del ejecutable extraído del paquete. La caché quedó vacía al terminar.
+- El paquete compacto de laboratorio de Windows ocupó 17,12 MiB frente a 300,37 MiB del instalador completo anterior. La VM ya disponía de WebView2.
+- En macOS Apple Silicon se aplicaron dos paquetes firmados de laboratorio y se abrió cada aplicación en un perfil temporal. Se comprobó por separado la descarga HTTPS del paquete publicado 1.6.4, la verificación de firma, el rechazo de contenido modificado y la instalación en una carpeta temporal.
+- La prueba nativa de almacenamiento cubre libros cifrados y sin cifrar de la 1.6.4, la conservación de sus datos y la copia previa a la migración. La prueba de interfaz de Windows utilizó libros sin cifrar.
+- En macOS se repitieron ambos saltos con un libro cifrado. El proceso de la aplicación confirmó la versión sin abrir el libro. El ensayo lo desbloqueó después mediante Rust y comprobó el saldo y la copia cifrada. La prueba de restauración independiente de la 1.6.4 comprobó el saldo, los datos históricos y que la base de origen y su copia permanecían intactas.
+- Para la candidata 1.7.0 se compararon el ejecutable y los recursos de los dos instaladores de Windows. Son idénticos. El instalador completo ocupa 300,76 MiB y el compacto 17,13 MiB. En macOS se verificaron el arranque limpio, el catálogo con el segundo libro activo, la firma ad hoc y la coincidencia entre el DMG y la aplicación compilada. Se rechazaron el volumen de solo lectura y los paquetes truncados, con otra identidad o con otra versión.
+- El manifiesto público de la 1.6.4 se contrastó con los paquetes firmados de ambas plataformas. Se verificó que el servidor respondió a una solicitud de los últimos 1024 bytes de cada paquete con HTTP 206 y el contenido esperado.
+
+Siguen fuera de la cobertura de este ensayo Windows 10, un equipo sin WebView2, el reinicio desde una sesión cifrada en Windows y el cierre voluntario completo en ambos sistemas. La candidata requiere firma del actualizador y un ensayo del canal de distribución antes de publicarse. Las comprobaciones de migración se pueden repetir en el flujo manual de comprobaciones con el perfil generado por `create_v164_installer_profile`.
+
+### Comprobaciones locales de la candidata
+
+Pasaron 169 pruebas de Angular, 159 de Chromium, 102 de WebKit y 16 del proceso de publicación. La ejecución nativa de Rust registró 78 pruebas de biblioteca y 96 de integración superadas, con 9 omitidas. Después se ejecutaron por separado los ensayos adicionales de restauración en otro perfil, aplicación cifrada y volumen de solo lectura. Clippy terminó sin advertencias con la función de verificación del actualizador activada.
+
+Antes de publicar queda pendiente verificar la candidata firmada en Windows, comprobar los escenarios de Windows 10 y ausencia de WebView2, probar «Actualizar al salir» de extremo a extremo y validar el canal de distribución con los paquetes definitivos. Las pruebas de versiones internas no sustituyen ese ensayo.

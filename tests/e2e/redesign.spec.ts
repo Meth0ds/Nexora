@@ -113,6 +113,17 @@ test("libro extenso: jornadas, legibilidad, foco y selección en ventanas adapta
     .poll(() => page.locator(".movement-row").count())
     .toBeLessThan(150);
   const dayActions = page.getByRole("button", { name: /^Acciones del día / });
+  const order = page.getByRole("button", {name:/Invertir orden de días/});
+  await expect(dayActions.first()).toHaveAccessibleName(`Acciones del día ${recent}`);
+  await expect(page.locator(".movement-row").first()).toHaveAttribute("id", "entry-visual-500");
+  const initialBalance = await page.getByTestId("closing-balance").textContent();
+  await page.locator(".movement-row").first().getByRole("checkbox").check();
+  await order.click();
+  await expect(page.getByTestId("closing-balance")).toHaveText(initialBalance!);
+  await expect(page.getByRole("button", {name:"Quitar selección"})).toBeVisible();
+  await page.getByRole("button", {name:"Quitar selección"}).click();
+  await page.reload();
+  await expect(order).toContainText("Más antiguos");
   await expect(dayActions.first()).toHaveAccessibleName(
     `Acciones del día ${older}`,
   );

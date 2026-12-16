@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import "@angular/compiler";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
@@ -355,4 +356,20 @@ it("descarta una lectura por ID que termina después de cambiar de libro", async
   finish({ id: "anterior" } as EntryView);
   expect(await read).toBeUndefined();
   expect(store.book()).toBeNull();
+});
+
+it("resuelve las cajas inactivas y descarta los nombres al cambiar de libro", () => {
+  const store = new BookService();
+  const withBox = (name: string) => ({
+    ...book(name), boxes: [{ id: "1", name, active: false }],
+  });
+  store.book.set(withBox("Principal"));
+  expect(store.boxName("1")).toBe("Principal");
+  expect(store.boxName("ausente")).toBe("ausente");
+  store.book.set(withBox("Renombrada"));
+  expect(store.boxName("1")).toBe("Renombrada");
+  store.clearSession();
+  expect(store.boxName("1")).toBe("1");
+  store.book.set(withBox("Segunda"));
+  expect(store.boxName("1")).toBe("Segunda");
 });

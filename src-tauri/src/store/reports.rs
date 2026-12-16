@@ -65,6 +65,8 @@ impl Store {
 
         validate_query(&q)?;
         let mut read = StoreTransaction::begin_with_access(self, false).await?;
+        let mut q = q;
+        read.resolve_category(&mut q).await?;
         let settings = read.settings().await?;
         let boxes = read.boxes().await?;
         let initial = settings
@@ -77,10 +79,17 @@ impl Store {
             show_empty: false,
             ..q.clone()
         };
+        // A corrected amount can cross the query threshold. Apply filters to
+        // projected rows, but carry the historical running balance unchanged.
+        let projections = read.projections(q.corrected).await?;
+        let balance_query = Query {
+            from: q.from.clone(), to: q.to.clone(), show_empty: q.show_empty,
+            include_voided: q.include_voided, ..Query::default()
+        };
         let mut base = ViewAccumulator::new(
             settings.as_ref(),
             &boxes,
-            &q,
+            if q.corrected { &balance_query } else { &q },
             ViewOptions {
                 initial_balance: Some(prior),
                 collect_suggestions: false,
@@ -117,10 +126,11 @@ impl Store {
                 if last.as_deref() != Some(entry.date.as_str()) {
                     last = Some(entry.date.clone());
                 }
-                let Some(matched) = base.push(entry)? else {
+                let Some(mut matched) = base.push(entry)? else {
                     return Ok(());
                 };
                 let balance = base.balance();
+                if !projections.project(&mut matched.entry)? { return Ok(()); }
                 if Self::matches_report_kind(&matched.entry, report_kind) {
                     if let Some(mut item) = report.push(matched.entry)? {
                         if let Some(visit) = &mut visit {
@@ -128,6 +138,7 @@ impl Store {
                                 item.entry.notes.zeroize();
                             }
                             let mut row = item.into_view();
+                            row.correction_date = projections.date(&row.entry.id);
                             row.balance_cents = balance.to_string();
                             visit(row)?;
                         }
@@ -217,7 +228,14 @@ impl Store {
         let mut entries = self
             .read_entries_matching(ENTRY_IDS, None, None, Some(&ids))
             .await?;
-        entries.retain(|entry| Self::matches_report_kind(entry, report_kind));
+        let projections = self.projections(query.corrected).await?;
+        let mut projected = Vec::with_capacity(entries.len());
+        for mut entry in entries.drain(..) {
+            if Self::matches_report_kind(&entry, report_kind) && projections.project(&mut entry)? {
+                projected.push(entry);
+            }
+        }
+        let entries = projected;
         let settings = self.settings().await?;
         let opening = settings
             .as_ref()
@@ -235,6 +253,9 @@ impl Store {
             self.last_backup.clone(),
             self.backup_error.clone(),
         )?;
+        for row in &mut report.entries {
+            row.correction_date = projections.date(&row.entry.id);
+        }
         report.query = query;
         let (Some(earliest), Some(latest)) = (report.days.last(), report.days.first()) else {
             return Ok(report);

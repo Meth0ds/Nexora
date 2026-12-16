@@ -2,7 +2,9 @@ import { afterNextRender, ChangeDetectionStrategy, Component, DestroyRef, Elemen
 import { FormsModule } from "@angular/forms";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { firstValueFrom, merge } from "rxjs";
-import { DateRangeComponent, dateRangeForm, dateRangeValue } from "./date-range.component";
+import { DateRangeComponent } from "./date-range.component";
+import { dateRangeForm, dateRangeValue } from "./date-range-form";
+import { MatButtonToggleModule } from "@angular/material/button-toggle";
 import { MatButtonModule } from "@angular/material/button";
 import { MatDialog, MatDialogModule, MatDialogRef } from "@angular/material/dialog";
 import { MatProgressBarModule } from "@angular/material/progress-bar";
@@ -21,7 +23,7 @@ type Format = "pdf" | "csv" | "xlsx";
 type Range = [string, string];
 
 @Component({
-  imports: [FormsModule, MatButtonModule, MatDialogModule, DateRangeComponent, MatProgressBarModule, ErrorMessage],
+  imports: [FormsModule, MatButtonModule, MatButtonToggleModule, MatDialogModule, DateRangeComponent, MatProgressBarModule, ErrorMessage],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrl: "./book-workflows.scss",
   styles: [`
@@ -49,6 +51,15 @@ type Range = [string, string];
     <mat-dialog-content>
       @if (busy()) { <mat-progress-bar mode="indeterminate" aria-label="Procesando comparación" /> }
       <nx-error [message]="error()" />
+      <div>
+        <mat-button-toggle-group aria-label="Perspectiva de la comparación" [value]="corrected()" [disabled]="busy()" (change)="changePerspective($event.value)">
+          <mat-button-toggle [value]="false">Original</mat-button-toggle>
+          <mat-button-toggle [value]="true">Corregida</mat-button-toggle>
+        </mat-button-toggle-group>
+      </div>
+      @if (corrected()) {
+        <p class="hint">Las compensaciones se aplican al periodo original. El saldo conserva el cierre real. Para consultar los movimientos registrados, cambia a Original.</p>
+      }
       @if (editing() || !report() && !busy()) {
       <p class="hint">Se aplican los filtros actuales a ambos periodos.</p>
       <form (ngSubmit)="compare(true)">
@@ -60,6 +71,7 @@ type Range = [string, string];
       </form>
       }
       @if (report(); as model) {
+        <span class="hint" role="status">{{ model.perspective }}</span>
         @if (!editing()) {
           <dl class="compare-ranges" id="comparison-ranges" tabindex="-1" aria-label="Periodos comparados">
             <div><dt>Periodo A</dt><dd>{{ model.first }}</dd></div>
@@ -116,6 +128,13 @@ export class ComparisonComponent {
   readonly error = signal("");
   readonly report = signal<ComparisonDocument | null>(null);
   readonly editing = signal(false);
+  readonly corrected = signal(false);
+  changePerspective(corrected: boolean) {
+    if (this.busy() || this.corrected() === corrected) return;
+    this.corrected.set(corrected);
+    this.report.set(null);
+    if (!this.editing()) void this.compare();
+  }
   readonly money = money;
   private readonly initialRanges = comparisonRanges(this.filter, this.store.book()?.settings?.opening_date);
   readonly first = dateRangeForm(...this.initialRanges[0]);
@@ -169,7 +188,7 @@ export class ComparisonComponent {
     return this.run(async () => {
       this.report.set(null);
       const periods = await call<[ComparisonPeriod, ComparisonPeriod]>("compare_periods", {
-        filters: this.filter, first: this.range(this.first), second: this.range(this.second),
+        filters: this.corrected() ? { ...this.filter, corrected: true } : this.filter, first: this.range(this.first), second: this.range(this.second),
       });
       if (this.active()) {
         this.report.set(comparisonDocument(periods, this.store.book()?.settings?.business ?? ""));

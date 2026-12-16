@@ -1,3 +1,32 @@
+mod cache;
+pub(super) mod coordinator;
+mod download;
+#[cfg(target_os = "macos")]
+mod macos;
+use coordinator::Coordinator;
+use tauri::{Emitter, Manager};
+
+#[cfg(target_os = "macos")]
+pub(super) fn installing(app: &tauri::AppHandle) -> bool {
+    app.state::<Coordinator>().installing.load(Ordering::SeqCst)
+}
+
+pub(super) fn intercept_exit(app: &tauri::AppHandle) -> bool {
+    let c = app.state::<Coordinator>();
+    if c.installing.load(Ordering::SeqCst) || c.exit_pending.load(Ordering::SeqCst) {
+        return true;
+    }
+    if c.scheduled.swap(false, Ordering::SeqCst) {
+        super::show_main_window(app);
+        c.exit_pending.store(true, Ordering::SeqCst);
+        if app.emit("nexora:update-exit", ()).is_err() {
+            c.exit_pending.store(false, Ordering::SeqCst);
+        }
+        return true;
+    }
+    false
+}
+
 use super::AppState;
 use crate::{domain::Result, CommandError, CommandResult};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -43,7 +72,10 @@ fn update_reservation_releases_on_drop_and_survives_successful_handoff() {
 }
 
 #[tauri::command]
-pub async fn prepare_update(state: State<'_, AppState>) -> CommandResult<String> {
+pub async fn prepare_update(
+    state: State<'_, AppState>,
+    c: State<'_, Coordinator>,
+) -> CommandResult<String> {
     let result: Result<_> = async {
         let reservation = UpdatePreparation::reserve(&state.updating)?;
         let mut store = state.store().await?;
@@ -53,6 +85,7 @@ pub async fn prepare_update(state: State<'_, AppState>) -> CommandResult<String>
             store.validate_book().await?;
             store.recovery_backup().await?.to_string_lossy().into()
         };
+        c.legacy.store(true, Ordering::SeqCst);
         reservation.hand_off();
         Ok(path)
     }
@@ -61,27 +94,39 @@ pub async fn prepare_update(state: State<'_, AppState>) -> CommandResult<String>
 }
 
 #[tauri::command]
-pub fn finish_update(state: State<'_, AppState>) {
-    state.updating.store(false, Ordering::SeqCst);
+pub fn finish_update(state: State<'_, AppState>, c: State<'_, Coordinator>) {
+    // Book switching also uses AppState.updating. Only release our own reservation.
+    if c.legacy.swap(false, Ordering::SeqCst)
+        || (c.restarting.load(Ordering::SeqCst) && c.installing.swap(false, Ordering::SeqCst))
+    {
+        state.updating.store(false, Ordering::SeqCst);
+    }
 }
 
 #[tauri::command]
-pub fn restart_app(app: tauri::AppHandle) -> Result<()> {
+pub fn restart_app(app: tauri::AppHandle, exit_only: Option<bool>) -> Result<()> {
+    if exit_only == Some(true) {
+        app.exit(0);
+        return Ok(());
+    }
     #[cfg(target_os = "macos")]
     {
-        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-        let bundle = exe
-            .parent()
-            .and_then(|p| p.parent())
-            .and_then(|p| p.parent())
-            .ok_or("No se ha podido localizar la aplicación instalada.")?;
-        let pid = std::process::id();
-        let path = bundle.to_string_lossy().replace('\'', r"'\''");
+        let c = app.state::<Coordinator>();
+        let bundle = match c.bundle.get() {
+            Some(path) => path.clone(),
+            None => macos::bundle(&std::env::current_exe().map_err(|e| e.to_string())?)?.to_owned(),
+        };
+        if !bundle.join("Contents/MacOS/nexora").is_file() {
+            return Err("No se pudo localizar Nexora para reiniciar.".into());
+        }
         std::process::Command::new("/bin/sh")
             .arg("-c")
-            .arg(format!(
-                "while kill -0 {pid} 2>/dev/null; do sleep 0.2; done; /usr/bin/open -n '{path}'"
-            ))
+            .arg(
+                r#"while kill -0 "$1" 2>/dev/null; do sleep 0.2; done; exec /usr/bin/open -n "$2""#,
+            )
+            .arg("nexora-relaunch")
+            .arg(std::process::id().to_string())
+            .arg(bundle)
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
@@ -94,7 +139,6 @@ pub fn restart_app(app: tauri::AppHandle) -> Result<()> {
 
 #[tauri::command]
 pub async fn update_event(state: State<'_, AppState>, event: String, detail: String) -> Result<()> {
-    use std::io::Write;
     if ![
         "checking",
         "available",
@@ -114,7 +158,24 @@ pub async fn update_event(state: State<'_, AppState>, event: String, detail: Str
     {
         return Err("Evento de actualización inválido.".into());
     }
-    let directory = &state.data_dir();
+    record(
+        &state,
+        &event,
+        if matches!(
+            event.as_str(),
+            "available" | "install_started" | "download_verified" | "download_started"
+        ) && semver::Version::parse(&detail).is_ok()
+        {
+            &detail
+        } else {
+            ""
+        },
+    )
+}
+
+fn record(state: &AppState, event: &str, detail: &str) -> Result<()> {
+    use std::io::Write;
+    let directory = &state.catalog_root;
     std::fs::create_dir_all(directory).map_err(|e| e.to_string())?;
     let path = directory.join("updates.log");
     if std::fs::metadata(&path).is_ok_and(|m| m.len() > 512_000) {
@@ -149,3 +210,6 @@ pub fn update_configured(app: tauri::AppHandle) -> bool {
                 .is_some_and(|v| !v.is_empty())
         })
 }
+
+#[cfg(all(test, target_os = "macos", feature = "verify-updater"))]
+mod upgrade_macos;

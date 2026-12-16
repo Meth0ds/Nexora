@@ -160,6 +160,9 @@ test("el registro paginado muestra los días vacíos y el historial conserva la 
   const period = page.getByRole("combobox", { name: "Periodo", exact: true });
   await period.click();
   await page.getByRole("option", { name: "Todo el historial" }).click();
+  // The newest block opens first. Start the forward navigation in January.
+  await expect(page.locator(`#entry-${excluded}`)).toBeVisible();
+  await page.getByRole("button", { name: /Más recientes primero.*Invertir orden/ }).click();
   await expect(page.locator(`#entry-${first}`)).toBeVisible();
   await page.getByRole("button", { name: "Opciones de visualización" }).click();
   await page.getByRole("menuitem", { name: "Mostrar días sin actividad" }).click();
@@ -170,6 +173,12 @@ test("el registro paginado muestra los días vacíos y el historial conserva la 
   await pages.getByRole("button", { name: "Siguiente", exact: true }).click();
   await expect(pages).toContainText("Sin movimientos en estas fechas");
   await expect(page.locator("[data-day='2024-02-01']")).toHaveCount(1);
+  await pages.getByRole("button", { name: "Ir a fecha", exact: true }).click();
+  const jumpDate = page.getByRole("textbox", { name: "Fecha del movimiento" });
+  await expect(jumpDate).toBeFocused();
+  await jumpDate.fill("03/08/2024");
+  await page.getByRole("button", { name: "Ir a la fecha", exact: true }).click();
+  await expect(page.locator(`#entry-${last} .concept-button`)).toBeFocused();
   const search = page.getByRole("textbox", { name: "Buscar movimientos" });
   const filtered = page.waitForResponse((response) =>
     response.url().endsWith("/open_ledger") && response.request().postDataJSON().query.text === "Taller",

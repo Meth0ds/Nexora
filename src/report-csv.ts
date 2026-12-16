@@ -1,5 +1,5 @@
 import { money } from "./money";
-import { reportLabels, reportOpeningCash, type ReportOptions } from "./report-model";
+import { reportLabels, reportOpeningCash, reportScopeLabel, type ReportOptions } from "./report-model";
 import { isAggregateReport, reportTable } from "./report-table";
 import type { Book } from "./types";
 
@@ -15,7 +15,7 @@ function csvPreamble(book: Book, options: ReportOptions, headers: string[]) {
   return "\uFEFF" + [
     ["Negocio", book.settings?.business ?? ""],
     ["Informe", reportLabels[options.kind]],
-    ["Alcance", options.scope],
+    ["Alcance", reportScopeLabel(book, options)],
     ["Generado", book.generated_at],
     [
       "Aviso",

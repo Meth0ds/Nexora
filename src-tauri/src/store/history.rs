@@ -80,15 +80,11 @@ impl Store {
         &mut self,
         before: Option<&Entry>,
         after: &Entry,
+        boxes: Vec<CashBox>,
         action: &str,
         recovery: Option<(i64, HistorySide)>,
     ) -> Result<()> {
-        let boxes =
-            if after.boxes.is_empty() && before.is_none_or(|entry| entry.boxes.is_empty()) {
-                Vec::new()
-            } else {
-                self.boxes().await?
-            }
+        let boxes = boxes
             .into_iter()
             .filter_map(|cash_box| {
                 (after.boxes.contains(&cash_box.id)
@@ -188,10 +184,7 @@ impl Store {
         let next_before = (rows.len() as i64 > PAGE_SIZE)
             .then(|| items.last().expect("full history page").event.id);
         let current = if let Some(id) = &query.entry_id {
-            self.read_entries(None, None, Some(id))
-                .await?
-                .into_iter()
-                .next()
+            self.entry_by_id(id).await?
         } else {
             None
         };
@@ -247,10 +240,7 @@ impl Store {
             .filter(|entry: &Entry| entry.id == selection.entry_id && !entry.voided)
             .ok_or("Esta versión no contiene valores que se puedan recuperar.")?;
         let current = self
-            .read_entries(None, None, Some(&selection.entry_id))
-            .await?
-            .into_iter()
-            .next()
+            .entry_by_id(&selection.entry_id).await?
             .ok_or(STALE_HISTORY)?;
         if current.voided {
             return Err("Recupera el movimiento anulado antes de recuperar sus valores.".into());

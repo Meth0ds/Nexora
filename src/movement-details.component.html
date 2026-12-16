@@ -70,6 +70,24 @@
       </div>
     }
   </dl>
+  @if (links().length) {
+    <section class="detail-section" aria-labelledby="detail-corrections">
+      <h3 id="detail-corrections">Compensaciones vinculadas</h3>
+      @for (link of links(); track link.adjustment_id) {
+        @let original = link.original_id === entry.id;
+        <div class="detail-summary">
+          <strong>{{ link.active ? "Activa" : "Anulada" }} · {{ money(link.before_cents) }} → {{ money(link.after_cents) }}</strong>
+          <p class="detail-notes">{{ link.reason }}</p>
+          <button mat-button [mat-dialog-close]="{history: original ? link.adjustment_id : link.original_id}">
+            Ver historial {{ original ? "de la compensación" : "del original" }} del {{ dateLabel(original ? link.adjustment_date : link.original_date) }}
+          </button>
+        </div>
+      }
+    </section>
+  } @else if (failed() && (closed() || entry.kind.startsWith("adjustment"))) {
+    <p role="status">No se han podido comprobar las compensaciones.
+      <button mat-button (click)="loadLinks()">Reintentar</button></p>
+  }
   <nx-movement-attachments [entry]="entry.id" [blocked]="writesBlocked() || entry.voided" />
   @if (boxes.length) {
     <section class="detail-section" aria-labelledby="detail-source">
@@ -106,12 +124,12 @@
     >
       Duplicar movimiento
     </button>
-    <button
-      mat-flat-button
-      mat-dialog-close="edit"
-      [disabled]="writesBlocked()"
-    >
-      Editar movimiento
-    </button>
+    @if (closed() && canCorrect) {
+      <button mat-flat-button [disabled]="writesBlocked() || activeLink()" (click)="correct()">Corregir importe</button>
+    } @else {
+      <button mat-flat-button mat-dialog-close="edit" [disabled]="writesBlocked() || closed() || (entry.kind.startsWith('adjustment') && links().length > 0)">
+        Editar movimiento
+      </button>
+    }
   }
 </mat-dialog-actions>

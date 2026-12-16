@@ -48,6 +48,7 @@ async function desktop(
   templates: MovementTemplate[] = [],
   io: {
     paged?: boolean;
+    beforeEntryRead?: (id: string) => Promise<void>;
     beforePendingRead?: () => Promise<void>;
     beforeBookRead?: (query: Query) => Promise<void>;
     beforeReportSnapshot?: () => Promise<void>;
@@ -88,6 +89,7 @@ async function desktop(
           if (!io.paged) throw Error("Comando inesperado: " + command);
           return paged(latest, args.query as Query);
         case "ledger_entry":
+          await io.beforeEntryRead?.(args.id as string);
           return latest.entries.find(({ id }) => id === args.id);
         case "pending_allocations": {
           if (args.view !== ledgerView) throw Error("Consulta caducada.");
@@ -143,6 +145,12 @@ async function desktop(
           return await io.readCashHistory?.(args.before as number | null) ?? { items: history, next_before: null };
         case "mutate": {
           const action = args.action as Action;
+          if (action.type === "save_settings") {
+            writes.push(action);
+            await io.beforeBookWrite?.(action);
+            latest = { ...latest, settings: action.settings };
+            return "settings";
+          }
           if (action.type === "save_report_preferences") {
             writes.push(action);
             await io.beforeBookWrite?.(action);
@@ -742,6 +750,44 @@ test("el bloqueo descarta la jornada, sus filtros y una respuesta pendiente", as
   await expect(search).toHaveValue("");
 });
 
+test("una lectura de edición anterior al bloqueo no impide abrir el editor en la nueva sesión", async ({ page }) => {
+  const book = preview(query);
+  book.entries = [
+    movement("first", "Primera compra"),
+    { ...movement("second", "Segunda compra"), position: 2 },
+  ];
+  book.days = [{
+    date, count: 2, opening_cents: "51000", closing_cents: "45000",
+    income_cents: "0", outgoing_cents: "6000", adjustment_cents: "0",
+  }];
+  const reads: string[] = [];
+  let release!: () => void;
+  const delayed = new Promise<void>((resolve) => { release = resolve; });
+  const writes = await desktop(page, book, false, true, [], {
+    paged: true,
+    beforeEntryRead: async (id) => {
+      reads.push(id);
+      if (id === "first") await delayed;
+    },
+  });
+  const editor = page.getByRole("dialog", { name: "Editar movimiento" });
+  try {
+    await page.locator("#entry-first .concept-button").click();
+    await expect.poll(() => reads).toEqual(["first"]);
+    await page.evaluate(() => (window as unknown as { expireDailySession(): void }).expireDailySession());
+    await expect(page.getByText("El libro se ha bloqueado por inactividad.")).toBeVisible();
+    await page.evaluate(() => (window as unknown as { renewDailySession(): void }).renewDailySession());
+    await page.locator("#entry-second .concept-button").click();
+    await expect.poll(() => reads, { timeout: 3000 }).toEqual(["first", "second"]);
+    await expect(editor).toBeVisible();
+  } finally {
+    release();
+  }
+  await expect(editor.getByRole("combobox", { name: "Concepto", exact: true })).toHaveValue("Segunda compra");
+  await expect(page.getByRole("dialog")).toHaveCount(1);
+  expect(writes).toEqual([]);
+});
+
 test("una petición de orden anterior al bloqueo no deja un error en la sesión nueva", async ({ page }) => {
   const book = preview(query);
   book.entries = [
@@ -1033,6 +1079,76 @@ test("editar una plantilla conserva la búsqueda y bloquea cambios hasta confirm
   });
 });
 
+test("al quitar el desglose se guarda la suma actual de las cajas", async ({ page }) => {
+  const writes = await desktop(page, preview(query));
+  await page.getByRole("button", { name: "Entrada", exact: true }).click();
+  const editor = page.getByRole("dialog", { name: "Nueva entrada" });
+  const amount = editor.getByLabel("Importe", { exact: true });
+  await editor.getByRole("checkbox", { name: "Caja 1", exact: true }).check();
+  await amount.fill("100");
+  await editor.getByRole("checkbox", { name: "Caja 2", exact: true }).check();
+  await editor.getByLabel("Importe Caja 1").fill("12,10");
+  await editor.getByLabel("Importe Caja 2").fill("30,05");
+  await editor.getByRole("radio", { name: "Sin desglose" }).click();
+  await expect(amount).toHaveValue("42,15");
+  await editor.getByRole("radio", { name: "Por caja", exact: true }).click();
+  await expect(editor.getByLabel("Importe Caja 1")).toHaveValue("12,10");
+  await editor.getByLabel("Importe Caja 2").fill("20,50");
+  await editor.getByRole("radio", { name: "Sin desglose" }).click();
+  await editor.getByRole("button", { name: "Guardar", exact: true }).click();
+  await expect(editor).toHaveCount(0);
+  expect(writes).toMatchObject([{ type: "save_entry", entry: {
+    cents: "3260", allocated: false, allocations: [], boxes: ["1", "2"],
+  } }]);
+});
+
+test("al cambiar una recaudación a otra entrada se conserva el total y se retiran las cajas", async ({ page }) => {
+  const writes = await desktop(page, preview(query));
+  await page.getByRole("button", { name: "Entrada", exact: true }).click();
+  const editor = page.getByRole("dialog", { name: "Nueva entrada" });
+  await editor.getByRole("checkbox", { name: "Caja 1", exact: true }).check();
+  await editor.getByRole("checkbox", { name: "Caja 2", exact: true }).check();
+  await editor.getByLabel("Importe Caja 1").fill("0,10");
+  await editor.getByLabel("Importe Caja 2").fill("0,20");
+  await editor.getByRole("combobox", { name: "Clase", exact: true }).click();
+  await page.getByRole("option", { name: "Otra entrada", exact: true }).click();
+  await expect(editor.getByLabel("Importe", { exact: true })).toHaveValue("0,30");
+  await editor.getByLabel("Concepto", { exact: true }).fill("Cambio");
+  await editor.getByRole("button", { name: "Guardar", exact: true }).click();
+  await expect(editor).toHaveCount(0);
+  expect(writes).toMatchObject([{ type: "save_entry", entry: {
+    kind: "other_income", cents: "30", allocated: false, allocations: [], boxes: [],
+  } }]);
+});
+
+test("una plantilla fija conserva la parte de la caja restante y suma los importes al quitar el desglose", async ({ page }) => {
+  const writes = await desktop(page, preview(query), false, false, [{
+    id: "split", version: 1, name: "Dos cajas", kind: "collection",
+    concept: "Cierre", category: "", notes: "", boxes: ["1", "2"],
+    split: true, fixed_cents: "3000",
+    allocations: [{ box_id: "1", cents: "1000" }, { box_id: "2", cents: "2000" }],
+  }]);
+  await page.getByRole("button", { name: "Más acciones del libro" }).click();
+  await page.getByRole("menuitem", { name: "Plantillas de movimientos" }).click();
+  await page.getByRole("button", { name: "Editar Dos cajas" }).click();
+  const editor = page.getByRole("dialog", { name: "Editar plantilla" });
+  const box = editor.getByRole("checkbox", { name: "Caja 1", exact: true });
+  const amount = editor.getByLabel("Importe", { exact: true });
+  await box.uncheck();
+  await expect(amount).toHaveValue("20,00");
+  await amount.fill("25,70");
+  await box.check();
+  await expect(editor.getByLabel("Importe Caja 2")).toHaveValue("25,70");
+  await editor.getByRole("combobox", { name: "Distribución" }).click();
+  await page.getByRole("option", { name: "Sin desglose" }).click();
+  await expect(amount).toHaveValue("35,70");
+  await editor.getByRole("button", { name: "Guardar plantilla" }).click();
+  await expect(editor).toHaveCount(0);
+  expect(writes).toMatchObject([{ type: "save_movement_template", draft: {
+    fixed_cents: "3570", split: false, allocations: [], boxes: ["1", "2"],
+  } }]);
+});
+
 test("guarda los importes por caja desde el libro y solicita confirmación al sustituir un borrador", async ({ page }) => {
   const book = preview(query);
   book.entries = [{
@@ -1278,7 +1394,7 @@ test("el punto numérico escribe una coma en importes y conserva el valor exacto
   await amount.dispatchEvent("keydown", point);
   await expect(amount).toHaveValue("125,50");
   expect(await amount.evaluate((input: HTMLInputElement) => input.selectionStart)).toBe(4);
-  await expense.getByLabel("Concepto", { exact: true }).fill("Gasto con teclado numérico");
+  await expense.getByRole("combobox", { name: "Concepto", exact: true }).fill("Gasto con teclado numérico");
   await expense.getByRole("button", { name: "Guardar", exact: true }).click();
   await expect.poll(() => writes.length).toBe(1);
   expect(writes[0]).toMatchObject({ type: "save_entry", entry: { kind: "expense", cents: "12550" } });
@@ -1478,6 +1594,35 @@ test("un filtro largo deja espacio para desplazar los movimientos con teclado", 
   await page.keyboard.press("PageDown");
   await expect.poll(() => list.evaluate((element) => element.scrollTop)).toBeGreaterThan(100);
   await expect(list).toBeFocused();
+});
+
+test("Ajustes conserva el nombre escrito mientras se guarda el anterior", async ({ page }) => {
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  const writes = await desktop(page, preview(query), false, false, [], {
+    beforeBookWrite: () => pending,
+  });
+  await page.getByRole("button", { name: "Ajustes", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Ajustes" });
+  const business = dialog.getByLabel("Nombre del negocio", { exact: true });
+  const save = dialog.getByRole("button", { name: "Guardar negocio y apertura" });
+  try {
+    await business.fill("Primera edición");
+    await save.click();
+    await expect.poll(() => writes.length).toBe(1);
+    await business.fill("Segunda edición");
+  } finally {
+    release();
+  }
+  await expect(save).toBeEnabled();
+  await expect(business).toHaveValue("Segunda edición", { timeout: 3000 });
+  await expect(dialog.locator(".save-state")).toHaveText("Cambios sin guardar");
+  await save.click();
+  await expect.poll(() => writes).toMatchObject([
+    { type: "save_settings", settings: { business: "Primera edición" } },
+    { type: "save_settings", settings: { business: "Segunda edición" } },
+  ]);
+  await expect(dialog.locator(".save-state")).toHaveText("Todo guardado");
 });
 
 test("añadir y editar cajas funciona con teclado sin cerrar Ajustes ni sobrescribir otros borradores", async ({ page }) => {

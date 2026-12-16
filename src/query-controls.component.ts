@@ -1,4 +1,7 @@
-import { DateRangeComponent, dateRangeForm, dateRangeValue } from "./date-range.component";
+import { MatBadgeModule } from "@angular/material/badge";
+import { DeferredLoad } from "./deferred-load";
+import { DateRangeComponent } from "./date-range.component";
+import { dateRangeForm, dateRangeValue } from "./date-range-form";
 import { MonthFieldComponent } from "./month-field.component";
 import { calendarDate } from "./calendar";
 import { MoneyInputDirective } from "./money-input.directive";
@@ -8,8 +11,7 @@ import { MatFormFieldModule } from "@angular/material/form-field";
 import { MatCheckboxModule } from "@angular/material/checkbox";
 import {
   ChangeDetectionStrategy,
-  Injector,
-  afterNextRender,
+  afterRenderEffect,
   computed,
   Component,
   effect,
@@ -48,10 +50,11 @@ import type { Query } from "./types";
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    DeferredLoad,
     MoneyInputDirective,
     DateRangeComponent,
     MonthFieldComponent,
-    MatButtonModule,
+    MatButtonModule, MatBadgeModule,
     MatCheckboxModule,
     MatFormFieldModule,
     MatInputModule,
@@ -118,7 +121,10 @@ import type { Query } from "./types";
     }
     @if (!dayMode() && monthOpen() && !rangeOpen()) {
       <div class="period-details">
-        <nx-month-field [month]="month()" (monthChange)="specific($event)" />
+        <nx-deferred-load #monthLoad feature="month" />
+        @defer (when monthLoad.ready()) {
+          <nx-month-field #monthEditor [month]="month()" (monthChange)="specific($event)" />
+        }
       </div>
     }
     <div class="query-toolbar">
@@ -150,6 +156,7 @@ import type { Query } from "./types";
       </form>
       <button
         #filterButton
+        [matBadge]="filterCount()" matBadgeSize="small" [matBadgeHidden]="!store.filtered()"
         mat-stroked-button
         aria-label="Filtros"
         (click)="toggleFilters()"
@@ -159,7 +166,7 @@ import type { Query } from "./types";
       >
         <nx-icon name="filter" /> Filtros
         @if (store.filtered()) {
-          <span class="filter-count" aria-hidden="true">{{ filterCount() }}</span>
+
           <span class="sr-only" id="applied-filter-count">
             {{ filterCount() }} {{ filterCount() === 1 ? "filtro aplicado" : "filtros aplicados" }}
           </span>
@@ -192,12 +199,15 @@ import type { Query } from "./types";
             </div>
             @if (rangeOpen()) {
               <div id="book-date-range" (keydown.escape)="closeRange($event)">
-                <nx-date-range
-                  [form]="rangeForm"
-                  label="Rango de fechas"
-                  hint="Completa ambas fechas para aplicar el rango."
-                  (calendarClosed)="range()"
-                />
+                <nx-deferred-load #rangeLoad feature="range" />
+                @defer (when rangeLoad.ready()) {
+                  <nx-date-range #rangeEditor
+                    [form]="rangeForm"
+                    label="Rango de fechas"
+                    hint="Completa ambas fechas para aplicar el rango."
+                    (calendarClosed)="range()"
+                  />
+                }
               </div>
             }
           </div>
@@ -232,10 +242,19 @@ import type { Query } from "./types";
               formControlName="category"
               list="filter-categories" /></mat-form-field
           ><datalist id="filter-categories">
-            @for (c of store.book()!.categories; track c) {
+            @for (c of categoryNames(); track c) {
               <option [value]="c"></option>
-            }</datalist
-          ><mat-form-field subscriptSizing="dynamic" appearance="outline"
+            }</datalist>
+          @if (store.book()?.category_settings?.items?.length || form.controls.category_group.value) {
+            <mat-form-field appearance="outline" subscriptSizing="dynamic">
+              <mat-label>Filtro de categoría</mat-label>
+              <mat-select formControlName="category_group">
+                <mat-option [value]="false">Categoría exacta</mat-option>
+                <mat-option [value]="true">Grupo completo</mat-option>
+              </mat-select>
+            </mat-form-field>
+          }
+          <mat-form-field subscriptSizing="dynamic" appearance="outline"
             ><mat-label>Importe mínimo</mat-label
             ><input matInput inputmode="decimal" nxMoneyInput formControlName="min" />
             @if (form.controls.min.errors) {
@@ -267,10 +286,10 @@ export class QueryControlsComponent {
   private readonly periodSelect = viewChild<MatSelect>("periodSelect");
   private readonly filterButton = viewChild.required("filterButton", { read: MatButton });
   dateLabel = dateLabel;
-  private readonly injector = inject(Injector);
   private readonly rangeButton = viewChild<MatButton>("rangeButton");
-  private readonly rangeEditor = viewChild(DateRangeComponent);
-  private readonly monthEditor = viewChild(MonthFieldComponent);
+  private readonly rangeEditor = viewChild<DateRangeComponent>("rangeEditor");
+  private readonly monthEditor = viewChild<MonthFieldComponent>("monthEditor");
+  private readonly openMonthRequested = signal(false);
   private readonly editMonth = signal(false);
   readonly period = computed(() => inferPeriod(this.store.query(), this.localDay()));
   readonly monthOpen = computed(() => this.editMonth() || this.period() === "specific");
@@ -293,6 +312,7 @@ export class QueryControlsComponent {
   form = new FormGroup({
     text: new FormControl("", { nonNullable: true }),
     kind: new FormControl("", { nonNullable: true }),
+    category_group: new FormControl(false, { nonNullable: true }),
     category: new FormControl("", { nonNullable: true }),
     min: new FormControl("", { nonNullable: true }),
     max: new FormControl("", { nonNullable: true }),
@@ -308,6 +328,10 @@ export class QueryControlsComponent {
       });
     if (applied === "range") return "Rango de fechas";
     return this.presets.find((p) => p[0] === applied)?.[1] ?? "Periodo";
+  }
+  categoryNames() {
+    const book = this.store.book()!;
+    return Array.from(new Set([...(book.category_settings?.items ?? []).flatMap(item => [item.name, ...item.aliases]), ...book.categories]));
   }
   filterCount() {
     const q = this.store.query();
@@ -334,6 +358,19 @@ export class QueryControlsComponent {
     this.filterButton().focus();
   }
   constructor() {
+    // The first render can precede the download of a calendar control.
+    afterRenderEffect(() => {
+      const range = this.rangeEditor();
+      if (range) untracked(() => range.focusStart());
+    });
+    afterRenderEffect(() => {
+      if (!this.openMonthRequested()) return;
+      const month = this.monthEditor();
+      if (month) {
+        this.openMonthRequested.set(false);
+        untracked(() => month.open());
+      }
+    });
     effect(() => {
       const q = this.store.query();
       if (q !== this.store.requestedQuery()) return;
@@ -391,11 +428,11 @@ export class QueryControlsComponent {
     const { from, to } = this.store.query();
     this.rangeForm.reset({ from: calendarDate(from), to: calendarDate(to) }, { emitEvent: false });
     this.rangeOpen.set(true);
-    afterNextRender(() => this.rangeEditor()?.focusStart(), { injector: this.injector });
   }
 
   closeRange(event?: Event) {
     if (event?.defaultPrevented) return;
+    this.openMonthRequested.set(false);
     this.periodEditRevision++;
     this.rangeOpen.set(false);
     if (event) {
@@ -425,7 +462,7 @@ export class QueryControlsComponent {
     this.editMonth.set(p === "specific");
     if (p === "specific") {
       this.month.set((this.store.query().from || today()).slice(0, 7));
-      afterNextRender(() => this.monthEditor()?.open(), { injector: this.injector });
+      this.openMonthRequested.set(true);
       return;
     }
     await this.store.load(presetRange(p, day));
@@ -463,6 +500,7 @@ export class QueryControlsComponent {
         text: q.text,
         kind: q.kind,
         category: q.category,
+        category_group: !!q.category_group,
         min: q.min_cents ? inputMoney(q.min_cents) : "",
         max: q.max_cents ? inputMoney(q.max_cents) : "",
       },
@@ -491,7 +529,7 @@ export class QueryControlsComponent {
   filtersForDayChange() {
     return this.form.dirty ? this.readFilterDraft() : null;
   }
-  private readFilterDraft(): Pick<Query, "text" | "kind" | "category" | "without_category" | "min_cents" | "max_cents"> | null {
+  private readFilterDraft(): Pick<Query, "text" | "kind" | "category" | "category_group" | "without_category" | "min_cents" | "max_cents"> | null {
     const v = this.form.getRawValue();
     this.form.controls.min.setErrors(null, { emitEvent: false });
     this.form.controls.max.setErrors(null, { emitEvent: false });
@@ -526,6 +564,7 @@ export class QueryControlsComponent {
       text: v.text,
       kind: v.kind,
       category: v.category,
+      category_group: !!v.category && v.category_group,
       without_category: !v.category && this.store.requestedQuery().without_category === true,
       min_cents: min,
       max_cents: max,

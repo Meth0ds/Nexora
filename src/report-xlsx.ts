@@ -1,7 +1,7 @@
 import type { Alignment, Font, Style } from "exceljs";
 import { kindLabels, sign } from "./domain";
 import { money } from "./money";
-import { reportLabels, reportOpeningCash, type ReportOptions } from "./report-model";
+import { reportLabels, reportOpeningCash, reportScopeLabel, type ReportOptions } from "./report-model";
 import { isAggregateReport, reportProvenance, reportTable, type ReportColumn } from "./report-table";
 import type { Book } from "./types";
 
@@ -60,6 +60,19 @@ const rawHeaders = [
     "Saldo real euros",
 ];
 
+// Project the same columns from the headers, every row, and ExcelJS styles.
+function rawColumns(options: ReportOptions) {
+  const headers = options.corrected ? [...rawHeaders, "Fecha de compensación"] : rawHeaders;
+  const indices = headers.flatMap((label, index) =>
+    (options.hide_balance && label.startsWith("Saldo real")) ||
+    (options.hide_provenance && label === "Procedencia") ? [] : [index]);
+  return {
+    headers: indices.map(index => headers[index]),
+    widths: indices.map(index => index === 3 ? 45 : index === 8 ? 50 : 25),
+    pick<T>(row: T[]) { return indices.map(index => row[index]); },
+  };
+}
+
 function rawEntry(
   e: Book["entries"][number],
   options: ReportOptions,
@@ -73,7 +86,7 @@ function rawEntry(
       e.concept,
       e.cents,
       Number(e.cents) / 100,
-      provenance(e),
+      options.hide_provenance ? "" : provenance(e),
       e.category,
       options.notes ? e.notes : "",
       e.query_cents ?? "Pendiente",
@@ -82,6 +95,7 @@ function rawEntry(
       spreadsheetAmount(effect),
       e.voided ? "Anulado" : "Activo",
       spreadsheetAmount(e.balance_cents),
+      e.correction_date ?? "",
     ];
 }
 
@@ -102,6 +116,7 @@ export function pagedWorkbook(
   const opening = reportOpeningCash(book, options);
   const aggregated = isAggregateReport(options);
   const provenance = reportProvenance(book, options);
+  const rawData = rawColumns(options);
   const table = (entries: Book["entries"]) =>
     reportTable({ ...book, entries }, options, spreadsheetAmount, options.partial && !aggregated, provenance);
   const base = table([]);
@@ -110,7 +125,7 @@ export function pagedWorkbook(
   const adjustments = book.totals.query_adjustment_cents;
   const scope = options.partial
     ? "INFORME PARCIAL · No representa el saldo disponible" +
-      (aggregated ? "" : ". El saldo de cada fila es el real del libro, no un acumulado de la selección.")
+      (aggregated || options.hide_balance ? "" : ". El saldo de cada fila es el real del libro, no un acumulado de la selección.")
     : "Libro del fondo general";
   async function* formattedRows() {
     if (aggregated) {
@@ -123,19 +138,19 @@ export function pagedWorkbook(
   async function* sourceRows() {
     for (let index = 0; index < chunks; index++)
       for (const entry of await read(index))
-        yield rawEntry(entry, options, provenance);
+        yield rawData.pick(rawEntry(entry, options, provenance));
   }
   const summary: (string | number)[][] = [
     ["Nexora", book.settings?.business ?? ""],
     ["Informe", reportLabels[options.kind]],
-    ["Alcance", options.scope],
+    ["Alcance", reportScopeLabel(book, options)],
     ["Movimientos", String(count)],
     ["Aviso", options.partial ? "Informe parcial: no representa el efectivo disponible" : "Libro del fondo general"],
     ...(opening ? [["Fecha de apertura", opening.date], ["Efectivo de apertura", spreadsheetAmount(opening.cents)]] : []),
     ["Entradas", spreadsheetAmount(income)],
     ["Salidas", spreadsheetAmount(outgoing)],
     ["Ajustes", spreadsheetAmount(adjustments)],
-    ...(!options.partial ? [
+    ...(!options.partial && !options.hide_balance ? [
       ["Saldo inicial del periodo", spreadsheetAmount(book.totals.opening_cents)],
       ["Saldo final del periodo", spreadsheetAmount(book.totals.closing_cents)],
     ] : []),
@@ -145,8 +160,8 @@ export function pagedWorkbook(
       plan: {
         name: "Informe", widths: base.columns.map((column) => column.money ? 22 : (column.xlsxWidth ?? 24)),
         preamble: [
-          [reportLabels[options.kind], book.settings?.business ?? ""], [options.scope], [scope],
-          ...(!options.partial ? [["Saldo inicial", spreadsheetAmount(book.totals.opening_cents)]] : []),
+          [reportLabels[options.kind], book.settings?.business ?? ""], [reportScopeLabel(book, options)], [scope],
+          ...(!options.partial && !options.hide_balance ? [["Saldo inicial", spreadsheetAmount(book.totals.opening_cents)]] : []),
           ...(opening ? [["Efectivo de apertura", spreadsheetAmount(opening.cents)], ["Fecha de apertura", opening.date]] : []),
           base.headers,
         ], filters: true,
@@ -155,8 +170,8 @@ export function pagedWorkbook(
     },
     {
       plan: {
-        name: "Movimientos", widths: rawHeaders.map((_, index) => index === 3 ? 45 : index === 8 ? 50 : 25),
-        preamble: [rawHeaders], filters: true,
+        name: "Movimientos", widths: rawData.widths,
+        preamble: [rawData.headers], filters: true,
       },
       rows: sourceRows(),
     },
@@ -180,13 +195,14 @@ export async function generateXlsx(
   const sheet = workbook.addWorksheet("Informe");
   // Excel adds an explicitly labelled real balance for partial movement reports.
   const referenceBalances =
-    options.partial && !isAggregateReport(options);
+    options.partial && !options.hide_balance && !isAggregateReport(options);
   const provenance = reportProvenance(book, options);
+  const rawData = rawColumns(options);
   const t = reportTable(book, options, spreadsheetAmount, referenceBalances, provenance);
   const opening = reportOpeningCash(book, options);
   sample?.("rows");
   sheet.addRow([reportLabels[options.kind], book.settings?.business]);
-  sheet.addRow([options.scope]);
+  sheet.addRow([reportScopeLabel(book, options)]);
   sheet.addRow([
     options.partial
       ? "INFORME PARCIAL · No representa el saldo disponible" +
@@ -195,7 +211,7 @@ export async function generateXlsx(
           : "")
       : "Libro del fondo general",
   ]);
-  if (options.partial) {
+  if (options.partial || options.hide_balance) {
     sheet.addRow([]);
   } else {
     const balances = sheet.addRow([
@@ -254,29 +270,29 @@ export async function generateXlsx(
     });
   }
   const raw = workbook.addWorksheet("Movimientos");
-  const rawStyles = [
+  const rawStyles = rawData.pick([
     plainCell, plainCell, plainCell, plainCell, plainCell, rawAmount,
     plainCell, plainCell, plainCell, plainCell, plainCell, plainCell,
-    rawCurrency, plainCell, rawCurrency,
-  ];
+    rawCurrency, plainCell, rawCurrency, plainCell,
+  ]);
   raw.columns = rawStyles.map((style, index) => ({
     style,
-    width: index === 3 ? 45 : index === 8 ? 50 : 25,
+    width: rawData.widths[index],
   }));
-  raw.addRow(rawHeaders);
+  raw.addRow(rawData.headers);
   for (const e of book.entries) {
-    const row = raw.addRow(rawEntry(e, options, provenance));
+    const row = raw.addRow(rawData.pick(rawEntry(e, options, provenance)));
     row.eachCell((cell, column) => { cell.style = rawStyles[column - 1]; });
   }
   raw.views = [{ state: "frozen", ySplit: 1 }];
   raw.autoFilter = {
     from: { row: 1, column: 1 },
-    to: { row: Math.max(1, raw.rowCount), column: 15 },
+    to: { row: Math.max(1, raw.rowCount), column: rawData.headers.length },
   };
   const summary = workbook.addWorksheet("Resumen");
   summary.addRow(["Nexora", book.settings?.business ?? ""]);
   summary.addRow(["Informe", reportLabels[options.kind]]);
-  summary.addRow(["Alcance", options.scope]);
+  summary.addRow(["Alcance", reportScopeLabel(book, options)]);
   summary.addRow(["Movimientos", book.entries.length]);
   summary.addRow([
     "Aviso",
@@ -293,7 +309,7 @@ export async function generateXlsx(
     ["Entradas", book.totals.query_income_cents],
     ["Salidas", (-BigInt(book.totals.query_outgoing_cents)).toString()],
     ["Ajustes", book.totals.query_adjustment_cents],
-    ...(!options.partial
+    ...(!options.partial && !options.hide_balance
       ? [
           ...(!opening ? [["Saldo inicial del periodo", book.totals.opening_cents]] : []),
           ["Saldo final del periodo", book.totals.closing_cents],

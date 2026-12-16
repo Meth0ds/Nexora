@@ -45,6 +45,7 @@ impl MatchedEntry {
             balance_cents: self.balance.to_string(),
             query_cents: self.attributed.map(|value| value.to_string()),
             pending: self.pending,
+            correction_date: None,
         }
     }
 }
@@ -325,6 +326,11 @@ impl<'a> ViewAccumulator<'a> {
         }
         Ok(BookView {
             book_id: None,
+            category_settings: Default::default(),
+            category_counts: Default::default(),
+            alerts: Default::default(),
+            below_minimum: false,
+            last_closed_day: None,
             closed_days: Default::default(),
             settings,
             boxes: boxes.to_vec(),

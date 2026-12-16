@@ -1,0 +1,17 @@
+:host { display: block; container-type: inline-size; }
+.intro, .hint, span { color: var(--muted); line-height: 1.5; }
+.month, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.intro { margin-block: 12px 0; }
+.month { margin-block: 20px; }
+mat-form-field { min-width: 0; max-width: 100%; }
+.budget-row { display: grid; align-items: center; grid-template-columns: minmax(0,1fr) 9rem minmax(7rem,auto); gap: 12px; padding-block: 14px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.budget-row div { display: grid; gap: 3px; overflow-wrap: anywhere; }
+.budget-row span, .hint, .actions span { font-size: 13px; }
+.remaining { color: var(--teal); text-align: end; }
+.problem, .problem span { color: var(--warning-text); }
+.actions { position: sticky; bottom: 0; background: var(--surface); padding-block: 12px; }
+.actions span { margin-inline-end: auto; }
+@container (max-width: 460px) {
+  .budget-row { grid-template-columns: 1fr; }
+  .remaining { text-align: start; }
+}

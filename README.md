@@ -46,7 +46,7 @@ En macOS también puedes ejecutar `npm run test:webkit` después de instalar Web
 
 ## Compilación y publicación
 
-`npm run desktop:build` genera el paquete para la arquitectura del equipo. Los paquetes se guardan en `src-tauri/target/<destino>/release/bundle/`. El proceso de publicación verifica los instaladores y la firma del actualizador antes de publicar el manifiesto. [Cambios de 1.6.4](docs/releases/1.6.4.md) · [Guía de publicación](docs/publicacion.md) · [Historial de versiones](https://github.com/Meth0ds/Nexora-releases/releases)
+`npm run desktop:build` genera el paquete para la arquitectura del equipo. Los paquetes se guardan en `src-tauri/target/<destino>/release/bundle/`. El proceso de publicación verifica los instaladores y la firma del actualizador antes de publicar el manifiesto. [Cambios de 1.7.0](docs/releases/1.7.0.md) · [Guía de publicación](docs/publicacion.md) · [Historial de versiones](https://github.com/Meth0ds/Nexora-releases/releases)
 
 Puedes verificar la descarga pública mediante el actualizador real sin instalar el paquete.
 

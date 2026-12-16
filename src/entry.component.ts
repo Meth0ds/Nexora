@@ -1,3 +1,8 @@
+import { rememberChoice } from "./device-preferences";
+import { activeCategoryNames, categoryName, suggestedCategory } from "./category-model";
+import { movementWarning } from "./movement-review";
+import { DeferredLoad } from "./deferred-load";
+import { amountAfterSplit, parseAllocations, validateEntryDraft } from "./entry-draft";
 import { EntryPositions } from "./entry-positions";
 import { DateFieldComponent } from "./date-field.component";
 import { MoneyInputDirective } from "./money-input.directive";
@@ -15,6 +20,7 @@ import {
   Injector,
   afterNextRender,
   ChangeDetectionStrategy,
+  computed,
   inject,
   signal,
   OnDestroy,
@@ -51,11 +57,9 @@ import {
   parseMoney,
   today,
   dateLabel,
-  isBookDate,
-  MAX_AMOUNT_CENTS,
 } from "./money";
 import { movementSeed } from "./movement-templates";
-import type { Entry, EntryDraft, Kind, MovementTemplate } from "./types";
+import type { Entry, Kind, MovementTemplate } from "./types";
 
 export interface EntryData {
   kind: Kind;
@@ -73,6 +77,7 @@ export interface EntryData {
   standalone: true,
   host: { class: "entry-panel" },
   imports: [
+    DeferredLoad,
     DateFieldComponent,
     MoneyInputDirective,
     MatButtonModule,
@@ -150,7 +155,8 @@ export class EntryComponent implements OnDestroy {
     amount: new FormControl(this.seed.amount, {
       nonNullable: true,
     }),
-    category: new FormControl(this.seed.category, {
+    category: new FormControl(this.data.initial ? this.seed.category :
+      categoryName(this.seed.category, this.store.book()?.category_settings), {
       nonNullable: true,
     }),
     notes: new FormControl(this.seed.notes, {
@@ -276,7 +282,7 @@ export class EntryComponent implements OnDestroy {
         kind: template.kind,
         concept: seed.concept,
         amount: seed.amount,
-        category: seed.category,
+        category: categoryName(seed.category, this.store.book()?.category_settings),
         notes: seed.notes,
       });
       this.boxes.set(seed.boxes);
@@ -321,10 +327,17 @@ export class EntryComponent implements OnDestroy {
           .includes(this.form.controls.concept.value.toLocaleLowerCase("es")),
       )
       .slice(0, 12);
+  private readonly categories = computed(() => activeCategoryNames(this.store.book()!));
+  categorySuggestion() {
+    if (this.data.initial || this.adjustment() || this.form.controls.category.value.trim()) return "";
+    return suggestedCategory(this.form.controls.concept.value, this.store.book()?.category_settings);
+  }
+  useSuggestion(value: string) {
+    this.form.controls.category.setValue(value);
+    this.additionalOptions()?.open();
+  }
   matchingCategories = () =>
-    this.store
-      .book()!
-      .categories.filter((c) =>
+    this.categories().filter((c) =>
         c
           .toLocaleLowerCase("es")
           .includes(this.form.controls.category.value.toLocaleLowerCase("es")),
@@ -349,18 +362,29 @@ export class EntryComponent implements OnDestroy {
       : this.outgoing()
         ? ["expense", "other_outgoing"]
         : ["collection", "other_income"];
-  availableBoxes = () =>
+  readonly availableBoxes = computed(() =>
     this.store
       .book()!
-      .boxes.filter((b) => b.active || this.data.initial?.boxes.includes(b.id));
-  boxName = (id: string) =>
-    this.store.book()!.boxes.find((b) => b.id === id)?.name ?? id;
+      .boxes.filter((b) => b.active || this.data.initial?.boxes.includes(b.id)));
+  readonly boxName = this.store.boxName;
   suggested = () =>
     this.collection()
       ? this.boxes()
           .map((id) => this.boxName(id))
           .join(" + ")
       : "";
+  useCombinedAmount() {
+    if (!this.split() || this.boxes().length < 2) return;
+    const control = this.form.controls.amount;
+    control.setValue(amountAfterSplit(this.boxes(), this.amounts(), control.value));
+    this.allocationTotalError.set("");
+    this.allocationErrors.set({});
+  }
+  changeSplit(split: boolean) {
+    if (!split) this.useCombinedAmount();
+    this.split.set(split);
+    this.dirty = true;
+  }
   toggleBox(id: string) {
     const previous = this.boxes();
     const next = previous.includes(id)
@@ -405,18 +429,11 @@ export class EntryComponent implements OnDestroy {
       /* Validation identifies the affected box when saving. */
     }
   }
-  sum() {
-    return this.boxes()
-      .reduce((t, id) => t + BigInt(parseMoney(this.amounts()[id] ?? "")), 0n)
-      .toString();
-  }
-  total() {
-    try {
-      return money(this.sum());
-    } catch {
-      return "—";
-    }
-  }
+  readonly total = computed(() => {
+    const { errors, cents } = parseAllocations(this.boxes(), this.amounts());
+    return Object.keys(errors).length ? "—" : money(cents);
+  });
+
   async confirm(title: string, message: string, action = "Continuar") {
     return firstValueFrom(
       this.dialogs
@@ -465,97 +482,46 @@ export class EntryComponent implements OnDestroy {
     this.allocationTotalError.set("");
     const v = this.form.getRawValue();
     try {
-      if (this.collection() && !this.boxes().length) {
-        this.boxError.set(true);
-        return;
-      }
-      const validDate = isBookDate(v.date);
-      if (!validDate || v.date < this.store.book()!.settings!.opening_date) {
-        this.form.controls.date.setErrors({
-          field: validDate
-            ? "Elige una fecha a partir de la apertura del libro."
-            : "Elige una fecha entre 1900 y 9999.",
-        });
-        this.form.controls.date.markAsTouched();
-        return;
-      }
-      if (this.grouped() && this.split()) {
-        const failures: Record<string, string> = {};
-        for (const id of this.boxes()) {
-          try {
-            parseMoney(this.amounts()[id] ?? "");
-          } catch (error) {
-            failures[id] = errorText(error);
-          }
-        }
-        if (Object.keys(failures).length) {
-          this.allocationErrors.set(failures);
-          return;
-        }
-      }
-      let cents: string;
-      try {
-        cents =
-          this.grouped() && this.split() ? this.sum() : parseMoney(v.amount);
-      } catch (e) {
-        this.form.controls.amount.setErrors({ invalid: errorText(e) });
-        this.form.controls.amount.markAsTouched();
-        return;
-      }
-      if (BigInt(cents) > MAX_AMOUNT_CENTS) {
-        this.allocationTotalError.set(
-          "La suma del reparto supera 90.000.000.000 €.",
-        );
-        return;
-      }
-      if (this.data.allocationOnly && this.data.initial?.cents !== cents) {
-        this.allocationTotalError.set(
-          "El reparto debe coincidir con el importe total del movimiento.",
-        );
-        return;
-      }
-      const concept = v.concept.trim() || this.suggested();
-      if (!concept) {
-        this.form.controls.concept.setErrors({ missingConcept: true });
-        this.form.controls.concept.markAsTouched();
-        return;
-      }
-      const allocations = this.collection()
-        ? this.grouped()
-          ? this.split()
-            ? this.boxes().map((id) => ({
-                box_id: id,
-                cents: parseMoney(this.amounts()[id] ?? ""),
-              }))
-            : []
-          : this.boxes().map((id) => ({ box_id: id, cents }))
-        : [];
       const old = this.data.initial;
-      const entry: EntryDraft = {
-        id: old?.id ?? "",
-        date: v.date,
-        kind: v.kind,
-        concept,
-        cents,
-        category: v.category,
-        notes: v.notes,
-        boxes: this.collection() ? this.boxes() : [],
-        allocations,
-        allocated: this.collection() && (!this.grouped() || this.split()),
-        version: old?.version ?? 0,
-      };
+      const result = validateEntryDraft({
+        ...v, initial: old, openingDate: this.store.book()!.settings!.opening_date,
+        boxes: this.boxes(), split: this.split(), amounts: this.amounts(),
+        suggested: this.suggested(), allocationOnly: this.data.allocationOnly,
+      });
+      switch (result.field) {
+        case "boxes": return this.boxError.set(true);
+        case "allocations": return this.allocationErrors.set(result.errors);
+        case "total": return this.allocationTotalError.set(result.message);
+        case "date":
+          this.form.controls.date.setErrors({ field: result.message });
+          return this.form.controls.date.markAsTouched();
+        case "amount":
+          this.form.controls.amount.setErrors({ invalid: result.message });
+          return this.form.controls.amount.markAsTouched();
+        case "concept":
+          this.form.controls.concept.setErrors({ missingConcept: true });
+          return this.form.controls.concept.markAsTouched();
+      }
+      const { entry } = result;
       this.busy.set(true);
       if (this.data.allocationOnly && old) {
         await this.store.mutate({
           type: "complete_allocation",
           id: old.id,
           version: old.version,
-          allocations,
+          allocations: entry.allocations,
         });
         if (this.destroy.destroyed || this.ref.getState() !== MatDialogState.OPEN) return;
         this.snack.open("Desglose guardado.", "", { duration: 3000 });
         this.ref.close(again ? "next" : undefined);
         return;
+      }
+      if (!old || old.date !== entry.date || old.kind !== entry.kind ||
+          old.cents !== entry.cents || old.concept !== entry.concept) {
+        const warning = await movementWarning(entry, this.store.book()?.category_settings);
+        if (this.destroy.destroyed || this.ref.getState() !== MatDialogState.OPEN || this.updaterLocked()) return;
+        if (warning && !(await this.confirm("¿Guardar este movimiento?", warning, "Guardar de todos modos"))) return;
+        if (this.destroy.destroyed || this.ref.getState() !== MatDialogState.OPEN || this.updaterLocked()) return;
       }
       const [where, id] = v.position.split(":");
       const payload = {
@@ -571,6 +537,7 @@ export class EntryComponent implements OnDestroy {
         ? { type: "save_entry_with_attachments", ...payload, attachments, operation: this.attachmentOperation!.id }
         : { type: "save_entry", ...payload });
       if (this.destroy.destroyed || this.ref.getState() !== MatDialogState.OPEN) return;
+      if (!old) rememberChoice(book.book_id, "date", entry.date);
       const savedId = book.saved_id ?? old?.id;
       const location = await this.store.movementLocation(savedId);
       if (this.destroy.destroyed || this.ref.getState() !== MatDialogState.OPEN) return;

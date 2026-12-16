@@ -96,10 +96,16 @@ pub struct Query {
     pub category: String,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub without_category: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub category_group: bool,
+    #[serde(skip)]
+    pub category_members: std::collections::HashSet<String>,
     pub min_cents: String,
     pub max_cents: String,
     pub include_voided: bool,
     pub show_empty: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub corrected: bool,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EntryView {
@@ -108,6 +114,8 @@ pub struct EntryView {
     pub balance_cents: String,
     pub query_cents: Option<String>,
     pub pending: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub correction_date: Option<String>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Day {
@@ -145,8 +153,20 @@ pub struct MonthTotal {
     pub outgoing_cents: String,
     pub adjustment_cents: String,
 }
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct BookAlerts {
+    pub revision: i64,
+    pub minimum: String,
+    pub closing_time: String,
+}
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BookView {
+    #[serde(default)]
+    pub alerts: BookAlerts,
+    #[serde(default)]
+    pub below_minimum: bool,
+    #[serde(default)]
+    pub last_closed_day: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub book_id: Option<uuid::Uuid>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
@@ -162,6 +182,10 @@ pub struct BookView {
     pub backup_status_warning: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub backup_health: Option<crate::store::BackupHealth>,
+    #[serde(default)]
+    pub category_settings: crate::store::CategorySettings,
+    #[serde(default)]
+    pub category_counts: std::collections::BTreeMap<String, i64>,
     pub categories: Vec<String>,
     pub concepts: Vec<String>,
     pub query: Query,

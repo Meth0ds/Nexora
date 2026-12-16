@@ -2,9 +2,10 @@ import { createHash, createPublicKey, verify } from "node:crypto";
 import { closeSync, openSync, readFileSync, readSync } from "node:fs";
 
 export const supportedPlatforms = ["windows-x86_64", "darwin-aarch64"];
+export const windowsInstaller = (version) => `Nexora_${version}_x64-setup.exe`;
 export function artifactNames(version) {
   return {
-    "windows-x86_64": `Nexora_${version}_x64-setup.exe`,
+    "windows-x86_64": `Nexora_${version}_x64-update.exe`,
     "darwin-aarch64": `Nexora_${version}_aarch64.app.tar.gz`,
   };
 }
@@ -42,7 +43,7 @@ export function verifyUpdaterSignature(
 }
 
 export function verifyUpdaterFile(path, encodedSignature, encodedPublicKey) {
-  verifySignedPayload(encodedSignature, encodedPublicKey, (algorithm) =>
+  return verifySignedPayload(encodedSignature, encodedPublicKey, (algorithm) =>
     algorithm === "ED" ? digestFile(path, "blake2b512") : readFileSync(path),
   );
 }
@@ -99,7 +100,18 @@ function verifySignedPayload(encodedSignature, encodedPublicKey, payloadFor) {
     )
   )
     throw new Error("La firma del paquete o su comentario no es válida.");
+  return trustedComment;
 }
+
+export function verifyReleasePackage(path, signature, key, version) {
+  const comment = verifyUpdaterFile(path, signature, key);
+  const versions = comment
+    .split(/\s+/)
+    .filter((item) => item.startsWith("version:"));
+  if (versions.length !== 1 || versions[0] !== `version:${version}`)
+    throw new Error("La firma no corresponde a la versión publicada.");
+}
+
 export function validateManifest(manifest, version, distribution) {
   if (
     !manifest ||
@@ -123,6 +135,11 @@ export function validateManifest(manifest, version, distribution) {
     const legacy = `https://github.com/${distribution}/releases/download/v${version}/Nexora.app.tar.gz`;
     if (
       value.url !== expected &&
+      !(
+        platform === "windows-x86_64" &&
+        value.url ===
+          `https://github.com/${distribution}/releases/download/v${version}/${windowsInstaller(version)}`
+      ) &&
       !(platform === "darwin-aarch64" && value.url === legacy)
     )
       throw new Error(`URL de paquete inesperada: ${platform}`);

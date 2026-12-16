@@ -574,7 +574,7 @@ nx-ledger {
   inset-inline-end: 12px;
   background: var(--surface);
 }
-.day-workflow, .saved-queries-toolbar {
+.day-workflow {
   display: flex;
   justify-content: flex-end;
   align-items: center;
@@ -582,4 +582,33 @@ nx-ledger {
   gap: var(--space-2);
 }
 .day-workflow { padding: var(--space-2) var(--space-3); }
-.saved-queries-toolbar { padding-inline: var(--space-3); }
+.saved-queries nx-icon { margin-inline-end: 6px; }
+.day-order {
+  margin-inline-start: auto;
+  flex: none;
+  color: var(--teal);
+  background: var(--surface-subtle);
+  font-variant-numeric: tabular-nums;
+}
+.day-order nx-icon { width: 17px; margin-inline-end: 5px; }
+.selection-info { background: var(--selected); border-inline-start: 3px solid var(--teal); }
+@media (max-width: 760px) {
+  .saved-queries { min-width: 40px; padding-inline: 8px; }
+  .saved-queries span { display: none; }
+  .saved-queries nx-icon { margin: 0; }
+  .ledger-toolbar { gap: 2px 6px; }
+  .day-order { min-width: 0; padding-inline: 8px; }
+}
+
+@media (min-width: 700px) and (max-width: 800px) and (max-height: 580px) {
+  // Keep the selection and view controls together on short landscape windows.
+  .workspace { padding-block-start: 0; }
+  .page-heading { margin-bottom: 0; }
+  .ledger-toolbar:has(.selection-info) {
+    gap: 4px;
+    .day-order { min-width: 40px; padding-inline: 8px; }
+    .day-order nx-icon { margin: 0; }
+    .day-order span { display: none; }
+    .selection-info { flex-basis: auto; gap: 4px; padding-inline: 6px 0; }
+  }
+}

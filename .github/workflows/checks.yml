@@ -53,13 +53,19 @@ jobs:
       - run: npm run test:e2e
       - if: runner.os == 'macOS'
         run: npx playwright install webkit && npm run test:webkit
+      - name: Preparar libro de prueba de Nexora 1.6.4
+        env:
+          NEXORA_TEST_PROFILE: ${{ runner.temp }}/nexora-164
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked --lib create_v164_installer_profile -- --ignored
       - run: npm run desktop:build
       - if: runner.os == 'macOS'
-        run: python3 scripts/smoke-macos.py
+        run: |
+          python3 scripts/smoke-macos.py
+          python3 scripts/smoke-macos.py --catalog --upgrade --fixture "$RUNNER_TEMP/nexora-164/nexora.sqlite"
       - if: runner.os == 'Windows'
         run: |
           New-Item -ItemType Directory -Force test-results | Out-Null
-          node scripts/smoke-windows.mjs 2>&1 | Tee-Object test-results/windows-nsis.log
+          node scripts/smoke-windows.mjs "$env:RUNNER_TEMP/nexora-164/nexora.sqlite" 2>&1 | Tee-Object test-results/windows-nsis.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo run --release --manifest-path src-tauri/Cargo.toml --locked --no-default-features --example benchmark_book 2>&1 | Tee-Object test-results/windows-benchmark.log
       - uses: actions/upload-artifact@v4

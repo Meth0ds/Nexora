@@ -3,13 +3,11 @@ import { Injectable, inject } from "@angular/core";
 import { toSignal } from "@angular/core/rxjs-interop";
 import {
   DateAdapter,
-  MATERIAL_ANIMATIONS,
   MAT_DATE_LOCALE,
   MAT_NATIVE_DATE_FORMATS,
   NativeDateAdapter,
   provideNativeDateAdapter,
 } from "@angular/material/core";
-import { MatDatepickerIntl } from "@angular/material/datepicker";
 import { MAX_BOOK_DATE, MIN_BOOK_DATE, today } from "./money";
 
 export function calendarIso(date: Date): string {
@@ -36,12 +34,6 @@ export function parseCalendarDate(text: string): Date | null {
 
 export const earliestDate = calendarDate(MIN_BOOK_DATE)!;
 export const latestDate = calendarDate(MAX_BOOK_DATE)!;
-
-// Material ignores close requests during its opening animation.
-export const calendarAnimations = {
-  provide: MATERIAL_ANIMATIONS,
-  useValue: { animationsDisabled: true },
-};
 
 const dateInput = { year: "numeric", month: "2-digit", day: "2-digit" };
 export const monthFormats = {
@@ -140,26 +132,6 @@ class BookDateAdapter extends NativeDateAdapter {
   }
 }
 
-function spanishCalendar() {
-  return Object.assign(new MatDatepickerIntl(), {
-    calendarLabel: "Calendario",
-    openCalendarLabel: "Abrir calendario",
-    closeCalendarLabel: "Cerrar calendario",
-    prevMonthLabel: "Mes anterior",
-    nextMonthLabel: "Mes siguiente",
-    prevYearLabel: "Año anterior",
-    nextYearLabel: "Año siguiente",
-    prevMultiYearLabel: "24 años anteriores",
-    nextMultiYearLabel: "24 años siguientes",
-    switchToMonthViewLabel: "Elegir día",
-    switchToMultiYearViewLabel: "Elegir mes y año",
-    startDateLabel: "Fecha inicial",
-    endDateLabel: "Fecha final",
-    formatYearRangeLabel: (start: string, end: string) =>
-      `De ${start} a ${end}`,
-  });
-}
-
 export const bookCalendarProviders = [
   provideNativeDateAdapter({
     ...MAT_NATIVE_DATE_FORMATS,
@@ -167,7 +139,6 @@ export const bookCalendarProviders = [
   }),
   { provide: MAT_DATE_LOCALE, useValue: "es-ES" },
   { provide: DateAdapter, useClass: BookDateAdapter },
-  { provide: MatDatepickerIntl, useFactory: spanishCalendar },
 ];
 
 @Injectable({ providedIn: "root" })

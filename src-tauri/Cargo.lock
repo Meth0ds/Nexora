@@ -2853,7 +2853,7 @@ checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 
 [[package]]
 name = "nexora"
-version = "1.6.4"
+version = "1.7.0"
 dependencies = [
  "argon2",
  "axum",
@@ -2880,6 +2880,7 @@ dependencies = [
  "rustls",
  "security-framework",
  "security-framework-sys",
+ "semver",
  "serde",
  "serde_json",
  "sha2 0.10.9",

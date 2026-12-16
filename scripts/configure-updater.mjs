@@ -13,7 +13,8 @@ const override = {
     updater: {
       pubkey: publicKey,
       endpoints: [endpoint],
-      windows: { installMode: "passive" },
+      requireSignedVersion: true,
+      windows: { installMode: "quiet" },
     },
   },
 };

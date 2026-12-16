@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 pub struct ComparisonPeriod {
     query: Query,
     totals: Totals,
-    categories: BTreeMap<String, String>,
+    pub(super) categories: BTreeMap<String, String>,
     boxes: Vec<crate::domain::BoxTotal>,
 }
 
@@ -27,7 +27,7 @@ impl Store {
         Ok([a, b])
     }
 
-    async fn comparison_period(
+    pub(super) async fn comparison_period(
         &mut self,
         mut query: Query,
         (from, to): (String, String),
@@ -37,6 +37,7 @@ impl Store {
         }
         query.from = from;
         query.to = to;
+        self.resolve_category(&mut query).await?;
         let scope = Query {
             show_empty: false,
             ..query.clone()
@@ -59,6 +60,7 @@ impl Store {
                 collect_suggestions: false,
             },
         )?;
+        let projections = self.projections(query.corrected).await?;
         let mut amounts = BTreeMap::<String, i128>::new();
         let (mut income, mut outgoing, mut adjustments) = (0i128, 0i128, 0i128);
         self.visit_entries_projected(
@@ -67,7 +69,8 @@ impl Store {
             Some(&scope.to),
             None,
             !scope.text.trim().is_empty(),
-            |entry| {
+            |mut entry| {
+                if !projections.project(&mut entry)? { return Ok(()); }
                 let Some(item) = view.push(entry)? else {
                     return Ok(());
                 };
@@ -85,7 +88,10 @@ impl Store {
                         outgoing += gross;
                     }
                     if let Some(value) = item.attributed_amount() {
-                        *amounts.entry(item.entry.category).or_default() +=
+                        let name = if scope.category_group && !scope.category.is_empty() {
+                            scope.category.clone()
+                        } else { item.entry.category };
+                        *amounts.entry(name).or_default() +=
                             i128::from(value) * sign;
                     }
                 }
@@ -94,6 +100,9 @@ impl Store {
         )
         .await?;
         let mut data = view.finish(settings, None, None, Vec::new(), None, None)?;
+        if query.corrected {
+            data.totals.closing_cents = self.fund_balance(initial, &query.to, true).await?.to_string();
+        }
         data.totals.income_cents = income.to_string();
         data.totals.outgoing_cents = outgoing.to_string();
         data.totals.adjustment_cents = adjustments.to_string();

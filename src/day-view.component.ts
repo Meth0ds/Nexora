@@ -1,3 +1,6 @@
+import { DeviceSettings } from "./device-preferences";
+import { inject as injectDevice } from "@angular/core";
+import { calendarProviders } from "./calendar-providers";
 import { MatTooltipModule } from "@angular/material/tooltip";
 import { MatButtonModule } from "@angular/material/button";
 import {
@@ -16,7 +19,7 @@ import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import type { MatButton } from "@angular/material/button";
 import { MatDatepicker, type MatDateSelectionModel } from "@angular/material/datepicker";
 import { EMPTY } from "rxjs";
-import { CalendarLayout, calendarAnimations, calendarDate, calendarIso, latestDate } from "./calendar";
+import { CalendarLayout, calendarDate, calendarIso, latestDate } from "./calendar";
 import {
   dateLabel,
   debitMoney,
@@ -32,7 +35,7 @@ import { Icon } from "./ui";
   selector: "nx-day-view",
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [MatButtonModule, MatTooltipModule, Icon, MatDatepicker],
-  providers: [calendarAnimations],
+  providers: [...calendarProviders],
   template: `
     <header class="day-heading">
       <h2 id="book-day-title">
@@ -133,6 +136,7 @@ import { Icon } from "./ui";
   styleUrl: "./day-view.component.scss",
 })
 export class DayViewComponent {
+  readonly device = injectDevice(DeviceSettings);
   private readonly document = inject(DOCUMENT);
   readonly date = input.required<string>();
   readonly requestedDate = input("");
@@ -157,8 +161,8 @@ export class DayViewComponent {
   private readonly destroy = inject(DestroyRef);
   private readonly calendarButton = viewChild.required("calendarButton", { read: ElementRef<HTMLElement> });
   private calendarSelection?: MatDateSelectionModel<Date | null>;
-  protected readonly money = money;
-  protected readonly debitMoney = debitMoney;
+  protected readonly money = (value: Parameters<typeof money>[0]) => this.device.value().privacy ? "••••" : money(value);
+  protected readonly debitMoney = (value: Parameters<typeof debitMoney>[0]) => this.device.value().privacy ? "••••" : debitMoney(value);
   protected readonly isNegative = isNegative;
   protected readonly calendarMin = computed(() =>
     calendarDate(this.opening()),

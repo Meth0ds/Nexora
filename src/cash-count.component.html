@@ -139,34 +139,7 @@
           <span matTextSuffix>€</span>
         </mat-form-field>
       } @else {
-        <div class="denomination-groups">
-          @for (group of groups; track group.label) {
-            <fieldset>
-              <legend>{{ group.label }}</legend>
-              <div class="denominations">
-                @for (cents of group.values; track cents) {
-                  <mat-form-field
-                    appearance="outline"
-                    subscriptSizing="dynamic"
-                  >
-                    <mat-label>{{ money("" + cents) }}</mat-label>
-                    <input
-                      matInput
-                      data-count-input
-                      inputmode="numeric"
-                      autocomplete="off"
-                      [attr.aria-label]="'Cantidad de ' + money('' + cents)"
-                      [value]="quantities()[cents] ?? ''"
-                      (input)="setQuantity(cents, $any($event.target).value)"
-                      maxlength="10"
-                      [readonly]="busy()"
-                    />
-                  </mat-form-field>
-                }
-              </div>
-            </fieldset>
-          }
-        </div>
+        <nx-cash-denominations [(quantities)]="quantities" [busy]="busy()" />
       }
       @if (input().error) {
         <p class="field-error" role="status">{{ input().error }}</p>

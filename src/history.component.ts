@@ -22,30 +22,25 @@ import {
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { ErrorMessage, Icon } from "./ui";
 import { api, desktop } from "./api";
+import { HistoryRecovery } from "./history-recovery";
 import { SecurityHistoryComponent } from "./security-history.component";
-import { BookService, errorText, SavedRefreshError } from "./book.service";
+import { BookService, errorText } from "./book.service";
 import { kindLabels } from "./domain";
 import { dateLabel, isBookDate, money } from "./money";
 import {
   changeDay,
   changeTime,
-  entrySnapshot,
   eventDescription,
   eventTitle,
   historyActions,
   historyChanges,
   historyDateBoundary,
-  recoveryOptions,
 } from "./history-model";
 import type {
   Audit,
   Entry,
-  HistoryField,
   HistoryPage,
   HistoryQuery,
-  HistoryRecoveryPreview,
-  HistoryRecoverySelection,
-  HistorySide,
 } from "./types";
 
 export interface HistoryDialogData {
@@ -64,15 +59,6 @@ interface FailedHistoryRead {
   query: HistoryQuery;
   preserveScroll: boolean;
 }
-
-const recoveryChangeKeys: Record<HistoryField, readonly string[]> = {
-  date: ["date"],
-  concept: ["concept"],
-  amount: ["cents"],
-  cash: ["kind", "cents", "boxes", "allocated", "allocations"],
-  category: ["category"],
-  notes: ["notes"],
-};
 
 const emptyFilters = (): Filters => ({
   text: "",
@@ -128,36 +114,6 @@ export class HistoryComponent {
   readonly ordered = signal(new Map<string, Audit[]>());
   readonly orderState = signal(new Map<string, "loading" | "error">());
   readonly notice = signal("");
-  readonly recovery = signal<{
-    item: Audit;
-    side: HistorySide;
-    historical: Entry;
-  } | null>(null);
-  readonly fields = signal<HistoryField[]>([]);
-  readonly review = signal<HistoryRecoveryPreview | null>(null);
-  readonly recoveryError = signal("");
-  readonly fieldError = computed(() => {
-    const error = this.recoveryError();
-    const [label, ...message] = error.split(":");
-    const fields: Record<string, HistoryField> = {
-      fecha: "date",
-      concepto: "concept",
-      importe: "amount",
-      cajas: "cash",
-      desglose: "cash",
-      observaciones: "notes",
-      categoría: "category",
-    };
-    const field =
-      fields[label] === "amount" && !this.fields().includes("amount")
-        ? "cash"
-        : fields[label];
-    return message.length && this.fields().includes(field)
-      ? { field, message: message.join(":").trim() }
-      : null;
-  });
-  readonly busy = signal(false);
-  readonly committed = signal(false);
   readonly paged = signal(false);
   readonly labels = kindLabels;
   readonly actions = historyActions;
@@ -165,27 +121,6 @@ export class HistoryComponent {
   readonly money = money;
   readonly time = changeTime;
   readonly day = changeDay;
-  readonly options = computed(() => {
-    const current = this.page().current;
-    const source = this.recovery()?.historical;
-    if (!current || !source) return [];
-    const changes = this.compareEntries(current, source);
-    const fields = recoveryOptions(current, source);
-    const separateAmount = fields.some(({ key }) => key === "amount");
-    return fields.map((option) => ({
-      ...option,
-      changes: changes.filter(
-        ({ key }) =>
-          recoveryChangeKeys[option.key].includes(key) &&
-          !(option.key === "cash" && key === "cents" && separateAmount),
-      ),
-    }));
-  });
-  readonly selectedFields = computed(() =>
-    this.options()
-      .filter(({ key }) => this.fields().includes(key))
-      .map(({ key }) => key),
-  );
   readonly validation = computed(() => {
     const { from, to } = this.filters();
     if ((from && !isBookDate(from)) || (to && !isBookDate(to)))
@@ -232,10 +167,6 @@ export class HistoryComponent {
       };
     }),
   );
-  readonly comparison = computed(() => {
-    const comparison = this.review();
-    return comparison ? this.compareEntries(comparison.current, comparison.proposed) : [];
-  });
   private queryRevision = 0;
   private timer?: ReturnType<typeof setTimeout>;
   private checkpoint?: {
@@ -248,19 +179,25 @@ export class HistoryComponent {
     failed: FailedHistoryRead | null;
     error: string;
   };
-  private recoveryFocus = "";
-  private recoveryScroll = 0;
+  readonly restore = new HistoryRecovery(
+    this.page, this.scope, this.notice,
+    (selector, top) => this.focus(selector, top),
+    () => this.content()?.scrollTop ?? 0,
+    async (preserveScroll) => {
+      if (!preserveScroll || this.applied()) await this.load(this.query(), { preserveScroll });
+    },
+  );
 
   constructor() {
     this.ref
       .keydownEvents()
       .pipe(takeUntilDestroyed())
       .subscribe((event) => {
-        if (event.key !== "Escape" || event.defaultPrevented || this.busy())
+        if (event.key !== "Escape" || event.defaultPrevented || this.restore.busy())
           return;
         event.preventDefault();
-        if (this.recovery() && this.review() && !this.committed()) this.changeFields();
-        else if (this.recovery() && !this.committed()) this.leaveRecovery();
+        if (this.restore.recovery() && this.restore.review() && !this.restore.committed()) this.restore.changeFields();
+        else if (this.restore.recovery() && !this.restore.committed()) this.restore.leaveRecovery();
         else this.ref.close();
       });
     this.destroy.onDestroy(() => {
@@ -271,22 +208,7 @@ export class HistoryComponent {
   }
 
   changes(item: Audit) {
-    const boxes = this.store.book()?.boxes ?? [];
-    return historyChanges(
-      item,
-      (id) => boxes.find((box) => box.id === id)?.name ?? id,
-    );
-  }
-
-  private compareEntries(current: Entry, proposed: Entry) {
-    return this.changes({
-      id: 0,
-      entry_id: current.id,
-      occurred_at: "",
-      action: "edición",
-      before_json: JSON.stringify(current),
-      after_json: JSON.stringify(proposed),
-    });
+    return historyChanges(item, this.store.boxName);
   }
 
   description(item: Audit) {
@@ -514,152 +436,6 @@ export class HistoryComponent {
           new Map(states).set(operation, "error"),
         );
     }
-  }
-
-  canRecover(item: Audit, side: HistorySide) {
-    return (
-      !!this.page().current &&
-      !this.page().current?.voided &&
-      ["creación", "edición", "recuperación de valores"].includes(
-        item.action,
-      ) &&
-      !!entrySnapshot(item, side)
-    );
-  }
-
-  chooseVersion(item: Audit, side: HistorySide) {
-    const historical = entrySnapshot(item, side);
-    if (!historical || !this.canRecover(item, side)) return;
-    this.recoveryScroll = this.content()?.scrollTop ?? 0;
-    this.recoveryFocus = `#audit-restore-${item.id}-${side}`;
-    this.recovery.set({ item, side, historical });
-    this.fields.set([]);
-    this.review.set(null);
-    this.recoveryError.set("");
-    this.focus("#history-title", 0);
-  }
-
-  leaveRecovery() {
-    if (this.busy() || this.committed()) return;
-    this.recovery.set(null);
-    this.review.set(null);
-    this.recoveryError.set("");
-    this.focus(this.recoveryFocus, this.recoveryScroll);
-  }
-
-  selectField(field: HistoryField, checked: boolean) {
-    if (this.busy()) return;
-    this.fields.update((fields) =>
-      checked ? [...fields, field] : fields.filter((key) => key !== field),
-    );
-    this.review.set(null);
-    this.recoveryError.set("");
-  }
-
-  changeFields() {
-    if (this.busy() || this.committed()) return;
-    const first = this.selectedFields()[0];
-    this.review.set(null);
-    this.recoveryError.set("");
-    this.focus(first ? `#audit-field-${first} input` : ".audit-fields input");
-  }
-
-  private selection(): HistoryRecoverySelection | null {
-    const source = this.recovery();
-    const fields = this.selectedFields();
-    if (!source?.item.entry_id || !fields.length) return null;
-    return {
-      entry_id: source.item.entry_id,
-      event_id: source.item.id,
-      side: source.side,
-      fields,
-    };
-  }
-
-  async preview() {
-    const selection = this.selection();
-    if (!selection || this.busy()) return;
-    this.busy.set(true);
-    this.recoveryError.set("");
-    try {
-      const review = await api.previewHistoryRecovery(selection);
-      if (this.destroy.destroyed) return;
-      this.review.set(review);
-      this.focus("#audit-preview-title");
-    } catch (error) {
-      if (this.destroy.destroyed) return;
-      this.recoveryError.set(errorText(error));
-      this.focusRecoveryError();
-    } finally {
-      this.busy.set(false);
-    }
-  }
-
-  async confirm() {
-    const selection = this.selection();
-    const preview = this.review()?.preview;
-    if (!selection || !preview || this.busy() || this.committed()) return;
-    this.busy.set(true);
-    this.recoveryError.set("");
-    try {
-      await this.store.mutate({
-        type: "recover_history",
-        request: { selection, preview },
-      });
-      if (!this.destroy.destroyed) await this.recovered(selection.entry_id);
-    } catch (error) {
-      if (this.destroy.destroyed) return;
-      if (error instanceof SavedRefreshError) {
-        this.committed.set(true);
-        this.focus("#audit-refresh");
-      } else {
-        this.review.set(null);
-        this.recoveryError.set(errorText(error));
-        if (this.applied()) {
-          await this.load(this.query(), { preserveScroll: true });
-          this.fields.set(this.selectedFields());
-        }
-        this.focusRecoveryError();
-      }
-    } finally {
-      this.busy.set(false);
-    }
-  }
-
-  async refreshBook() {
-    const id = this.scope();
-    if (!id || !this.committed() || this.busy()) return;
-    this.busy.set(true);
-    this.recoveryError.set("");
-    try {
-      const refreshed = await this.store.refresh();
-      if (this.destroy.destroyed) return;
-      if (refreshed === "applied") await this.recovered(id);
-      else
-        this.recoveryError.set(
-          "No se ha podido actualizar el libro. Vuelve a intentarlo.",
-        );
-    } finally {
-      this.busy.set(false);
-    }
-  }
-
-  private async recovered(id: string) {
-    this.committed.set(false);
-    this.recovery.set(null);
-    this.review.set(null);
-    this.fields.set([]);
-    this.store.highlight(id);
-    this.notice.set(
-      "Valores recuperados. El cambio está registrado en el historial.",
-    );
-    await this.load(this.query());
-    this.focus("#history-title", 0);
-  }
-
-  private focusRecoveryError() {
-    const field = this.fieldError()?.field;
-    this.focus(field ? `#audit-field-${field} input` : "#audit-recovery-error");
   }
 
   private content() {

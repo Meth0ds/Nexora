@@ -65,6 +65,13 @@ pub enum OccurrenceAction {
     Postpone {
         date: String,
     },
+    ReviewedRecord {
+        date: String,
+        cents: String,
+        allocations: Option<Vec<Allocation>>,
+        category: String,
+        template_version: i64,
+    },
     Record {
         date: String,
         cents: String,
@@ -186,12 +193,14 @@ impl Store {
             .await?;
             return Ok(id);
         }
-        let movement = if let OccurrenceAction::Record {
-            date: day,
-            cents,
-            allocations,
-        } = action
-        {
+        let pending = match action {
+            OccurrenceAction::Record { date, cents, allocations } =>
+                Some((date, cents, allocations, None)),
+            OccurrenceAction::ReviewedRecord { date, cents, allocations, category, template_version } =>
+                Some((date, cents, allocations, Some((category, template_version)))),
+            _ => None,
+        };
+        let movement = if let Some((day, cents, allocations, reviewed)) = pending {
             date(&day)?;
             if day > today {
                 return Err("Confirma el movimiento cuando exista el cobro o pago real.".into());
@@ -203,8 +212,12 @@ impl Store {
                 .await?
                 .into_iter()
                 .find(|t| t.id.to_string() == template_id)
-                .ok_or("La plantilla ya no existe.")?
-                .draft;
+                .ok_or("La plantilla ya no existe.")?;
+            let category = self.category_settings().await?.preferred(&template.draft.category).to_owned();
+            if reviewed.is_some_and(|(name, version)| name != category || version != template.version) {
+                return Err("NEXORA_CONFLICT:La categoría o la plantilla ha cambiado. Vuelve a revisar el vencimiento.".into());
+            }
+            let template = template.draft;
             template.validate(&self.boxes().await?, true)?;
             let allocated =
                 template.kind == Kind::Collection && (template.boxes.len() == 1 || template.split);
@@ -230,7 +243,7 @@ impl Store {
                 },
                 cents,
                 notes: template.notes,
-                category: template.category,
+                category,
                 boxes: template.boxes,
                 allocations,
                 allocated,

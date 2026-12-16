@@ -72,6 +72,23 @@ jobs:
           releaseBody: Borrador Windows x64 y macOS Apple Silicon. Firmado por el actualizador, sin certificados comerciales. Verificar ambos paquetes antes de promocionar.
           releaseDraft: true
           prerelease: false
-          includeUpdaterJson: true
+          includeUpdaterJson: false
           updaterJsonPreferNsis: true
           args: --target ${{ matrix.target }} --config src-tauri/tauri.release.conf.json
+      - name: Generar y comprobar el paquete ligero de Windows
+        if: runner.os == 'Windows'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: node scripts/bundle-windows-update.mjs
+      - name: Incorporar el paquete ligero al borrador privado
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $path = "src-tauri/target/x86_64-pc-windows-msvc/release/bundle/windows-update/Nexora_${version}_x64-update.exe"
+          $draft = gh release view "v$version" --json isDraft --jq .isDraft
+          if ($LASTEXITCODE -ne 0 -or $draft -ne "true") { throw "Se requiere un borrador privado." }
+          gh release upload "v$version" $path "$path.sig" --clobber

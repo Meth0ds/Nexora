@@ -1,4 +1,6 @@
 // Run against the NSIS package on a fresh, GitHub-hosted Windows runner.
+import { checkUpgrade } from "./check-upgrade.mjs";
+import { copyFileSync, mkdirSync, renameSync } from "node:fs";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
@@ -47,51 +49,64 @@ assert.ok(
   "Falta PDFium",
 );
 
-const app = spawn(join(installDir, "nexora.exe"), [], { stdio: "inherit" });
-const exited = once(app, "exit");
-const marker = join(data, "startup.log");
-const deadline = Date.now() + 60_000;
-try {
-  let startup = "";
-  while (!startup.includes("Primera consulta:")) {
-    assert.ok(
-      Date.now() < deadline,
-      "WebView2 no completó la primera consulta al libro",
-    );
-    const exit = await Promise.race([exited, delay(250)]);
-    assert.equal(
-      exit,
-      undefined,
-      `La aplicación terminó durante el arranque: ${exit}`,
-    );
-    if (existsSync(marker)) startup = readFileSync(marker, "utf8");
-  }
+await launch();
+if (process.argv[2]) {
+  const original = resolve(process.argv[2]);
+  renameSync(data, data + ".empty");
+  mkdirSync(data);
+  copyFileSync(original, join(data, "nexora.sqlite"));
+  await launch(original);
+}
 
-  const database = new DatabaseSync(join(data, "nexora.sqlite"), {
-    readOnly: true,
-  });
+async function launch(original) {
+  const app = spawn(join(installDir, "nexora.exe"), [], { stdio: "inherit" });
+  const exited = once(app, "exit");
+  const marker = join(data, "startup.log");
+  const deadline = Date.now() + 60_000;
   try {
-    assert.equal(
-      database.prepare("PRAGMA integrity_check").get().integrity_check,
-      "ok",
-    );
-    for (const table of ["journal_entries", "settings"]) {
-      assert.equal(
-        database.prepare(`SELECT COUNT(*) AS total FROM ${table}`).get().total,
-        0,
+    let startup = "";
+    while (!startup.includes("Primera consulta:")) {
+      assert.ok(
+        Date.now() < deadline,
+        "WebView2 no completó la primera consulta al libro",
       );
+      const exit = await Promise.race([exited, delay(250)]);
+      assert.equal(
+        exit,
+        undefined,
+        `La aplicación terminó durante el arranque: ${exit}`,
+      );
+      if (existsSync(marker)) startup = readFileSync(marker, "utf8");
     }
+
+    if (original) return checkUpgrade(original, data);
+    const database = new DatabaseSync(join(data, "nexora.sqlite"), {
+      readOnly: true,
+    });
+    try {
+      assert.equal(
+        database.prepare("PRAGMA integrity_check").get().integrity_check,
+        "ok",
+      );
+      for (const table of ["journal_entries", "settings"]) {
+        assert.equal(
+          database.prepare(`SELECT COUNT(*) AS total FROM ${table}`).get()
+            .total,
+          0,
+        );
+      }
+    } finally {
+      database.close();
+    }
+    console.log(startup.trim());
+    console.log(
+      "Instalación NSIS y arranque WebView2 verificados con un libro SQLite vacío.",
+    );
   } finally {
-    database.close();
-  }
-  console.log(startup.trim());
-  console.log(
-    "Instalación NSIS y arranque WebView2 verificados con un libro SQLite vacío.",
-  );
-} finally {
-  // The runner is disposable. Stop the app so SQLite and WebView2 release it.
-  if (app.pid && app.exitCode === null && app.signalCode === null) {
-    app.kill();
-    await exited;
+    // The runner is disposable. Stop the app so SQLite and WebView2 release it.
+    if (app.pid && app.exitCode === null && app.signalCode === null) {
+      app.kill();
+      await exited;
+    }
   }
 }

@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type APIRequestContext, type Page } from "@playwright/test";
 import { preview } from "../../src/preview";
 import type { Entry, EntryView, Query } from "../../src/types";
 import { test } from "./isolated-book";
@@ -31,11 +31,7 @@ async function openDayFromLedger(page: Page, date: string) {
   await expect(dayTitle(page)).toHaveAttribute("datetime", date);
 }
 
-test("la jornada lee SQLite, separa saldos y filtros y vuelve a la consulta aplicada", async ({
-  page,
-  request,
-  isolatedBridge,
-}) => {
+async function prepareDays(page: Page, request: APIRequestContext, isolatedBridge: string) {
   async function command(name: string, data: unknown) {
     const response = await request.post(isolatedBridge + "/" + name, { data });
     expect(response.ok(), await response.text()).toBe(true);
@@ -122,6 +118,41 @@ test("la jornada lee SQLite, separa saldos y filtros y vuelve a la consulta apli
       response: await route.fetch({ url: isolatedBridge + "/" + name }),
     });
   });
+  return previous;
+}
+
+test("el libro paginado invierte jornadas sin perder selección, saldo ni orden manual", async ({
+  page, request, isolatedBridge,
+}, info) => {
+  await prepareDays(page, request, isolatedBridge);
+  await page.goto("/?ledger=paged");
+  const dates = page.locator(".day-divider");
+  const order = page.getByRole("button", {name:/Invertir orden de días/});
+  await expect(dates.first()).toHaveAttribute("data-day",leapDay);
+  const rows = page.locator(".movement-row .concept-button");
+  await expect(rows).toHaveCount(4);
+  const initial = await rows.allTextContents();
+  const closing = await page.getByTestId("closing-balance").textContent();
+  await page.screenshot({path: info.outputPath("libro.png")});
+  const selected = page.getByRole("checkbox", { name: "Seleccionar Ingreso de apertura", exact:true });
+  await selected.check();
+  await order.click();
+  await expect(dates.first()).toHaveAttribute("data-day", opening);
+  await expect(selected).toBeChecked();
+  await expect(page.getByTestId("closing-balance")).toHaveText(closing!);
+  expect((await rows.allTextContents()).slice(1)).toEqual(initial.slice(0,3));
+  await page.getByRole("radio", {name:"Resumen diario"}).click();
+  await order.click();
+  await expect(dates.first()).toHaveAttribute("data-day",leapDay);
+  await expect(page.getByRole("button",{name:"Quitar selección"})).toBeVisible();
+});
+
+test("la jornada lee SQLite, separa saldos y filtros y vuelve a la consulta aplicada", async ({
+  page,
+  request,
+  isolatedBridge,
+}) => {
+  const previous = await prepareDays(page, request, isolatedBridge);
   await page.goto("/");
   const search = page.getByRole("textbox", { name: "Buscar movimientos" });
   await search.fill("Ingreso de apertura");
@@ -188,6 +219,7 @@ test("la jornada lee SQLite, separa saldos y filtros y vuelve a la consulta apli
   expect((await selectionRequest).postDataJSON()).toMatchObject({
     ids: [previous],
   });
+  await expect(report.locator(".report-summary")).toHaveText("1 de 1 movimiento seleccionado");
   await expect(report.locator(".report-dates")).toContainText(
     "fuera de la consulta actual",
   );

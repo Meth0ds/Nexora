@@ -140,3 +140,11 @@ dd span {
     display: grid;
   }
 }
+
+.net-change {
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.net-change b { font-weight: 600; }

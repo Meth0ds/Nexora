@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import "@angular/compiler";
 import { describe, expect, it } from "vitest";
 import { calendarDate, calendarIso, parseCalendarDate } from "./calendar";

@@ -1,8 +1,10 @@
+import { readPreferences, lastChoice } from "./device-preferences";
+import type { SavedQueryResult } from "./book-workflows";
 import { Injectable, computed, signal } from "@angular/core";
-import { api } from "./api";
+import { api, call } from "./api";
 import { BookReadQueue, type BookReadResult } from "./book-read-queue";
 export type { BookReadResult } from "./book-read-queue";
-import { monthRange } from "./money";
+import { monthRange, today } from "./money";
 import { BookSelection } from "./book-selection";
 import { LedgerPages } from "./ledger-pages";
 import type { Action, BackupHealth, Book, Entry, EntryView, LedgerOpen, LedgerPage, LedgerTarget, Query } from "./types";
@@ -23,6 +25,7 @@ export const resetMovementFilters = {
   kind: "",
   category: "",
   without_category: false,
+  category_group: false,
   min_cents: "",
   max_cents: "",
   include_voided: false,
@@ -57,9 +60,23 @@ export class BookService {
   readonly ledgerPageLoading = this.pages.loading.asReadonly();
   readonly ledgerPageError = this.pages.error.asReadonly();
   readonly movementCount = computed(() => this.pages.count() ?? this.visibleEntries().length);
+  private readonly boxes = computed(() => this.book()?.boxes);
+  private readonly boxNames = computed(() => new Map(
+    this.boxes()?.map(({ id, name }) => [id, name] as const),
+  ));
+  readonly boxName = (id: string) => this.boxNames().get(id) ?? id;
+
+  readonly dayOrder = signal(readPreferences().dayOrder);
+  readonly newest = computed(() => this.dayOrder() === "newest");
+  readonly displayEntries = computed(() => {
+    const rows = this.visibleEntries();
+    if (this.ledgerPage() || !this.newest()) return rows;
+    return [...rows].sort((a,b) => b.date.localeCompare(a.date));
+  });
   private readonly bookDays = computed(() => this.book()?.days);
   readonly days = computed(() =>
-    [...(this.bookDays() ?? [])].sort((a, b) => (a.date > b.date ? 1 : a.date < b.date ? -1 : 0)),
+    [...(this.bookDays() ?? [])].sort((a, b) => this.newest()
+      ? b.date.localeCompare(a.date) : a.date.localeCompare(b.date)),
   );
   readonly query = signal<Query>(emptyQuery());
   readonly requestedQuery = signal<Query>(this.query());
@@ -91,16 +108,29 @@ export class BookService {
   readonly selectedOutside = this.selection.selectedOutside;
   readonly selectedByDay = this.selection.selectedByDay;
   readonly selectedDayTotals = this.selection.selectedDayTotals;
-  readonly selectingDay = this.selection.selectingDay;
+  readonly selectionPending = this.selection.pending;
   readonly isSelected = this.selection.isSelected;
   readonly highlighted = signal("");
+  readonly densityTemporary = signal(false);
   readonly density = signal(this.readDensity());
   readonly filtered = computed(() => {
     const q = this.query();
     return hasMovementFilters(q) || q.include_voided;
   });
   private sessionRevision = 0;
+  private requestedOrder = this.dayOrder();
+  async orderDays(order: "newest" | "oldest") {
+    this.requestedOrder = order;
+    if (!this.ledgerPage()) {
+      this.dayOrder.set(order);
+      return true;
+    }
+    const result = await this.refresh();
+    if (result === "failed") this.requestedOrder = this.dayOrder();
+    return result === "applied";
+  }
   private readonly reads = new BookReadQueue({
+    newest: () => this.requestedOrder === "newest",
     apply: (book, query) => {
       this.applyRead(book);
       this.refreshRequired.set(false);
@@ -132,15 +162,36 @@ export class BookService {
     return (await this.loadResult(patch)) === "applied";
   }
   loadResult(patch?: Partial<Query>): Promise<BookReadResult> {
+    if (!patch && !this.book() && !this.loading() && !this.error()) {
+      const mode = readPreferences().startup;
+      if (mode === "today") patch = { from: today(), to: today() };
+      if (mode === "favorite" || mode === "last") return this.openPreferredQuery(mode);
+    }
     const requested = patch ? { ...this.requestedQuery(), ...patch } : this.requestedQuery();
     this.requestedQuery.set(requested);
     return this.reads.request(requested);
   }
+  private async openPreferredQuery(mode: "favorite" | "last"): Promise<BookReadResult> {
+    const result = await this.loadResult(emptyQuery());
+    if (result !== "applied" || !this.book()?.settings) return result;
+    const revision = this.reads.revision;
+    const id = lastChoice(this.book()?.book_id, "query");
+    if (mode === "last" && !id) return result;
+    try {
+      const saved = await call<SavedQueryResult[]>("saved_queries");
+      if (revision !== this.reads.revision) return "superseded";
+      const choice = saved.find(x => mode === "favorite" ? x.item.pinned : x.item.id === id);
+      if (choice && !choice.missing_boxes.length) return this.loadResult(choice.resolved);
+    } catch { /* The current month remains usable when the saved query cannot be read. */ }
+    return result;
+  }
+
   refresh(): Promise<BookReadResult> {
     return this.reads.refresh(this.requestedQuery);
   }
 
   private applyRead(book: Book | LedgerOpen): Book {
+    this.dayOrder.set(this.requestedOrder);
     if ("summary" in book) {
       this.pages.reset(book);
       book = book.summary;
@@ -206,7 +257,7 @@ export class BookService {
     try {
       const requested = this.query();
       const readBook = this.ledgerPage()
-        ? await api.mutateAndOpenLedger(action, requested)
+        ? await api.mutateAndOpenLedger(action, requested, this.requestedOrder === "newest")
         : await api.mutateAndRead(action, requested);
       if (session !== this.sessionRevision)
         throw new Error("La sesión del libro ha cambiado.");
@@ -306,7 +357,7 @@ export class BookService {
       this.periodNavigation.update((n) => n + 1);
     return this.load();
   }
-  toggle(id: string) { return this.selection.toggle(id); }
+  toggle(id: string, onError?: (message: string) => void) { return this.selection.toggle(id, onError); }
   selectDay(entries: readonly EntryView[], day?: string) {
     return this.selection.selectDay(entries, day);
   }
@@ -325,8 +376,9 @@ export class BookService {
     this.density.set(value);
     try {
       localStorage.setItem("nexora.density", value);
+      this.densityTemporary.set(false);
     } catch {
-      // Keep the preference for the current session.
+      this.densityTemporary.set(true);
     }
   }
   highlight(id: string, reveal = false) {

@@ -45,6 +45,7 @@ async fn log_first_book_query(state: &AppState, directory: &std::path::Path, ela
 
 #[tauri::command]
 pub(super) async fn open_ledger(
+    newest: Option<bool>,
     state: State<'_, AppState>,
     query: Query,
     session: Option<Uuid>,
@@ -62,7 +63,7 @@ pub(super) async fn open_ledger(
         let mut store = state.store_for(session).await?;
         let started = std::time::Instant::now();
         let book = store
-            .open_ledger_checked(query, || {
+            .open_ledger_checked(query, newest.unwrap_or(false), || {
                 state.admit_book_job(session)?;
                 job.as_ref().map_or(Ok(()), |job| job.check())
             })
@@ -216,6 +217,7 @@ async fn writable_ledger<'a>(
 
 #[tauri::command]
 pub(super) async fn mutate_and_open_ledger(
+    newest: Option<bool>,
     app: AppHandle,
     state: State<'_, AppState>,
     session: Option<Uuid>,
@@ -224,7 +226,7 @@ pub(super) async fn mutate_and_open_ledger(
 ) -> CommandResult<crate::store::LedgerOpen> {
     let result: Result<_> = async {
         let mut store = writable_ledger(&app, &state, session, &action).await?;
-        let book = store.mutate_and_open_ledger(action, query).await?;
+        let book = store.mutate_and_open_ordered_ledger(action, query, newest.unwrap_or(false)).await?;
         state.security.admit_webview(session)?;
         Ok(book)
     }

@@ -155,3 +155,62 @@ pub async fn preview_history_recovery(
     .await;
     result.map_err(CommandError::from)
 }
+
+#[tauri::command]
+pub(super) async fn possible_duplicate(
+    state: State<'_, AppState>,
+    session: Option<Uuid>,
+    candidate: crate::store::DuplicateCandidate,
+) -> CommandResult<bool> {
+    let mut store = state.store_for(session).await.map_err(CommandError::from)?;
+    let duplicate = store.possible_duplicate(candidate).await.map_err(CommandError::from)?;
+    state.security.admit_webview(session).map_err(CommandError::from)?;
+    Ok(duplicate)
+}
+
+#[tauri::command]
+pub(super) async fn preview_correction(
+    state: State<'_, AppState>,
+    session: Option<Uuid>,
+    draft: crate::store::Correction,
+) -> CommandResult<crate::store::CorrectionPreview> {
+    let mut store = state.store_for(session).await.map_err(CommandError::from)?;
+    let result = store.preview_correction(&draft).await.map_err(CommandError::from)?;
+    state.security.admit_webview(session).map_err(CommandError::from)?;
+    Ok(result)
+}
+
+#[tauri::command]
+pub(super) async fn correction_links(
+    state: State<'_, AppState>,
+    session: Option<Uuid>,
+    id: String,
+) -> CommandResult<Vec<crate::store::CorrectionLink>> {
+    let mut store = state.store_for(session).await.map_err(CommandError::from)?;
+    let result = store.correction_links(&id).await.map_err(CommandError::from)?;
+    state.security.admit_webview(session).map_err(CommandError::from)?;
+    Ok(result)
+}
+
+#[tauri::command]
+pub(super) async fn review_items(
+    state: State<'_, AppState>,
+    session: Option<Uuid>,
+    query: Query,
+) -> CommandResult<Vec<crate::store::ReviewItem>> {
+    let mut store = state.store_for(session).await.map_err(CommandError::from)?;
+    let result = store.review_items(query).await.map_err(CommandError::from)?;
+    state.security.admit_webview(session).map_err(CommandError::from)?;
+    Ok(result)
+}
+
+#[tauri::command]
+pub(super) async fn recycle_list(
+    state: State<'_, AppState>,
+    session: Option<Uuid>,
+) -> CommandResult<crate::store::RecycleList> {
+    let mut store = state.store_for(session).await.map_err(CommandError::from)?;
+    let result = store.recycle_list().await.map_err(CommandError::from)?;
+    state.security.admit_webview(session).map_err(CommandError::from)?;
+    Ok(result)
+}

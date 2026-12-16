@@ -1,10 +1,11 @@
-use crate::security::{self, Generation, Key};
-use sqlx::AssertSqlSafe;
 use super::{protection::open_connection, *};
 use crate::security::Envelope;
+use crate::security::{self, Generation, Key};
+use sqlx::AssertSqlSafe;
 use sqlx::Connection;
 use std::{fs, io, path::Path};
 
+const RELEASE_1_6_4_SCHEMA: i64 = 8;
 const RELEASE_1_6_1_SCHEMA: i64 = 6;
 const PASSWORD: &str = "Frase ficticia de prueba para el libro de Nexora";
 
@@ -66,7 +67,66 @@ async fn initialize_legacy(path: &Path, key: Option<&Key>, version: i64) -> Sqli
             .bind(r#"{"name":"Cuota","kind":"expense","concept":"Internet","category":"Servicios","notes":"Pago mensual","boxes":[],"allocations":[],"split":false,"fixed_cents":"1200"}"#)
             .execute(&mut conn).await.unwrap();
     }
+    if version == RELEASE_1_6_4_SCHEMA {
+        // Populate every workflow table shipped in v1.6.4, including binary content.
+        sqlx::raw_sql(r#"
+          INSERT INTO day_closures VALUES ('2026-11-07','closed',1,45000,48050,48050,
+            '00000000-0000-4000-8000-000000000003','2026-11-07T20:00:00Z','Cierre');
+          INSERT INTO saved_queries VALUES ('00000000-0000-4000-8000-000000000005','ventas',
+            '{"id":"00000000-0000-4000-8000-000000000005","name":"Ventas","pinned":true,"period":"fixed","query":{"category":"Ventas"},"revision":1}');
+          INSERT INTO workflow_operations VALUES ('00000000-0000-4000-8000-000000000006','request','result');
+          INSERT INTO recurring_movements VALUES ('00000000-0000-4000-8000-000000000007',
+            '00000000-0000-4000-8000-000000000004','{"start":"2026-11-07","end":null,"frequency":"monthly","paused":true}',1,NULL,1);
+          INSERT INTO recurrence_history VALUES ('00000000-0000-4000-8000-000000000007',0,
+            '2026-11-07','2026-11-07','00000000-0000-4000-8000-000000000002');
+          INSERT INTO import_batches VALUES ('00000000-0000-4000-8000-000000000008',
+            'Importación histórica','hash','2026-11-07T19:00:00Z',NULL);
+          INSERT INTO import_members VALUES ('00000000-0000-4000-8000-000000000008',
+            '00000000-0000-4000-8000-000000000001',2,'fuente-01','REF-01');
+        "#).execute(&mut conn).await.unwrap();
+        use sha2::{Digest, Sha256};
+        let bytes = b"%PDF-1.4\n%\x00\xff\n%%EOF";
+        sqlx::query(
+            "INSERT INTO movement_attachments VALUES (?,?, 'ticket.pdf','application/pdf',?,?,?)",
+        )
+        .bind("00000000-0000-4000-8000-000000000009")
+        .bind("00000000-0000-4000-8000-000000000001")
+        .bind(bytes.len() as i64)
+        .bind(format!("{:x}", Sha256::digest(bytes)))
+        .bind(bytes.as_slice())
+        .execute(&mut conn)
+        .await
+        .unwrap();
+    }
     conn
+}
+
+#[cfg(feature = "desktop")]
+impl Store {
+    #[cfg(all(target_os = "macos", feature = "verify-updater"))]
+    pub(crate) async fn seed_protected_v164(directory: &Path, password: &str) {
+        let (envelope, key) = Envelope::new(password, &security::recovery_code().unwrap()).unwrap();
+        let generation = Generation::new(Some(envelope));
+        let book = initialize_legacy(
+            &generation.path(directory),
+            Some(&key),
+            RELEASE_1_6_4_SCHEMA,
+        )
+        .await;
+        book.close().await.unwrap();
+        generation.publish(directory).unwrap();
+    }
+
+    pub(crate) async fn seed_v164_book(directory: &Path, name: &str) {
+        let path = directory.join("nexora.sqlite");
+        let mut book = initialize_legacy(&path, None, RELEASE_1_6_4_SCHEMA).await;
+        sqlx::query("UPDATE settings SET value=json_set(value, '$.business', ?) WHERE id=1")
+            .bind(name)
+            .execute(&mut book)
+            .await
+            .unwrap();
+        book.close().await.unwrap();
+    }
 }
 
 type LegacyLayout = Vec<(String, Vec<String>)>;
@@ -124,6 +184,25 @@ async fn upgrades_preserve_records_and_recovery_copies_from_each_older_schema() 
         .map(|migration| migration.version)
         .collect();
     let (&latest, previous_versions) = versions.split_last().unwrap();
+    let others: Vec<_> = previous_versions
+        .iter()
+        .copied()
+        .filter(|v| *v != RELEASE_1_6_4_SCHEMA)
+        .collect();
+    check_migrations(&others, latest).await;
+}
+
+#[tokio::test]
+async fn v164_plain_and_encrypted_preserve_all_tables_and_pre_upgrade_copy() {
+    let latest = sqlx::migrate!("./migrations")
+        .iter()
+        .map(|m| m.version)
+        .max()
+        .unwrap();
+    check_migrations(&[RELEASE_1_6_4_SCHEMA], latest).await;
+}
+
+async fn check_migrations(previous_versions: &[i64], latest: i64) {
     let (envelope, key) = Envelope::new(PASSWORD, &security::recovery_code().unwrap()).unwrap();
     for (&previous, encrypted) in previous_versions
         .iter()
@@ -164,6 +243,32 @@ async fn upgrades_preserve_records_and_recovery_copies_from_each_older_schema() 
         assert_eq!(schema(&mut current.conn).await, latest);
         let ledger = current.view(Query::default()).await.unwrap();
         assert_eq!(ledger.totals.closing_cents, "48050");
+        if previous == RELEASE_1_6_4_SCHEMA {
+            assert_eq!(
+                current.saved_queries().await.unwrap()[0].item.name,
+                "Ventas"
+            );
+            assert_eq!(current.recurrences().await.unwrap().len(), 1);
+            assert_eq!(current.import_batches().await.unwrap().len(), 1);
+            let integrity: String = sqlx::query_scalar("PRAGMA integrity_check")
+                .fetch_one(&mut current.conn)
+                .await
+                .unwrap();
+            assert_eq!(integrity, "ok");
+            assert!(sqlx::query("PRAGMA foreign_key_check")
+                .fetch_all(&mut current.conn)
+                .await
+                .unwrap()
+                .is_empty());
+            let display = current
+                .open_ordered_ledger(Query::default(), true)
+                .await
+                .unwrap();
+            assert_eq!(
+                display.summary.totals.closing_cents,
+                ledger.totals.closing_cents
+            );
+        }
         if previous >= 6 {
             assert_eq!(
                 current.movement_templates().await.unwrap()[0]
@@ -339,4 +444,104 @@ async fn upgrade_stops_without_a_snapshot_and_rolls_back_if_a_later_migration_fa
         }
     }
     assert_eq!(fs::read(&verified).unwrap(), original_backup);
+}
+
+#[tokio::test]
+async fn v164_refuses_unsafe_upgrade_and_rolls_back_partial_schema() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path();
+    let mut original =
+        initialize_legacy(&dir.join("nexora.sqlite"), None, RELEASE_1_6_4_SCHEMA).await;
+    let layout = legacy_layout(&mut original).await;
+    let expected = legacy_rows(&mut original, &layout).await;
+    let recovery = dir.join("recovery");
+    fs::write(&recovery, b"blocked").unwrap();
+    assert!(Store::open(dir.into())
+        .await
+        .err()
+        .unwrap()
+        .contains("no se pudo verificar su copia previa"));
+    assert_eq!(schema(&mut original).await, RELEASE_1_6_4_SCHEMA);
+    assert_eq!(legacy_rows(&mut original, &layout).await, expected);
+    fs::remove_file(recovery).unwrap();
+    sqlx::query("CREATE TABLE recycle_items (conflict TEXT)")
+        .execute(&mut original)
+        .await
+        .unwrap();
+    assert!(Store::open(dir.into())
+        .await
+        .err()
+        .unwrap()
+        .contains("No se ha podido migrar el libro"));
+    assert_eq!(schema(&mut original).await, RELEASE_1_6_4_SCHEMA);
+    assert_eq!(legacy_rows(&mut original, &layout).await, expected);
+    assert!(!legacy_layout(&mut original)
+        .await
+        .iter()
+        .any(|(t, _)| t == "movement_compensations"));
+    sqlx::query("DROP TABLE recycle_items")
+        .execute(&mut original)
+        .await
+        .unwrap();
+    original.close().await.unwrap();
+    let mut current = Store::open(dir.into()).await.unwrap();
+    assert_eq!(legacy_rows(&mut current.conn, &layout).await, expected);
+}
+
+#[cfg(feature = "desktop")]
+#[tokio::test]
+#[ignore = "Genera únicamente un libro ficticio para probar los instaladores"]
+async fn create_v164_installer_profile() {
+    let output = std::env::var_os("NEXORA_TEST_PROFILE").expect("Falta NEXORA_TEST_PROFILE");
+    let dir = Path::new(&output);
+    // Never seed an existing directory, even if a test variable is misconfigured.
+    std::fs::create_dir(dir).unwrap();
+    Store::seed_v164_book(dir, "Muestra de actualización").await;
+    assert!(!dir.join("nexora.sqlite-wal").exists());
+}
+
+#[tokio::test]
+async fn v164_recovery_restores_an_independent_profile_without_touching_original() {
+    let source = tempfile::tempdir().unwrap();
+    let destination = tempfile::tempdir().unwrap();
+    let file = source.path().join("nexora.sqlite");
+    let mut legacy = initialize_legacy(&file, None, RELEASE_1_6_4_SCHEMA).await;
+    let layout = legacy_layout(&mut legacy).await;
+    let expected = legacy_rows(&mut legacy, &layout).await;
+    legacy.close().await.unwrap();
+    let upgraded = Store::open(source.path().into()).await.unwrap();
+    upgraded.close().await.unwrap();
+    let backups = Store::recent_backups(source.path());
+    let copy = Path::new(&backups.iter().find(|b| b.before_migration).unwrap().path);
+    let unchanged = fs::read(&file).unwrap();
+    let snapshot = fs::read(copy).unwrap();
+    Store::recover_unopened(destination.path(), copy)
+        .await
+        .unwrap();
+    let mut recovered = Store::open(destination.path().into()).await.unwrap();
+    recovered.validate_book().await.unwrap();
+    let actual = legacy_rows(&mut recovered.conn, &layout).await;
+    for ((name, _), (before, after)) in layout.iter().zip(expected.iter().zip(&actual)) {
+        match name.as_str() {
+            "audit_events" => assert!(before.iter().all(|row| after.contains(row))),
+            "backup_revision" | "settings" => {}
+            _ => assert_eq!(before, after, "{name}"),
+        }
+    }
+    assert_eq!(
+        recovered
+            .view(Query::default())
+            .await
+            .unwrap()
+            .totals
+            .closing_cents,
+        "48050"
+    );
+    assert_eq!(
+        recovered.settings().await.unwrap().unwrap().backup_dir,
+        destination.path().join("backups").to_string_lossy()
+    );
+    recovered.close().await.unwrap();
+    assert_eq!(fs::read(&file).unwrap(), unchanged);
+    assert_eq!(fs::read(copy).unwrap(), snapshot);
 }

@@ -171,6 +171,9 @@ impl Store {
         version: i64,
     ) -> Result<String> {
         let id = id.to_string();
+        let payload: String = sqlx::query_scalar("SELECT json_set(details,'$.id',id,'$.version',version) FROM movement_templates WHERE id=? AND version=?")
+            .bind(&id).bind(version).fetch_optional(&mut self.conn).await.map_err(err)?.ok_or(STALE)?;
+        self.recycle("template", &payload).await?;
         let result = sqlx::query("DELETE FROM movement_templates WHERE id=? AND version=?")
             .bind(&id)
             .bind(version)

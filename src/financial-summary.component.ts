@@ -1,3 +1,5 @@
+import { DeviceSettings } from "./device-preferences";
+import { inject as injectDevice } from "@angular/core";
 import { ChangeDetectionStrategy, Component, computed, input, signal } from "@angular/core";
 import type { Book } from "./types";
 import { dateLabel, money, debitMoney, isNegative } from "./money";
@@ -17,6 +19,9 @@ import { Icon } from "./ui";
         [class.negative]="isNegative(totals().closing_cents)"
         >{{ money(totals().closing_cents) }}</strong
       >
+      <span class="net-change">Variación neta
+        <b [class.negative]="change() < 0" [class.income]="change() > 0">{{ money(change()) }}</b>
+      </span>
     </div>
     <button mat-button class="breakdown-toggle" aria-controls="period-breakdown"
       [attr.aria-expanded]="expanded()" (click)="expanded.set(!expanded())">
@@ -52,12 +57,14 @@ import { Icon } from "./ui";
   styleUrl: "./financial-summary.component.scss",
 })
 export class FinancialSummaryComponent {
+  readonly device = injectDevice(DeviceSettings);
   expanded = signal(false);
   book = input.required<Book>();
   totals = computed(() => this.book().totals);
+  change = computed(() => BigInt(this.totals().closing_cents) - BigInt(this.totals().opening_cents));
   openingCash = computed(() => openingCashInPeriod(this.book()));
   dateLabel = dateLabel;
-  money = money;
-  debitMoney = debitMoney;
+  money = (value: Parameters<typeof money>[0]) => this.device.value().privacy ? "••••" : money(value);
+  debitMoney = (value: Parameters<typeof debitMoney>[0]) => this.device.value().privacy ? "••••" : debitMoney(value);
   isNegative = isNegative;
 }

@@ -30,25 +30,6 @@ mat-button-toggle-group {
   }
 }
 
-.denomination-groups {
-  display: grid;
-  gap: var(--space-3);
-  margin-block-start: var(--space-4);
-}
-
-fieldset {
-  border: 0;
-  margin: 0;
-  padding: 0;
-  min-inline-size: 0;
-}
-
-legend {
-  margin-block-end: var(--space-2);
-  font-weight: 600;
-}
-
-.denominations,
 .cash-totals {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 105px), 1fr));

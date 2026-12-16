@@ -3,6 +3,14 @@ import { readFile, writeFile } from "node:fs/promises";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { preview } from "../../src/preview";
 import { monthRange } from "../../src/money";
+declare global {
+  interface Window {
+    __reportTest: typeof import("../../src/reportDocument")
+      & typeof import("../../src/preview")
+      & typeof import("../../src/report-data");
+  }
+}
+
 test("pagina informes extensos y observaciones largas en A4 y A3", async ({
   page,
 }, testInfo) => {
@@ -247,4 +255,34 @@ test("una exportación por caja solo desglosa las cajas filtradas", async ({
   const csv = await readFile((await (await download).path())!, "utf8");
   expect(csv).toContain("Caja 1: 175,00 €");
   expect(csv).not.toContain("Caja 2");
+});
+
+test("un perfil de informe cambia la perspectiva y las columnas sin alterar la consulta", async ({page}) => {
+  await page.route("**/bridge/get_book", route =>
+    route.fulfill({ json: preview(route.request().postDataJSON().query) }));
+  await page.route("**/bridge/report_preferences", route => route.fulfill({json:null}));
+  await page.route("**/bridge/named_reports", route => route.fulfill({json:{
+    revision:1, items:[{
+      name:"Para gestoría", corrected:true, hide_provenance:true, hide_balance:true,
+      options:{kind:"detailed", paper:"A4", landscape:false, notes:false, breakdown:false, corporate:true},
+    }],
+  }}));
+  await page.route("**/bridge/report_snapshot", route =>
+    route.fulfill({ json: preview(route.request().postDataJSON().query) }));
+  await page.goto("/");
+  await page.getByRole("button",{name:"Preparar informe",exact:true}).click();
+  const report = page.getByRole("dialog",{name:"Preparar informe"});
+  await report.getByRole("button",{name:"Perfiles de informe"}).click();
+  await report.getByRole("combobox",{name:"Aplicar perfil"}).click();
+  const request = page.waitForRequest(req =>
+    req.url().endsWith("/bridge/report_snapshot") && req.postDataJSON().query.corrected === true);
+  await page.getByRole("option",{name:"Para gestoría"}).click();
+  expect((await request).postDataJSON().ids).toBeNull();
+  await expect(report.getByRole("checkbox",{name:"Vista corregida"})).toBeChecked();
+  const download = page.waitForEvent("download");
+  await report.getByRole("button",{name:"Exportar CSV",exact:true}).click();
+  const csv = await readFile(await (await download).path(),"utf8");
+  expect(csv).toContain("Vista corregida");
+  expect(csv).toContain('"Fecha";"Concepto";"Debe";"Haber"');
+  expect(csv).not.toContain("Procedencia");
 });

@@ -1,6 +1,103 @@
 use super::*;
 
 #[tokio::test]
+async fn allocation_and_history_recovery_keep_both_snapshots_and_box_names() {
+    let (_directory, mut store) = setup().await;
+    let day = "2026-11-06";
+    let id = save(&mut store, collection(day, "30000", false)).await;
+    let original = store.ledger_entry(&id).await.unwrap();
+    let mut allocations = collection(day, "30000", true).allocations;
+    allocations.reverse();
+    store
+        .mutate(Action::CompleteAllocation {
+            id: id.clone(),
+            version: original.version,
+            allocations,
+        })
+        .await
+        .unwrap();
+    let allocated = store.ledger_entry(&id).await.unwrap();
+    let edits = store.history(Some(id.clone())).await.unwrap();
+    assert_eq!(edits.len(), 2);
+    let edit = &edits[0];
+    assert_eq!(edit.action, "edición");
+    let before = serde_json::to_string(&original).unwrap();
+    let after = serde_json::to_string(&allocated).unwrap();
+    assert_eq!(edit.before_json.as_ref(), Some(&before));
+    assert_eq!(edit.after_json.as_ref(), Some(&after));
+    assert_eq!(allocated.allocations[0].box_id, "1");
+    let selection = HistoryRecoverySelection {
+        entry_id: id.clone(),
+        event_id: edit.id,
+        side: HistorySide::Before,
+        fields: vec![HistoryField::Cash],
+    };
+    let review = store
+        .preview_history_recovery(selection.clone())
+        .await
+        .unwrap();
+    store
+        .mutate(Action::RecoverHistory {
+            request: HistoryRecoveryRequest {
+                selection,
+                preview: review.preview,
+            },
+        })
+        .await
+        .unwrap();
+    let restored = store.ledger_entry(&id).await.unwrap();
+    assert!(!restored.allocated);
+    assert!(restored.allocations.is_empty());
+    assert_eq!(restored.version, allocated.version + 1);
+    assert_eq!(restored.cents, original.cents);
+    let history = store.history(Some(id)).await.unwrap();
+    assert_eq!(history.len(), 3);
+    assert_eq!(history[0].before_json.as_ref(), Some(&after));
+    assert_eq!(
+        history[0].after_json,
+        Some(serde_json::to_string(&restored).unwrap())
+    );
+    assert_eq!(
+        history[0].context.as_ref().unwrap().restored_from,
+        Some(edit.id)
+    );
+    for event in history {
+        let boxes = event.context.unwrap().boxes.unwrap();
+        assert_eq!(boxes["1"], "Caja 1");
+        assert_eq!(boxes["2"], "Caja 2");
+    }
+}
+
+#[tokio::test]
+async fn invalid_destination_rolls_back_the_entry_and_its_audit() {
+    let (_directory, mut store) = setup().await;
+    let id = save(&mut store, collection("2026-11-03", "30000", true)).await;
+    let next_day = save(&mut store, entry("2026-11-04", Kind::Expense, "200")).await;
+    let original = store.ledger_entry(&id).await.unwrap();
+    let audit_count = store.history(None).await.unwrap().len();
+    let mut edited = original.clone();
+    edited.concept = "Edición descartada".into();
+
+    for candidate in [edited, entry("2026-11-03", Kind::Expense, "300")] {
+        let error = store
+            .mutate(Action::SaveEntry {
+                entry: candidate,
+                before_id: None,
+                after_id: Some(next_day.clone()),
+            })
+            .await
+            .unwrap_err();
+        assert!(error.contains("no pertenece al día"));
+        assert_eq!(store.entries().await.unwrap().len(), 2);
+        assert_eq!(
+            serde_json::to_value(store.ledger_entry(&id).await.unwrap()).unwrap(),
+            serde_json::to_value(&original).unwrap()
+        );
+        assert_eq!(store.history(None).await.unwrap().len(), audit_count);
+    }
+}
+
+#[tokio::test]
 async fn paginated_ledger_keeps_filtered_rows_and_real_balances_in_order() {
     let (_directory, mut store) = setup().await;
     sqlx::query(
@@ -68,6 +165,24 @@ async fn paginated_ledger_keeps_filtered_rows_and_real_balances_in_order() {
         serde_json::to_value(&rows).unwrap(),
         serde_json::to_value(&full.entries).unwrap()
     );
+    let mut descending = store.open_ordered_ledger(query.clone(), true).await.unwrap();
+    let mut expected = full.entries.iter().collect::<Vec<_>>();
+    expected.sort_by(|a,b| b.entry.date.cmp(&a.entry.date));
+    let mut displayed = Vec::new();
+    loop {
+        assert_eq!(descending.page.start, displayed.len());
+        assert!(descending.page.entries.len() <= 200);
+        displayed.append(&mut descending.page.entries);
+        if !descending.page.has_next { break; }
+        descending.page = store.ledger_page(descending.view, LedgerTarget::Next {
+            cursor: descending.page.cursor,
+        }).await.unwrap();
+    }
+    assert_eq!(serde_json::to_value(&displayed).unwrap(), serde_json::to_value(expected).unwrap());
+    for (target, row) in [(LedgerTarget::First, &rows[0]), (LedgerTarget::Last, rows.last().unwrap())] {
+        let page = store.ledger_page(descending.view, target).await.unwrap();
+        assert_eq!(page.focus_id.as_deref(), Some(row.entry.id.as_str()));
+    }
     let selected = rows[305].entry.id.clone();
     let page = store
         .ledger_page(
@@ -211,6 +326,23 @@ async fn paged_calendar_keeps_empty_days_before_between_and_after_movements() {
         show_empty: true,
         ..Default::default()
     };
+    let descending = store.open_ordered_ledger(query.clone(), true).await.unwrap();
+    assert_eq!(descending.page.to.as_deref(), Some("2027-07-07"));
+    assert!(descending.page.entries.is_empty());
+    let latest = store.ledger_page(descending.view, LedgerTarget::Last).await.unwrap();
+    assert!(latest.contains_latest && latest.has_previous);
+    assert_eq!(latest.entries[0].entry.date, "2027-06-07");
+    let middle = store.ledger_page(descending.view, LedgerTarget::Date {
+        date: "2027-04-04".into(),
+    }).await.unwrap();
+    assert!(middle.entries.is_empty());
+    assert!(middle.from.as_deref().unwrap() <= "2027-04-04");
+    assert!(middle.to.as_deref().unwrap() >= "2027-04-04");
+    let older = store.ledger_page(descending.view, LedgerTarget::Date {
+        date: "2026-11-06".into(),
+    }).await.unwrap();
+    assert!(older.contains_earliest);
+    assert_eq!(older.entries[0].entry.date, "2026-11-06");
     let mut book = store.open_ledger(query).await.unwrap();
     let first = store
         .ledger_page(book.view, LedgerTarget::First)
@@ -435,4 +567,150 @@ async fn pending_pages_share_filters_and_reject_a_cursor_after_a_write() {
         .err()
         .unwrap();
     assert!(error.contains("LEDGER_STALE"));
+}
+
+#[tokio::test]
+async fn report_preferences_keep_ledger_and_selection_valid_until_an_accounting_change() {
+    let (_directory, mut store) = setup().await;
+    let id = save(&mut store, entry("2026-11-06", Kind::OtherIncome, "1000")).await;
+    let view = store.open_ledger(Query::default()).await.unwrap().view;
+    let selected = store
+        .update_ledger_selection(view, SelectionChange::Toggle { id: id.clone() }, vec![id])
+        .await
+        .unwrap();
+    for action in [
+        Action::SaveNamedReports {
+            operation: uuid::Uuid::new_v4(),
+            revision: 0,
+            items: vec![ReportPreset {
+                name: "Mensual".into(),
+                options: ReportPreferences::default(),
+                corrected: false,
+                hide_balance: false,
+                hide_provenance: false,
+            }],
+        },
+        Action::SaveMonthlyBudget {
+            operation: uuid::Uuid::new_v4(),
+            month: "2026-11".into(),
+            revision: 0,
+            items: vec![BudgetLimit { category: "Luz".into(), cents: "10000".into() }],
+        },
+    ] {
+        store.mutate(action).await.unwrap();
+        let selection = store.review_ledger_selection(view, selected.version, 0).await.unwrap();
+        assert_eq!(selection.entries.len(), 1);
+    }
+    for paper in ["A3", "A3", "A4"] {
+        store
+            .mutate(Action::SaveReportPreferences {
+                preferences: ReportPreferencesPatch {
+                    paper: Some(paper.into()),
+                    ..Default::default()
+                },
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            store.report_preferences().await.unwrap().unwrap().paper,
+            paper
+        );
+        let page = store.ledger_page(view, LedgerTarget::First).await.unwrap();
+        assert_eq!(page.entries.len(), 1);
+        let review = store
+            .review_ledger_selection(view, selected.version, 0)
+            .await
+            .unwrap();
+        assert_eq!(review.entries.len(), 1);
+        let report = store
+            .prepare_selection_report_pages(
+                Query::default(),
+                ReportKind::Custom,
+                false,
+                selected.version,
+                || Ok(()),
+            )
+            .await
+            .unwrap();
+        assert_eq!(report.count, 1);
+        store.release_report_pages(report.id);
+    }
+    save(&mut store, entry("2026-11-07", Kind::Expense, "100")).await;
+    assert!(store.ledger_page(view, LedgerTarget::First).await.is_err());
+    assert!(store
+        .review_ledger_selection(view, selected.version, 0)
+        .await
+        .is_err());
+    assert!(store
+        .prepare_selection_report_pages(
+            Query::default(),
+            ReportKind::Custom,
+            false,
+            selected.version,
+            || Ok(()),
+        )
+        .await
+        .is_err());
+}
+
+#[tokio::test]
+async fn review_selection_matches_notes_and_dates_without_losing_outside_entries() {
+    let (_directory, mut store) = setup().await;
+    let mut matched = entry("2026-11-06", Kind::OtherIncome, "150");
+    matched.notes = "Recibo azul".into();
+    let mut earlier = matched.clone();
+    earlier.date = "2026-11-05".into();
+    let visible = save(&mut store, matched).await;
+    let old = save(&mut store, earlier).await;
+    let other = save(&mut store, entry("2026-11-06", Kind::Expense, "50")).await;
+    let all = store.open_ledger(Query::default()).await.unwrap().view;
+    for id in [&visible, &old, &other] {
+        store
+            .update_ledger_selection(all, SelectionChange::Toggle { id: id.clone() }, vec![])
+            .await
+            .unwrap();
+    }
+    let query = Query {
+        from: "2026-11-06".into(),
+        text: "AZUL".into(),
+        ..Default::default()
+    };
+    let view = store.open_ledger(query).await.unwrap().view;
+    let selection = store
+        .update_ledger_selection(view, SelectionChange::Inspect, vec![visible.clone()])
+        .await
+        .unwrap();
+    assert_eq!(selection.marked.as_slice(), std::slice::from_ref(&visible));
+    assert_eq!(selection.outside, 2);
+    let missing = store
+        .update_ledger_selection(
+            view,
+            SelectionChange::Toggle {
+                id: "missing".into(),
+            },
+            vec![],
+        )
+        .await;
+    assert_eq!(
+        missing.err().as_deref(),
+        Some("El movimiento ya no está en el libro.")
+    );
+    // The failed toggle must not replace the version used by this review.
+    let review = store
+        .review_ledger_selection(view, selection.version, 0)
+        .await
+        .unwrap();
+    assert_eq!(review.entries.len(), 3);
+    assert_eq!(review.outside.len(), 2);
+    assert!(review.outside.contains(&old) && review.outside.contains(&other));
+    assert_eq!(
+        review
+            .entries
+            .iter()
+            .find(|row| row.entry.id == visible)
+            .unwrap()
+            .entry
+            .notes,
+        "Recibo azul"
+    );
 }

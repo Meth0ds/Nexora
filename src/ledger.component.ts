@@ -1,6 +1,9 @@
+import { DeviceSettings } from "./device-preferences";
+import { inject as injectDevice } from "@angular/core";
+import { DeferredLoad } from "./deferred-load";
 import { MatMenuModule } from "@angular/material/menu";
 import { MatTooltipModule } from "@angular/material/tooltip";
-import { MatCheckboxModule } from "@angular/material/checkbox";
+import { MatCheckboxModule, type MatCheckbox } from "@angular/material/checkbox";
 import { MatButtonModule } from "@angular/material/button";
 import {
   Component,
@@ -43,32 +46,19 @@ import { Icon } from "./ui";
 import { dateLabel, debitMoney, isBookDate, isNegative, money } from "./money";
 import { kindLabels, sign } from "./domain";
 import type { EntryView, Kind, LedgerTarget } from "./types";
+import { LedgerNavigation, type LedgerAnchor, type MovementFocus } from "./ledger-navigation";
+export type { LedgerAnchor } from "./ledger-navigation";
 import { LedgerWindow } from "./ledger-window";
 import type { MovementDetailsData } from "./movement-details.component";
 
-export interface LedgerAnchor {
-  rows: string[];
-  index: number;
-  offset: number;
-  top: number;
-  left: number;
-}
-
 const EMPTY_ENTRIES: EntryView[] = [];
 const EMPTY_RANGE = { start: 0, end: 0 };
-
-interface MovementFocus {
-  date?: string;
-  jump?: boolean;
-  handle?: boolean;
-  lastControl?: boolean;
-  firstControl?: boolean;
-}
 
 @Component({
   selector: "nx-ledger",
   standalone: true,
   imports: [
+    DeferredLoad,
     MatButtonModule,
     MatCheckboxModule,
     MatTooltipModule,
@@ -87,6 +77,7 @@ interface MovementFocus {
   styleUrl: "./ledger.component.scss",
 })
 export class LedgerComponent {
+  readonly device = injectDevice(DeviceSettings);
   store = inject(BookService);
   updater = inject(UpdaterService);
   dialogs = inject(MatDialog);
@@ -121,14 +112,15 @@ export class LedgerComponent {
   canJump = signal(false);
   private frame = 0;
   private pendingFocus?: AfterRenderRef;
-  money = money;
-  debitMoney = debitMoney;
+  money = (value: Parameters<typeof money>[0]) => this.device.value().privacy ? "••••" : money(value);
+  debitMoney = (value: Parameters<typeof debitMoney>[0]) => this.device.value().privacy ? "••••" : debitMoney(value);
   isNegative = isNegative;
   sign = sign;
   summary = input(false);
   singleDay = input(false);
   navigationBlocked = input(false);
   activeDate = input("");
+  localDay = input("");
   collapsed = input(new Set<string>());
   toggle = output<string>();
   selectDate = output<string>();
@@ -153,7 +145,7 @@ export class LedgerComponent {
       const ref = this.dialogs.open<
         InstanceType<typeof MovementDetailsComponent>,
         MovementDetailsData,
-        "edit" | "duplicate"
+        "edit" | "duplicate" | { history: string }
       >(
         MovementDetailsComponent,
         {
@@ -170,9 +162,13 @@ export class LedgerComponent {
       ref.afterClosed().subscribe((result) => {
         if (this.destroy.destroyed || this.dialogs.openDialogs.length) return;
         const trigger =
-          this.row(entry.id)?.querySelector<HTMLButtonElement>(".row-menu");
+          this.navigation.row(entry.id)?.querySelector<HTMLButtonElement>(".row-menu");
         if (trigger) trigger.focus({ preventScroll: true });
-        if (!trigger || document.activeElement === document.body) this.focusToolbar();
+        if (!trigger || document.activeElement === document.body) this.navigation.focusToolbar();
+        if (result && typeof result === "object") {
+          this.history.emit({id: result.history, trigger: trigger ?? {focus: () => this.navigation.focusToolbar()}});
+          return;
+        }
         if (!result || this.writesBlocked()) return;
         const current = this.grouped()
           .get(entry.date)
@@ -201,44 +197,26 @@ export class LedgerComponent {
     const days = this.store.days();
     const page = this.store.ledgerPage();
     if (!page || this.singleDay() || this.summary()) return days;
-    const first = page.from ?? page.entries[0]?.date;
-    const last = page.to ?? page.entries.at(-1)?.date;
+    const start = page.entries[0]?.date ?? "";
+    const end = page.entries.at(-1)?.date ?? "";
+    const first = page.from ?? (start > end ? end : start);
+    const last = page.to ?? (start > end ? start : end);
     return days.filter(({ date }) => (!first || date >= first) && (!last || date <= last));
   });
-  async navigatePage(target: LedgerTarget, control?: Pick<MovementFocus, "firstControl" | "lastControl">) {
-    const page = await this.store.readLedgerPage(target);
-    if (!page || this.destroy.destroyed) return false;
-    this.choosingDate.set(false);
-    const entry = page.focus_id
-      ? page.entries.find(({ id }) => id === page.focus_id)
-      : target.type === "last" || target.type === "previous" ? page.entries.at(-1) : page.entries[0];
-    afterNextRender(() => {
-      if (this.store.ledgerPage() !== page) return;
-      this.resetScroll();
-      if (target.type === "date" && entry?.date !== target.date) {
-        const header = this.headersByDate().get(target.date);
-        const button = header?.querySelector<HTMLButtonElement>(".day-toggle");
-        if (header && button) {
-          const viewport = this.viewport().nativeElement;
-          viewport.scrollTop += header.getBoundingClientRect().top - this.contentTop(viewport);
-          button.focus({ preventScroll: true });
-          return;
-        }
-      }
-      if (entry && this.expanded(entry.date) && !this.summary()) {
-        this.focusMovement(entry.id, { date: entry.date, ...control });
-      } else {
-        this.viewport().nativeElement.focus();
-      }
-    }, { injector: this.injector });
-    return true;
+  readonly navigation = new LedgerNavigation(
+    this.viewport, this.headersByDate, this.summary, this.narrow, this.choosingDate,
+    (date) => this.expanded(date),
+    (id, options) => this.focusMovement(id, options),
+  );
+  navigatePage(target: LedgerTarget) { return this.navigation.navigatePage(target); }
+  captureAnchor() { return this.navigation.captureAnchor(); }
+  resetScroll() { this.navigation.resetScroll(); }
+  restoreAnchor(anchor: LedgerAnchor, preferredFocus?: string) {
+    this.navigation.restoreAnchor(anchor, preferredFocus);
   }
   openDatePicker() {
     this.browseDate.setValue(this.readingDate() || this.store.query().from);
     this.choosingDate.set(true);
-    afterNextRender(() => {
-      this.jumpDateField()?.nativeElement.querySelector("input")?.focus();
-    }, { injector: this.injector });
   }
   private readonly jumpDateField = viewChild("jumpDateField", { read: ElementRef<HTMLElement> });
   async jumpToDate() {
@@ -309,8 +287,9 @@ export class LedgerComponent {
     const w = this.windows().get(date);
     return w ? w.offset(w.count) - w.offset(this.range(date).end) : 0;
   };
+  private newestLast = computed(() => this.store.newest() ? [...this.days()].reverse() : this.days());
   lastEntry = computed(() => {
-    const days = this.days();
+    const days = this.newestLast();
     for (let index = days.length - 1; index >= 0; index--) {
       const entry = this.entries(days[index].date).at(-1);
       if (entry) return entry;
@@ -319,6 +298,9 @@ export class LedgerComponent {
   });
 
   constructor() {
+    afterRenderEffect(() => {
+      this.jumpDateField()?.nativeElement.querySelector("input")?.focus();
+    });
     afterRenderEffect((onCleanup) => {
       const viewport = this.viewport().nativeElement;
       this.days();
@@ -346,7 +328,7 @@ export class LedgerComponent {
       this.frame = 0;
       const viewport = this.viewport().nativeElement;
       const bounds = viewport.getBoundingClientRect();
-      const top = this.contentTop(viewport, bounds.top);
+      const top = this.navigation.contentTop(viewport, bounds.top);
       const headers = this.headers();
       // Day headers scroll with their rows and keep their order in the table.
       // Find the reading position without measuring the preceding history.
@@ -395,118 +377,20 @@ export class LedgerComponent {
       }
       this.readingDate.set(headers[reading]?.dataset.day ?? "");
       const last = this.lastEntry();
-      const row = last && this.row(last.id);
+      const row = last && this.navigation.row(last.id);
       const bottom = bounds.top + viewport.clientHeight;
       const page = this.store.ledgerPage();
-      this.canJump.set((!!page && this.store.movementCount() > 0 && (page.has_next || !page.entries.length))
-        || !!last && (!row || !this.rowVisible(row, top, bottom)));
+      this.canJump.set((!!page && this.store.movementCount() > 0 && (!(page.contains_latest ?? !page.has_next) || !page.entries.length))
+        || !!last && (!row || !this.navigation.rowVisible(row, top, bottom)));
     });
-  }
-
-  private contentTop(viewport: HTMLElement, top = viewport.getBoundingClientRect().top) {
-    return top + (viewport.querySelector("thead")?.getBoundingClientRect().height ?? 0);
-  }
-
-  private row(id: string) {
-    return this.viewport().nativeElement.querySelector<HTMLElement>(
-      `#${CSS.escape("entry-" + id)}`,
-    );
-  }
-
-  captureAnchor(): LedgerAnchor {
-    const viewport = this.viewport().nativeElement;
-    const rows = [...viewport.querySelectorAll<HTMLElement>(".movement-row")];
-    const top = this.contentTop(viewport);
-    const index = rows.findIndex(
-      (row) => row.getBoundingClientRect().bottom > top,
-    );
-    return {
-      rows: rows.map((row) => row.id.slice("entry-".length)),
-      index,
-      offset: index < 0 ? 0 : rows[index].getBoundingClientRect().top - top,
-      top: viewport.scrollTop,
-      left: viewport.scrollLeft,
-    };
-  }
-
-  resetScroll() {
-    const viewport = this.viewport().nativeElement;
-    viewport.scrollTop = 0;
-  }
-
-  restoreAnchor(anchor: LedgerAnchor, preferredFocus?: string) {
-    const viewport = this.viewport().nativeElement;
-    const candidates = (index: number) =>
-      index < 0
-        ? []
-        : [
-            ...anchor.rows.slice(index),
-            ...anchor.rows.slice(0, index).reverse(),
-          ];
-    const firstAvailable = (ids: string[]) => {
-      for (const id of ids) {
-        const row = this.row(id);
-        if (row) return row;
-      }
-      return null;
-    };
-    const row = firstAvailable(candidates(anchor.index));
-    const anchorId = anchor.rows[anchor.index];
-    if (!row && anchorId && this.store.ledgerPage() && !this.summary()) {
-      void this.navigatePage({ type: "movement", id: anchorId }).then((applied) => {
-        if (!applied || this.destroy.destroyed) return;
-        afterNextRender(() => {
-          const mounted = this.row(anchorId);
-          if (!mounted) return;
-          viewport.scrollLeft = anchor.left;
-          viewport.scrollTop += mounted.getBoundingClientRect().top - this.contentTop(viewport) - anchor.offset;
-        }, { injector: this.injector });
-      });
-      return;
-    }
-    viewport.scrollLeft = anchor.left;
-    viewport.scrollTop = row
-      ? viewport.scrollTop +
-        row.getBoundingClientRect().top -
-        this.contentTop(viewport) -
-        anchor.offset
-      : anchor.top;
-    if (preferredFocus) {
-      const edited = this.row(preferredFocus);
-      const viewportTop = viewport.getBoundingClientRect().top;
-      const top = this.contentTop(viewport, viewportTop);
-      const bottom = viewportTop + viewport.clientHeight;
-      const target =
-        edited && this.rowVisible(edited, top, bottom)
-          ? edited
-          : edited
-            ? (row ?? edited)
-            : (firstAvailable(
-                candidates(anchor.rows.indexOf(preferredFocus)),
-              ) ?? row);
-      if (target) {
-        this.focusMovement(target.id.slice("entry-".length));
-      } else {
-        this.focusToolbar();
-      }
-    }
-  }
-
-  focusToolbar() {
-    document.getElementById("ledger-toolbar")?.focus({ preventScroll: true });
-  }
-
-  private rowVisible(row: HTMLElement, top: number, bottom: number) {
-    const bounds = row.getBoundingClientRect();
-    return bounds.top >= top - 1 && bounds.bottom <= bottom + 1;
   }
 
   focusMovement(id: string, options: MovementFocus = {}) {
     this.pendingFocus?.destroy();
     this.pendingFocus = undefined;
-    const row = this.row(id);
+    const row = this.navigation.row(id);
     if (row) {
-      this.focusRow(row, options, true);
+      this.navigation.focusRow(row, options, true);
       return;
     }
     const date = options.date;
@@ -525,77 +409,28 @@ export class LedgerComponent {
     }));
     this.pendingFocus = afterNextRender(() => {
       this.pendingFocus = undefined;
-      const target = this.entries(date) === entries && this.row(id);
-      if (target) this.focusRow(target, options, false);
+      const target = this.entries(date) === entries && this.navigation.row(id);
+      if (target) this.navigation.focusRow(target, options, false);
       this.scheduleViewport();
     }, { injector: this.injector });
   }
 
-  private focusRow(row: HTMLElement, options: MovementFocus, allowSmooth: boolean) {
-    const viewport = this.viewport().nativeElement;
-    const handle =
-      options.handle && !this.narrow()
-        ? row.querySelector<HTMLButtonElement>(".drag-handle:not(:disabled)")
-        : null;
-    const target = options.firstControl
-      ? row.querySelector<HTMLInputElement>('input[type="checkbox"]')
-      : options.lastControl
-        ? row.querySelector<HTMLButtonElement>(".row-menu")
-        : handle || row.querySelector<HTMLButtonElement>(".concept-button");
-    if (options.jump) viewport.scrollIntoView({ block: "nearest", inline: "nearest" });
-    target?.focus({ preventScroll: true });
-    const bounds = row.getBoundingClientRect();
-    const top = this.contentTop(viewport);
-    const bottom = viewport.getBoundingClientRect().top + viewport.clientHeight;
-    const delta = Math.round(
-      bounds.top < top ? bounds.top - top : Math.max(0, bounds.bottom - bottom),
-    );
-    if (delta) {
-      viewport.scrollBy({
-        top: delta,
-        behavior:
-          allowSmooth && options.jump &&
-          !matchMedia("(prefers-reduced-motion: reduce)").matches
-            ? "smooth"
-            : "instant",
-      });
-    }
+  // Material toggles the native input before emitting change. Let that render
+  // finish before restoring the confirmed value, even on an immediate rejection.
+  async toggleEntry(id: string, checkbox: MatCheckbox) {
+    const error = await this.store.toggle(id);
+    if (!error || this.destroy.destroyed) return;
+    afterNextRender(() => {
+      checkbox.checked = this.store.isSelected(id);
+    }, { injector: this.injector });
   }
-  rowKeydown(event: KeyboardEvent, entry: EntryView) {
-    if (event.key !== "Tab") return;
-    const row = this.row(entry.id);
-    const controls =
-      row &&
-      [
-        ...row.querySelectorAll<HTMLElement>(
-          "button:not(:disabled), input:not(:disabled)",
-        ),
-      ].filter((el) => el.getClientRects().length && el.tabIndex >= 0);
-    if (
-      !controls?.length ||
-      event.target !== (event.shiftKey ? controls[0] : controls.at(-1))
-    )
-      return;
-    const all = this.store.visibleEntries();
-    const index = all.findIndex((e) => e.id === entry.id);
-    const next = all[index + (event.shiftKey ? -1 : 1)];
-    if (next && !this.row(next.id) && this.expanded(next.date)) {
-      event.preventDefault();
-      this.focusMovement(next.id, {
-        date: next.date,
-        lastControl: event.shiftKey,
-        firstControl: !event.shiftKey,
-      });
-    } else if (!next) {
-      const page = this.store.ledgerPage();
-      if (page && (event.shiftKey ? page.has_previous : page.has_next)) {
-        event.preventDefault();
-        void this.navigatePage(
-          { type: event.shiftKey ? "previous" : "next", cursor: page.cursor },
-          { lastControl: event.shiftKey, firstControl: !event.shiftKey },
-        );
-      }
-    }
+  async toggleDay(date: string, checkbox: MatCheckbox) {
+    const error = await this.store.selectDay(this.entries(date), date);
+    if (!error || this.destroy.destroyed) return;
+    afterNextRender(() => {
+      checkbox.checked = this.allSelected(date);
+      checkbox.indeterminate = this.someSelected(date);
+    }, { injector: this.injector });
   }
   allSelected(date: string) {
     const count = this.store.selectedByDay().get(date) ?? 0;
@@ -605,8 +440,9 @@ export class LedgerComponent {
     const count = this.store.selectedByDay().get(date) ?? 0;
     return count > 0 && count < this.dayEntryCount(date);
   }
+  private readonly counts = computed(() => new Map(this.days().map(({ date, count }) => [date, count])));
   private dayEntryCount(date: string) {
-    return this.store.ledgerPage() ? this.days().find((day) => day.date === date)?.count ?? 0
+    return this.store.ledgerPage() ? this.counts().get(date) ?? 0
       : this.entries(date).length;
   }
   expanded = (date: string) => this.singleDay() || !this.collapsed().has(date);
@@ -632,15 +468,19 @@ export class LedgerComponent {
     this.dragging = false;
     this.scheduleViewport();
   }
+  private readonly collectionLabels = computed(() => {
+    const labels = new Map<string, string>();
+    const groups = this.virtual() ? this.renderedWindows() : this.grouped();
+    for (const entries of groups.values()) {
+      for (const entry of entries) {
+        if (entry.kind === "collection") labels.set(entry.id, entry.boxes.map(this.store.boxName).join(" + "));
+      }
+    }
+    return labels;
+  });
   provenance(e: EntryView) {
-    return e.kind === "collection"
-      ? e.boxes
-          .map(
-            (id) =>
-              this.store.book()?.boxes.find((b) => b.id === id)?.name ?? id,
-          )
-          .join(" + ")
-      : kindLabels[e.kind];
+    if (e.kind !== "collection") return kindLabels[e.kind];
+    return this.collectionLabels().get(e.id) ?? e.boxes.map(this.store.boxName).join(" + ");
   }
   move(entry: EntryView, delta: number) {
     if (

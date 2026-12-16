@@ -4,7 +4,11 @@ import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from "
 import { FormsModule } from "@angular/forms";
 import { MatButtonModule } from "@angular/material/button";
 import { MatCheckboxModule } from "@angular/material/checkbox";
-import { MatDialogModule, MatDialogRef } from "@angular/material/dialog";
+import { MatDialog, MatDialogModule, MatDialogRef } from "@angular/material/dialog";
+import { firstValueFrom } from "rxjs";
+import { ConfirmComponent } from "./confirm.component";
+import { categoryName } from "./category-model";
+import { movementWarning } from "./movement-review";
 import { MatFormFieldModule } from "@angular/material/form-field";
 import { MatInputModule } from "@angular/material/input";
 import { MatProgressBarModule } from "@angular/material/progress-bar";
@@ -52,9 +56,9 @@ export interface RecurrenceNavigation { reopenDate: string }
           </span>
             @if (!readOnly()) {
               <div class="workflow-actions">
-                <button mat-button [disabled]="busy() || refreshPending()" (click)="edit(rule)">Configurar</button>
+                <button mat-button [disabled]="busy() || stale() || refreshPending()" (click)="edit(rule)">Configurar</button>
                 @if (pending(rule)) {
-                  <button mat-stroked-button [disabled]="busy() || refreshPending()" (click)="select(rule)">Revisar</button>
+                  <button mat-stroked-button [disabled]="busy() || stale() || refreshPending()" (click)="select(rule)">Revisar</button>
                 }
               </div>
             }
@@ -79,6 +83,11 @@ export interface RecurrenceNavigation { reopenDate: string }
               [(ngModel)]="activityDate" name="activityDate" required [disabled]="busy()"
             />
             @if (choice === "record") {
+              @if (templateFor(rule); as template) {
+                <p class="hint">Categoría · @if (template.category && template.category !== preferred(template)) {
+                  {{ template.category }} →
+                } {{ preferred(template) || "Sin categoría" }}</p>
+              }
               @if (splitBoxes(rule); as boxes) {
                 <div class="workflow-grid" aria-label="Desglose de la recaudación">
                   @for (id of boxes; track id) {
@@ -97,7 +106,7 @@ export interface RecurrenceNavigation { reopenDate: string }
             }
           }
           <div class="workflow-actions">
-            <button type="button" mat-button [disabled]="busy()" (click)="selection.set(null)">Cancelar</button>
+            <button type="button" mat-button [disabled]="busy()" (click)="cancelReview()">Cancelar</button>
             <button mat-flat-button type="submit" [disabled]="busy() || readOnly() || refreshPending() || occurrenceForm.invalid">Confirmar</button>
           </div>
         </form>
@@ -122,7 +131,7 @@ export interface RecurrenceNavigation { reopenDate: string }
             </div>
             <mat-checkbox [(ngModel)]="paused" name="paused" [disabled]="busy()">Pausar recurrencia</mat-checkbox>
             <div class="workflow-actions">
-              <button mat-flat-button type="submit" [disabled]="busy() || refreshPending() || ruleForm.invalid">Guardar regla</button>
+              <button mat-flat-button type="submit" [disabled]="busy() || stale() || refreshPending() || ruleForm.invalid">Guardar regla</button>
               @if (editing()) {
                 <button mat-button type="button" [disabled]="busy()" (click)="edit(null)">Nueva regla</button>
               }
@@ -138,6 +147,7 @@ export interface RecurrenceNavigation { reopenDate: string }
 })
 export class RecurrencesComponent {
   readonly ref = inject(MatDialogRef<RecurrencesComponent, boolean | RecurrenceNavigation>);
+  private readonly dialogs = inject(MatDialog);
   readonly readOnly = inject(LicensingService).readOnly;
   private readonly store = inject(BookService);
   private readonly destroy = inject(DestroyRef);
@@ -147,6 +157,7 @@ export class RecurrencesComponent {
   readonly selection = signal<Recurrence | null>(null);
   readonly busy = signal(false);
   readonly loaded = signal(false);
+  readonly stale = signal(false);
   readonly refreshPending = signal(false);
   readonly error = signal("");
   readonly changed = signal(false);
@@ -183,6 +194,8 @@ export class RecurrencesComponent {
   }
 
   private async reload() {
+    if (this.stale() && await this.store.refresh() !== "applied")
+      throw new Error("No se pudo actualizar el libro. Vuelve a intentarlo.");
     const [templates, rules] = await Promise.all([
       call<MovementTemplate[]>("movement_templates"), call<Recurrence[]>("recurrences"),
     ]);
@@ -190,15 +203,23 @@ export class RecurrencesComponent {
     this.templates.set(templates);
     this.rules.set(rules);
     this.loaded.set(true);
+    this.stale.set(false);
     this.refreshPending.set(false);
   }
 
   refresh() { return this.run(() => this.reload()); }
 
+  templateFor(rule: Recurrence) {
+    return this.templates().find(item => item.id === rule.template_id);
+  }
+  preferred(template: MovementTemplate) {
+    return categoryName(template.category ?? "", this.store.book()?.category_settings);
+  }
+
   templateName(id: string) { return this.templates().find((item) => item.id === id)?.name ?? "Plantilla retirada"; }
-  boxName(id: string) { return this.store.book()?.boxes.find((box) => box.id === id)?.name ?? id; }
+  boxName(id: string) { return this.store.boxName(id); }
   splitBoxes(rule: Recurrence) {
-    const template = this.templates().find((item) => item.id === rule.template_id);
+    const template = this.templateFor(rule);
     return template?.split && template.boxes.length > 1 ? template.boxes : null;
   }
   pending(rule: Recurrence) { return !rule.schedule.paused && rule.due !== null && rule.due <= today(); }
@@ -209,7 +230,7 @@ export class RecurrencesComponent {
   }
 
   edit(rule: Recurrence | null) {
-    this.selection.set(null);
+    this.cancelReview();
     this.editing.set(rule);
     this.template = rule?.template_id ?? "";
     this.frequency = rule?.schedule.frequency ?? "monthly";
@@ -218,18 +239,25 @@ export class RecurrencesComponent {
     this.paused = rule?.schedule.paused ?? false;
   }
 
+  cancelReview() {
+    this.selection.set(null);
+    this.closedDate.set("");
+    this.error.set("");
+  }
+
   select(rule: Recurrence) {
+    this.cancelReview();
     this.selection.set(rule);
     this.choice = "record";
     this.activityDate = rule.due ?? today();
-    const template = this.templates().find((item) => item.id === rule.template_id);
+    const template = this.templateFor(rule);
     const fixed = template?.fixed_cents;
     this.amount = fixed ? inputMoney(fixed) : "";
     this.splitAmounts = Object.fromEntries(template?.allocations.map(({ box_id, cents }) => [box_id, inputMoney(cents)]) ?? []);
   }
 
   save() {
-    if (this.refreshPending()) return;
+    if (this.readOnly() || this.stale() || this.refreshPending()) return;
     return this.run(async () => {
       const current = this.editing();
       const action = { type: "save_recurrence", template: this.template, revision: current?.revision ?? 0,
@@ -244,31 +272,57 @@ export class RecurrencesComponent {
   }
 
   confirm(rule: Recurrence) {
-    if (this.refreshPending()) return;
+    if (this.readOnly() || this.stale() || this.refreshPending() || this.selection() !== rule) return;
     return this.run(async () => {
       const item = this.choice === "skip" ? { type: "skip" }
         : this.choice === "postpone" ? { type: "postpone", date: this.activityDate }
           : this.record(rule);
+      if ("cents" in item) {
+        const template = this.templateFor(rule)!;
+        const warning = await movementWarning({
+          id: "", date: item.date, cents: item.cents, kind: template.kind,
+          concept: template.concept || template.name,
+        }, this.store.book()?.category_settings);
+        if (this.destroy.destroyed) return;
+        if (warning && !await firstValueFrom(this.dialogs.open(ConfirmComponent, {
+          data: { title: "¿Registrar este vencimiento?", message: warning, action: "Registrar de todos modos" },
+          width: "440px",
+        }).afterClosed())) return;
+        if (this.destroy.destroyed || this.readOnly()) return;
+      }
       const action = { type: "handle_occurrence", id: rule.id, revision: rule.revision, action: item };
       try {
         await call("mutate", { action: { ...action, operation: this.operation(action) } });
       } catch (error) {
-        if (item.type === "record" && errorCode(error) === "DAY_CLOSED") this.closedDate.set(this.activityDate);
+        if ("cents" in item && errorCode(error) === "DAY_CLOSED") this.closedDate.set(this.activityDate);
+        if (errorCode(error) === "CONFLICT") {
+          this.selection.set(null);
+          this.loaded.set(false);
+          this.stale.set(true);
+        }
         throw error;
       }
       this.changed.set(true);
       this.refreshPending.set(true);
+      // Handling an occurrence advances this rule by one revision. Keep any
+      // schedule edits, without accepting unrelated changes from a later read.
+      const editing = this.editing();
+      if (editing?.id === rule.id && editing.revision === rule.revision)
+        this.editing.set({ ...editing, revision: rule.revision + 1 });
       this.selection.set(null);
       await this.reload();
     });
   }
 
   private record(rule: Recurrence) {
+    const template = this.templateFor(rule);
+    if (!template) throw new Error("La plantilla retirada ya no está disponible.");
     const allocations = this.splitBoxes(rule)?.map((box_id) => ({ box_id, cents: parseMoney(this.splitAmounts[box_id] ?? "") }));
     const cents = allocations
       ? allocations.reduce((sum, item) => sum + BigInt(item.cents), 0n).toString()
       : parseMoney(this.amount);
-    return { type: "record", date: this.activityDate, cents, allocations };
+    return { type: "reviewed_record", date: this.activityDate, cents, allocations,
+      category: this.preferred(template), template_version: template.version };
   }
 
   private operation(action: object) {

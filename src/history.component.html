@@ -1,6 +1,6 @@
 <h2 mat-dialog-title id="history-title" tabindex="-1">
   {{
-    recovery()
+    restore.recovery()
       ? "Recuperar valores"
       : scope()
         ? "Historial del movimiento"
@@ -8,7 +8,7 @@
   }}
 </h2>
 <mat-dialog-content class="audit-content">
-  @if (desktop && !scope() && !recovery()) {
+  @if (desktop && !scope() && !restore.recovery()) {
     <mat-button-toggle-group
       class="audit-tabs"
       aria-label="Apartado del historial"
@@ -21,7 +21,7 @@
   }
   @if (tab() === "security") {
     <nx-security-history />
-  } @else if (recovery(); as source) {
+  } @else if (restore.recovery(); as source) {
     <div class="audit-recovery">
       <section class="audit-context" aria-label="Versión elegida">
         <div>
@@ -33,12 +33,12 @@
           </p>
         </div>
       </section>
-      @if (committed()) {
+      @if (restore.committed()) {
         <p role="status" class="audit-context">
           Los valores ya se han guardado. Actualiza el libro para ver el
           resultado.
         </p>
-      } @else if (review(); as result) {
+      } @else if (restore.review(); as result) {
         <section class="audit-preview" aria-labelledby="audit-preview-title">
           <h3 id="audit-preview-title" tabindex="-1">
             Así quedará el movimiento
@@ -50,7 +50,7 @@
             </span>
             <strong class="audit-amount">{{ money(result.delta_cents) }}</strong>
           </p>
-          @for (change of comparison(); track change.key) {
+          @for (change of restore.comparison(); track change.key) {
             <dl class="audit-comparison">
               <dt>{{ change.label }}</dt>
               <dd>
@@ -69,20 +69,20 @@
       } @else {
         <fieldset class="audit-fields">
           <legend>Datos que quieres recuperar</legend>
-          @if (options().length) {
+          @if (restore.options().length) {
             <p class="audit-description audit-recovery-help">
               Marca los datos que quieres recuperar. Los demás conservarán su valor actual.
             </p>
           }
-          @for (option of options(); track option.key) {
+          @for (option of restore.options(); track option.key) {
             <div class="audit-field">
               @let valuesId = "audit-field-values-" + option.key;
-              @let problem = fieldError()?.field === option.key ? fieldError() : null;
+              @let problem = restore.fieldError()?.field === option.key ? restore.fieldError() : null;
               <mat-checkbox
                 [id]="'audit-field-' + option.key"
-                [checked]="fields().includes(option.key)"
-                (change)="selectField(option.key, $event.checked)"
-                [disabled]="busy()"
+                [checked]="restore.fields().includes(option.key)"
+                (change)="restore.selectField(option.key, $event.checked)"
+                [disabled]="restore.busy()"
                 [aria-describedby]="problem ? valuesId + ' audit-recovery-field-error' : valuesId"
               >
                 {{ option.label }}
@@ -121,9 +121,9 @@
         id="audit-recovery-error"
         tabindex="-1"
         heading="No se ha podido completar la recuperación"
-        [message]="fieldError() ? '' : recoveryError()"
+        [message]="restore.fieldError() ? '' : restore.recoveryError()"
       />
-      @if (busy()) {
+      @if (restore.busy()) {
         <mat-progress-bar
           mode="indeterminate"
           aria-label="Procesando la recuperación"
@@ -390,25 +390,25 @@
               }
               @if (
                 scope() &&
-                (canRecover(item, "before") || canRecover(item, "after"))
+                (restore.canRecover(item, "before") || restore.canRecover(item, "after"))
               ) {
                 <div class="audit-version-actions">
-                  @if (canRecover(item, "before")) {
+                  @if (restore.canRecover(item, "before")) {
                     <button
                       mat-stroked-button
                       type="button"
                       [id]="'audit-restore-' + item.id + '-before'"
-                      (click)="chooseVersion(item, 'before')"
+                      (click)="restore.chooseVersion(item, 'before')"
                     >
                       Recuperar valores anteriores
                     </button>
                   }
-                  @if (canRecover(item, "after")) {
+                  @if (restore.canRecover(item, "after")) {
                     <button
                       mat-stroked-button
                       type="button"
                       [id]="'audit-restore-' + item.id + '-after'"
-                      (click)="chooseVersion(item, 'after')"
+                      (click)="restore.chooseVersion(item, 'after')"
                     >
                       Recuperar valores posteriores
                     </button>
@@ -439,15 +439,15 @@
 <mat-dialog-actions align="end" class="audit-footer">
   @if (tab() === "security") {
     <button mat-button mat-dialog-close>Cerrar</button>
-  } @else if (recovery()) {
-    @if (committed()) {
+  } @else if (restore.recovery()) {
+    @if (restore.committed()) {
       <button
         mat-flat-button
         type="button"
         id="audit-refresh"
         disabledInteractive
-        [disabled]="busy()"
-        (click)="refreshBook()"
+        [disabled]="restore.busy()"
+        (click)="restore.refreshBook()"
       >
         Actualizar libro
       </button>
@@ -455,25 +455,25 @@
       <button
         mat-button
         type="button"
-        [disabled]="busy()"
-        (click)="leaveRecovery()"
+        [disabled]="restore.busy()"
+        (click)="restore.leaveRecovery()"
       >
         Volver al historial
       </button>
-      @if (review()) {
+      @if (restore.review()) {
         <button
           mat-stroked-button
           type="button"
-          [disabled]="busy()"
-          (click)="changeFields()"
+          [disabled]="restore.busy()"
+          (click)="restore.changeFields()"
         >
           Cambiar campos
         </button>
         <button
           mat-flat-button
           type="button"
-          [disabled]="busy()"
-          (click)="confirm()"
+          [disabled]="restore.busy()"
+          (click)="restore.confirm()"
         >
           Confirmar recuperación
         </button>
@@ -482,8 +482,8 @@
           mat-flat-button
           type="button"
           disabledInteractive
-          [disabled]="busy() || !selectedFields().length"
-          (click)="preview()"
+          [disabled]="restore.busy() || !restore.selectedFields().length"
+          (click)="restore.preview()"
         >
           Revisar recuperación
         </button>

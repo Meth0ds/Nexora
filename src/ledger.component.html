@@ -13,19 +13,22 @@
       <button mat-button type="button" [disabled]="!page.has_next || store.ledgerPageLoading()"
         (click)="navigatePage({ type: 'next', cursor: page.cursor })">Siguiente</button>
       <button mat-button type="button" (click)="openDatePicker()">Ir a fecha</button>
-      @if (page.has_previous && store.movementCount()) {
+      @if (!(page.contains_earliest ?? !page.has_previous) && store.movementCount()) {
         <button mat-button type="button" [disabled]="store.ledgerPageLoading()"
           (click)="navigatePage({ type: 'first' })">Ir al primer movimiento</button>
       }
     </nav>
   }
   @if (choosingDate()) {
-    <form class="ledger-jump-date" (submit)="$event.preventDefault(); jumpToDate()">
-      <nx-date-field #jumpDateField label="Fecha del movimiento" [formControl]="browseDate"
-        [min]="store.query().from || '0001-01-01'" [max]="store.query().to || '9999-12-31'" required/>
-      <button mat-flat-button type="submit" [disabled]="browseDate.invalid || store.ledgerPageLoading()">Ir a la fecha</button>
-      <button mat-button type="button" (click)="choosingDate.set(false)">Cancelar</button>
-    </form>
+    <nx-deferred-load #jumpLoad feature="jump" />
+    @defer (when jumpLoad.ready()) {
+      <form class="ledger-jump-date" (submit)="$event.preventDefault(); jumpToDate()">
+        <nx-date-field #jumpDateField label="Fecha del movimiento" [formControl]="browseDate"
+          [min]="store.query().from || '0001-01-01'" [max]="store.query().to || '9999-12-31'" required/>
+        <button mat-flat-button type="submit" [disabled]="browseDate.invalid || store.ledgerPageLoading()">Ir a la fecha</button>
+        <button mat-button type="button" (click)="choosingDate.set(false)">Cancelar</button>
+      </form>
+    }
   }
   @if (store.ledgerPageError(); as message) {
     <p class="ledger-page-error" role="alert">{{ message }}</p>
@@ -61,6 +64,8 @@
           </div>
         </th>
         <th scope="col" class="source-col">Procedencia</th>
+@for (column of (device.value().reverse ? ["credit", "debit"] : ["debit", "credit"]); track column) {
+          @if (column === "debit") {
         <th
           class="number"
           scope="col"
@@ -69,6 +74,7 @@
         >
           Debe <span class="column-role">· Salidas</span>
         </th>
+          } @else {
         <th
           class="number"
           scope="col"
@@ -77,6 +83,8 @@
         >
           Haber <span class="column-role">· Entradas</span>
         </th>
+          }
+        }
         <th scope="col" class="number balance-rule">Saldo</th>
         <th scope="col"><span class="sr-only">Acciones</span></th>
       </tr>
@@ -96,24 +104,25 @@
       >
         @if (singleDay()) {
           <tr #dayOrigin class="day-origin" [attr.data-day]="day.date" aria-hidden="true">
-            <td [attr.colspan]="narrow() ? 6 : 8"></td>
+            <td [attr.colspan]="(narrow() ? 6 : device.value().source ? 8 : 7) - (device.value().balance ? 0 : 1)"></td>
           </tr>
         } @else {
         @let labels = dayLabels().get(day.date);
         <tr
           #dayOrigin
           class="day-divider"
+          [class.today]="day.date === localDay()"
           [class.summarized]="summary() || !expanded(day.date)"
           [attr.data-day]="day.date"
         >
-          <td class="day-context" [attr.colspan]="narrow() ? 2 : 4">
+          <td class="day-context" [attr.colspan]="narrow() ? 2 : device.value().source ? 4 : 3">
             <div class="day-header">
               <mat-checkbox
                 [checked]="allSelected(day.date)"
                 [indeterminate]="someSelected(day.date)"
-                [disabled]="!day.count || store.selectingDay()"
+                [disabled]="!day.count || store.selectionPending()"
                 [aria-label]="labels?.selection ?? ''"
-                (change)="store.selectDay(dayEntries, day.date)"
+                (change)="toggleDay(day.date, $event.source)"
               /><button
                 class="day-toggle"
                 (click)="toggle.emit(day.date)"
@@ -125,6 +134,9 @@
                 />
                 <span class="day-caption">
                   <strong>{{ labels?.caption }}</strong>
+                  @if (store.book()?.closed_days?.[day.date]; as status) {
+                    <span class="closure-state" [class.review]="status === 'review'">{{ status === 'review' ? 'Por revisar' : 'Cerrada' }}</span>
+                  }
                   <span class="day-meta">
                     {{ day.count }}
                     {{ day.count === 1 ? "movimiento" : "movimientos" }}
@@ -141,12 +153,17 @@
               }
             </div>
           </td>
+@for (column of (device.value().reverse ? ["credit", "debit"] : ["debit", "credit"]); track column) {
+          @if (column === "debit") {
           <td class="number day-total debit">
             {{ debitMoney(day.outgoing_cents) }}
           </td>
+          } @else {
           <td class="number day-total credit">
             {{ money(day.income_cents) }}
           </td>
+          }
+        }
           <td
             class="number day-total balance-rule"
             [class.negative]="isNegative(day.closing_cents)"
@@ -187,7 +204,7 @@
           @if (spacerBefore(day.date)) {
             <tr class="virtual-spacer" aria-hidden="true">
               <td
-                [attr.colspan]="narrow() ? 6 : 8"
+                [attr.colspan]="(narrow() ? 6 : device.value().source ? 8 : 7) - (device.value().balance ? 0 : 1)"
                 [style.height.px]="spacerBefore(day.date)"
               ></td>
             </tr>
@@ -197,7 +214,7 @@
               class="movement-row"
               [id]="'entry-' + e.id"
               [attr.data-index]="rowStart(day.date) + i"
-              (keydown)="rowKeydown($event, e)"
+              (keydown)="navigation.rowKeydown($event, e)"
               cdkDrag
               cdkDragLockAxis="y"
               (cdkDragStarted)="lockPreviewColumns()"
@@ -212,7 +229,7 @@
                 <mat-checkbox
                   [checked]="store.isSelected(e.id)"
                   [aria-label]="'Seleccionar ' + e.concept"
-                  (change)="store.toggle(e.id)"
+                  (change)="toggleEntry(e.id, $event.source)"
                 />
               </td>
               <td class="order-col">
@@ -270,6 +287,8 @@
                   <small class="pending-label">Sin desglose</small>
                 }
               </td>
+@for (column of (device.value().reverse ? ["credit", "debit"] : ["debit", "credit"]); track column) {
+          @if (column === "debit") {
               <td
                 class="number outgoing"
                 [class.used]="sign(e.kind) < 0"
@@ -277,6 +296,7 @@
               >
                 {{ sign(e.kind) < 0 ? debitMoney(e.query_cents) : "—" }}
               </td>
+          } @else {
               <td
                 class="number incoming"
                 [class.used]="sign(e.kind) > 0"
@@ -285,6 +305,8 @@
               >
                 {{ sign(e.kind) > 0 ? money(e.query_cents) : "—" }}
               </td>
+          }
+        }
               <td
                 class="number balance balance-rule"
                 [class.negative]="isNegative(e.balance_cents)"
@@ -306,9 +328,11 @@
                   ><button mat-menu-item (click)="showDetails(e)">
                     Ver detalle
                   </button>
-                  <button mat-menu-item [disabled]="writesBlocked() || e.voided" (click)="edit.emit(e)">
-                    Editar movimiento
-                  </button>
+                  @if (store.book()?.closed_days?.[e.date] && !previewOnly && !e.kind.startsWith('adjustment')) {
+                    <button mat-menu-item [disabled]="writesBlocked() || e.voided" (click)="showDetails(e)">Revisar corrección</button>
+                  } @else {
+                    <button mat-menu-item [disabled]="writesBlocked() || e.voided" (click)="edit.emit(e)">Editar movimiento</button>
+                  }
                   <button mat-menu-item [disabled]="writesBlocked() || e.voided" (click)="duplicate.emit(e)">
                     Duplicar movimiento
                   </button>
@@ -374,7 +398,7 @@
           @if (spacerAfter(day.date)) {
             <tr class="virtual-spacer" aria-hidden="true">
               <td
-                [attr.colspan]="narrow() ? 6 : 8"
+                [attr.colspan]="(narrow() ? 6 : device.value().source ? 8 : 7) - (device.value().balance ? 0 : 1)"
                 [style.height.px]="spacerAfter(day.date)"
               ></td>
             </tr>

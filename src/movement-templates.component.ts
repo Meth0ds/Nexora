@@ -31,6 +31,7 @@ import { api } from "./api";
 import { BookService, errorText, SavedRefreshError } from "./book.service";
 import { ConfirmComponent } from "./confirm.component";
 import { kindLabels } from "./domain";
+import { amountAfterSplit, parseAllocations } from "./entry-draft";
 import { errorCode } from "./ipc-error";
 import { inputMoney, MAX_AMOUNT_CENTS, money, parseMoney } from "./money";
 import {
@@ -233,16 +234,24 @@ export class MovementTemplatesComponent {
   }
 
   update(patch: Partial<MovementTemplateDraft>) {
+    if (this.perBox() && (patch.split === false || (patch.kind && patch.kind !== "collection"))) {
+      this.amount.set(amountAfterSplit(this.draft().boxes, this.amounts(), this.amount()));
+    }
     this.draft.update((draft) => ({ ...draft, ...patch }));
   }
 
   toggleBox(id: string, checked: boolean) {
-    const selected = new Set(this.draft().boxes);
+    const previous = this.draft().boxes;
+    const selected = new Set(previous);
     if (checked) selected.add(id);
     else selected.delete(id);
     const boxes = this.boxOptions()
       .filter((b) => selected.has(b.id))
       .map((b) => b.id);
+    if (this.draft().split) {
+      if (previous.length === 1 && boxes.length === 2) this.setAmount(previous[0], this.amount());
+      if (previous.length === 2 && boxes.length === 1) this.amount.set(this.amounts()[boxes[0]] ?? "");
+    }
     this.update({ boxes });
   }
 
@@ -262,17 +271,12 @@ export class MovementTemplatesComponent {
   }
 
   private readAllocations() {
-    const allocations = this.draft().boxes.map((id) => ({
-      box_id: id,
-      cents: parseMoney(this.amounts()[id] ?? ""),
-    }));
-    const total = allocations.reduce(
-      (sum, item) => sum + BigInt(item.cents),
-      0n,
-    );
-    if (total > MAX_AMOUNT_CENTS)
+    const { allocations, errors, cents } = parseAllocations(this.draft().boxes, this.amounts());
+    const error = Object.values(errors)[0];
+    if (error) throw new Error(error);
+    if (BigInt(cents) > MAX_AMOUNT_CENTS)
       throw new Error("La suma del reparto supera 90.000.000.000 €.");
-    return { allocations, total: total.toString() };
+    return { allocations, total: cents };
   }
 
   async save() {

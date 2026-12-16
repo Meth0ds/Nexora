@@ -8,6 +8,29 @@ use tauri::State;
 use uuid::Uuid;
 
 #[tauri::command]
+pub async fn named_reports(
+    state: State<'_, AppState>,
+    session: Option<Uuid>,
+) -> CommandResult<crate::store::NamedReports> {
+    let result: Result<_> = async { state.store_for(session).await?.named_reports().await }.await;
+    result.map_err(CommandError::from)
+}
+
+#[tauri::command]
+pub async fn monthly_budget(
+    state: State<'_, AppState>,
+    session: Option<Uuid>,
+    month: String,
+) -> CommandResult<crate::store::MonthlyBudget> {
+    let result: Result<_> = async {
+        let budget = state.store_for(session).await?.monthly_budget(&month).await?;
+        state.security.admit_webview(session)?;
+        Ok(budget)
+    }.await;
+    result.map_err(CommandError::from)
+}
+
+#[tauri::command]
 pub async fn report_preferences(
     state: State<'_, AppState>,
     session: Option<Uuid>,

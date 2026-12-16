@@ -146,7 +146,7 @@
                 required
               /><mat-form-field appearance="outline" subscriptSizing="dynamic"
                 ><mat-label>Clase</mat-label
-                ><mat-select formControlName="kind">
+                ><mat-select formControlName="kind" (selectionChange)="$event.value !== 'collection' && useCombinedAmount()">
                   @for (k of kinds(); track k) {
                     <mat-option [value]="k">{{ labels[k] }}</mat-option>
                   }
@@ -176,7 +176,7 @@
               <mat-button-toggle-group
                 aria-label="Distribución de la recaudación"
                 [value]="split()"
-                (change)="split.set($event.value); dirty = true"
+                (change)="changeSplit($event.value)"
                 ><mat-button-toggle [value]="true">Por caja</mat-button-toggle
                 ><mat-button-toggle [value]="false"
                   >Sin desglose</mat-button-toggle
@@ -268,6 +268,9 @@
                 separados de recaudaciones y gastos.
               </p>
             }
+            @if (categorySuggestion(); as suggestion) {
+              <button type="button" mat-button (click)="useSuggestion(suggestion)">Usar categoría «{{ suggestion }}»</button>
+            }
             <mat-expansion-panel
               class="additional-options"
               (opened)="positions.positionsExpanded = true; positions.loadPositions()"
@@ -355,7 +358,10 @@
       }
       @if (data.initial && !data.allocationOnly && !committed()) {
         @defer (on interaction) {
-          <nx-movement-attachments [entry]="data.initial.id" [blocked]="busy() || licensing.readOnly() || updaterLocked()" />
+          <nx-deferred-load #attachmentsLoad feature="attachments" />
+          @defer (when attachmentsLoad.ready()) {
+            <nx-movement-attachments [entry]="data.initial.id" [blocked]="busy() || licensing.readOnly() || updaterLocked()" />
+          }
         } @placeholder {
           <button mat-button type="button">Comprobantes del movimiento</button>
         }

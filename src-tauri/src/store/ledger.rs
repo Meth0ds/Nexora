@@ -103,6 +103,51 @@ pub(super) struct LedgerIndex {
     query: Query,
     anchors: Vec<Anchor>,
     pages: Vec<PageWindow>,
+    newest: bool,
+}
+
+// Keep SQL and running balances chronological. Pack whole days together,
+// isolating the chunks of a long day so their manual order never flips.
+fn pack_days(anchors: Vec<Anchor>, count: usize) -> Result<Vec<Anchor>> {
+    let mut packed: Vec<Anchor> = Vec::new();
+    let mut source = anchors.into_iter().peekable();
+    let mut split = false;
+    let mut previous_split = false;
+    while let Some(anchor) = source.next() {
+        let next = source.peek();
+        let end = next.map_or(count, |a| a.ordinal);
+        let continues = next.is_some_and(|a| a.key.date == anchor.key.date);
+        let isolated = split || continues;
+        let can_merge = !isolated && !previous_split;
+        previous_split = isolated;
+        if can_merge {
+            if let Some(last) = packed.last_mut() {
+                if end - last.ordinal <= PAGE_SIZE
+                    && last.last_date != anchor.key.date
+                    && (date(&anchor.key.date)? - date(&last.key.date)?).num_days() < PAGE_DAYS
+                {
+                    last.last_date = anchor.last_date;
+                    continue;
+                }
+            }
+        }
+        split = continues;
+        packed.push(anchor);
+    }
+    Ok(packed)
+}
+
+fn newest_windows(pages: &mut [PageWindow], anchors: &mut [Anchor], count: usize) {
+    // Stable sort preserves chunk order within the same day.
+    pages.sort_by(|a, b| b.to.cmp(&a.to));
+    let mut start = 0;
+    for (number, window) in pages.iter_mut().enumerate() {
+        window.ordinal = start;
+        if let Some(i) = window.anchor {
+            anchors[i].page = number;
+            start += anchors.get(i + 1).map_or(count, |a| a.ordinal) - anchors[i].ordinal;
+        }
+    }
 }
 
 impl LedgerIndex {
@@ -115,6 +160,8 @@ impl LedgerIndex {
             },
             start: window.map_or(0, |window| window.ordinal),
             entries,
+            contains_latest: self.anchors.last().is_some_and(|a| a.page == page),
+            contains_earliest: self.anchors.first().is_some_and(|a| a.page == page),
             has_previous: page > 0,
             has_next: page + 1 < self.pages.len(),
             from: window.map(|window| window.from.clone()),
@@ -133,6 +180,7 @@ pub struct LedgerCursor {
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum LedgerTarget {
+    Start,
     First,
     Last,
     Date { date: String },
@@ -146,6 +194,8 @@ pub struct LedgerPage {
     pub cursor: LedgerCursor,
     pub start: usize,
     pub entries: Vec<EntryView>,
+    pub contains_latest: bool,
+    pub contains_earliest: bool,
     pub has_previous: bool,
     pub has_next: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -171,17 +221,24 @@ pub struct LedgerDaySelection {
 
 impl Store {
     pub async fn open_ledger(&mut self, query: Query) -> Result<LedgerOpen> {
-        self.open_ledger_checked(query, || Ok(())).await
+        self.open_ordered_ledger(query, false).await
+    }
+
+    pub async fn open_ordered_ledger(&mut self, query: Query, newest: bool) -> Result<LedgerOpen> {
+        self.open_ledger_checked(query, newest, || Ok(())).await
     }
 
     pub(crate) async fn open_ledger_checked(
         &mut self,
         query: Query,
+        newest: bool,
         mut check: impl FnMut() -> Result<()>,
     ) -> Result<LedgerOpen> {
         validate_query(&query)?;
         check()?;
         let mut read = StoreTransaction::begin_with_access(self, false).await?;
+        let mut query = query;
+        read.resolve_category(&mut query).await?;
         let settings = read.settings().await?;
         let revision = read.read_revision().await?;
         let boxes = read.boxes().await?;
@@ -204,7 +261,7 @@ impl Store {
         )?;
         let mut first = None::<String>;
         let mut last = None::<String>;
-        let mut anchors = Vec::new();
+        let mut anchors: Vec<Anchor> = Vec::new();
         let mut page_end_date = None;
         let mut page_len = 0;
         let mut first_page = Vec::with_capacity(PAGE_SIZE);
@@ -232,6 +289,10 @@ impl Store {
                 let balance_before = view.balance();
                 if let Some(mut matched) = view.push(entry)? {
                     if page_len == PAGE_SIZE
+                        || (newest
+                            && anchors
+                                .last()
+                                .is_some_and(|a| a.key.date != matched.entry.date))
                         || page_end_date
                             .as_ref()
                             .is_none_or(|end: &String| matched.entry.date > *end)
@@ -255,7 +316,7 @@ impl Store {
                         }
                     }
                     matched.entry.notes.zeroize();
-                    if anchors.len() == 1 {
+                    if (newest && movement_count < PAGE_SIZE) || (!newest && anchors.len() == 1) {
                         first_page.push(matched.into_view());
                     }
                     movement_count += 1;
@@ -274,7 +335,10 @@ impl Store {
             read.backup_error.clone(),
         )?;
         read.add_view_metadata(&mut summary, revision).await?;
-        let pages = calendar_pages(
+        if newest {
+            anchors = pack_days(anchors, movement_count)?;
+        }
+        let mut pages = calendar_pages(
             &mut anchors,
             &summary.days,
             query.show_empty,
@@ -286,10 +350,22 @@ impl Store {
             return Err(STALE.into());
         }
         let id = Uuid::new_v4();
-        if pages.first().is_some_and(|page| page.anchor.is_none()) {
+        if !newest && pages.first().is_some_and(|page| page.anchor.is_none()) {
             first_page.clear();
         }
+        if newest {
+            newest_windows(&mut pages, &mut anchors, movement_count);
+        }
+        let reload = newest && pages.len() > 1 && pages[0].anchor.is_some();
+        if newest {
+            if pages.len() > 1 {
+                first_page.clear();
+            } else {
+                first_page.sort_by(|a, b| b.entry.date.cmp(&a.entry.date));
+            }
+        }
         let index = Arc::new(LedgerIndex {
+            newest,
             id,
             revision,
             query,
@@ -302,6 +378,12 @@ impl Store {
         // Leave the last confirmed cursor usable until the next successful read.
         self.ledger.retain(|index| index.revision == revision);
         self.ledger.truncate(3);
+        let page = if reload {
+            self.ledger_page_checked(id, LedgerTarget::Start, check)
+                .await?
+        } else {
+            page
+        };
         Ok(LedgerOpen {
             view: id,
             summary,
@@ -336,7 +418,10 @@ impl Store {
         let page_count = index.pages.len();
         let mut focus_id = None;
         let mut focus_date = None;
+        let first = matches!(target, LedgerTarget::First);
+        let last = matches!(target, LedgerTarget::Last);
         let page = match target {
+            LedgerTarget::Start => 0,
             LedgerTarget::First => index.anchors.first().map_or(0, |anchor| anchor.page),
             LedgerTarget::Last => index
                 .anchors
@@ -351,7 +436,11 @@ impl Store {
             LedgerTarget::Next { cursor } => (cursor.page + 1).min(page_count - 1),
             LedgerTarget::Date { date: day } => {
                 date(&day)?;
-                let offset = index.pages.partition_point(|window| window.to < day);
+                let offset = if index.newest {
+                    index.pages.partition_point(|window| window.from > day)
+                } else {
+                    index.pages.partition_point(|window| window.to < day)
+                };
                 focus_date = Some(day);
                 offset.min(page_count.saturating_sub(1))
             }
@@ -415,10 +504,27 @@ impl Store {
                 "NEXORA_LEDGER_OUTSIDE_QUERY:El movimiento no está incluido en la consulta.".into(),
             );
         }
+        if index.newest {
+            if first || last {
+                focus_id = (if first {
+                    entries.first()
+                } else {
+                    entries.last()
+                })
+                .map(|row| row.entry.id.clone());
+            }
+            entries.sort_by(|a, b| b.entry.date.cmp(&a.entry.date));
+        }
         if let Some(day) = focus_date {
             focus_id = entries
                 .iter()
-                .find(|row| row.entry.date >= day)
+                .find(|row| {
+                    if index.newest {
+                        row.entry.date <= day
+                    } else {
+                        row.entry.date >= day
+                    }
+                })
                 .or_else(|| entries.last())
                 .map(|row| row.entry.id.clone());
         }
@@ -431,9 +537,8 @@ impl Store {
     }
 
     pub async fn ledger_entry(&mut self, id: &str) -> Result<Entry> {
-        self.read_entries(None, None, Some(id))
+        self.entry_by_id(id)
             .await?
-            .pop()
             .ok_or_else(|| "El movimiento ya no está en el libro.".into())
     }
 
@@ -511,9 +616,23 @@ impl Store {
         action: super::Action,
         query: Query,
     ) -> Result<LedgerOpen> {
+        self.mutate_and_open_ordered_ledger(action, query, false)
+            .await
+    }
+
+    pub async fn mutate_and_open_ordered_ledger(
+        &mut self,
+        action: super::Action,
+        query: Query,
+        newest: bool,
+    ) -> Result<LedgerOpen> {
         let saved = self.commit_ledger_action(action, &query).await?;
-        let mut book = self.open_ledger(query).await.map_err(super::mutation::after_commit)?;
-        self.describe_ledger_action(saved, &book.page.entries, &mut book.summary).await;
+        let mut book = self
+            .open_ordered_ledger(query, newest)
+            .await
+            .map_err(super::mutation::after_commit)?;
+        self.describe_ledger_action(saved, &book.page.entries, &mut book.summary)
+            .await;
         Ok(book)
     }
 

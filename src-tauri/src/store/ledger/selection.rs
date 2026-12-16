@@ -1,6 +1,8 @@
 use super::{LedgerIndex, ENTRY_DATE_RANGE, ENTRY_IDS, STALE};
 use crate::{
-    domain::{amount, BookView, Entry, EntryView, Query, Result, ViewAccumulator, ViewOptions},
+    domain::{
+        amount, BookView, EntryView, Query, QueryMatcher, Result, ViewAccumulator, ViewOptions,
+    },
     store::{err, ReportKind, Store, StoreTransaction},
 };
 use serde::{Deserialize, Serialize};
@@ -96,13 +98,14 @@ impl Store {
         }
         let mut next = self.selection.ids.clone();
         let original_version = self.selection.version;
+        let mut added_id = None;
         match change {
             SelectionChange::Inspect => {}
             SelectionChange::Clear => next.clear(),
             SelectionChange::Toggle { id } => {
                 if !next.remove(&id) {
-                    self.ledger_entry(&id).await?;
-                    next.insert(id);
+                    next.insert(id.clone());
+                    added_id = Some(id);
                 }
             }
             SelectionChange::Day { date } => {
@@ -119,6 +122,11 @@ impl Store {
         let (mut condensed, present, dates) = self
             .ledger_selection_summary(&index, &next, &page_ids)
             .await?;
+        // The summary already reads the selected IDs. Verify the new row there
+        // before publishing, so a failed toggle leaves the previous version intact.
+        if added_id.is_some_and(|id| !present.contains(&id)) {
+            return Err("El movimiento ya no está en el libro.".into());
+        }
         let modified =
             self.selection.ids != present || self.selection.revision != Some(index.revision);
         let version = if modified {
@@ -144,7 +152,6 @@ impl Store {
         page_ids: &[String],
     ) -> Result<(LedgerSelection, HashSet<String>, Option<(String, String)>)> {
         let mut read = StoreTransaction::begin_with_access(self, false).await?;
-        let settings = read.settings().await?;
         if read.read_revision().await? != index.revision {
             read.commit().await?;
             return Err(STALE.into());
@@ -159,15 +166,7 @@ impl Store {
         let mut matched = HashSet::new();
         let marked_ids: HashSet<&str> = page_ids.iter().map(String::as_str).collect();
         let mut inside = 0usize;
-        let mut accumulator = ViewAccumulator::new(
-            settings.as_ref(),
-            &boxes,
-            query,
-            ViewOptions {
-                initial_balance: Some(0),
-                collect_suggestions: false,
-            },
-        )?;
+        let matcher = QueryMatcher::new(query, &boxes)?;
         let mut ids = chosen.iter();
         loop {
             let ids: Vec<_> = ids.by_ref().take(2048).collect();
@@ -183,8 +182,9 @@ impl Store {
                 !query.text.trim().is_empty(),
                 |entry| {
                     *dates.entry(entry.date.clone()).or_default() += 1;
+                    let cents = amount(&entry.cents, false)?;
                     if !entry.voided {
-                        let cents = entry.cents.parse::<i128>().map_err(err)?;
+                        let cents = i128::from(cents);
                         if entry.kind.sign() > 0 {
                             income += cents;
                         } else {
@@ -192,11 +192,11 @@ impl Store {
                         }
                     }
                     visited.insert(entry.id.clone());
-                    if let Some(row) = accumulator.push(entry)? {
+                    if matcher.attributed(&entry, cents)?.is_some() {
                         inside += 1;
-                        *by_day.entry(row.entry.date).or_default() += 1;
-                        if marked_ids.contains(row.entry.id.as_str()) {
-                            matched.insert(row.entry.id);
+                        *by_day.entry(entry.date).or_default() += 1;
+                        if marked_ids.contains(entry.id.as_str()) {
+                            matched.insert(entry.id);
                         }
                     }
                     Ok(())
@@ -267,6 +267,7 @@ impl Store {
             .map(|settings| amount(&settings.opening_cents, true))
             .transpose()?
             .unwrap_or(0);
+        let projections = read.projections(query.corrected).await?;
         let mut real_balance = read.fund_balance(opening, &from, false).await?;
         let selected = Query {
             include_voided: true,
@@ -304,9 +305,11 @@ impl Store {
                         .ok_or("saldo: Se ha superado el límite de cálculo del libro.")?;
                 }
                 day.1 = real_balance;
-                if ids.contains(&entry.id) && Self::matches_report_kind(&entry, kind) {
+                let mut entry = entry;
+                if ids.contains(&entry.id) && Self::matches_report_kind(&entry, kind) && projections.project(&mut entry)? {
                     if let Some(item) = report.push(entry)? {
                         let mut row = item.into_view();
+                        row.correction_date = projections.date(&row.entry.id);
                         row.balance_cents = real_balance.to_string();
                         visit(row)?;
                     }
@@ -389,47 +392,27 @@ impl Store {
             }
             next
         };
-        let entries = self
-            .report_selection(index.query.clone(), next, crate::store::ReportKind::Custom)
-            .await?
-            .entries;
-        let visible_ids = entries
-            .iter()
-            .map(|row| row.entry.id.clone())
-            .collect::<Vec<_>>();
-        let query = index.query.clone();
-        let boxes = self.boxes().await?;
-        let mut filter = ViewAccumulator::new(
-            None,
-            &boxes,
-            &query,
-            ViewOptions {
-                initial_balance: Some(0),
-                collect_suggestions: false,
-            },
-        )?;
-        let parameter = serde_json::to_string(&visible_ids).map_err(err)?;
+        let report = self
+            .report_selection(index.query.clone(), next, ReportKind::Custom)
+            .await?;
+        // report_selection already loaded every field needed by the original query,
+        // including notes. Keep the report balances and only test membership here.
+        let matcher = QueryMatcher::new(&index.query, &report.boxes)?;
         let mut outside = Vec::new();
-        self.visit_entries_projected(
-            ENTRY_IDS,
-            None,
-            None,
-            Some(&parameter),
-            !query.text.trim().is_empty(),
-            |entry: Entry| {
-                let id = entry.id.clone();
-                if filter.push(entry)?.is_none() {
-                    outside.push(id);
-                }
-                Ok(())
-            },
-        )
-        .await?;
+        for row in &report.entries {
+            let entry = &row.entry;
+            if matcher
+                .attributed(entry, amount(&entry.cents, false)?)?
+                .is_none()
+            {
+                outside.push(entry.id.clone());
+            }
+        }
         if self.read_revision().await? != index.revision {
             return Err(STALE.into());
         }
         Ok(SelectionPage {
-            entries,
+            entries: report.entries,
             outside,
             has_next: end < total,
         })

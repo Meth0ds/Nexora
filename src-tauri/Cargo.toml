@@ -1,6 +1,6 @@
 [package]
 name = "nexora"
-version = "1.6.4"
+version = "1.7.0"
 description = "Control de cajas y tesorería"
 authors = ["Nexora"]
 edition = "2021"
@@ -16,6 +16,8 @@ license-pilot = ["desktop", "dep:reqwest", "dep:ring", "dep:rustls", "dep:core-f
 local-macos-license-pilot = ["license-pilot"]
 desktop = [
   "dep:tauri",
+  "dep:reqwest",
+  "dep:semver",
   "dep:tauri-plugin-dialog",
   "dep:tauri-plugin-single-instance",
   "dep:tauri-plugin-updater",
@@ -36,6 +38,7 @@ macos-printing = [
 tauri-build = { version = "2", features = [], optional = true }
 
 [dependencies]
+semver = { version = "1", optional = true }
 tauri = { version = "2", features = [], optional = true }
 tauri-plugin-dialog = { version = "2", optional = true }
 tauri-plugin-single-instance = { version = "2", optional = true }
@@ -60,7 +63,7 @@ base64 = "0.22"
 tempfile = "3"
 trash = { version = "5.4", default-features = false, features = ["coinit_apartmentthreaded", "freedesktop"], optional = true }
 lopdf = { version = "=0.47.0", default-features = false }
-reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "json"], optional = true }
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "json", "stream"], optional = true }
 ring = { version = "0.17", optional = true }
 rustls = { version = "0.23", default-features = false, features = ["ring"], optional = true }
 csv = { version = "1", default-features = false }

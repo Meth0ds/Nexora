@@ -143,8 +143,12 @@ test("los controles de los paneles caben en ventanas de 320 y 390 px", async ({
     await page.getByRole("button", { name: "Ajustes", exact: true }).click();
     const settings = page.getByRole("dialog", { name: "Ajustes", exact: true });
     const sections = settings.getByRole("navigation").getByRole("button");
-    await expect(sections).toHaveCount(4);
+    await expect(sections).toHaveText([
+      "Negocio y apertura", "Cajas", "Categorías y reglas", "Presupuestos", "Avisos",
+      "Aplicación", "Espacio de trabajo", "Restablecer", "Papelera", "Copias de seguridad",
+    ]);
     for (const item of await sections.all()) {
+      await item.scrollIntoViewIfNeeded();
       await expect(item).toBeInViewport({ ratio: 0.98 });
     }
     await settings.getByRole("button", { name: "Cerrar ventana" }).click();
@@ -509,7 +513,7 @@ test("el worker genera PDF y Excel extensos con la política de producción", as
   await expect.poll(() => exportedBytes.length).toBeGreaterThan(0);
   const { default: ExcelJS } = await import("exceljs");
   const workbook = new ExcelJS.Workbook();
-  await workbook.xlsx.load(Buffer.from(exportedBytes));
+  await workbook.xlsx.load(Uint8Array.from(exportedBytes).buffer);
   expect(workbook.worksheets.map((sheet) => sheet.name)).toEqual([
     "Informe",
     "Movimientos",
@@ -806,13 +810,15 @@ test("los controles de recaudación conservan su altura y el pie queda visible",
 });
 
 type PdfTransfer = { command: string; valid: boolean };
-test("los flujos de cierre, consultas y comparación conservan controles y foco", async ({ page }, info) => {
+async function openWorkflowFixture(page: Page, conflict?: "day" | "query") {
   const query = {
     ...monthRange(), text: "", boxes: [], kind: "", category: "", min_cents: "", max_cents: "",
     include_voided: false, show_empty: false,
   };
-  await page.addInitScript(({ book, security }) => {
-    let queries: unknown[] = [];
+  await page.addInitScript(({ book, security, conflict }) => {
+    const saved = { id: "original", name: "Guardada", pinned: false, period: "fixed", revision: 1, query: book.query };
+    let queries: unknown[] = conflict === "query" ? [{ item: saved, resolved: saved.query, missing_boxes: [] }] : [];
+    let dayChanged = false;
     let queriesNeedRefresh = false;
     let savedOnce = false;
     Object.assign(window, {
@@ -838,12 +844,28 @@ test("los flujos de cierre, consultas y comparación conservan controles y foco"
             active: "current", books: [{ id: "current", alias: "Libro principal" }, { id: "other", alias: "Tienda" }],
           };
           if (command === "day_review") return {
-            date: args.date, state: "closed", revision: 1, opening_cents: "45000",
-            expected_cents: "45000", income_cents: "0", outgoing_cents: "0", adjustment_cents: "0",
+            date: args.date, state: conflict === "day" ? "open" : "closed", revision: 1, opening_cents: "45000",
+            expected_cents: dayChanged ? "46000" : "45000", income_cents: dayChanged ? "1000" : "0", outgoing_cents: "0", adjustment_cents: "0",
             pending_count: 0, saved_cents: "45000", saved_counted_cents: "45000",
-            closed_at: "2026-11-07T10:00:00Z", reason: "", book_revision: "rev",
+            closed_at: "2026-11-07T10:00:00Z", reason: "", book_revision: dayChanged ? "new" : "rev",
           };
+          if (command === "mutate" && args.action.type === "close_day") {
+            if (!dayChanged) {
+              dayChanged = true;
+              throw { code: "CONFLICT", message: "La jornada ha cambiado." };
+            }
+            const draft = args.action.draft;
+            if (draft.book_revision !== "new" || draft.count.expected_cents !== "46000" ||
+              draft.count.counted_cents !== "42000" || draft.count.adjustment_reason !== null)
+              throw Error("El cierre no corresponde al recuento revisado.");
+            return draft.count.date;
+          }
           if (command === "mutate" && args.action.type === "save_query") {
+            if (conflict === "query") {
+              queriesNeedRefresh = true;
+              queries = [{ item: { ...saved, revision: 2, name: "Modificada" }, resolved: saved.query, missing_boxes: [] }];
+              throw { code: "CONFLICT", message: "La consulta guardada ha cambiado." };
+            }
             if (savedOnce) throw Error("Se repitió la escritura confirmada.");
             savedOnce = true;
             queriesNeedRefresh = true;
@@ -854,21 +876,98 @@ test("los flujos de cierre, consultas y comparación conservan controles y foco"
           if (command === "compare_periods") return [args.first, args.second].map(([from, to]) => ({
             query: { ...book.query, from, to }, totals: book.totals,
             boxes: [{ id: "drawer", name: "Caja 1", attributed_cents: "400", pending_count: 0 }],
-            categories: { Compras: "-1200" },
+            categories: { Compras: "-1200", "": "150", "Sin categoría": "230" },
           }));
           throw Error("Comando inesperado: " + command);
         },
       },
     });
-  }, { book: preview(query), security: plainSecurity });
+  }, { book: preview(query), security: plainSecurity, conflict });
   await page.setViewportSize({ width: 1920, height: 1080 });
   await page.goto("http://127.0.0.1:1422");
   const menu = page.getByRole("button", { name: "Más acciones del libro" });
   const open = async (label: string) => {
-    await menu.click();
-    await page.getByRole("menuitem", { name: label, exact: true }).click();
+    if (label === "Consultas guardadas") {
+      await page.getByRole("button", { name: label, exact: true }).click();
+    } else {
+      await menu.click();
+      await page.getByRole("menuitem", { name: label, exact: true }).click();
+    }
     return page.getByRole("dialog", { name: label, exact: true });
   };
+  return { menu, open };
+}
+
+test("el cierre conserva el recuento al actualizar y exige volver a elegir el ajuste", async ({ page }) => {
+  const { open } = await openWorkflowFixture(page, "day");
+  const dialog = await open("Cierre de jornada");
+  const counted = dialog.getByRole("textbox", { name: "Efectivo contado" });
+  const reason = dialog.getByLabel("Motivo u observaciones");
+  const adjust = dialog.getByRole("checkbox", { name: "Registrar un ajuste por la diferencia" });
+  const submit = dialog.getByRole("button", { name: "Confirmar cierre" });
+  await counted.fill("430");
+  await expect.soft(submit).toBeDisabled();
+  await reason.fill("Recuento manual");
+  await adjust.check();
+  await counted.fill("450");
+  await expect(adjust).toHaveCount(0);
+  await counted.fill("420");
+  await expect.soft(adjust).not.toBeChecked();
+  await adjust.check();
+  await submit.click();
+  await expect(dialog.getByRole("alert")).toContainText("La jornada ha cambiado");
+  await expect(submit).toBeDisabled();
+  await dialog.getByRole("button", { name: "Actualizar datos" }).click();
+  await expect(dialog.getByRole("status")).toContainText("Diferencia −40,00 €");
+  await expect(counted).toHaveValue("420");
+  await expect(reason).toHaveValue("Recuento manual");
+  await expect(adjust).not.toBeChecked();
+  await submit.click();
+  await expect(dialog).toHaveCount(0);
+});
+
+test("la consulta guardada modificada conserva el borrador y bloquea la versión antigua", async ({ page }) => {
+  const { open } = await openWorkflowFixture(page, "query");
+  const dialog = await open("Consultas guardadas");
+  const edit = dialog.getByRole("button", { name: "Editar", exact: true });
+  const name = dialog.getByLabel("Nombre de la consulta");
+  const save = dialog.getByRole("button", { name: "Guardar consulta" });
+  await edit.click();
+  await name.fill("Mi borrador");
+  await save.click();
+  await expect(save).toBeDisabled();
+  await dialog.getByRole("button", { name: "Actualizar datos" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("No se pudo leer la lista");
+  await expect(save).toBeDisabled();
+  await dialog.getByRole("button", { name: "Actualizar datos" }).click();
+  await expect(dialog.getByText("Modificada", { exact: true })).toBeVisible();
+  await expect(name).toHaveValue("Mi borrador");
+  await expect(save).toBeDisabled();
+  await expect(dialog.getByRole("button", { name: "Eliminar consulta" })).toBeDisabled();
+  await edit.click();
+  await expect(name).toHaveValue("Modificada");
+  await expect(save).toBeEnabled();
+});
+
+test("comparar distingue las filas vacías de una categoría llamada Sin categoría", async ({ page }) => {
+  const { open } = await openWorkflowFixture(page);
+  const dialog = await open("Comparar periodos");
+  const empty = dialog.getByRole("button", { name: "Ver Neto sin categoría del periodo A" });
+  const named = dialog.getByRole("button", { name: "Ver Neto por categoría · Sin categoría del periodo A" });
+  await expect(empty).toHaveText("1,50 €");
+  await expect(named).toHaveText("2,30 €");
+  await named.click();
+  const chip = page.getByRole("button", { name: "Quitar filtro Categoría «Sin categoría»", exact: true });
+  await expect(chip).toBeVisible();
+  await chip.click();
+  await expect(chip).toHaveCount(0);
+  await open("Comparar periodos");
+  await empty.click();
+  await expect(page.getByRole("button", { name: "Quitar filtro Sin categoría", exact: true })).toBeVisible();
+});
+
+test("los flujos de cierre, consultas y comparación conservan controles y foco", async ({ page }, info) => {
+  const { menu, open } = await openWorkflowFixture(page);
   const closure = await open("Cierre de jornada");
   await expect(closure.getByText("Cerrada", { exact: true })).toBeVisible();
   await expect(closure.getByRole("button", { name: "Reabrir jornada" })).toBeDisabled();
@@ -912,6 +1011,55 @@ test("los flujos de cierre, consultas y comparación conservan controles y foco"
   await expect(page.getByText(/Importe atribuido a /)).toBeVisible();
 });
 
+test("una regla sugiere la categoría y cancelar un posible duplicado conserva el borrador", async ({ page }) => {
+  const book = preview({
+    ...monthRange(), text: "", boxes: [], kind: "", category: "", min_cents: "", max_cents: "",
+    include_voided: false, show_empty: false,
+  });
+  book.category_settings = {
+    revision: 1, items: [{name:"Electricidad", aliases:["Luz"], color:"#006f68", archived:false, icon:"⚡", parent:""}],
+    rules: [{contains:"Endesa", category:"Electricidad"}], limit_cents: "50000",
+  };
+  await page.addInitScript(({book, security}) => {
+    Object.assign(window, {
+      isTauri: true,
+      __TAURI_INTERNALS__: {
+        transformCallback: () => 1,
+        invoke: async (command: string, args: Record<string, any>) => {
+          if (command === "plugin:event|listen") return 1;
+          if (command === "security_status") return security;
+          if (command === "license_status") return { required: false, state: "disabled", canWrite: true };
+          if (command === "update_configured") return false;
+          if (command === "plugin:app|version") return "1.6.1";
+          if (command === "get_book") return { ...book, query: args.query };
+          if (command === "recurrences") return [];
+          if (command === "possible_duplicate") return args.candidate.cents === "50000";
+          throw Error("Comando inesperado: " + command);
+        },
+      },
+    });
+  }, { book, security:plainSecurity });
+  await page.goto("http://127.0.0.1:1422");
+  await page.getByRole("button", {name:"Salida", exact:true}).click();
+  const dialog = page.getByRole("dialog", {name:"Nueva salida"});
+  const concept = dialog.getByRole("combobox", {name:"Concepto", exact:true});
+  await concept.fill("Pago Endesa");
+  await dialog.getByRole("button", {name:"Usar categoría «Electricidad»"}).click();
+  const category = dialog.getByRole("combobox", {name:"Categoría", exact:true});
+  await expect(category).toHaveValue("Electricidad");
+  await category.fill("Oficina");
+  await concept.fill("Endesa oficina");
+  await expect(category).toHaveValue("Oficina");
+  await dialog.getByLabel("Importe", {exact:true}).fill("500");
+  await dialog.getByRole("button", {name:"Guardar", exact:true}).click();
+  const warning = page.getByRole("dialog", {name:"¿Guardar este movimiento?"});
+  await expect(warning).toContainText("Ya hay un movimiento");
+  await expect(warning).not.toContainText("supera el límite");
+  await warning.getByRole("button", {name:"Cancelar"}).click();
+  await expect(category).toHaveValue("Oficina");
+  await expect(concept).toHaveValue("Endesa oficina");
+});
+
 test("la importación conserva las columnas y la revisión cuando falla una lectura", async ({ page }) => {
   const query = {
     ...monthRange(), text: "", boxes: [], kind: "", category: "", min_cents: "", max_cents: "",
@@ -925,6 +1073,8 @@ test("la importación conserva las columnas y la revisión cuando falla una lect
     if (waitForPreview) return new Promise<void>((resolve) => { releasePreview = resolve; });
   });
   await page.addInitScript(({ book, security }) => {
+    let historyReads = 0;
+    let rejectDuplicates = true;
     Object.assign(window, {
       isTauri: true,
       __TAURI_INTERNALS__: {
@@ -938,6 +1088,10 @@ test("la importación conserva las columnas y la revisión cuando falla una lect
           if (command === "get_book") return { ...book, query: args.query };
           if (command === "recurrences") return [];
           if (command === "plugin:dialog|open") return "/tmp/movimientos.csv";
+          if (command === "import_batches") return [{
+            id: "batch", label: "Movimientos", movements: 2, created_at: "2026-01-01T10:00:00Z",
+            reversed_at: ++historyReads > 1 ? "2026-01-02T10:00:00Z" : null,
+          }];
           if (command === "import_sheet") {
             if (args.source.separator === ";") throw new Error("No se pudo leer con ese separador.");
             return { sheets: [], headers: ["Fecha", "Concepto", "Importe"], rows: 1,
@@ -945,12 +1099,17 @@ test("la importación conserva las columnas y la revisión cuando falla una lect
           }
           if (command === "preview_import") {
             await (window as unknown as { pauseImportPreview(): Promise<void> }).pauseImportPreview();
-            if (args.duplicates) throw new Error("No se pudieron comprobar los duplicados.");
+            if (args.duplicates && rejectDuplicates) {
+              rejectDuplicates = false;
+              throw new Error("No se pudieron comprobar los duplicados.");
+            }
             const manual = args.mapping.date_format === "month_first";
             return { fingerprint: manual ? "resolved" : "ambiguous", valid: Number(manual),
               invalid: Number(!manual), duplicates: Number(manual), previously_imported: 0,
               detected_dates: "ambiguous", rows: [{ row: 2, concept: "Cuota",
                 date: manual ? "2026-11-12" : null, cents: manual ? "1500" : null,
+                category_change: manual ? ["Luz", "Electricidad"] : null,
+                above_limit: manual, included: manual,
                 problem: manual ? null : "La fecha es ambigua." }] };
           }
           if (command === "commit_import") {
@@ -970,6 +1129,14 @@ test("la importación conserva las columnas y la revisión cuando falla una lect
   await page.getByRole("button", { name: "Más acciones del libro" }).click();
   await page.getByRole("menuitem", { name: "Importar movimientos" }).click();
   const wizard = page.getByRole("dialog", { name: "Importar movimientos" });
+  const history = wizard.getByRole("button", { name: "Historial de importación" });
+  await history.click();
+  await wizard.getByRole("button", { name: "Revertir lote" }).click();
+  const reverse = wizard.getByRole("button", { name: "Confirmar reversión" });
+  await expect(reverse).toBeVisible();
+  await history.click();
+  await expect(wizard.getByText(/2 movimientos · Revertido/)).toBeVisible();
+  await expect.soft(reverse).toHaveCount(0);
   await wizard.getByRole("button", { name: "Elegir archivo CSV o Excel" }).click();
   await expect(wizard.getByText("Detectado · Tabulador")).toBeVisible();
   const separator = wizard.getByRole("combobox", { name: "Separador de columnas" });
@@ -993,7 +1160,17 @@ test("la importación conserva las columnas y la revisión cuando falla una lect
   await expect(wizard.getByText("No se pudieron comprobar los duplicados.")).toBeVisible();
   await expect(duplicates).not.toBeChecked();
   await expect(duplicates).toBeFocused();
+  await duplicates.click();
+  await expect(duplicates).toBeChecked();
+  await wizard.getByRole("button", { name: "Volver a las columnas" }).click();
+  await wizard.getByRole("checkbox", { name: "El archivo expresa importes en céntimos" }).check();
+  await wizard.getByRole("button", { name: "Revisar filas" }).click();
+  await expect(duplicates).not.toBeChecked();
   const importButton = wizard.getByRole("button", { name: "Importar 1 movimiento" });
+  await expect(wizard.getByText("Categoría · Luz → Electricidad")).toBeVisible();
+  await expect(importButton).toBeDisabled();
+  const approval = wizard.getByRole("checkbox", { name: "Confirmo los importes superiores al límite (1)" });
+  await approval.check();
   await importButton.click();
   await expect(wizard.getByRole("alert")).toContainText("El archivo o el libro han cambiado.");
   await expect(importButton).toHaveCount(0);
@@ -1002,6 +1179,8 @@ test("la importación conserva las columnas y la revisión cuando falla una lect
   await recheck.press("Enter");
   await expect(wizard.getByRole("button", { name: "Revisar filas" })).toBeFocused();
   await interpretMonthFirst();
+  await expect(approval).not.toBeChecked();
+  await approval.check();
   await importButton.click();
   await expect(wizard).toHaveCount(0);
   expect(commits).toHaveLength(2);
@@ -1031,6 +1210,10 @@ test("las recurrencias y los comprobantes recuperan una lectura fallida sin repe
     include_voided: false, show_empty: false,
   };
   const book = preview(query);
+  book.category_settings = {
+    revision: 1, items: [{name:"Electricidad", aliases:["Luz"], color:"#006f68", archived:false, icon:"⚡", parent:""}],
+    rules: [], limit_cents: "1000",
+  };
   const date = book.settings!.opening_date;
   const previousDay = new Date(`${date}T23:59:00`);
   previousDay.setDate(previousDay.getDate() - 1);
@@ -1068,11 +1251,13 @@ test("las recurrencias y los comprobantes recuperan una lectura fallida sin repe
           if (command === "update_configured") return false;
           if (command === "plugin:app|version") return "1.6.1";
           if (command === "get_book") return { ...book, query: args.query };
-          if (command === "movement_templates") return [{ id: "template", name: "Cuota de servicio", fixed_cents: "1500", boxes: [], allocations: [] }];
+          if (command === "movement_templates") return [{ id: "template", name: "Cuota de servicio", category: "Luz",
+            kind: "expense", concept: "Cuota de servicio", version: 3, fixed_cents: "1500", boxes: [], allocations: [] }];
+          if (command === "possible_duplicate") return true;
           if (command === "recurrences") {
             await calls.recordDueRead();
             if (failRuleRead) { failRuleRead = false; throw Error("No se pudo consultar la regla."); }
-            return [{ id: "rule", template_id: "template", revision: 1,
+            return [{ id: "rule", template_id: "template", revision: ruleRecorded ? 2 : 1,
               schedule: { frequency: "monthly", start: date, end: date, paused: false }, due: ruleRecorded ? null : date }];
           }
           if (command === "movement_attachments") {
@@ -1096,8 +1281,19 @@ test("las recurrencias y los comprobantes recuperan una lectura fallida sin repe
             return null;
           }
           if (command === "mutate") {
+            if (args.action.type === "save_recurrence") {
+              if (args.action.revision !== 2 || !args.action.schedule.paused)
+                throw Error("Versión o borrador incorrecto");
+              return "rule";
+            }
             await calls.recordWorkflow(args.action.type);
-            if (args.action.type === "handle_occurrence") { ruleRecorded = true; failRuleRead = true; }
+            if (args.action.type === "handle_occurrence") {
+              const reviewed = args.action.action;
+              if (reviewed.type !== "reviewed_record" || reviewed.category !== "Electricidad" || reviewed.template_version !== 3)
+                throw Error("Falta la categoría revisada");
+              ruleRecorded = true;
+              failRuleRead = true;
+            }
             if (args.action.type === "add_attachment") { receiptAdded = true; failReceiptRead = true; }
             return "id";
           }
@@ -1120,12 +1316,25 @@ test("las recurrencias y los comprobantes recuperan una lectura fallida sin repe
   await page.getByRole("button", { name: "Más acciones del libro" }).click();
   await page.getByRole("menuitem", { name: "Movimientos recurrentes" }).click();
   const recurrent = page.getByRole("dialog", { name: "Movimientos recurrentes" });
+  await recurrent.getByRole("button", { name: "Configurar", exact: true }).click();
+  await recurrent.getByRole("checkbox", { name: "Pausar recurrencia" }).check();
   await recurrent.getByRole("button", { name: "Revisar", exact: true }).click();
+  await expect(recurrent.getByText("Categoría · Luz → Electricidad")).toBeVisible();
   await recurrent.getByRole("button", { name: "Confirmar", exact: true }).click();
+  const recordWarning = page.getByRole("dialog", { name: "¿Registrar este vencimiento?" });
+  await expect(recordWarning).toContainText("Ya hay un movimiento");
+  await expect(recordWarning).toContainText("supera el límite");
+  await recordWarning.getByRole("button", { name: "Cancelar" }).click();
+  expect(operations).toEqual([]);
+  await recurrent.getByRole("button", { name: "Confirmar", exact: true }).click();
+  await recordWarning.getByRole("button", { name: "Registrar de todos modos" }).click();
   await expect(recurrent.getByRole("alert")).toContainText("El cambio está guardado");
   await expect(recurrent.getByRole("button", { name: "Revisar", exact: true })).toBeDisabled();
   await recurrent.getByRole("button", { name: "Actualizar vencimientos" }).click();
   await expect(recurrent.getByText("Mensual · Terminada")).toBeVisible();
+  await expect(recurrent.getByRole("checkbox", { name: "Pausar recurrencia" })).toBeChecked();
+  await recurrent.getByRole("button", { name: "Guardar regla" }).click();
+  await expect(recurrent.getByRole("heading", { name: "Nueva recurrencia" })).toBeVisible();
   await recurrent.getByRole("button", { name: "Cerrar", exact: true }).click();
 
   await page.getByRole("button", { name: "Acciones Cuota de servicio" }).click();
@@ -1181,15 +1390,22 @@ test("las recurrencias y los comprobantes recuperan una lectura fallida sin repe
 
 const exportPassword = "Frase segura para Nexora 42";
 
-async function installPdfFixture(page: Page, protectedBook: boolean, paged = false) {
+async function installPdfFixture(
+  page: Page, protectedBook: boolean, paged = false,
+  onSelection?: (step: string) => void | Promise<void>,
+) {
+  const withSelection = !!onSelection;
+  if (onSelection) await page.exposeFunction("selectionStep", onSelection);
   const transfers: PdfTransfer[] = [];
   const chunks: number[] = [];
+  const released: string[] = [];
   let printResult: "cancelled" | "sent" | "failed" = "cancelled";
   await page.exposeFunction("recordPdfTransfer", (transfer: PdfTransfer) => {
     transfers.push(transfer);
     return printResult;
   });
   if (paged) await page.exposeFunction("recordReportChunk", (index: number) => chunks.push(index));
+  if (paged) await page.exposeFunction("recordReportRelease", (id: string) => released.push(id));
   const query = {
     ...monthRange(),
     text: "", boxes: [], kind: "", category: "", min_cents: "", max_cents: "",
@@ -1202,8 +1418,19 @@ async function installPdfFixture(page: Page, protectedBook: boolean, paged = fal
     boxes: [], allocations: [], allocated: false, voided: false, version: 1,
     created_at: "", updated_at: "", balance_cents: "100", query_cents: "100", pending: false,
   });
+  if (withSelection) {
+    book.entries.push({ ...book.entries[0], id: "bloque-1", position: 1, concept: "Segundo movimiento" });
+    book.days.push({
+      date: query.from, count: 2, opening_cents: "0", closing_cents: "200",
+      income_cents: "200", outgoing_cents: "0", adjustment_cents: "0",
+    });
+  }
   await page.addInitScript(
-    ({ book, security, password, paged }) => {
+    ({ book, security, password, paged, withSelection }) => {
+      const marked = new Set<string>();
+      const step = (action: string) =>
+        (window as unknown as { selectionStep(action: string): Promise<void> }).selectionStep(action);
+      let version = 0;
       const id = "f1095731-9924-4c12-8dcb-c3e8b3cf3277";
       const summary = { ...book, entries: [] };
       Object.assign(window, {
@@ -1216,9 +1443,31 @@ async function installPdfFixture(page: Page, protectedBook: boolean, paged = fal
             if (command === "security_status") return security;
             if (command === "get_book") return { ...book, query: (args as Record<string, unknown>).query };
             if (paged && command === "open_ledger") return {
-              view: id, summary, movement_count: 1001,
-              page: { cursor: { view: id, page: 0 }, start: 0, entries: book.entries, has_next: true, has_previous: false },
+              view: id, summary, movement_count: withSelection ? 2 : 1001,
+              page: { cursor: { view: id, page: 0 }, start: 0, entries: book.entries, has_next: !withSelection, has_previous: false },
             };
+            if (withSelection && command === "update_ledger_selection") {
+              const { change } = args as { change: { type: string; id: string } };
+              await step(change.type);
+              if (change.type === "toggle") {
+                if (!marked.delete(change.id)) marked.add(change.id);
+              } else if (change.type === "day") {
+                if (marked.size === book.entries.length) marked.clear();
+                else for (const entry of book.entries) marked.add(entry.id);
+              } else if (change.type === "clear") marked.clear();
+              if (change.type !== "inspect") version++;
+              return {
+                version: "v" + version, total: marked.size, outside: 0, marked: [...marked],
+                by_day: { [book.entries[0].date]: marked.size }, totals: null,
+              };
+            }
+            if (withSelection && command === "review_ledger_selection") {
+              await step("review");
+              if ((args as { version: string }).version !== "v" + version) throw Error("Selección desactualizada");
+              return { entries: book.entries.filter(entry => marked.has(entry.id)), outside: [], has_next: false };
+            }
+            if (withSelection && command === "prepare_report_pages" &&
+                (args as { selection: string }).selection !== "v2") throw Error("Selección desactualizada");
             if (paged && command === "update_ledger_selection") return {
               version: id, total: 0, outside: 0, marked: [], by_day: {}, totals: null,
             };
@@ -1231,7 +1480,11 @@ async function installPdfFixture(page: Page, protectedBook: boolean, paged = fal
               await (window as unknown as { recordReportChunk: (index: number) => Promise<void> }).recordReportChunk(chunk);
               return [{ ...book.entries[0], id: `bloque-${chunk}`, concept: chunk ? "Movimiento del segundo bloque" : "Movimiento del primer bloque" }];
             }
-            if (paged && command === "release_report_pages") return null;
+            if (paged && command === "release_report_pages") {
+              await (window as unknown as { recordReportRelease: (id: string) => Promise<void> })
+                .recordReportRelease((args as { id: string }).id);
+              return null;
+            }
             if (command === "report_snapshot") return book;
             if (command === "report_preferences") return null;
             if (command === "update_configured") return false;
@@ -1265,20 +1518,111 @@ async function installPdfFixture(page: Page, protectedBook: boolean, paged = fal
         phase: protectedBook ? "unlocked" : "plain",
       },
       password: exportPassword,
-      paged,
+      paged, withSelection,
     },
   );
   return {
     transfers,
     chunks,
+    released,
     setPrintResult(result: typeof printResult) {
       printResult = result;
     },
   };
 }
 
+test("la selección restaura la casilla de la fila y el estado parcial del día tras un rechazo", async ({ page }) => {
+  let first = true;
+  await installPdfFixture(page, true, true, (step) => {
+    if (step === "day") throw Error("Error de jornada");
+    if (step === "toggle" && first) {
+      first = false;
+      throw Error("Error de movimiento");
+    }
+  });
+  await page.goto("http://127.0.0.1:1422");
+  const row = page.locator("#entry-bloque-0").getByRole("checkbox");
+  const day = page.locator(".day-divider").getByRole("checkbox").first();
+  await row.click();
+  await expect(page.locator(".ledger-page-error")).toContainText("Error de movimiento");
+  await expect(row).not.toBeChecked();
+  await row.click();
+  await expect(day).toHaveJSProperty("indeterminate", true);
+  await day.click();
+  await expect(page.locator(".ledger-page-error")).toContainText("Error de jornada");
+  await expect(day).toHaveJSProperty("indeterminate", true);
+  await expect(day).not.toBeChecked();
+  await expect(row).toBeChecked();
+});
+
+for (const failure of ["toggle", "review"]) {
+  test(`la revisión de selección se recupera sin repetir el cambio al fallar ${failure}`, async ({ page }) => {
+    const steps: string[] = [];
+    await installPdfFixture(page, true, true, (step) => {
+      steps.push(step);
+      if (steps.length === (failure === "toggle" ? 4 : 5) && step === failure)
+        throw Error("Fallo de prueba");
+    });
+    await page.goto("http://127.0.0.1:1422");
+    const review = page.getByRole("button", { name: "Revisar selección", exact: true });
+    await page.locator("#entry-bloque-0").getByRole("checkbox").check();
+    await expect(review).toBeEnabled();
+    await page.locator("#entry-bloque-1").getByRole("checkbox").check();
+    await review.click();
+    const dialog = page.getByRole("dialog", { name: "Revisar selección" });
+    const rows = dialog.getByRole("checkbox");
+    await expect(rows).toHaveCount(2);
+    await rows.first().click();
+    await expect(dialog).toContainText("Fallo de prueba");
+    await expect(rows).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: "Preparar informe" })).toBeDisabled();
+    const retry = dialog.getByRole("button", { name: "Reintentar" });
+    await expect(retry).toBeFocused();
+    await retry.click();
+    await expect(rows).toHaveCount(failure === "toggle" ? 2 : 1);
+    await expect(rows.first()).toBeFocused();
+    await expect(rows.first()).toBeChecked();
+    await expect(dialog.getByRole("button", { name: "Preparar informe" })).toBeEnabled();
+    expect(steps).toEqual(["toggle", "toggle", "review", "toggle", ...(failure === "review" ? ["review"] : []), "review"]);
+    if (failure === "review") {
+      await expect(dialog).not.toContainText("Movimiento de la prueba");
+      await rows.first().click();
+      await expect(rows).toHaveCount(0);
+      await expect(dialog.getByRole("button", { name: "Volver al libro" })).toBeFocused();
+      expect(steps.at(-1)).toBe("toggle");
+    }
+  });
+}
+
+test("el informe y la revisión esperan la confirmación de la última selección", async ({ page }) => {
+  let confirm!: () => void;
+  const pending = new Promise<void>((resolve) => { confirm = resolve; });
+  let toggles = 0;
+  await installPdfFixture(page, true, true, (step) => {
+    if (step === "toggle" && ++toggles === 2) return pending;
+  });
+  await page.goto("http://127.0.0.1:1422");
+  const report = page.getByRole("button", { name: "Informe de selección", exact: true });
+  const review = page.getByRole("button", { name: "Revisar selección", exact: true });
+  await page.locator("#entry-bloque-0").getByRole("checkbox").check();
+  await expect(report).toBeEnabled();
+  await page.locator("#entry-bloque-1").getByRole("checkbox").check();
+  try {
+    await expect(report).toBeDisabled();
+    await expect(review).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Preparar informe", exact: true })).toBeDisabled();
+  } finally {
+    confirm();
+  }
+  await expect(review).toBeEnabled();
+  await report.click();
+  const dialog = page.getByRole("dialog", { name: "Preparar informe" });
+  await expect(dialog.getByRole("combobox", { name: "Contenido" })).toContainText("(2)");
+  await expect(dialog.getByText("Movimiento del primer bloque", { exact: true })).toBeVisible();
+});
+
 test("el PDF por bloques presenta ambos tramos en un solo documento", async ({ page }) => {
-  const { chunks } = await installPdfFixture(page, true, true);
+  const { chunks, released } = await installPdfFixture(page, true, true);
   await page.goto("http://127.0.0.1:1422");
   await page.getByRole("button", { name: "Preparar informe", exact: true }).click();
   const report = page.getByRole("dialog", { name: "Preparar informe" });
@@ -1286,6 +1630,13 @@ test("el PDF por bloques presenta ambos tramos en un solo documento", async ({ p
   await report.getByRole("button", { name: "Página siguiente" }).click();
   await expect(report.getByText("Movimiento del segundo bloque", { exact: true })).toBeVisible();
   expect(chunks).toEqual([0, 1]);
+  expect(released).toEqual([]);
+  // Escape dismisses the "Página siguiente" tooltip first while the pointer is over it.
+  await report.getByRole("heading", { name: "Preparar informe" }).hover();
+  await expect(page.locator("mat-tooltip-component")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(report).toHaveCount(0);
+  await expect.poll(() => released).toEqual(["f1095731-9924-4c12-8dcb-c3e8b3cf3277"]);
 });
 
 for (const protectedBook of [false, true]) {

@@ -1,0 +1,258 @@
+<main class="setup-shell">
+  <aside class="setup-story">
+    <img src="/app-icon.png" alt="" />
+    <div>
+      <span class="eyebrow">Nexora</span>
+      <h1>Tu libro de caja</h1>
+      <p>
+        Configura el negocio, las cajas y el efectivo inicial para empezar.
+      </p>
+    </div>
+    <p><nx-icon name="shield" /> Tu información permanece en este equipo.</p>
+  </aside>
+  <section class="setup-content">
+    <img src="/logo-setup.png" alt="Nexora" class="setup-logo" />
+    <div class="step-track" role="list" aria-label="Progreso de apertura">
+      @for (n of steps; track n) {
+        <span
+          role="listitem"
+          [class.active]="n <= step()"
+          [attr.aria-current]="n === step() ? 'step' : null"
+          >{{ n }}</span
+        >
+      }
+    </div>
+    <p class="eyebrow">Paso {{ step() }} de {{ lastStep }}</p>
+    <h2 id="setup-start-title" tabindex="-1">{{ title() }}</h2>
+    @if (step() <= 4) {
+      <p class="muted">{{ descriptions[step() - 1] }}</p>
+    }
+    <nx-error [message]="error()" />
+    @if (busy()) {
+      <p class="muted" role="status">{{ operation() }}</p>
+      <mat-progress-bar
+        mode="indeterminate"
+        [attr.aria-label]="operation()"
+      />
+    }
+    <form [formGroup]="form" (ngSubmit)="next()">
+      @switch (step()) {
+        @case (1) {
+          <mat-form-field appearance="outline" subscriptSizing="dynamic"
+            ><mat-label>Nombre del negocio o del libro</mat-label
+            ><input
+              matInput
+              formControlName="business"
+              maxlength="200"
+              required
+              autofocus
+            />
+            <mat-error>{{
+              form.controls.business.getError("message") ??
+                "Escribe el nombre de tu negocio."
+            }}</mat-error>
+          </mat-form-field>
+        }
+        @case (2) {
+          <div class="setup-boxes">
+            @for (box of boxes; track box.id) {
+              <mat-checkbox
+                [checked]="box.active"
+                (change)="box.active = $event.checked"
+                >{{ box.name }}</mat-checkbox
+              >
+            }
+          </div>
+          <p class="help">
+            Podrás cambiar sus nombres o añadir otras desde Ajustes.
+          </p>
+        }
+        @case (3) {
+          <nx-date-field label="Fecha de apertura" formControlName="date" required />
+          <mat-form-field appearance="outline" subscriptSizing="dynamic"
+            ><mat-label>Efectivo inicial (€)</mat-label
+            ><input
+              matInput
+              formControlName="amount"
+              inputmode="decimal" nxMoneyInput
+              required
+            />
+            <mat-error>{{
+              form.controls.amount.getError("message") ??
+                "Introduce el efectivo inicial."
+            }}</mat-error> </mat-form-field
+          ><mat-checkbox formControlName="zero"
+            >Confirmo que el efectivo inicial es cero</mat-checkbox
+          >
+        }
+        @case (4) {
+          <mat-form-field appearance="outline" subscriptSizing="dynamic"
+            ><mat-label>Carpeta de copias</mat-label
+            ><input
+              matInput
+              formControlName="directory"
+              [readonly]="busy()"
+              required
+            />
+            <mat-error
+              >Indica dónde guardar tus copias.</mat-error
+            > </mat-form-field
+          ><button
+            mat-stroked-button
+            type="button"
+            [disabled]="busy()"
+            (click)="choose()"
+          >
+            <nx-icon name="folder" /> Elegir carpeta
+          </button>
+          <p class="help">
+            Se conservarán las últimas 30 copias en esta carpeta. Podrás
+            cambiarlo en Ajustes.
+          </p>
+        }
+        @case (5) {
+          @if (!initialized()) {
+            <div class="setup-protection">
+              @switch (protection.stage()) {
+                @case ("choice") {
+                  <p class="muted">
+                    El cifrado protege el libro y las copias nuevas cuando
+                    están cerrados. Al abrir Nexora, tendrás que desbloquear
+                    el libro con tu contraseña.
+                  </p>
+                  <mat-radio-group
+                    class="protection-options"
+                    aria-label="Protección del libro"
+                    [value]="protection.choice()"
+                    [disabled]="busy()"
+                    (change)="protection.choice.set($event.value)"
+                  >
+                    <mat-radio-button value="encrypted">
+                      <strong>Cifrar con contraseña</strong>
+                      <span
+                        >Recomendado si el equipo es compartido. Recibirás una
+                        clave de emergencia por si olvidas la
+                        contraseña.</span
+                      >
+                    </mat-radio-button>
+                    <mat-radio-button value="plain">
+                      <strong>Continuar sin cifrar</strong>
+                      <span
+                        >Podrás activar el cifrado más adelante desde
+                        Ajustes.</span
+                      >
+                    </mat-radio-button>
+                  </mat-radio-group>
+                }
+                @case ("password") {
+                  <p class="muted">
+                    Usa al menos 15 caracteres. Una frase larga que recuerdes
+                    bien puede servir de contraseña.
+                  </p>
+                  <nx-security-credential
+                    label="Contraseña del libro"
+                    autocomplete="new-password"
+                    fieldName="new-password"
+                    [busy]="busy()"
+                    [(value)]="protection.password"
+                  />
+                  <nx-security-credential
+                    label="Repite la contraseña"
+                    autocomplete="new-password"
+                    fieldName="confirm-password"
+                    [busy]="busy()"
+                    [(value)]="protection.repeated"
+                  />
+                }
+                @case ("recovery") {
+                  <p class="muted">
+                    Guarda esta clave en un gestor de contraseñas o en papel.
+                    Si pierdes la contraseña y la clave, perderás el acceso al
+                    libro y a sus copias cifradas.
+                  </p>
+                  <code
+                    class="setup-recovery-code"
+                    aria-label="Clave de emergencia"
+                    >{{ protection.recovery() }}</code
+                  >
+                  <div class="setup-recovery-actions">
+                    <button
+                      mat-stroked-button
+                      type="button"
+                      (click)="protection.copyRecovery()"
+                      [disabled]="busy()"
+                    >
+                      Copiar clave
+                    </button>
+                    <button
+                      mat-button
+                      type="button"
+                      (click)="generateRecovery()"
+                      [disabled]="busy()"
+                    >
+                      Generar otra clave
+                    </button>
+                  </div>
+                  <p class="help" role="status">{{ protection.copyStatus() }}</p>
+                  <nx-security-credential
+                    label="Introduce la clave que has guardado"
+                    autocomplete="off"
+                    fieldName="recovery-confirmation"
+                    [busy]="busy()"
+                    [(value)]="protection.confirmation"
+                  />
+                }
+              }
+            </div>
+          }
+        }
+      }
+      @if (
+        step() === lastStep &&
+        (!desktop ||
+          protection.choice() === "plain" ||
+          protection.stage() === "recovery")
+      ) {
+        <section class="setup-review" aria-label="Resumen de apertura">
+          <h3>Tu libro empezará así</h3>
+          <dl>
+            <dt>Negocio</dt>
+            <dd>{{ form.controls.business.value }}</dd>
+            <dt>Apertura</dt>
+            <dd>{{ dateLabel(form.controls.date.value) }}</dd>
+            <dt>Efectivo inicial</dt>
+            <dd>{{ form.controls.amount.value }} €</dd>
+            <dt>Cajas</dt>
+            <dd>{{ chosenBoxes() }}</dd>
+            @if (desktop) {
+              <dt>Protección</dt>
+              <dd>
+                {{
+                  protection.choice() === "encrypted"
+                    ? "Cifrado con contraseña"
+                    : "Sin cifrar"
+                }}
+              </dd>
+            }
+          </dl>
+        </section>
+      }
+      <div class="form-footer">
+        <button
+          mat-button
+          type="button"
+          [disabled]="step() === 1 || busy() || initialized()"
+          (click)="back()"
+        >
+          Atrás</button
+        ><button
+          mat-flat-button
+          type="submit"
+          [disabled]="busy() || needsProtectionInput()"
+        >
+          {{ actionLabel() }}<nx-icon name="chevron" />
+        </button>
+      </div>
+    </form>
+  </section>
+</main>

@@ -925,8 +925,11 @@ test("Ajustes guarda por sección y aplica la densidad sin escribir en el libro"
   await dialog.getByRole("button", { name: "Aplicación", exact: true }).click();
   await dialog.getByRole("combobox", { name: "Densidad del libro" }).click();
   await page.getByRole("option", { name: "Compacta", exact: true }).click();
+  await expect(page.locator(".app-shell")).toHaveClass(/compact/);
+  await dialog.getByRole("button", { name: "Deshacer", exact: true }).click();
   await expect(page.locator(".app-shell")).not.toHaveClass(/compact/);
-  await dialog.getByRole("button", { name: "Guardar preferencias" }).click();
+  await dialog.getByRole("combobox", { name: "Densidad del libro" }).click();
+  await page.getByRole("option", { name: "Compacta", exact: true }).click();
   await expect(page.locator(".app-shell")).toHaveClass(/compact/);
   expect(writes).toHaveLength(1);
 
@@ -941,4 +944,104 @@ test("Ajustes guarda por sección y aplica la densidad sin escribir en el libro"
   await expect(
     page.getByRole("menuitem", { name: /Densidad compacta/ }),
   ).toContainText("✓");
+});
+
+test("el restablecimiento reintenta solo el libro y mantiene los cambios locales posteriores", async ({page}) => {
+  let operation: string | undefined;
+  let recovery: string | undefined;
+  let attempts = 0;
+  await page.route("**/bridge/get_book", route => route.fulfill({ json: preview(route.request().postDataJSON().query) }));
+  await page.route("**/bridge/mutate", async route => {
+    const {action} = route.request().postDataJSON();
+    if (action.type === "undo_preferences") {
+      expect(action.reset).toBe(operation);
+      if (!recovery) {
+        recovery = action.operation;
+        return route.abort("failed");
+      }
+      expect(action.operation).toBe(recovery);
+      return route.fulfill({json:JSON.stringify({revision:2,closing_time:"17:30",minimum:"1200"})});
+    }
+    expect(action.type).toBe("reset_preferences");
+    operation ??= action.operation;
+    expect(action.operation).toBe(operation);
+    attempts++;
+    if (attempts === 1) await route.fulfill({status:409,json:{error:"Error al escribir el libro"}});
+    else await route.fulfill({json:JSON.stringify({check_updates:false,alerts:{revision:0,closing_time:"17:30",minimum:"1200"}})});
+  });
+  await page.goto("/");
+  await page.getByRole("button",{name:"Ajustes",exact:true}).click();
+  const panel = page.getByRole("dialog",{name:"Ajustes",exact:true});
+  const section = (name:string) => panel.getByRole("button",{name,exact:true}).click();
+  await section("Restablecer");
+  await section("Restablecer preferencias");
+  await page.getByRole("dialog",{name:"¿Restablecer preferencias?"}).getByRole("button",{name:"Restablecer preferencias"}).click();
+  await expect(panel.getByText(/No se ha confirmado el restablecimiento/)).toBeVisible();
+  await section("Recuperar equipo");
+  await expect(panel.getByText("Preferencias del equipo recuperadas.")).toBeVisible();
+  await section("Aplicación");
+  await panel.getByRole("combobox",{name:"Densidad del libro"}).click();
+  await page.getByRole("option",{name:"Compacta",exact:true}).click();
+  await section("Restablecer");
+  await section("Reintentar pendientes");
+  await page.getByRole("dialog",{name:"¿Reintentar pendientes?"}).getByRole("button",{name:"Reintentar pendientes"}).click();
+  await expect(panel.getByText("Preferencias restablecidas.")).toBeVisible();
+  await expect(page.locator(".app-shell")).toHaveClass(/compact/);
+  expect(attempts).toBe(2);
+  await section("Deshacer restablecimiento");
+  await expect(panel.getByRole("alert")).toBeVisible();
+  await section("Deshacer restablecimiento");
+  await expect(panel.getByText("Preferencias recuperadas.")).toBeVisible();
+  await expect(page.locator(".app-shell")).toHaveClass(/compact/);
+  await section("Avisos");
+  await expect(panel.locator('input[type="time"]')).toHaveValue("17:30");
+});
+
+test("el centro de revisión separa la consulta del libro y conserva la advertencia de copias", async ({page}) => {
+  await page.route("**/bridge/get_book", route => route.fulfill({json:{
+    ...preview(route.request().postDataJSON().query),backup_error:"Carpeta no disponible",
+  }}));
+  let resolved = false;
+  await page.route("**/bridge/review_items", route => {
+    const {query} = route.request().postDataJSON();
+    const item = {id:"1",date:today(),label:"Cuota",reasons:["Sin categoría"]};
+    if (resolved && query.from) return route.fulfill({json:[{...item,id:"3",label:"Pendiente"}]});
+    return route.fulfill({json:query.from ? [item] : [item,{...item,id:"2",label:"Venta anterior"}]});
+  });
+  await page.goto("/");
+  await page.getByRole("button",{name:"Más acciones del libro"}).click();
+  await page.getByRole("menuitem",{name:"Centro de revisión"}).click();
+  const panel = page.getByRole("dialog",{name:"Centro de revisión"});
+  await expect(panel.getByText("Venta anterior")).toBeVisible();
+  await panel.getByText("Consulta actual").click();
+  await expect(panel.getByText("Venta anterior")).toHaveCount(0);
+  await expect(panel.getByText("Cuota")).toBeVisible();
+  await expect(panel.getByRole("button",{name:"Revisar copias"})).toBeVisible();
+  resolved = true;
+  await panel.getByRole("button",{name:"Ver movimiento"}).click();
+  await page.getByRole("button",{name:"Volver al centro de revisión"}).click();
+  await expect(panel.getByText("Pendiente",{exact:true})).toBeVisible();
+  await expect(panel.locator('[data-issue="3"]')).toBeFocused();
+});
+
+test("el presupuesto conserva ambos gastos al guardar un límite desde la vista original", async ({page}) => {
+  await page.route("**/bridge/get_book", route => route.fulfill({ json: preview(route.request().postDataJSON().query) }));
+  await page.route("**/bridge/monthly_budget", route => route.fulfill({json:{
+    revision:0, items:[{category:"Compras",cents:"12000"}], spent:{Compras:"8000"}, original_spent:{Compras:"10000"}
+  }}));
+  await page.route("**/bridge/mutate", route => route.fulfill({json:"1"}));
+  await page.goto("/");
+  await page.getByRole("button",{name:"Ajustes",exact:true}).click();
+  const panel = page.getByRole("dialog",{name:"Ajustes",exact:true});
+  await panel.getByRole("button",{name:"Presupuestos",exact:true}).click();
+  const row = panel.locator(".budget-row").filter({hasText:"Compras"});
+  await expect(row).toContainText("Gasto 80,00");
+  await panel.getByText("Original",{exact:true}).click();
+  await expect(row).toContainText("Gasto 100,00");
+  await row.locator("input").fill("150");
+  await panel.getByRole("button",{name:"Guardar cambios",exact:true}).click();
+  await expect(panel.getByText("Cambios sin guardar")).toHaveCount(0);
+  await panel.getByText("Corregida",{exact:true}).click();
+  await expect(row).toContainText("Gasto 80,00");
+  await expect(row.locator(".remaining")).toContainText("70,00");
 });

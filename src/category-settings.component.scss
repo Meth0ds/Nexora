@@ -1,0 +1,18 @@
+:host { color:var(--text); }
+fieldset { min-inline-size:0; border:0; padding:0; margin:0; display:grid; gap:14px; }
+h4 { color:var(--navy); font-size:16px; margin:8px 0 0; }
+small,p { color:var(--muted); line-height:1.55; margin:0; overflow-wrap:anywhere; }
+small { display:block; font-size:12px; }
+.intro { margin-block: 0 18px; }
+.actions,.color,li { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.actions { justify-content:flex-end; }
+.actions mat-form-field { flex:1 1 190px; }
+mat-form-field { min-inline-size:0; inline-size:100%; }
+.fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr)); gap:12px; }
+ul { padding:0; margin:0; }
+.items { max-block-size:304px; overflow:auto; }
+li { padding:8px 2px; border-bottom:1px solid var(--row-divider); }
+.text { flex:1 1 100px; overflow-wrap:anywhere; }
+.symbol { display:grid; place-items:center; border:2px solid; border-radius:var(--radius-control); inline-size:32px; block-size:32px; }
+.footer { margin-block-start:18px; border-top:1px solid var(--line); padding-block-start:12px; }
+.error { color:var(--negative); margin-block-start:12px; }

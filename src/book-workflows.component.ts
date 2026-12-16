@@ -1,3 +1,6 @@
+import { rememberChoice } from "./device-preferences";
+import { CashDenominationsComponent } from "./cash-denominations.component";
+import { denominationCount } from "./denomination-count";
 import { BookSecurity } from "./book-security.service";
 import { MoneyInputDirective } from "./money-input.directive";
 import { afterNextRender, ChangeDetectionStrategy, Component, computed, DestroyRef, ElementRef, inject, Injector, signal } from "@angular/core";
@@ -11,8 +14,9 @@ import { MatProgressBarModule } from "@angular/material/progress-bar";
 import { MatSelectModule } from "@angular/material/select";
 import { api, call } from "./api";
 import { BookService, errorText } from "./book.service";
+import { errorCode } from "./ipc-error";
 import { LicensingService } from "./licensing.service";
-import { dateLabel, inputMoney, money, parseMoney } from "./money";
+import { dateLabel, inputMoney, MAX_AMOUNT_CENTS, money, parseMoney } from "./money";
 import { ErrorMessage, Icon } from "./ui";
 import { ConfirmComponent } from "./confirm.component";
 import { firstValueFrom } from "rxjs";
@@ -24,7 +28,7 @@ export type WorkflowDialogData = { mode: "catalog"; checkedCopy?: RestorePreview
 export type WorkflowDialogResult = { refresh: true } | { query: Query } | { pendingDate: string };
 
 @Component({
-  imports: [MoneyInputDirective, FormsModule, MatButtonModule, MatCheckboxModule, MatDialogModule, MatFormFieldModule, MatInputModule, MatProgressBarModule, MatSelectModule, ErrorMessage, Icon, SecurityCredentialComponent],
+  imports: [CashDenominationsComponent, MoneyInputDirective, FormsModule, MatButtonModule, MatCheckboxModule, MatDialogModule, MatFormFieldModule, MatInputModule, MatProgressBarModule, MatSelectModule, ErrorMessage, Icon, SecurityCredentialComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <h2 mat-dialog-title id="workflow-title">{{ title() }}</h2>
@@ -134,57 +138,74 @@ export type WorkflowDialogResult = { refresh: true } | { query: Query } | { pend
               }
               <div class="workflow-total"><dt>Saldo actual de la jornada</dt><dd>{{ money(day.expected_cents) }}</dd></div>
             </dl>
+            @if (day.reason) { <p class="hint">Motivo del último cierre · {{ day.reason }}</p> }
             @if (day.pending_count) {
-              <p class="hint">Hay {{ day.pending_count }} recaudaciones pendientes de reparto.</p>
+              <p class="hint">Hay {{ day.pending_count }} {{ day.pending_count === 1 ? "recaudación pendiente" : "recaudaciones pendientes" }} de reparto.</p>
               @if (day.state === "open" && !readOnly()) {
                 <button mat-stroked-button [disabled]="busy()" (click)="ref.close({pendingDate: day.date})">Revisar desgloses de la jornada</button>
               }
             }
             @if (!readOnly()) {
               @if (day.state !== "closed") {
+                <mat-checkbox [ngModel]="byUnits()" (ngModelChange)="byUnits.set($event); adjust = false"
+                  [disabled]="busy()">Contar billetes y monedas</mat-checkbox>
+                @if (byUnits()) {
+                  <nx-cash-denominations [quantities]="quantities()" [busy]="busy()"
+                    (quantitiesChange)="quantities.set($event); adjust = false" />
+                  <p role="status">Efectivo contado · {{ money(cash().cents) }}</p>
+                  @if (cash().error; as issue) { <p role="alert">{{ issue }}</p> }
+                } @else {
                 <mat-form-field appearance="outline">
                   <mat-label>Efectivo contado</mat-label>
-                  <input matInput inputmode="decimal" nxMoneyInput [(ngModel)]="counted" [disabled]="busy()" />
+                  <input matInput inputmode="decimal" nxMoneyInput [ngModel]="counted()"
+                    (ngModelChange)="updateCount($event)" [disabled]="busy()" />
                 </mat-form-field>
+                }
                 @if (difference(); as delta) {
                   <p role="status">Diferencia {{ money(delta) }}</p>
-                  @if (day.state === "open" && delta !== "0") {
-                    <mat-checkbox [(ngModel)]="adjust">Registrar un ajuste por la diferencia</mat-checkbox>
+                  @if (canAdjust()) {
+                    <mat-checkbox [(ngModel)]="adjust" [disabled]="busy()">Registrar un ajuste por la diferencia</mat-checkbox>
                   }
                 }
               }
               <mat-form-field appearance="outline">
                 <mat-label>{{ day.state === "closed" ? "Motivo de reapertura" : "Motivo u observaciones" }}</mat-label>
                 <textarea matInput [(ngModel)]="reason" maxlength="500" rows="2" [disabled]="busy()"></textarea>
+                @if (requiresReason() && !reason.trim()) {
+                  <mat-hint>Indica el motivo de la diferencia o del reparto pendiente.</mat-hint>
+                }
               </mat-form-field>
               <div class="workflow-actions">
                 @if (day.state !== "closed") {
-                  <button mat-flat-button [disabled]="busy() || difference() === null" (click)="closeDay(day)">Confirmar cierre</button>
+                  <button mat-flat-button [disabled]="busy() || !canCloseDay(day)" (click)="closeDay(day)">Confirmar cierre</button>
                 }
                 @if (day.state !== "open") {
-                  <button mat-stroked-button [disabled]="busy() || !reason.trim()" (click)="reopen(day)">Reabrir jornada</button>
+                  <button mat-stroked-button [disabled]="busy() || conflict() || !reason.trim()" (click)="reopen(day)">Reabrir jornada</button>
                 }
               </div>
             }
           }
         }
         @case ("queries") {
-          @if (!queries().length && !busy()) { <p class="hint">Guarda los filtros actuales para volver a usarlos aquí.</p> }
+          @if (!queries().length && !busy() && !error()) { <p class="hint">Guarda los filtros actuales para volver a usarlos aquí.</p> }
           <ul class="workflow-list" id="saved-query-list" tabindex="-1" aria-label="Consultas guardadas">
             @for (result of queries(); track result.item.id) {
               <li><span><strong>{{ result.item.name }}</strong>
                 <small>{{ result.item.pinned ? "Fijada" : labels[result.item.period] }}</small>
                 @if (result.missing_boxes.length) { <small>Hay cajas que ya no están disponibles. Edita la consulta para usar los filtros actuales.</small> }
               </span><div class="workflow-actions">
-                <button mat-stroked-button [disabled]="busy() || queryRefreshPending() || !!result.missing_boxes.length" (click)="ref.close({query: result.resolved})">Aplicar</button>
+                <button mat-stroked-button [disabled]="busy() || conflict() || queryRefreshPending() || !!result.missing_boxes.length" (click)="applySavedQuery(result)">Aplicar</button>
                 @if (!readOnly()) {
-                  <button mat-button [disabled]="busy() || queryRefreshPending()" (click)="edit(result.item)">Editar</button>
+                  <button mat-button [disabled]="busy() || conflict() || queryRefreshPending()" (click)="edit(result.item)">Editar</button>
                 }
               </div></li>
             }
           </ul>
           @if (!readOnly()) {
             <form (ngSubmit)="saveQuery()">
+              @if (staleQuery()) {
+                <p role="alert">La consulta cambió o se eliminó. Conservamos tu borrador. Elige «Editar» en la lista para cargar la versión actual o «Nueva consulta» para empezar de nuevo.</p>
+              }
               <mat-form-field appearance="outline">
                 <mat-label>Nombre de la consulta</mat-label>
                 <input matInput maxlength="80" [(ngModel)]="name" name="queryName" [disabled]="busy() || queryRefreshPending()" />
@@ -200,10 +221,10 @@ export type WorkflowDialogResult = { refresh: true } | { query: Query } | { pend
                 <mat-checkbox [(ngModel)]="useCurrentQuery" name="useCurrentQuery" [disabled]="busy()">Sustituir por los filtros actuales</mat-checkbox>
               }
               <div class="workflow-actions">
-                <button mat-flat-button type="submit" [disabled]="busy() || queryRefreshPending() || !name.trim()">Guardar consulta</button>
+                <button mat-flat-button type="submit" [disabled]="busy() || queryBlocked() || !name.trim()">Guardar consulta</button>
                 @if (editing(); as item) {
                   <button mat-button type="button" [disabled]="busy()" (click)="edit(null)">Nueva consulta</button>
-                  <button mat-button type="button" [disabled]="busy()" (click)="deleteQuery(item)">Eliminar consulta</button>
+                  <button mat-button type="button" [disabled]="busy() || queryBlocked()" (click)="deleteQuery(item)">Eliminar consulta</button>
                 }
               </div>
             </form>
@@ -236,10 +257,17 @@ export class BookWorkflowsComponent {
   readonly review = signal<DayReview | null>(null);
   readonly queries = signal<SavedQueryResult[]>([]);
   readonly queryRefreshPending = signal(false);
+  readonly conflict = signal(false);
   readonly busy = signal(false);
   readonly switching = signal(false);
   readonly error = signal("");
   readonly editing = signal<SavedQuery | null>(null);
+  readonly staleQuery = computed(() => {
+    const editing = this.editing();
+    return !!editing && !this.queries().some(({ item }) =>
+      item.id === editing.id && item.revision === editing.revision);
+  });
+  readonly queryBlocked = computed(() => this.conflict() || this.queryRefreshPending() || this.staleQuery());
   readonly copyPath = signal("");
   readonly copy = signal<RestorePreview | null>(null);
   readonly readOnly = this.licensing.readOnly;
@@ -247,11 +275,28 @@ export class BookWorkflowsComponent {
   readonly dateLabel = dateLabel;
   readonly fullDate = { weekday: "long", day: "numeric", month: "long", year: "numeric" } as const;
   readonly counted = signal("");
+  readonly byUnits = signal(false);
+  readonly quantities = signal<Record<number, string>>({});
+  readonly cash = computed(() => denominationCount(this.quantities()));
+  readonly countedCents = computed(() => {
+    if (this.byUnits()) return this.cash().cents;
+    try { return parseMoney(this.counted(), true); }
+    catch { return null; }
+  });
   readonly difference = computed(() => {
     const review = this.review();
     if (!review) return null;
-    try { return (BigInt(parseMoney(this.counted(), true)) - BigInt(review.expected_cents)).toString(); }
-    catch { return null; }
+    const cents = this.countedCents();
+    return cents === null ? null : (BigInt(cents) - BigInt(review.expected_cents)).toString();
+  });
+  readonly requiresReason = computed(() => {
+    const day = this.review();
+    const delta = this.difference();
+    return !!day && day.state !== "closed" && (day.pending_count > 0 || (delta !== null && delta !== "0"));
+  });
+  readonly canAdjust = computed(() => {
+    const delta = BigInt(this.difference() ?? "0");
+    return this.review()?.state === "open" && delta !== 0n && delta <= MAX_AMOUNT_CENTS && delta >= -MAX_AMOUNT_CENTS;
   });
   readonly labels: Record<QueryPeriod, string> = {
     fixed: "Fechas guardadas", today: "Hoy", current_month: "Este mes", previous_month: "Mes anterior",
@@ -299,6 +344,7 @@ export class BookWorkflowsComponent {
     this.error.set("");
     try { await task(); }
     catch (error) {
+      if (this.data.mode !== "catalog" && errorCode(error) === "CONFLICT") this.conflict.set(true);
       if (!this.destroy.destroyed) this.error.set(this.queryRefreshPending()
         ? "El cambio está guardado. Actualiza las consultas para continuar."
         : errorText(error));
@@ -332,13 +378,20 @@ export class BookWorkflowsComponent {
       const queries = await call<SavedQueryResult[]>("saved_queries");
       if (this.destroy.destroyed) return;
       this.queries.set(queries);
+      this.conflict.set(false);
       this.queryRefreshPending.set(false);
     }
     else {
       const review = await call<DayReview>("day_review", { date: this.data.date });
+      if (this.destroy.destroyed) return;
+      const previous = this.review();
       this.review.set(review);
+      this.conflict.set(false);
       this.adjust = false;
+      if (previous?.date === review.date && previous.state === review.state) return;
       this.reason = "";
+      this.byUnits.set(false);
+      this.quantities.set({});
       this.counted.set(review.saved_counted_cents ? inputMoney(review.saved_counted_cents) : "");
     }
   }
@@ -429,15 +482,29 @@ export class BookWorkflowsComponent {
     if (!this.name.trim()) this.name = copy.business;
   }
 
+  updateCount(value: string) {
+    const previous = this.difference();
+    this.counted.set(value);
+    if (this.difference() !== previous) this.adjust = false;
+  }
+
+  canCloseDay(day: DayReview) {
+    return !this.readOnly() && !this.conflict() && day === this.review() && day.state !== "closed" &&
+      this.difference() !== null && (!this.requiresReason() || !!this.reason.trim());
+  }
+
   async closeDay(day: DayReview) {
+    if (!this.canCloseDay(day)) return;
     await this.run(async () => {
-      const amount = parseMoney(this.counted(), true);
+      const amount = this.countedCents();
+      if (amount === null) return;
       const payload = {
         type: "close_day", draft: {
           expected_revision: day.revision, book_revision: day.book_revision,
           reason: this.reason, count: {
             date: day.date, expected_cents: day.expected_cents, counted_cents: amount,
-            denominations: null, adjustment_reason: this.adjust && amount !== day.expected_cents ? this.reason : null,
+            denominations: this.byUnits() ? this.cash().denominations : null,
+            adjustment_reason: this.adjust && this.canAdjust() ? this.reason : null,
           },
         },
       };
@@ -449,6 +516,7 @@ export class BookWorkflowsComponent {
   }
 
   reopen(day: DayReview) {
+    if (this.readOnly() || this.conflict() || day !== this.review() || day.state === "open" || !this.reason.trim()) return;
     return this.run(async () => {
       await this.mutate({ type: "reopen_day", date: day.date, revision: day.revision, reason: this.reason });
       this.refresh = true;
@@ -456,6 +524,10 @@ export class BookWorkflowsComponent {
     });
   }
 
+  applySavedQuery(result: SavedQueryResult) {
+    rememberChoice(this.store.book()?.book_id, "query", result.item.id);
+    this.ref.close({query:result.resolved});
+  }
   edit(item: SavedQuery | null) {
     this.editing.set(item);
     this.name = item?.name ?? "";
@@ -465,7 +537,7 @@ export class BookWorkflowsComponent {
   }
 
   saveQuery() {
-    if (this.queryRefreshPending()) return;
+    if (this.readOnly() || this.queryBlocked() || !this.name.trim()) return;
     const prior = this.editing();
     const query = prior && !this.useCurrentQuery ? prior.query : this.store.query();
     const item = { name: this.name, pinned: this.pinned, period: this.period, query, revision: prior?.revision ?? 0 };
@@ -479,7 +551,7 @@ export class BookWorkflowsComponent {
   }
 
   deleteQuery(item: SavedQuery) {
-    if (this.queryRefreshPending()) return;
+    if (this.readOnly() || this.queryBlocked() || this.editing() !== item) return;
     return this.run(async () => {
       await this.mutate({ type: "delete_query", id: item.id, revision: item.revision });
       this.edit(null);

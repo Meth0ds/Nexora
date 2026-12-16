@@ -1,12 +1,23 @@
+// @vitest-environment jsdom
 import "@angular/compiler";
 import { beforeEach, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   snapshot: vi.fn(),
   render: vi.fn(),
   saveFile: vi.fn(),
+  currentBookSession: vi.fn(),
+  prepareReportPages: vi.fn(),
+  releaseReportPages: vi.fn(),
+  cancelBookJob: vi.fn(),
 }));
 vi.mock("./api", () => ({
-  api: { snapshot: mocks.snapshot },
+  api: {
+    snapshot: mocks.snapshot,
+    prepareReportPages: mocks.prepareReportPages,
+    releaseReportPages: mocks.releaseReportPages,
+    cancelBookJob: mocks.cancelBookJob,
+  },
+  currentBookSession: mocks.currentBookSession,
   desktop: false,
   saveFile: mocks.saveFile,
   callBinary: vi.fn(),
@@ -27,6 +38,20 @@ const options: ReportOptions = {
   scope: "Consulta completa",
 };
 beforeEach(() => vi.resetAllMocks());
+it("cancela el trabajo y libera las páginas que Rust entrega tras la cancelación", async () => {
+  const query = emptyQuery();
+  const controller = new AbortController();
+  mocks.currentBookSession.mockReturnValue("original");
+  mocks.cancelBookJob.mockResolvedValue(undefined);
+  mocks.releaseReportPages.mockResolvedValue(undefined);
+  mocks.prepareReportPages.mockResolvedValue({ id: "p1", summary: preview(query) });
+  const pending = new ReportsService().prepare(query, [], options, false, controller.signal, "v1");
+  controller.abort();
+  await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+  expect(mocks.cancelBookJob).toHaveBeenCalledExactlyOnceWith(mocks.prepareReportPages.mock.calls[0][3]);
+  expect(mocks.releaseReportPages).toHaveBeenCalledExactlyOnceWith("p1");
+});
+
 it("congela la instantánea sin cargar ni esperar al motor PDF", async () => {
   const query = emptyQuery();
   const book = preview(query);

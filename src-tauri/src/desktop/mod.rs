@@ -149,8 +149,11 @@ fn install_macos_menu(app: &tauri::App) -> tauri::Result<()> {
     let about = MenuItem::with_id(handle, "about", "Acerca de Nexora", true, None::<&str>)?;
     let settings = MenuItem::with_id(handle, "settings", "Ajustes…", true, Some("CmdOrCtrl+,"))?;
     let lock = MenuItem::with_id(handle, "lock-book", "Bloquear libro", true, None::<&str>)?;
+    let updates = MenuItem::with_id(app, "updates", "Buscar actualizaciones…", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "nexora-quit", "Salir de Nexora", true, Some("CmdOrCtrl+Q"))?;
     let app_menu = SubmenuBuilder::new(handle, "Nexora")
         .item(&about)
+        .item(&updates)
         .item(&settings)
         .item(&lock)
         .separator()
@@ -158,7 +161,7 @@ fn install_macos_menu(app: &tauri::App) -> tauri::Result<()> {
         .hide_others_with_text("Ocultar otros")
         .show_all_with_text("Mostrar todos")
         .separator()
-        .quit_with_text("Salir de Nexora")
+        .item(&quit)
         .build()?;
     let edit_menu = SubmenuBuilder::new(handle, "Edición")
         .undo_with_text("Deshacer")
@@ -189,6 +192,7 @@ pub fn run() {
         builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     }
     let app = builder
+        .manage(updates::coordinator::Coordinator::default())
         .setup(|app| {
             let root = app.path().app_data_dir()?;
             let (data_dir, book_alias) = match book_catalog::Catalog::startup_book(&root) {
@@ -234,6 +238,10 @@ pub fn run() {
                         api.prevent_close();
                         let window = window_for_close.clone();
                         let app = window.app_handle().clone();
+                        #[cfg(not(target_os = "macos"))]
+                        if updates::intercept_exit(&app) { return; }
+                        #[cfg(target_os = "macos")]
+                        if updates::installing(&app) { return; }
                         let state = app.state::<AppState>();
                         if state.security.closing.swap(true, Ordering::SeqCst) {
                             return;
@@ -252,6 +260,13 @@ pub fn run() {
             Ok(())
         })
         .on_menu_event(|app, event| match event.id().as_ref() {
+            "updates" => {
+                show_main_window(app);
+                let _ = app.emit("nexora:updates", ());
+            }
+            "nexora-quit" => {
+                if !updates::intercept_exit(app) { app.exit(0); }
+            }
             "settings" => {
                 show_main_window(app);
                 let _ = app.emit("nexora:settings", ());
@@ -299,6 +314,10 @@ pub fn run() {
             book::review_ledger_selection,
             book::mutate_and_open_ledger,
             book_workflows::day_review,
+            book_workflows::preview_correction,
+            book_workflows::correction_links,
+            book_workflows::review_items,
+            book_workflows::recycle_list,
             book_workflows::saved_queries,
             book_workflows::compare_periods,
             book_workflows::recurrences,
@@ -316,8 +335,16 @@ pub fn run() {
             book_catalog::change_book,
             book_workflows::cash_count_snapshot,
             book_workflows::cash_count_history,
+            book_workflows::possible_duplicate,
             book_workflows::movement_templates,
             book::mutate,
+            updates::coordinator::check_release,
+            updates::coordinator::restore_release,
+            updates::coordinator::download_release,
+            updates::coordinator::stop_download,
+            updates::coordinator::discard_release,
+            updates::coordinator::schedule_update,
+            updates::coordinator::install_release,
             updates::prepare_update,
             updates::finish_update,
             updates::restart_app,
@@ -328,6 +355,8 @@ pub fn run() {
             book_workflows::history_order,
             book_workflows::preview_history_recovery,
             book_reports::report_preferences,
+            book_reports::named_reports,
+            book_reports::monthly_budget,
             backups::create_backup,
             legacy_backups::find_legacy_backups,
             legacy_backups::encrypt_legacy_backup,

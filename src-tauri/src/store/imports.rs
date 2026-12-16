@@ -422,10 +422,13 @@ fn import_date(value: &str, format: ImportDateFormat, detected: DetectedDates) -
 
 #[derive(Serialize)]
 struct ImportPreviewRow {
+    included: bool,
     row: usize,
     date: Option<String>,
     concept: Option<String>,
     cents: Option<String>,
+    category_change: Option<(String, String)>,
+    above_limit: bool,
     problem: Option<String>,
 }
 
@@ -439,6 +442,9 @@ pub struct ImportBatch {
 }
 
 fn signed_amount(cell: &Cell, mapping: &ImportMapping) -> Result<i64> {
+    if cell.value.trim() == "Pendiente" {
+        return Err("El importe tiene un reparto pendiente. Completa el desglose antes de importar esta fila.".into());
+    }
     let text = cell
         .value
         .trim()
@@ -737,15 +743,18 @@ impl Store {
         {
             return Err("Asigna una columna distinta y válida a cada campo.".into());
         }
-        let native_status = data.rows[&data.header]
+        let headers: Vec<_> = data.rows[&data.header]
             .iter()
-            .any(|cell| cell.value == "Importe céntimos")
-            .then(|| {
-                data.rows[&data.header]
-                    .iter()
-                    .position(|cell| cell.value == "Estado")
-            })
-            .flatten();
+            .map(|cell| cell.value.trim().to_lowercase())
+            .collect();
+        let native_status = headers
+            .iter()
+            .position(|name| name == "estado")
+            .filter(|_| headers.iter().any(|name| name == "importe céntimos"));
+        let categories = self.category_settings().await?;
+        let limit = if categories.limit_cents.is_empty() {
+            None
+        } else { Some(amount(&categories.limit_cents, false)?) };
         let mut candidates = Vec::new();
         for (row, cells) in data.rows.into_iter().filter(|(row, _)| *row > data.header) {
             if cells
@@ -756,11 +765,13 @@ impl Store {
             }
             let source_key = format!("{}:{row}", data.digest);
             let parsed = (|| {
-                if native_status
-                    .and_then(|column| cells.get(column))
-                    .is_some_and(|cell| cell.value == "Anulado")
-                {
-                    return Err("El movimiento consta como anulado en el archivo.".into());
+                if let Some(status) = native_status.and_then(|column| cells.get(column)) {
+                    if status.formula {
+                        return Err("Sustituye la fórmula del estado por su valor antes de importar.".into());
+                    }
+                    if status.value.trim().eq_ignore_ascii_case("Anulado") {
+                        return Err("El movimiento consta como anulado en el archivo.".into());
+                    }
                 }
                 let (entry, reference) =
                     normalize_row(&cells, &mapping, &boxes, nexora_csv, detected_dates)?;
@@ -775,6 +786,9 @@ impl Store {
                         date: None,
                         concept: None,
                         cents: None,
+                        category_change: None,
+                        included: false,
+                        above_limit: false,
                         problem: Some(problem),
                     }
                 }
@@ -787,11 +801,21 @@ impl Store {
                         date: Some(entry.date),
                         concept: Some(entry.concept),
                         cents: Some(entry.cents),
+                        category_change: None,
+                        included: false,
+                        above_limit: false,
                         problem: Some(problem),
                     }
                 }
-                Ok((entry, reference)) => {
+                Ok((mut entry, reference)) => {
+                    let preferred = categories.preferred(&entry.category).to_owned();
+                    let category_change = (entry.category != preferred).then(|| {
+                        (std::mem::replace(&mut entry.category, preferred.clone()), preferred)
+                    });
                     let detail = ImportPreviewRow {
+                        category_change,
+                        included: false,
+                        above_limit: limit.is_some_and(|max| entry.cents.parse::<i64>().is_ok_and(|v| v > max)),
                         row,
                         date: Some(entry.date.clone()),
                         concept: Some(entry.concept.chars().take(180).collect()),
@@ -852,6 +876,10 @@ impl Store {
             .collect();
         let mut accepted = Vec::new();
         let mut seen = std::collections::HashSet::new();
+        let mut digest = Sha256::new();
+        digest.update(data.digest.as_bytes());
+        digest.update(categories.limit_cents.as_bytes());
+        digest.update(serde_json::to_vec(&mapping).map_err(err)?);
         for (index, candidate) in candidates {
             let entry = &candidate.entry;
             let (repeated, existing) = checks
@@ -864,6 +892,9 @@ impl Store {
                 entry.kind.as_str(),
                 entry.cents.clone(),
             )) || existing;
+            // With duplicates enabled the accepted entries can stay identical
+            // even when a different set of rows now needs approval.
+            digest.update([u8::from(repeated), u8::from(possible)]);
             let detail = &mut result.rows[index];
             if repeated {
                 result.previously_imported += 1;
@@ -874,14 +905,12 @@ impl Store {
                     detail.problem = Some("Posible duplicado.".into());
                 }
                 if !possible || accept_duplicates {
+                    detail.included = true;
                     result.valid += 1;
                     accepted.push(candidate);
                 }
             }
         }
-        let mut digest = Sha256::new();
-        digest.update(data.digest.as_bytes());
-        digest.update(serde_json::to_vec(&mapping).map_err(err)?);
         digest.update(serde_json::to_vec(&accepted).map_err(err)?);
         result.fingerprint = format!("{:x}", digest.finalize());
         Ok((result, data.label, accepted))
@@ -1012,6 +1041,13 @@ impl Store {
             != 1
         {
             return Err("El lote ya se revirtió o no existe.".into());
+        }
+        let linked: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM import_members m
+            JOIN movement_compensations c ON c.original_id=m.entry_id
+            JOIN journal_entries a ON a.id=c.adjustment_id WHERE m.batch_id=? AND a.voided=0)")
+            .bind(&id).fetch_one(&mut self.conn).await.map_err(err)?;
+        if linked {
+            return Err("El lote contiene una compensación activa. Anula la compensación vinculada antes de revertir la importación.".into());
         }
         let block: Option<String> = sqlx::query_scalar(
             "SELECT c.date FROM import_members m JOIN journal_entries e ON e.id=m.entry_id

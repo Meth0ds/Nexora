@@ -1,3 +1,4 @@
+import { calendarProviders } from "./calendar-providers";
 import {
   ChangeDetectionStrategy,
   Component,
@@ -18,7 +19,6 @@ import { MatFormFieldModule } from "@angular/material/form-field";
 import { MatInputModule } from "@angular/material/input";
 import {
   CalendarLayout,
-  calendarAnimations,
   calendarDate,
   calendarIso,
   earliestDate,
@@ -36,7 +36,7 @@ import {
     MatDatepickerToggle,
   ],
   providers: [
-    calendarAnimations,
+    ...calendarProviders,
     { provide: MAT_DATE_FORMATS, useValue: monthFormats },
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,

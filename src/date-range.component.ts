@@ -1,3 +1,4 @@
+import { calendarProviders } from "./calendar-providers";
 import {
   ChangeDetectionStrategy,
   Component,
@@ -8,7 +9,7 @@ import {
   viewChild,
   ElementRef,
 } from "@angular/core";
-import { FormControl, FormGroup, ReactiveFormsModule } from "@angular/forms";
+import { FormControl, ReactiveFormsModule } from "@angular/forms";
 import {
   MatDatepickerToggle,
   MatDateRangeInput,
@@ -20,29 +21,13 @@ import { ErrorStateMatcher } from "@angular/material/core";
 import { MatFormFieldModule } from "@angular/material/form-field";
 import {
   CalendarLayout,
-  calendarAnimations,
-  calendarDate,
-  calendarIso,
   earliestDate,
   latestDate,
 } from "./calendar";
 
+import type { dateRangeForm } from "./date-range-form";
+
 let nextMessageId = 0;
-
-export function dateRangeForm(from = "", to = "") {
-  return new FormGroup({
-    from: new FormControl(calendarDate(from)),
-    to: new FormControl(calendarDate(to)),
-  });
-}
-
-export function dateRangeValue(form: ReturnType<typeof dateRangeForm>) {
-  const { from, to } = form.getRawValue();
-  return {
-    from: from ? calendarIso(from) : "",
-    to: to ? calendarIso(to) : "",
-  };
-}
 
 @Component({
   selector: "nx-date-range",
@@ -56,7 +41,7 @@ export function dateRangeValue(form: ReturnType<typeof dateRangeForm>) {
     ReactiveFormsModule,
   ],
   providers: [
-    calendarAnimations,
+    ...calendarProviders,
     {
       provide: ErrorStateMatcher,
       useValue: {

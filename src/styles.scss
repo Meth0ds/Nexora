@@ -489,6 +489,25 @@ kbd {
 
 @media (max-width: 760px) {
   .settings-overlay {
-    --settings-inset: 16px;
+    --settings-inset: 0px;
   }
 }
+
+:root[data-accent="blue"] { --teal: #185ba4; }
+:root[data-accent="violet"] { --teal: #6740a2; }
+:root[data-accent="clay"] { --teal: #94412c; }
+:root[data-theme="dark"][data-accent="blue"] { --teal: #adcfff; }
+:root[data-theme="dark"][data-accent="violet"] { --teal: #d7bcff; }
+:root[data-theme="dark"][data-accent="clay"] { --teal: #ffb59c; }
+:root[data-accent]:not([data-accent="teal"]) {
+  --mat-sys-primary: var(--teal);
+  --selected: color-mix(in srgb, var(--teal) 10%, var(--surface));
+}
+@media (max-width: 760px) {
+  .settings-overlay { --mat-dialog-container-shape: 0px; }
+}
+.hide-source .ledger-table :is(.source-cell,.source-col,.mobile-source),
+.hide-balance .ledger-table .balance-rule {display:none!important}
+:root[data-ledger-width="wide"] .ledger-table .number {min-width:184px;width:184px}
+:root[data-ledger-width="narrow"] .ledger-table .number {min-width:108px;width:108px;padding-inline:5px}
+:root[data-ledger-width] .ledger-table :is(td.number,.concept-button) {font-size:calc(14px * var(--ledger-scale,1))}

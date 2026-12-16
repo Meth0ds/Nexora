@@ -1,3 +1,5 @@
+import { DeviceSettings } from "./device-preferences";
+import { inject as injectDevice } from "@angular/core";
 import { ChangeDetectionStrategy, Component, input } from "@angular/core";
 import { money } from "./money";
 import type { SelectionTotals } from "./selection-totals";
@@ -32,6 +34,7 @@ import type { SelectionTotals } from "./selection-totals";
   `],
 })
 export class SelectionTotalsComponent {
+  readonly device = injectDevice(DeviceSettings);
   readonly totals = input.required<SelectionTotals>();
-  readonly money = money;
+  readonly money = (value: Parameters<typeof money>[0]) => this.device.value().privacy ? "••••" : money(value);
 }

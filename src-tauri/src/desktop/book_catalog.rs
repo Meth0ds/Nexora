@@ -328,6 +328,55 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn v164_upgrades_only_the_selected_book_and_keeps_catalog_and_backups() {
+        let profile = tempfile::tempdir().unwrap();
+        let root = profile.path();
+        let mut catalog = Catalog::load(root).unwrap();
+        let secondary = Uuid::new_v4();
+        let folder = Catalog::location(root, secondary);
+        std::fs::create_dir_all(&folder).unwrap();
+        Store::seed_v164_book(root, "Principal").await;
+        Store::seed_v164_book(&folder, "Sucursal").await;
+        catalog.books.push(BookAlias {
+            id: secondary,
+            alias: "Sucursal".into(),
+        });
+        let file = |dir: &Path| std::fs::read(dir.join("nexora.sqlite")).unwrap();
+        let mut untouched = file(root);
+        let mut snapshots = Vec::new();
+        for (active, name, other) in [
+            (secondary, "Sucursal", root),
+            (Uuid::nil(), "Principal", folder.as_path()),
+            (secondary, "Sucursal", root),
+        ] {
+            catalog.active = active;
+            catalog.save(root).unwrap();
+            let before = std::fs::read(root.join(CATALOG)).unwrap();
+            let (directory, _) = Catalog::startup_book(root).unwrap();
+            let allow_create = Catalog::can_initialize_primary(root, &directory).unwrap();
+            assert!(!allow_create);
+            let mut store = AppState::open_plain_book(&directory, allow_create).await.unwrap();
+            assert_eq!(store.settings().await.unwrap().unwrap().business, name);
+            assert_eq!(store.view(Query::default()).await.unwrap().totals.closing_cents, "48050");
+            store.close().await.unwrap();
+            assert_eq!(file(other), untouched);
+            assert_eq!(std::fs::read(root.join(CATALOG)).unwrap(), before);
+            // The desktop also enables regular durable backups on startup.
+            let mut snapshots_for_book = Store::recent_backups(&directory)
+                .into_iter()
+                .filter(|copy| copy.before_migration);
+            let path = PathBuf::from(snapshots_for_book.next().unwrap().path);
+            assert!(snapshots_for_book.next().is_none());
+            assert!(path.starts_with(directory.join("recovery")));
+            snapshots.push((path.clone(), std::fs::read(path).unwrap()));
+            for (file, original) in &snapshots {
+                assert_eq!(&std::fs::read(file).unwrap(), original);
+            }
+            untouched = file(&directory);
+        }
+    }
+
+    #[tokio::test]
     async fn a_registered_book_with_a_missing_or_empty_database_is_never_initialized() {
         let profile = tempfile::tempdir().unwrap();
         let root = profile.path();

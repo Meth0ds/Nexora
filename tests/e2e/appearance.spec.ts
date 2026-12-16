@@ -179,6 +179,10 @@ async function installBook(
                 };
               case "get_book":
                 return { ...mock, query: args.query };
+              case "monthly_budget":
+                return {revision:0, items:[], spent:{Material:"6200"}, original_spent:{Material:"8200"}};
+              case "recycle_list":
+                return {days:30, items:[]};
               case "update_configured":
                 return false;
               case "plugin:app|version":
@@ -535,5 +539,62 @@ test("el asistente y el libro bloqueado reciben el tema del sistema", async ({
     } finally {
       await context.close();
     }
+  }
+});
+
+test("Ajustes encuentra la densidad, preserva el foco y personaliza el libro", async ({page},info) => {
+  await installBook(page);
+  await page.goto(origin);
+  await page.getByRole("button",{name:"Ajustes",exact:true}).click();
+  const panel=settings(page);
+  await panel.getByRole("searchbox",{name:"Buscar ajustes"}).fill("densidad");
+  await panel.getByRole("searchbox").press("Enter");
+  const density=panel.getByRole("combobox",{name:"Densidad del libro"});
+  await expect(density).toBeFocused();
+  await panel.screenshot({path:info.outputPath("ajustes-escritorio.png")});
+  await density.press("Enter");
+  await page.getByRole("option",{name:"Compacta",exact:true}).click();
+  await expect(page.locator(".app-shell")).toHaveClass(/compact/);
+  await panel.getByRole("button",{name:"Deshacer",exact:true}).click();
+  await expect(page.locator(".app-shell")).not.toHaveClass(/compact/);
+  await density.focus();
+  await page.setViewportSize({width:390,height:730});
+  await expect(density).toBeVisible();
+  await expect(density).toBeFocused();
+  await panel.getByRole("button",{name:"Volver a Ajustes"}).click();
+  await panel.getByRole("button",{name:"Espacio de trabajo"}).click();
+  await panel.getByRole("switch",{name:"Mostrar Haber antes de Debe"}).click();
+  await panel.getByRole("switch",{name:/Ocultar importes/}).click();
+  await panel.getByRole("button",{name:"Cerrar ventana"}).click();
+  await page.setViewportSize({width:1440,height:940});
+  await expect(page.locator(".ledger-table thead th.number").first()).toContainText("Haber");
+  await expect(page.locator(".ledger-table td.number").first()).toContainText("••••");
+  await page.reload();
+  await expect(page.locator(".ledger-table thead th.number").first()).toContainText("Haber");
+});
+
+test("todas las secciones de Ajustes caben sin desplazamiento horizontal", async ({ page }, info) => {
+  await installBook(page);
+  await page.goto(origin);
+  const panel = settings(page);
+  for (const width of [320, 1440]) {
+    await page.setViewportSize({ width, height: width === 320 ? 540 : 900 });
+    await page.emulateMedia({ colorScheme: width === 320 ? "dark" : "light" });
+    await page.getByRole("button", { name: "Ajustes", exact: true }).click();
+    const sections = panel.getByRole("navigation").getByRole("button");
+    await expect(sections).toHaveCount(11);
+    for (const [index, section] of (await sections.all()).entries()) {
+      const title = (await section.innerText()).trim();
+      await section.click();
+      await expect(panel.locator("#settings-section-title")).toHaveText(title);
+      const body = panel.locator(".settings-body");
+      await expect(body).toBeVisible();
+      await panel.screenshot({path: info.outputPath(`ajustes-${width}-${index}.png`)});
+      const overflow = await body.evaluate(el => el.scrollWidth - el.clientWidth);
+      expect.soft(overflow, title + " a " + width + " px").toBeLessThanOrEqual(1);
+      if (width === 320) await panel.getByRole("button", { name: "Volver a Ajustes" }).click();
+    }
+    await panel.getByRole("button", {name:"Cerrar ventana"}).click();
+    await expect(panel).toHaveCount(0);
   }
 });

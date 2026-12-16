@@ -120,3 +120,13 @@ Antes de usar el libro con datos reales, introduce tus saldos iniciales correcto
 Desplegar una jornada solo muestra sus movimientos. Para registrar en esa fecha, abre sus tres puntos y elige **Usar esta fecha para registrar**, o **Añadir entrada / Añadir salida**. La fecha de la nueva operación aparece junto al libro; **Usar hoy** vuelve a la fecha actual.
 
 **Ctrl/⌘ + F** enfoca la búsqueda. **Alt + E** abre una entrada y **Alt + S** una salida. Con el foco en el asa de orden, las flechas arriba y abajo reordenan dentro del día. **Tab** recorre los controles y **Esc** permite cerrar el formulario, pidiendo confirmación si contiene cambios.
+
+## Actualizar Nexora
+
+Abre **Actualizaciones** desde Ajustes o desde el aviso de la ventana principal. Pulsa **Buscar actualizaciones** y revisa las novedades antes de descargar. Puedes cerrar el panel y seguir trabajando. Si interrumpes la descarga, Nexora intentará continuarla cuando el servidor permita recuperar el mismo paquete.
+
+Cuando esté lista, guarda los cambios pendientes. **Reiniciar y actualizar** cierra Nexora para aplicar el paquete y volver a abrir la aplicación. **Actualizar al salir** deja la instalación pendiente hasta que salgas de Nexora. En macOS, cerrar la ventana puede dejar la aplicación abierta. Usa **Salir de Nexora** para terminar la sesión.
+
+En **Preferencias de este equipo** puedes cambiar los avisos, la descarga en segundo plano, la recuperación de la vista y el periodo y la presentación de novedades. La descarga automática requiere que esté activada la búsqueda al abrir.
+
+Si falla la verificación, vuelve a buscar la actualización. Si falla la copia de recuperación, revisa el espacio disponible y los permisos del libro antes de reintentar. No borres la carpeta de datos para resolver un problema de instalación.
