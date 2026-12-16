@@ -4,7 +4,10 @@
   "type": "module",
   "scripts": {
     "test": "node --test test/*.test.mjs",
-    "start": "node src/server.mjs"
+    "start": "node src/server.mjs",
+    "test:restore": "node --test test/restore.integration.mjs",
+    "backup": "node src/backup.mjs",
+    "check:restore": "node src/check-restore.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-kms": "^3.1192.0",

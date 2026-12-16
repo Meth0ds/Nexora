@@ -1,4 +1,6 @@
 BEGIN;
+CREATE TABLE recovery_gate (ready boolean PRIMARY KEY CHECK (ready));
+INSERT INTO recovery_gate(ready) VALUES(true);
 CREATE TABLE operators (
   subject text PRIMARY KEY,
   role text NOT NULL CHECK (role IN ('owner','manager','support','auditor')),

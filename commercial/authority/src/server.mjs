@@ -1,3 +1,4 @@
+import { requireReady } from "./recovery.mjs";
 import { S3Client } from "@aws-sdk/client-s3";
 import { archiveBatch, s3Archive } from "./archive.mjs";
 import { verifyDirectory } from "./directory.mjs";
@@ -77,6 +78,7 @@ function deliver() {
       delivery = undefined;
     });
 }
+await requireReady(pool);
 await maintain(pool);
 deliver();
 const archiveTimer = setInterval(deliver, 10000);

@@ -16,6 +16,7 @@ Usar Node 22.13 o posterior, las dependencias de escritorio de Nexora y las del 
 ```sh
 npm ci --prefix commercial/authority
 npm test --prefix commercial/authority
+npm run test:restore --prefix commercial/authority
 node --test commercial/panel.integration.mjs
 cargo test --locked --manifest-path src-tauri/Cargo.toml --features commercial-licenses --lib --test commercial
 npm test
@@ -56,3 +57,5 @@ La transacción de negocio escribe un evento y una referencia en outbox. El arch
 La verificación del archivo S3 y del firmante en infraestructura real, la supervisión operativa, las copias externas, los ensayos de restauración y la validación del hardware en producción requieren trabajo adicional. La cola outbox conserva los eventos a entregar. La revocación se aplica al consultar el estado o al vencer el permiso sin conexión. No se garantiza revocación instantánea de un equipo desconectado.
 
 No activar restricciones para clientes actuales sin validar la política de transición. El código de la rama no se ha entregado a los usuarios de la edición estable.
+
+La [guía de recuperación](authority/RECOVERY.md) detalla cómo comprobar una copia lógica en una base aislada y ensayar la recuperación con PostgreSQL 18.
