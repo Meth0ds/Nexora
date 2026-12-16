@@ -28,14 +28,31 @@ Las pruebas crean bases de PostgreSQL temporales. Las de navegador necesitan Chr
 
 1. Crear una base vacía y aplicar authority/src/schema.sql una vez. Separar el usuario de migraciones del de ejecución y usar PostgreSQL con transporte verificado. La tabla operators empieza vacía.
 2. Configurar la autoridad en un entorno con gestión de secretos. DATABASE_URL identifica la base. LICENSE_ENV vale staging o production. INVITATION_KEY es material aleatorio independiente de al menos 32 bytes en base64url. PANEL_KEY es un secreto de servicio de alta entropía compartido únicamente con el Worker privado. PANEL_ORIGIN es el origen HTTPS exacto del Site sin barra final.
-3. Preparar una clave asimétrica de firma P-256 en KMS. Configurar KMS_KEY_ID, LICENSE_KID, LICENSE_PUBLIC_JWK y la región de AWS. Conceder al servicio solo la firma necesaria mediante su identidad de ejecución. La clave pública JWK debe corresponder al firmante. La firma de cada respuesta se valida antes de la entrega.
+3. Preparar una clave asimétrica de firma P-256 en KMS. Configurar KMS_KEY_ID, LICENSE_KID, LICENSE_PUBLIC_JWK y la región de AWS. Conceder al servicio solo la firma necesaria mediante su identidad de ejecución. La clave pública JWK debe corresponder al firmante. La firma de cada respuesta se valida antes de la entrega. Configurar además LICENSE_ROOT_JWK, LICENSE_ROOT_KID y LICENSE_DIRECTORY según el apartado de rotación. AUDIT_BUCKET debe apuntar a un archivo S3 independiente con versiones, retención y prohibición de borrado por el proceso de la autoridad.
 4. Ejecutar npm start desde authority/. Publicar cada puerto tras su propio origen HTTPS. Limitar tamaño, tasa y concurrencia en la entrada y supervisar los errores. El escritorio solo debe alcanzar las rutas de dispositivos. Configurar AUTHORITY_URL y PANEL_KEY en el Worker del Site, nunca en el escritorio.
 5. Con el identificador de usuario confirmado en el Site privado, provisionar el operador con rol owner y una ventana breve de alta en enroll_until. Verificar identidad y titularidad por un segundo canal antes del alta. La ventana se consume al registrar una llave. Habilitar una segunda ventana para el autenticador de reserva. No existe registro público de operadores.
-6. Para la aplicación, fijar en compilación NEXORA_COMMERCIAL_ORIGIN al origen HTTPS de dispositivos, NEXORA_COMMERCIAL_ENV al entorno, NEXORA_COMMERCIAL_KID al identificador de firma y NEXORA_COMMERCIAL_POINT al punto público SEC1 sin comprimir de 65 bytes en base64url sin relleno. No son secretos. Compilar con la opción commercial-licenses. En macOS la persistencia requiere comprobar la identidad de firma, permisos y acceso al Llavero protegido.
+6. Para la aplicación, fijar en compilación NEXORA_COMMERCIAL_ORIGIN al origen HTTPS de dispositivos, NEXORA_COMMERCIAL_ENV al entorno, NEXORA_COMMERCIAL_ROOT_KID al identificador de la raíz y NEXORA_COMMERCIAL_ROOT_POINT al punto público de la raíz SEC1 sin comprimir de 65 bytes en base64url sin relleno. No son secretos. Compilar con la opción commercial-licenses. En macOS la persistencia requiere comprobar la identidad de firma, permisos y acceso al Llavero protegido.
 7. Validar primero con licencias sintéticas. Comprobar altas, permisos sin red, reinstalación, sustitución y retirada en equipos físicos antes de pasar a producción.
+
+## Firma y rotación
+
+La aplicación confía en la clave pública raíz incorporada al compilar. Su privada se mantiene fuera de línea. La autoridad solo recibe la parte pública (LICENSE_ROOT_JWK y LICENSE_ROOT_KID) y el directorio ya firmado (LICENSE_DIRECTORY). El directorio es un JWS compacto ES256 de tipo nexora-keys+jwt con el identificador de la raíz como kid. El contenido tiene exclusivamente las propiedades siguientes.
+
+- aud, igual a nexora.cashbook.staging o nexora.cashbook.production
+- revision, entero positivo que aumenta cada vez que cambia el directorio
+- nbf y exp, segundos UTC de inicio y fin
+- keys, mapa de hasta ocho identificadores de firmantes operativos a puntos públicos SEC1 de 65 bytes en base64url sin relleno
+
+Preparar la nueva revisión con ambas claves operativas, actualizar la autoridad, verificar la distribución del directorio y cambiar el firmante activo. Mantener la antigua clave pública durante la vida de permisos legítimos. Una revisión nueva omite las claves retiradas. No volver a firmar con la misma revisión. Las instalaciones rechazan revisiones anteriores a la última almacenada en su perfil. Esta protección local no equivale a un contador de hardware resistente a la restauración de copias.
+
+Renovar el directorio con más de siete días de margen. El servicio no emite permisos que lo sobrepasen. El servidor de licencias nunca necesita la clave privada raíz.
+
+## Auditoría
+
+La transacción de negocio escribe un evento y una referencia en outbox. El archivador envía cada evento bajo una clave determinista por entorno, sin sobrescribir objetos existentes. Verifica la suma SHA-256 remota antes de marcar la entrega. En caso de fallo mantiene la referencia pendiente. Aislar el archivo y restringir la identidad del proceso a escritura condicional y consulta de metadatos. El control de retención se configura en el proveedor. Antes de reactivar emisiones tras una recuperación hay que conciliar los eventos pendientes y las últimas revocaciones.
 
 ## Límites actuales
 
-El archivo independiente de eventos, la rotación mediante raíz fuera de línea, la supervisión operativa, las copias externas, los ensayos de restauración y la validación del hardware en producción requieren trabajo adicional. La cola outbox conserva los eventos a entregar. La revocación se aplica al consultar el estado o al vencer el permiso sin conexión. No se garantiza revocación instantánea de un equipo desconectado.
+La verificación del archivo S3 y del firmante en infraestructura real, la supervisión operativa, las copias externas, los ensayos de restauración y la validación del hardware en producción requieren trabajo adicional. La cola outbox conserva los eventos a entregar. La revocación se aplica al consultar el estado o al vencer el permiso sin conexión. No se garantiza revocación instantánea de un equipo desconectado.
 
 No activar restricciones para clientes actuales sin validar la política de transición. El código de la rama no se ha entregado a los usuarios de la edición estable.

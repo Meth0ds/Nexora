@@ -49,12 +49,27 @@ fn accepts_authority_grant_only_for_intended_device_scope_and_time() {
     let fixture: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     let key = B64.decode(fixture["key"].as_str().unwrap()).unwrap();
     let token = fixture["token"].as_str().unwrap();
+    let root = B64.decode(fixture["root"].as_str().unwrap()).unwrap();
+    let directory = fixture["directory"].as_str().unwrap();
+    let validate = |min, time| {
+        nexora_lib::commercial::Keyring::validate(
+            directory,
+            ("root", &root),
+            "nexora.cashbook.test",
+            min,
+            time,
+        )
+    };
+    let ring = validate(2, 1000).unwrap();
+    assert_eq!(ring.keys()[0].1, key);
+    assert_eq!(validate(3, 1000).unwrap_err(), Refusal::Scope);
+    assert_eq!(validate(2, 5000).unwrap_err(), Refusal::Time);
     let mut trust = Trust {
         audience: "nexora.cashbook.test",
         license: "test-license",
         binding: "test-binding",
         generation: 3,
-        keys: &[("test-1", &key)],
+        keys: &ring.keys(),
     };
     assert_eq!(verify(token, &trust, &device, 1000).unwrap().expires, 4600);
     assert_eq!(verify(token, &trust, &device, 4600), Err(Refusal::Time));

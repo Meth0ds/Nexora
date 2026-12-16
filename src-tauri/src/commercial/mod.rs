@@ -159,3 +159,64 @@ pub(crate) fn signed<T: serde::de::DeserializeOwned>(
         .map_err(|_| Refusal::Signature)?;
     decode(body)
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Directory {
+    aud: String,
+    revision: u64,
+    nbf: u64,
+    exp: u64,
+    keys: std::collections::BTreeMap<String, String>,
+}
+#[derive(Debug)]
+pub struct Keyring {
+    pub revision: u64,
+    pub expires: u64,
+    points: Vec<(String, Vec<u8>)>,
+}
+impl Keyring {
+    pub fn validate(
+        token: &str,
+        root: (&str, &[u8]),
+        audience: &str,
+        minimum: u64,
+        now: u64,
+    ) -> Result<Self, Refusal> {
+        let list: Directory = signed(token, &[root], "nexora-keys+jwt")?;
+        if list.aud != audience
+            || list.revision < minimum.max(1)
+            || list.keys.is_empty()
+            || list.keys.len() > 8
+        {
+            return Err(Refusal::Scope);
+        }
+        if list.nbf > now || list.exp <= now {
+            return Err(Refusal::Time);
+        }
+        let mut points = Vec::new();
+        for (id, encoded) in list.keys {
+            let bytes = B64.decode(encoded).map_err(|_| Refusal::Format)?;
+            if id.is_empty()
+                || id == root.0
+                || bytes.len() != 65
+                || bytes[0] != 4
+                || bytes == root.1
+            {
+                return Err(Refusal::Format);
+            }
+            points.push((id, bytes))
+        }
+        Ok(Self {
+            revision: list.revision,
+            expires: list.exp,
+            points,
+        })
+    }
+    pub fn keys(&self) -> Vec<(&str, &[u8])> {
+        self.points
+            .iter()
+            .map(|(id, key)| (id.as_str(), key.as_slice()))
+            .collect()
+    }
+}

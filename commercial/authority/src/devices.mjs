@@ -57,7 +57,7 @@ function canonicalKey(jwk) {
     requireThat(false);
   }
 }
-export function devices({ pool, secret, sign, environment }) {
+export function devices({ pool, secret, sign, environment, directory }) {
   requireThat(
     ["test", "staging", "production"].includes(environment) &&
       secret?.length >= 32 &&
@@ -230,7 +230,7 @@ export function devices({ pool, secret, sign, environment }) {
       });
     });
     if (r.intent === "status")
-      return { status: await sign(result, "nexora-status+jwt") };
+      return { status: await sign(result, "nexora-status+jwt"), directory };
     if (!result.grant) return result;
     // Signing is external. No database lock is held during the KMS call.
     const {

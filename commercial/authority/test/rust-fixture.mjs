@@ -38,9 +38,29 @@ const token = await issue({
   exp: 4600,
   refresh: 2000,
 });
+const root = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+const rootJwk = root.publicKey.export({ format: "jwk" });
+const point = (jwk) =>
+  Buffer.concat([
+    Buffer.of(4),
+    Buffer.from(jwk.x, "base64url"),
+    Buffer.from(jwk.y, "base64url"),
+  ]).toString("base64url");
+const { SignJWT } = await import("jose");
+const directory = await new SignJWT({
+  aud: "nexora.cashbook.test",
+  revision: 2,
+  nbf: 1000,
+  exp: 5000,
+  keys: { "test-1": point(key) },
+})
+  .setProtectedHeader({ alg: "ES256", kid: "root", typ: "nexora-keys+jwt" })
+  .sign(root.privateKey);
 process.stdout.write(
   JSON.stringify({
     token,
+    root: point(rootJwk),
+    directory,
     key: Buffer.concat([
       Buffer.of(4),
       Buffer.from(key.x, "base64url"),

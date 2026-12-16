@@ -62,7 +62,9 @@ impl Config {
         if !matches!(scope.as_str(), "production" | "staging") {
             return None;
         }
-        let key = B64.decode(option_env!("NEXORA_COMMERCIAL_POINT")?).ok()?;
+        let key = B64
+            .decode(option_env!("NEXORA_COMMERCIAL_ROOT_POINT")?)
+            .ok()?;
         if key.len() != 65 || key[0] != 4 {
             return None;
         }
@@ -70,7 +72,7 @@ impl Config {
             origin,
             audience: format!("nexora.cashbook.{scope}"),
             scope,
-            kid: option_env!("NEXORA_COMMERCIAL_KID")?.to_string(),
+            kid: option_env!("NEXORA_COMMERCIAL_ROOT_KID")?.to_string(),
             key,
         })
     }
@@ -132,6 +134,9 @@ struct Cache {
     license: String,
     generation: u64,
     grant: Option<String>,
+    directory: Option<String>,
+    #[serde(default)]
+    revision: u64,
     checked: u64,
     state: String,
     ends: Option<u64>,
@@ -268,7 +273,17 @@ impl Licensing {
             return v;
         }
         if let Some(token) = &cache.grant {
-            let keys = [(c.kid.as_str(), c.key.as_slice())];
+            let Ok(ring) = commercial::Keyring::validate(
+                cache.directory.as_deref().unwrap_or_default(),
+                (&c.kid, &c.key),
+                &c.audience,
+                cache.revision,
+                now(),
+            ) else {
+                s.state = "validation_required".into();
+                return v;
+            };
+            let keys = ring.keys();
             let trust = Trust {
                 keys: &keys,
                 audience: &c.audience,
@@ -280,7 +295,7 @@ impl Licensing {
                 Ok(permit) => {
                     v.refresh = permit.refresh;
                     s.can_write = true;
-                    s.expires = Some(permit.expires);
+                    s.expires = Some(permit.expires.min(ring.expires));
                     s.state = if permit.expires.saturating_sub(now()) <= 14400 {
                         "renew_soon"
                     } else {
@@ -372,9 +387,23 @@ impl Licensing {
                 json!({"intent":"status","binding":cache.binding,"op":op}),
             )
             .await?;
+        let directory = reply["directory"].as_str().ok_or(RESPONSE)?;
+        let ring = commercial::Keyring::validate(
+            directory,
+            (&c.kid, &c.key),
+            &c.audience,
+            cache.revision,
+            now(),
+        )
+        .map_err(|_| RESPONSE)?;
+        if cache.revision == ring.revision && cache.directory.as_deref() != Some(directory) {
+            return Err(RESPONSE.into());
+        }
+        cache.directory = Some(directory.into());
+        cache.revision = ring.revision;
         let remote: Remote = commercial::signed(
             reply["status"].as_str().ok_or(RESPONSE)?,
-            &[(&c.kid, &c.key)],
+            &ring.keys(),
             "nexora-status+jwt",
         )
         .map_err(|_| RESPONSE)?;
