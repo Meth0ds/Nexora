@@ -8,6 +8,12 @@ export async function maintain(pool) {
  (state='pending' AND created_at<=now()-interval '24 hours') LIMIT 100`);
   for (const l of rows)
     await transaction(pool, (db) => lockLicense(db, l.license_id));
+  await pool.query(
+    "DELETE FROM panel_sessions WHERE least(idle_until,expires_at)<=now()",
+  );
+  await pool.query(
+    "DELETE FROM panel_factors WHERE confirmed_at IS NULL AND setup_until<now()-interval '1 day'",
+  );
   for (const table of ["challenges", "service_nonces", "approvals"]) {
     await pool.query("DELETE FROM " + table + " WHERE expires_at<now()");
   }

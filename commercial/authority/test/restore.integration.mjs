@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { randomUUID, randomBytes } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { Writable } from "node:stream";
-import { Pool } from "pg";
-import { temporaryDatabase } from "./database.mjs";
+
+import { temporaryDatabase, testPool } from "./database.mjs";
 import { administration } from "../src/admin.mjs";
 import { archiveBatch, s3Archive } from "../src/archive.mjs";
 import {
@@ -15,14 +15,13 @@ import {
 import { generateKeyPairSync, sign } from "node:crypto";
 import { devices } from "../src/devices.mjs";
 import { kmsSigner } from "../src/signer.mjs";
+import { panelOtp } from "../src/otp.mjs";
+import { testAuthenticator } from "./authenticator.mjs";
 import { snapshot } from "../src/snapshot.mjs";
 
 test("pg_dump and pg_restore quarantine stale copies and retain revocations and held seats", async (t) => {
   const replicas = [];
-  t.after(async () => {
-    for (const r of replicas) await r.end();
-  });
-  const pool = await temporaryDatabase(t);
+  const pool = await temporaryDatabase(t, replicas);
   const credentials = {
     PATH: process.env.PATH,
     PGHOST: "127.0.0.1",
@@ -57,7 +56,7 @@ test("pg_dump and pg_restore quarantine stale copies and retain revocations and 
       ],
       { input: backup, env: credentials },
     );
-    const replica = new Pool({
+    const replica = testPool({
       host: "127.0.0.1",
       port: pool.options.port,
       user: "postgres",
@@ -155,6 +154,17 @@ test("pg_dump and pg_restore quarantine stale copies and retain revocations and 
     kind: "revoke",
   });
   await archiveBatch(pool, write);
+  const otpKey = randomBytes(32);
+  const otp = panelOtp(pool, otpKey);
+  await pool.query(
+    "UPDATE operators SET otp_enroll_until=now()+interval '10 minutes' WHERE subject='admin'",
+  );
+  const { image } = await otp.start("admin");
+  const { token: session } = await otp.verify(
+    "admin",
+    testAuthenticator(image).generate(),
+  );
+  assert.equal(await otp.session("admin", session), true);
   const newest = await copy();
   const outdated = await restore("restore_old", old);
   await assert.rejects(releaseRestore(outdated, read()), /archive_divergence/);
@@ -183,6 +193,10 @@ test("pg_dump and pg_restore quarantine stale copies and retain revocations and 
     /unavailable/,
   );
   await requireReady(fresh);
+  const restored = panelOtp(fresh, otpKey);
+  assert.equal(await restored.session("admin", session), false);
+  assert.equal((await restored.state("admin")).enrolled, true);
+  assert.equal(await otp.session("admin", session), true);
   await assert.rejects(releaseRestore(fresh, read()), /not_quarantined/);
   await requireReady(pool);
 });

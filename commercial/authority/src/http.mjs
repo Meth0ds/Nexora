@@ -58,13 +58,23 @@ export function deviceServer(api) {
       : api.prove(JSON.parse(raw));
   });
 }
-export function adminServer({ pool, admin, serviceKey, approvals }) {
+export function adminServer({ pool, admin, serviceKey, approvals, otp }) {
   requireThat(
-    serviceKey?.length >= 32 && typeof approvals?.confirm === "function",
+    typeof otp?.session === "function" &&
+      serviceKey?.length >= 32 &&
+      typeof approvals?.confirm === "function",
   );
   return listen(async (req, raw) => {
     requireThat(
-      ["/v1/dashboard", "/v1/change", "/v1/prepare"].includes(req.url),
+      [
+        "/v1/state",
+        "/v1/setup",
+        "/v1/verify",
+        "/v1/logout",
+        "/v1/dashboard",
+        "/v1/change",
+        "/v1/prepare",
+      ].includes(req.url),
     );
     const expected = createHmac("sha256", serviceKey)
       .update(req.url + "\n" + raw)
@@ -76,6 +86,7 @@ export function adminServer({ pool, admin, serviceKey, approvals }) {
     );
     const envelope = z
       .strictObject({
+        session: z.string().max(64).optional(),
         subject: z.string().min(1).max(256),
         at: z.int(),
         nonce: z.uuid(),
@@ -83,13 +94,18 @@ export function adminServer({ pool, admin, serviceKey, approvals }) {
       })
       .safeParse(JSON.parse(raw));
     requireThat(envelope.success, "forbidden");
-    const { subject, at, nonce, body } = envelope.data;
+    const { subject, at, nonce, body, session } = envelope.data;
     requireThat(Math.abs(Date.now() - at) < 60000, "forbidden");
     const accepted = await pool.query(
       "INSERT INTO service_nonces VALUES($1,now()+interval '2 minutes') ON CONFLICT DO NOTHING",
       [nonce],
     );
     requireThat(accepted.rowCount === 1, "forbidden");
+    if (req.url === "/v1/state") return otp.state(subject, session);
+    if (req.url === "/v1/setup") return otp.start(subject);
+    if (req.url === "/v1/verify") return otp.verify(subject, body.code);
+    if (req.url === "/v1/logout") return otp.logout(subject, session);
+    requireThat(await otp.session(subject, session), "otp_required");
     if (req.url === "/v1/dashboard") return dashboard(pool, subject, body);
     if (req.url === "/v1/prepare") return approvals.prepare(subject, body);
     requireThat(

@@ -13,6 +13,7 @@ export async function snapshot(output, env = process.env) {
       "--no-owner",
       "--no-privileges",
       "--exclude-table-data=public.recovery_gate",
+      "--exclude-table-data=public.panel_sessions",
       "--exclude-table-data=public.approvals",
       "--exclude-table-data=public.challenges",
       "--exclude-table-data=public.service_nonces",

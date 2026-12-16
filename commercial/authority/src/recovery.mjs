@@ -126,8 +126,10 @@ export async function releaseRestore(pool, index) {
     );
     const result = await verifySnapshot(db, index);
     // Discard transient approvals, never carry over enrollment windows or unsigned work.
-    await db.one("TRUNCATE challenges,approvals,service_nonces");
-    await db.one("UPDATE operators SET enroll_until=NULL");
+    await db.one("TRUNCATE challenges,approvals,service_nonces,panel_sessions");
+    await db.one(
+      "UPDATE operators SET enroll_until=NULL,otp_enroll_until=NULL",
+    );
     await db.one("UPDATE grants SET state='cancelled' WHERE state='reserved'");
     await db.one(
       "UPDATE invitations SET expires_at=least(expires_at,now()) WHERE consumed_at IS NULL",

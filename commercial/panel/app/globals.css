@@ -318,3 +318,36 @@ header button {
   border-color: #08776c;
   box-shadow: 0 0 0 1px #08776c;
 }
+.gate {
+  width: min(490px, 100%);
+  margin: 6vh auto;
+  padding: 16px;
+}
+.gate .sheet {
+  padding: clamp(20px, 5vw, 36px);
+}
+.gate small {
+  margin: 12px 0;
+  color: #446173;
+}
+.gate h1 {
+  font-size: 26px;
+  line-height: 1.2;
+}
+.gate img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: auto;
+}
+.gate input {
+  font-size: 26px;
+  letter-spacing: 0.3em;
+  text-align: center;
+  max-width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+.gate button {
+  min-height: 44px;
+  width: 100%;
+}

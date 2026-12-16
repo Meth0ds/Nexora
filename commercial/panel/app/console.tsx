@@ -127,6 +127,8 @@ async function rpc<A extends keyof Responses>(
     body: JSON.stringify({ action, body }),
   });
   const result = (await response.json()) as Responses[A] & { error?: string };
+  if (result.error === "otp_required")
+    window.dispatchEvent(new Event("nexora-lock"));
   if (!response.ok)
     throw Error(
       errors[result.error ?? ""] ??
@@ -158,7 +160,13 @@ async function approve(command: Record<string, unknown>) {
 function Badge({ value }: { value: string }) {
   return <span className={"badge " + value}>{labels[value] ?? value}</span>;
 }
-export default function Console({ name }: { name: string }) {
+export default function Console({
+  name,
+  onLock,
+}: {
+  name: string;
+  onLock: () => void;
+}) {
   const [data, setData] = useState<Summary>();
   const [error, setError] = useState("");
   const [filter, setFilter] = useState("total");
@@ -264,6 +272,7 @@ export default function Console({ name }: { name: string }) {
         </div>
         <div>
           {name} · {labels[data?.role ?? ""]}
+          <button onClick={onLock}>Cerrar sesión</button>
           {manage && (
             <button
               onClick={async () => {

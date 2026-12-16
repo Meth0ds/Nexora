@@ -2,7 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { readFile } from "node:fs/promises";
-import { randomBytes, randomUUID, createHmac } from "node:crypto";
+import { panelOtp } from "./authority/src/otp.mjs";
+import { testAuthenticator } from "./authority/test/authenticator.mjs";
+import { randomBytes, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { temporaryDatabase } from "./authority/test/database.mjs";
@@ -15,9 +17,9 @@ import { adminServer, deviceServer } from "./authority/src/http.mjs";
 
 test("panel → loopback admin API → isolated PostgreSQL", async (t) => {
   const pool = await temporaryDatabase(t);
-  const key = randomBytes(32);
+  const key = randomBytes(32).toString("base64url");
   await pool.query(
-    "UPDATE operators SET enroll_until=now()+interval '5 minutes' WHERE subject='admin'",
+    "UPDATE operators SET otp_enroll_until=now()+interval '10 minutes',enroll_until=now()+interval '5 minutes' WHERE subject='admin'",
   );
   const url = "https://nexora.test";
   const secret = randomBytes(32);
@@ -67,6 +69,7 @@ test("panel → loopback admin API → isolated PostgreSQL", async (t) => {
     pool,
     admin: administration(pool, secret),
     serviceKey: key,
+    otp: panelOtp(pool, randomBytes(32)),
     approvals: approvals(pool, url),
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -84,7 +87,7 @@ test("panel → loopback admin API → isolated PostgreSQL", async (t) => {
     stdin: {
       resolveDir: panel,
       loader: "tsx",
-      contents: `import {createRoot} from 'react-dom/client';import Console from './app/console';createRoot(document.querySelector('main')).render(<Console name="Operador de pruebas" />)`,
+      contents: `import {createRoot} from 'react-dom/client';import Console from './app/access';createRoot(document.querySelector('main')).render(<Console name="Operador de pruebas" />)`,
     },
   });
   const css = await readFile(
@@ -110,29 +113,47 @@ test("panel → loopback admin API → isolated PostgreSQL", async (t) => {
     },
   });
 
+  const forwardBundle = await require("esbuild").build({
+    bundle: true,
+    write: false,
+    platform: "node",
+    format: "esm",
+    entryPoints: [panel + "/app/api/control/forward.ts"],
+  });
+  const { forward } = await import(
+    "data:text/javascript;base64," +
+      Buffer.from(forwardBundle.outputFiles[0].contents).toString("base64")
+  );
+  const config = { PANEL_KEY: key, AUTHORITY_URL: local };
+  const denied = await forward(
+    new Request(url + "/api/control", {
+      method: "POST",
+      body: JSON.stringify({ action: "dashboard", body: {} }),
+    }),
+    "admin",
+    config,
+  );
+  assert.equal((await denied.json()).error, "otp_required");
   await page.route(url + "/**", async (route) => {
     const req = route.request();
     if (req.url() === url + "/api/control") {
-      const { action, body } = req.postDataJSON();
-      const path = "/v1/" + action;
-      const data = JSON.stringify({
-        subject: "admin",
-        at: Date.now(),
-        nonce: randomUUID(),
-        body,
+      const headers = await req.allHeaders();
+      const res = await forward(
+        new Request(req.url(), {
+          method: "POST",
+          headers,
+          body: req.postData(),
+        }),
+        "admin",
+        config,
+      );
+      const json = await res.json();
+      assert.equal(Object.hasOwn(json, "token"), false);
+      await route.fulfill({
+        status: res.status,
+        json,
+        headers: Object.fromEntries(res.headers),
       });
-      const mac = createHmac("sha256", key)
-        .update(path + "\n" + data)
-        .digest("hex");
-      const res = await fetch(local + path, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "x-panel-signature": mac,
-        },
-        body: data,
-      });
-      await route.fulfill({ status: res.status, json: await res.json() });
     } else
       await route.fulfill({
         contentType: "text/html",
@@ -150,6 +171,20 @@ test("panel → loopback admin API → isolated PostgreSQL", async (t) => {
     await page.getByLabel("Motivo").fill("Prueba del panel");
     await click("Confirmar");
   };
+  await click("Mostrar código QR");
+  const image = await page
+    .getByAltText("QR para vincular el autenticador")
+    .getAttribute("src");
+  const auth = testAuthenticator(image);
+  await page.getByLabel("Código de seis cifras").fill(auth.generate());
+  await click("Verificar acceso");
+  await page.getByRole("button", { name: "Registrar llave" }).waitFor();
+  const session = (await page.context().cookies()).find(
+    (c) => c.name === "__Host-nexora-panel",
+  );
+  assert.ok(
+    session?.secure && session.httpOnly && session.sameSite === "Strict",
+  );
   const registered = page.waitForEvent("dialog");
   await click("Registrar llave");
   const notification = await registered;
@@ -231,6 +266,14 @@ test("panel → loopback admin API → isolated PostgreSQL", async (t) => {
   assert.equal(
     await page.evaluate(() => document.documentElement.scrollWidth),
     375,
+  );
+  await click("Cerrar sesión");
+  await page.getByLabel("Código de seis cifras").waitFor();
+  await page.waitForFunction(() => !document.querySelector("button[disabled]"));
+  assert.equal(
+    (await pool.query("SELECT count(*)::int AS n FROM panel_sessions")).rows[0]
+      .n,
+    0,
   );
   const {
     rows: [result],

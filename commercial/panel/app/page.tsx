@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { KeyRound, ShieldCheck, Server, Monitor } from "lucide-react";
 import { requireChatGPTUser } from "./chatgpt-auth";
-import Console from "./console";
+import Access from "./access";
 export const dynamic = "force-dynamic";
 export default async function Page() {
   const user = await requireChatGPTUser("/");
@@ -10,7 +10,7 @@ export default async function Page() {
     PANEL_KEY?: string;
   };
   if (config.AUTHORITY_URL && config.PANEL_KEY)
-    return <Console name={user.displayName} />;
+    return <Access name={user.displayName} />;
   return (
     <>
       <header>
@@ -24,7 +24,8 @@ export default async function Page() {
         <h1>Conecta el servicio de licencias</h1>
         <p>
           Tu panel es privado. Para emitir licencias y aprobar equipos, vincula
-          el servidor de Nexora y registra tu llave de acceso.
+          el servidor de Nexora, configura tu aplicación de autenticación y
+          registra una llave de acceso.
         </p>
         <section className="sheet">
           <article>

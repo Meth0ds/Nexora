@@ -5,7 +5,23 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:net";
-export async function temporaryDatabase(t) {
+// pg-pool resolves end() before every idle client has finished its socket close.
+// Wait for the client end events before signaling the embedded PostgreSQL process.
+export function testPool(options) {
+  const pool = new Pool(options);
+  const closing = new Set();
+  pool.on("connect", (client) => {
+    const done = new Promise((resolve) => client.once("end", resolve));
+    closing.add(done);
+    done.then(() => closing.delete(done));
+  });
+  pool.shutdown = async () => {
+    await pool.end();
+    await Promise.all(closing);
+  };
+  return pool;
+}
+export async function temporaryDatabase(t, replicas = []) {
   const s = createServer();
   await new Promise((resolve) => s.listen(0, "127.0.0.1", resolve));
   const port = s.address().port;
@@ -23,9 +39,10 @@ export async function temporaryDatabase(t) {
     onLog: () => {},
     authMethod: "scram-sha-256",
   });
-  const pool = new Pool({ ...config, database: "postgres", host: "127.0.0.1" });
+  const pool = testPool({ ...config, database: "postgres", host: "127.0.0.1" });
   t.after(async () => {
-    await pool.end();
+    for (const replica of replicas) await replica.shutdown();
+    await pool.shutdown();
     await pg.stop();
     await rm(dir, { recursive: true, force: true });
   });
@@ -33,6 +50,9 @@ export async function temporaryDatabase(t) {
   await pg.start();
   await pool.query(
     await readFile(new URL("../src/schema.sql", import.meta.url), "utf8"),
+  );
+  await pool.query(
+    await readFile(new URL("../src/otp.sql", import.meta.url), "utf8"),
   );
   await pool.query(
     "INSERT INTO operators(subject,role) VALUES ('admin','owner'),('read','auditor')",

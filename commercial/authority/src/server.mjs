@@ -1,3 +1,4 @@
+import { panelOtp } from "./otp.mjs";
 import { requireReady } from "./recovery.mjs";
 import { S3Client } from "@aws-sdk/client-s3";
 import { archiveBatch, s3Archive } from "./archive.mjs";
@@ -58,7 +59,14 @@ const pool = new Pool({
   connectionTimeoutMillis: 5000,
   statement_timeout: 10000,
 });
+const otpKey = Buffer.from(required("PANEL_OTP_KEY"), "base64url");
+if (
+  otpKey.equals(secret) ||
+  required("PANEL_OTP_KEY") === required("PANEL_KEY")
+)
+  throw Error("Independent OTP key required");
 const panel = adminServer({
+  otp: panelOtp(pool, otpKey),
   pool,
   admin: administration(pool, secret),
   approvals: approvals(pool, required("PANEL_ORIGIN")),
@@ -79,6 +87,7 @@ function deliver() {
     });
 }
 await requireReady(pool);
+await pool.query("SELECT subject FROM panel_factors LIMIT 0");
 await maintain(pool);
 deliver();
 const archiveTimer = setInterval(deliver, 10000);
