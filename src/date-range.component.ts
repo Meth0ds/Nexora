@@ -1,4 +1,5 @@
 import { calendarProviders } from "./calendar-providers";
+import { DateOverwriteDirective } from "./date-overwrite.directive";
 import {
   ChangeDetectionStrategy,
   Component,
@@ -32,6 +33,7 @@ let nextMessageId = 0;
 @Component({
   selector: "nx-date-range",
   imports: [
+    DateOverwriteDirective,
     MatFormFieldModule,
     MatDatepickerToggle,
     MatDateRangeInput,
@@ -74,6 +76,7 @@ let nextMessageId = 0;
         <input
           #start
           matStartDate
+          nxDateOverwrite
           formControlName="from"
           [attr.aria-label]="startLabel()"
           [attr.aria-invalid]="form().controls.from.invalid || null"
@@ -84,6 +87,7 @@ let nextMessageId = 0;
         />
         <input
           matEndDate
+          nxDateOverwrite
           formControlName="to"
           [attr.aria-label]="endLabel()"
           [attr.aria-invalid]="form().controls.to.invalid || null"

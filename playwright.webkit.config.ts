@@ -4,6 +4,7 @@ export default defineConfig({
   testDir: "./tests/e2e",
   testMatch: [
     "appearance.spec.ts",
+    "date-overwrite.spec.ts",
     "updates.spec.ts",
     "licensing.spec.ts",
     "production.spec.ts",

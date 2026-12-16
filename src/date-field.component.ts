@@ -1,4 +1,5 @@
 import { calendarProviders } from "./calendar-providers";
+import { DateOverwriteDirective } from "./date-overwrite.directive";
 import {
   ChangeDetectionStrategy,
   ChangeDetectorRef,
@@ -42,6 +43,7 @@ import { isBookDate, MAX_BOOK_DATE, MIN_BOOK_DATE } from "./money";
 @Component({
   selector: "nx-date-field",
   imports: [
+    DateOverwriteDirective,
     MatFormFieldModule,
     MatInputModule,
     MatDatepicker,
@@ -74,6 +76,7 @@ import { isBookDate, MAX_BOOK_DATE, MIN_BOOK_DATE } from "./money";
       <input
         #field
         matInput
+        nxDateOverwrite
         [matDatepicker]="picker"
         [formControl]="date"
         [min]="calendarMin()"
