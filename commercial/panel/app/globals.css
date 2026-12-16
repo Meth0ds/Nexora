@@ -209,7 +209,7 @@ article .actions {
   margin-top: 8px;
 }
 dialog {
-  color: inherit;
+  color: #172e42;
   width: min(460px, 94vw);
   padding: 24px;
 }
@@ -261,7 +261,7 @@ code {
     display: none;
   }
 }
-header button {
+header > div > button {
   display: inline-flex;
   color: #173044;
   margin-left: 12px;

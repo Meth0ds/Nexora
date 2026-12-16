@@ -20,6 +20,7 @@ export async function forward(
   if (
     ![
       "dashboard",
+      "access",
       "change",
       "prepare",
       "state",

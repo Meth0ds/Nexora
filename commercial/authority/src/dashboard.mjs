@@ -18,10 +18,13 @@ export function dashboard(pool, subject, filter = {}) {
       q: z.string().trim().max(100).default(""),
       page: z.int().min(0).max(100000).default(0),
       id: z.uuid().optional(),
+      before: cursor,
+      binding: z.uuid().optional(),
     })
     .safeParse(filter);
   requireThat(parsed.success);
-  const { q, page, id, filter: category } = parsed.data;
+  const { q, page, id, filter: category, before, binding } = parsed.data;
+  requireThat(id || (!before && !binding));
   return transaction(pool, async (db) => {
     await db.one("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
     const role = await operator(db, subject);
@@ -63,10 +66,22 @@ export function dashboard(pool, subject, filter = {}) {
         current,
       );
       const events = await db.rows(
-        "SELECT id,actor,action,occurred_at,reason,details FROM events WHERE license_id=$1 ORDER BY id DESC LIMIT 100",
+        `SELECT id,actor,action,occurred_at,reason,details FROM events
+          WHERE license_id=$1 AND ($2::bigint IS NULL OR id<$2)
+          AND ($3::text IS NULL OR details->>'binding'=$3
+            OR (action IN ('register','release') AND details->>'id'=$3)
+            OR details->'bindings' ? $3 OR details->'retire' ? $3)
+          ORDER BY id DESC LIMIT 26`,
         current,
+        before ?? null,
+        binding ?? null,
       );
-      detail = { license, devices, events };
+      detail = {
+        license,
+        devices,
+        events: events.slice(0, 25),
+        more: events.length > 25,
+      };
     }
     const health = await db.one(`SELECT count(*)::int AS waiting,
  min(e.occurred_at) AS oldest FROM outbox o JOIN events e ON o.event_id=e.id WHERE o.archived_at IS NULL`);
@@ -78,5 +93,33 @@ export function dashboard(pool, subject, filter = {}) {
       health,
       environment: process.env.LICENSE_ENV ?? "test",
     };
+  });
+}
+
+const cursor = z
+  .string()
+  .regex(/^[1-9][0-9]{0,18}$/)
+  .refine((v) => BigInt(v) <= 9223372036854775807n)
+  .optional();
+export function accessHistory(pool, subject, filter = {}) {
+  const parsed = z
+    .strictObject({ before: cursor, alerts: z.boolean().default(false) })
+    .safeParse(filter);
+  requireThat(parsed.success);
+  return transaction(pool, async (db) => {
+    const role = await operator(db, subject);
+    const all = role === "owner" || role === "auditor";
+    const events = await db.rows(
+      `SELECT id::text AS id,subject,action,occurred_at
+ FROM panel_access_log a WHERE ($1::boolean OR subject=$2)
+ AND ($3::bigint IS NULL OR a.id<$3)
+ AND (NOT $4 OR action IN ('rejected','locked'))
+ ORDER BY a.id DESC LIMIT 26`,
+      all,
+      subject,
+      parsed.data.before ?? null,
+      parsed.data.alerts,
+    );
+    return { all, events: events.slice(0, 25), more: events.length > 25 };
   });
 }

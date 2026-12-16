@@ -14,52 +14,16 @@ import {
   Copy,
   RefreshCw,
 } from "lucide-react";
-type License = {
-  id: string;
-  customer: string;
-  revision: number;
-  seats: number;
-  target_seats: number | null;
-  state: string;
-  expires_at: string | null;
-  manual: boolean;
-  offline_hours: number;
-  used: number;
-  pending: number;
-  matches: number;
-};
-type Device = {
-  id: string;
-  alias: string;
-  platform: string;
-  state: string;
-  last_seen: string;
-  held_until: string | null;
-};
-type Summary = {
-  role: string;
-  health: { waiting: number; oldest: string | null };
-  environment: string;
-  stats: { total: number; active: number; pending: number; expiring: number };
-  licenses: License[];
-  detail?: {
-    license: License;
-    devices: Device[];
-    events: {
-      id: string;
-      actor: string;
-      action: string;
-      reason: string;
-      occurred_at: string;
-      details: {
-        before?: { seats: number };
-        seats?: number;
-        binding?: string;
-        expires?: string;
-      };
-    }[];
-  };
-};
+import { AccessLog } from "./access-log";
+import { PolicyFields, Expiry } from "./policy";
+import {
+  approve,
+  rpc,
+  date,
+  type Summary,
+  type License,
+  type Device,
+} from "./client";
 const labels: Record<string, string> = {
   active: "Activa",
   suspended: "Suspendida",
@@ -69,6 +33,7 @@ const labels: Record<string, string> = {
   retired: "Retirado",
   pending: "Pendiente",
   issue: "Emitir licencia",
+  policy: "Cambiar política",
   invite: "Generar invitación",
   cancelInvites: "Anular invitaciones",
   suspend: "Suspender",
@@ -89,73 +54,12 @@ const labels: Record<string, string> = {
   auditor: "Auditor",
   support: "Soporte",
 };
-const errors: Record<string, string> = {
-  enrollment_required: "Primero registra una llave de acceso.",
-  forbidden: "Esta acción requiere permisos adicionales.",
-  capacity: "No quedan plazas libres.",
-  stale: "La ficha ha cambiado. Cierra y actualiza antes de continuar.",
-  select_devices: "Selecciona los equipos que deben retirarse.",
-  invalid: "Revisa los datos y la fecha de vencimiento.",
-  binding_changed: "El equipo ha cambiado. Actualiza la ficha.",
-};
-const date = (s: string | null) =>
-  s
-    ? new Date(s).toLocaleString("es-ES", {
-        dateStyle: "medium",
-        timeStyle: "short",
-      })
-    : "—";
 function state(l: License) {
   return l.state === "active" &&
     l.expires_at &&
     Date.parse(l.expires_at) <= Date.now()
     ? "expired"
     : l.state;
-}
-type Responses = {
-  prepare: { id: string; options: unknown };
-  dashboard: Summary;
-  change: { id: string; revision: number; invitation?: string };
-};
-async function rpc<A extends keyof Responses>(
-  action: A,
-  body: unknown,
-): Promise<Responses[A]> {
-  const response = await fetch("/api/control", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ action, body }),
-  });
-  const result = (await response.json()) as Responses[A] & { error?: string };
-  if (result.error === "otp_required")
-    window.dispatchEvent(new Event("nexora-lock"));
-  if (!response.ok)
-    throw Error(
-      errors[result.error ?? ""] ??
-        "Servicio no disponible. Actualiza la ficha para comprobar el resultado.",
-    );
-  return result;
-}
-async function approve(command: Record<string, unknown>) {
-  const { id, options } = await rpc("prepare", command);
-  const credential = (
-    command.kind === "enroll"
-      ? await navigator.credentials.create({
-          publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(
-            options as PublicKeyCredentialCreationOptionsJSON,
-          ),
-        })
-      : await navigator.credentials.get({
-          publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(
-            options as PublicKeyCredentialRequestOptionsJSON,
-          ),
-        })
-  ) as PublicKeyCredential | null;
-  if (!credential) throw Error("Verificación cancelada.");
-  return rpc("change", {
-    command,
-    proof: { id, response: credential.toJSON() },
-  });
 }
 function Badge({ value }: { value: string }) {
   return <span className={"badge " + value}>{labels[value] ?? value}</span>;
@@ -193,12 +97,30 @@ export default function Console({
     manage &&
     l?.state !== "revoked" &&
     (owner || ((l?.seats ?? 0) <= 25 && l?.offline_hours !== 168));
-  async function load(q: string, p: number, id?: string) {
+  const [history, setHistory] = useState<{ binding?: string; pages: string[] }>(
+    { pages: [] },
+  );
+  async function load(
+    q: string,
+    p: number,
+    id?: string,
+    selection: typeof history = { pages: [] },
+  ) {
     const n = ++request.current;
     setError("");
     try {
-      const response = await rpc("dashboard", { q, page: p, id, filter });
-      if (n === request.current) setData(response);
+      const response = await rpc("dashboard", {
+        q,
+        page: p,
+        id,
+        filter,
+        binding: selection.binding,
+        before: selection.pages.at(-1),
+      });
+      if (n === request.current) {
+        setHistory(selection);
+        setData(response);
+      }
     } catch (e) {
       if (n === request.current) {
         setError((e as Error).message);
@@ -235,9 +157,9 @@ export default function Console({
     if (kind !== "issue")
       Object.assign(body, { id: license?.id, revision: license?.revision });
     if (device) body.binding = device.id;
-    if (kind === "issue")
+    if (kind === "issue") body.customer = f.get("customer");
+    if (kind === "issue" || kind === "policy")
       Object.assign(body, {
-        customer: f.get("customer"),
         hours: Number(f.get("hours")),
         manual: !f.has("automatic"),
       });
@@ -272,6 +194,7 @@ export default function Console({
         </div>
         <div>
           {name} · {labels[data?.role ?? ""]}
+          {data && <AccessLog />}
           <button onClick={onLock}>Cerrar sesión</button>
           {manage && (
             <button
@@ -500,34 +423,114 @@ export default function Console({
                         ))}
                       </>
                     )}
-                    {tab === "Actividad" &&
-                      detail.events.map((e) => (
-                        <article key={e.id}>
-                          <b>{labels[e.action] ?? e.action}</b>
+                    {tab === "Actividad" && (
+                      <>
+                        <label>
+                          Actividad por equipo
+                          <select
+                            value={history.binding ?? ""}
+                            onChange={(e) =>
+                              load(query, page, l.id, {
+                                binding: e.target.value || undefined,
+                                pages: [],
+                              })
+                            }
+                          >
+                            <option value="">Toda la licencia</option>
+                            {detail.devices.map((d) => (
+                              <option key={d.id} value={d.id}>
+                                {d.alias} · {d.id.slice(0, 8)}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        {history.binding && (
                           <small>
-                            {date(e.occurred_at)} · {e.actor}
+                            Solo acciones directas sobre el equipo. Selecciona
+                            toda la licencia para ver cambios generales.
                           </small>
-                          {e.action === "resize" && (
-                            <p>
-                              {e.details.before?.seats} → {e.details.seats}{" "}
-                              plazas
-                            </p>
-                          )}
-                          {e.details.binding && (
+                        )}
+                        {(history.pages.length > 0 || detail.more) && (
+                          <div className="actions">
+                            <button
+                              disabled={!history.pages.length}
+                              onClick={() =>
+                                load(query, page, l.id, {
+                                  ...history,
+                                  pages: history.pages.slice(0, -1),
+                                })
+                              }
+                            >
+                              Más recientes
+                            </button>
+                            <button
+                              disabled={!detail.more}
+                              onClick={() =>
+                                load(query, page, l.id, {
+                                  ...history,
+                                  pages: [
+                                    ...history.pages,
+                                    detail.events[detail.events.length - 1].id,
+                                  ],
+                                })
+                              }
+                            >
+                              Anteriores
+                            </button>
+                          </div>
+                        )}
+                        {!detail.events.length && (
+                          <p>Sin actividad para este equipo.</p>
+                        )}
+                        {detail.events.map((e) => (
+                          <article key={e.id}>
+                            <b>{labels[e.action] ?? e.action}</b>
                             <small>
-                              Equipo · {e.details.binding.slice(0, 8)}
+                              {date(e.occurred_at)} · {e.actor}
                             </small>
-                          )}
-                          {e.details.expires && (
-                            <small>
-                              Vigencia hasta {date(e.details.expires)}
-                            </small>
-                          )}
-                          {e.reason}
-                        </article>
-                      ))}
+                            {e.action === "resize" && (
+                              <p>
+                                {e.details.before?.seats} → {e.details.seats}{" "}
+                                plazas
+                              </p>
+                            )}
+                            {e.action === "policy" && (
+                              <p>
+                                {e.details.before?.hours} h ·{" "}
+                                {e.details.before?.manual
+                                  ? "manual"
+                                  : "automática"}{" "}
+                                → {e.details.hours} h ·{" "}
+                                {e.details.manual ? "manual" : "automática"}
+                                {e.details.cancelled !== undefined && (
+                                  <small>
+                                    Invitaciones anuladas ·{" "}
+                                    {e.details.cancelled}
+                                  </small>
+                                )}
+                              </p>
+                            )}
+                            {e.details.binding && (
+                              <small>
+                                Equipo · {e.details.binding.slice(0, 8)}
+                              </small>
+                            )}
+                            {e.details.expires && (
+                              <small>
+                                Vigencia hasta {date(e.details.expires)}
+                              </small>
+                            )}
+                            {e.reason}
+                          </article>
+                        ))}
+                      </>
+                    )}
                     {tab === "Gestión" && (
                       <div className="actions">
+                        {owner &&
+                          edit &&
+                          state(l) === "active" &&
+                          action("policy")}
                         {edit && action("cancelInvites")}
                         {owner && edit && (
                           <>
@@ -598,24 +601,18 @@ export default function Console({
                     Cliente
                     <input name="customer" required maxLength={100} />
                   </label>
-                  <label>
-                    Tiempo sin conexión
-                    <select name="hours" defaultValue="72">
-                      <option value="24">24 horas</option>
-                      <option value="72">72 horas</option>
-                      {owner && <option value="168">7 días</option>}
-                    </select>
-                  </label>
-                  <label>
-                    <input type="checkbox" name="automatic" /> Aprobar
-                    automáticamente
-                  </label>
                 </>
               ) : (
                 <p>
                   {dialog.license?.customer} · {dialog.license?.id.slice(0, 8)}{" "}
                   {dialog.device?.alias}
                 </p>
+              )}
+              {(kind === "issue" || kind === "policy") && (
+                <PolicyFields
+                  owner={owner}
+                  current={kind === "policy" ? dialog.license : undefined}
+                />
               )}
               {(kind === "issue" || kind === "resize") && (
                 <label>
@@ -644,14 +641,16 @@ export default function Console({
                 </fieldset>
               )}
               {(kind === "issue" || kind === "renew") && (
-                <label>
-                  Fin de vigencia local (vacío para perpetua)
-                  <input type="datetime-local" name="end" />
-                </label>
+                <Expiry owner={owner} />
               )}
-              {["revoke", "retire", "suspend", "resize"].includes(
-                dialog.kind,
-              ) && (
+              {[
+                "revoke",
+                "retire",
+                "suspend",
+                "resize",
+                "renew",
+                "policy",
+              ].includes(dialog.kind) && (
                 <p>
                   Los permisos sin conexión pueden seguir vigentes hasta su
                   vencimiento.

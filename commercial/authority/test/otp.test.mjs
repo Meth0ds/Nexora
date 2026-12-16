@@ -87,3 +87,32 @@ test("enrollment expires, sessions rotate and role changes close access", async 
   await pool.query("UPDATE operators SET role='auditor' WHERE subject='admin'");
   assert.equal(await otp.session(user, replacement.token), false);
 });
+
+test("access history limits visibility, filters alerts and paginates by id", async (t) => {
+  const { accessHistory } = await import("../src/dashboard.mjs");
+  const pool = await temporaryDatabase(t);
+  await pool.query(
+    "INSERT INTO operators(subject,role) VALUES ('staff','manager')",
+  );
+  await pool.query(`INSERT INTO panel_access_log(subject,action) SELECT 'admin','login' FROM generate_series(1,30);
+ INSERT INTO panel_access_log(subject,action) VALUES ('staff','locked'),('admin','rejected')`);
+  const first = await accessHistory(pool, "admin");
+  assert.equal(first.more, true);
+  assert.equal(first.events.length, 25);
+  const next = await accessHistory(pool, "admin", {
+    before: first.events.at(-1).id,
+  });
+  assert.equal(next.events.length, 7);
+  assert.equal(next.more, false);
+  assert.equal(
+    (await accessHistory(pool, "read", { alerts: true })).events.length,
+    2,
+  );
+  const staff = await accessHistory(pool, "staff");
+  assert.equal(staff.all, false);
+  assert.deepEqual(
+    staff.events.map((e) => e.action),
+    ["locked"],
+  );
+  assert.throws(() => accessHistory(pool, "staff", { all: true }), /invalid/);
+});

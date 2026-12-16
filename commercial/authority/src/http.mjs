@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { Rejection, requireThat } from "./db.mjs";
-import { dashboard } from "./dashboard.mjs";
+import { dashboard, accessHistory } from "./dashboard.mjs";
 
 async function read(req) {
   requireThat(
@@ -72,6 +72,7 @@ export function adminServer({ pool, admin, serviceKey, approvals, otp }) {
         "/v1/verify",
         "/v1/logout",
         "/v1/dashboard",
+        "/v1/access",
         "/v1/change",
         "/v1/prepare",
       ].includes(req.url),
@@ -106,6 +107,7 @@ export function adminServer({ pool, admin, serviceKey, approvals, otp }) {
     if (req.url === "/v1/verify") return otp.verify(subject, body.code);
     if (req.url === "/v1/logout") return otp.logout(subject, session);
     requireThat(await otp.session(subject, session), "otp_required");
+    if (req.url === "/v1/access") return accessHistory(pool, subject, body);
     if (req.url === "/v1/dashboard") return dashboard(pool, subject, body);
     if (req.url === "/v1/prepare") return approvals.prepare(subject, body);
     requireThat(

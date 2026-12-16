@@ -57,3 +57,128 @@ test("concurrent approvals, stale edits, revocation and roles", async (t) => {
   assert.equal(events.rows.length, 4);
   assert.ok(!JSON.stringify(events.rows).includes(invitation));
 });
+
+test("policy revisions preserve pending devices and existing offline reservations", async (t) => {
+  const pool = await temporaryDatabase(t);
+  await pool.query(
+    "INSERT INTO operators(subject,role) VALUES ('staff','manager')",
+  );
+  const run = administration(pool, randomBytes(32));
+  const command = (kind, values) => ({
+    op: randomUUID(),
+    reason: "Contrato actualizado",
+    kind,
+    ...values,
+  });
+  const issue = command("issue", {
+    customer: "Taller",
+    seats: 2,
+    hours: 72,
+    manual: true,
+    end: null,
+  });
+  await assert.rejects(run("staff", issue), /forbidden/);
+  const l = await run("admin", issue);
+  const { revision } = await run("admin", command("invite", l));
+  await pool.query(
+    `INSERT INTO bindings(license_id,thumbprint,alias,platform,state,held_until) VALUES
+ ($1,'a','Uno','macos','active',now()+interval '60 hours'),
+ ($1,'b','Dos','macos','pending',NULL)`,
+    [l.id],
+  );
+  const change = command("policy", {
+    ...l,
+    revision,
+    hours: 24,
+    manual: false,
+  });
+  await assert.rejects(run("staff", change), /forbidden/);
+  const next = await run("admin", change);
+  assert.deepEqual(await run("admin", change), next);
+  await assert.rejects(run("admin", { ...change, op: randomUUID() }), /stale/);
+  assert.equal((await pool.query("SELECT * FROM invitations")).rowCount, 0);
+  assert.equal(
+    (
+      await pool.query(
+        "SELECT * FROM bindings WHERE state='pending' OR (state='active' AND held_until>now()+interval '59 hours')",
+      )
+    ).rowCount,
+    2,
+  );
+  assert.deepEqual(
+    (await pool.query("SELECT generation,manual,offline_hours FROM licenses"))
+      .rows,
+    [{ generation: 2, manual: false, offline_hours: 24 }],
+  );
+  const { details } = (
+    await pool.query("SELECT details FROM events WHERE action='policy'")
+  ).rows[0];
+  assert.equal(details.before.hours, 72);
+  assert.equal(details.before.manual, true);
+  assert.equal(details.cancelled, 1);
+  const renewed = await run(
+    "admin",
+    command("renew", {
+      ...next,
+      end: new Date(Date.now() + 3600000).toISOString(),
+    }),
+  );
+  await assert.rejects(
+    run("staff", command("renew", { ...renewed, end: null })),
+    /forbidden/,
+  );
+  assert.equal(
+    (await pool.query("SELECT generation FROM licenses")).rows[0].generation,
+    3,
+  );
+});
+
+test("device history retains earlier pages and scopes direct events", async (t) => {
+  const { dashboard } = await import("../src/dashboard.mjs");
+  const pool = await temporaryDatabase(t);
+  const { id } = await administration(pool, randomBytes(32))("admin", {
+    kind: "issue",
+    op: randomUUID(),
+    reason: "alta",
+    customer: "test",
+    hours: 24,
+    manual: true,
+    end: null,
+    seats: 1,
+  });
+  const binding = randomUUID();
+  await pool.query(
+    `INSERT INTO events(license_id,actor,action,details)
+ SELECT $1,'system','issued',jsonb_build_object('binding',$2::text) FROM generate_series(1,27)`,
+    [id, binding],
+  );
+  for (const [action, details] of [
+    ["register", { id: binding }],
+    ["released", { bindings: [binding] }],
+    ["resize", { retire: [binding] }],
+    ["release", { id: binding }],
+    ["issued", { binding: randomUUID() }],
+  ]) {
+    await pool.query(
+      "INSERT INTO events(license_id,actor,action,details) VALUES($1,'system',$2,$3)",
+      [id, action, details],
+    );
+  }
+  const { detail: first } = await dashboard(pool, "read", { id, binding });
+  assert.equal(first.more, true);
+  assert.deepEqual(
+    first.events.slice(0, 4).map((e) => e.action),
+    ["release", "resize", "released", "register"],
+  );
+  const { detail: next } = await dashboard(pool, "read", {
+    id,
+    binding,
+    before: first.events.at(-1).id,
+  });
+  assert.equal(next.events.length, 6);
+  assert.equal(next.more, false);
+  assert.equal(
+    new Set([...first.events, ...next.events].map((e) => e.id)).size,
+    31,
+  );
+});

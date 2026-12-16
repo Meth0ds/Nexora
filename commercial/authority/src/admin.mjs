@@ -11,6 +11,10 @@ import {
 } from "./db.mjs";
 const seats = z.int().min(1).max(10000);
 const end = z.iso.datetime().nullable();
+const policy = {
+  hours: z.union([z.literal(24), z.literal(72), z.literal(168)]),
+  manual: z.boolean(),
+};
 const base = { op: z.uuid(), reason: z.string().trim().min(3).max(240) };
 const change = { ...base, id: z.uuid(), revision: z.int().positive() };
 const action = (kind, fields = {}) =>
@@ -22,9 +26,9 @@ const schema = z.discriminatedUnion("kind", [
     customer: z.string().trim().min(1).max(100),
     seats,
     end,
-    hours: z.union([z.literal(24), z.literal(72), z.literal(168)]),
-    manual: z.boolean(),
+    ...policy,
   }),
+  action("policy", policy),
   action("invite"),
   action("cancelInvites"),
   action("suspend"),
@@ -80,7 +84,8 @@ export function administration(pool, secret) {
               "resize",
             ].includes(c.kind) &&
             (c.seats ?? 0) <= 25 &&
-            c.hours !== 168),
+            c.hours !== 168 &&
+            c.end !== null),
         "forbidden",
       );
       return once(db, actor, c.op, c, async () => {
@@ -111,6 +116,8 @@ export function administration(pool, secret) {
           seats: l.seats,
           end: l.expires_at,
           target: l.target_seats,
+          hours: l.offline_hours,
+          manual: l.manual,
         };
         if (
           ![
@@ -125,6 +132,23 @@ export function administration(pool, secret) {
         )
           await usable(db, l);
         switch (c.kind) {
+          case "policy": {
+            requireThat(c.manual !== l.manual || c.hours !== l.offline_hours);
+            if (l.manual && !c.manual) {
+              const { count } = await db.one(
+                `WITH cancelled AS (
+                DELETE FROM invitations WHERE license_id=$1 AND consumed_at IS NULL
+                RETURNING expires_at
+              ) SELECT count(*)::int AS count FROM cancelled WHERE expires_at>now()`,
+                l.id,
+              );
+              details.cancelled = count;
+            }
+            if (c.hours !== l.offline_hours) l.generation++;
+            l.offline_hours = c.hours;
+            l.manual = c.manual;
+            break;
+          }
           case "invite": {
             const code = randomBytes(20).toString("base64url");
             await db.one(
@@ -198,6 +222,10 @@ export function administration(pool, secret) {
                   (!c.end || Date.parse(c.end) > l.expires_at.getTime())),
               "forbidden",
             );
+            const previous = l.expires_at?.getTime() ?? Infinity;
+            const next = c.end ? Date.parse(c.end) : Infinity;
+            requireThat(previous !== next);
+            if (next < previous) l.generation++;
             l.expires_at = c.end;
             break;
           case "resume":
@@ -225,13 +253,15 @@ export function administration(pool, secret) {
             break;
         }
         const row = await db.one(
-          `UPDATE licenses SET revision=revision+1,state=$2,seats=$3,target_seats=$4,generation=$5,expires_at=$6 WHERE id=$1 RETURNING id,revision`,
+          `UPDATE licenses SET revision=revision+1,state=$2,seats=$3,target_seats=$4,generation=$5,expires_at=$6,offline_hours=$7,manual=$8 WHERE id=$1 RETURNING id,revision`,
           l.id,
           l.state,
           l.seats,
           l.target_seats,
           l.generation,
           l.expires_at,
+          l.offline_hours,
+          l.manual,
         );
         await audit(
           db,

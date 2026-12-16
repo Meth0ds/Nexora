@@ -185,6 +185,13 @@ test("panel → loopback admin API → isolated PostgreSQL", async (t) => {
   assert.ok(
     session?.secure && session.httpOnly && session.sameSite === "Strict",
   );
+  await click("Accesos");
+  await page.getByText("Inicio de sesión", { exact: true }).waitFor();
+  await page.getByLabel("Solo incidencias").check();
+  await page
+    .getByText("Inicio de sesión", { exact: true })
+    .waitFor({ state: "hidden" });
+  await click("Cerrar registro");
   const registered = page.waitForEvent("dialog");
   await click("Registrar llave");
   const notification = await registered;
@@ -193,6 +200,7 @@ test("panel → loopback admin API → isolated PostgreSQL", async (t) => {
   await click("Emitir licencia");
   await page.getByLabel("Cliente", { exact: true }).fill("Taller Norte");
   await page.getByLabel("Plazas", { exact: true }).fill("3");
+  await page.getByLabel("Sin fecha de caducidad").check();
   await confirm();
   await page.getByRole("heading", { name: "Taller Norte" }).waitFor();
   await click("Generar invitación");
@@ -235,6 +243,14 @@ test("panel → loopback admin API → isolated PostgreSQL", async (t) => {
   await confirm();
   await page.getByText("5 plazas", { exact: false }).last().waitFor();
   await click("Gestión");
+  await click("Cambiar política");
+  await page.getByLabel("Tiempo sin conexión").selectOption("24");
+  await page.getByLabel(/Aprobar automáticamente/).check();
+  await page.getByText(/Se anularán/).waitFor();
+  await confirm();
+  await click("Actividad");
+  await page.getByText(/72 h · manual → 24 h · automática/).waitFor();
+  await click("Gestión");
   await click("Suspender");
   await confirm();
   await page.getByRole("button", { name: "Reanudar" }).waitFor();
@@ -262,6 +278,9 @@ test("panel → loopback admin API → isolated PostgreSQL", async (t) => {
   await page.getByRole("heading", { name: "Taller Norte" }).waitFor();
   await click("Actividad");
   await page.getByText("3 → 5 plazas").waitFor();
+  await page.getByLabel("Actividad por equipo").selectOption(binding.binding);
+  await page.getByText("3 → 5 plazas").waitFor({ state: "hidden" });
+  await page.getByText(/Solo acciones directas/).waitFor();
   await page.setViewportSize({ width: 375, height: 812 });
   assert.equal(
     await page.evaluate(() => document.documentElement.scrollWidth),

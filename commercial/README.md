@@ -45,6 +45,17 @@ La autoridad necesita PANEL_OTP_KEY, una clave independiente de 32 bytes aleator
 4. Los cambios requieren además una llave WebAuthn. Cada operador mantiene una sola sesión activa. Cambiar su rol o deshabilitarlo cierra la sesión. El historial panel_access_log registra las altas, accesos, rechazos, bloqueos y cierres sin almacenar los códigos.
 5. Ante la pérdida del autenticador, deshabilitar al operador. Tras identificación independiente y autorización documentada, retirar su factor y revisar las llaves registradas. Volver a habilitar el operador con una ventana de alta limitada. No existe una contraseña universal ni un restablecimiento por correo.
 
+## Operación del panel
+
+- **Accesos** muestra el registro de autenticación en páginas de 25 entradas. El propietario y el auditor ven a todos los operadores. Soporte y gestión solo ven su propia actividad. El filtro de incidencias reúne los rechazos y bloqueos.
+- **Actividad** permite recorrer el historial completo de una licencia. El filtro de equipo conserva las altas, decisiones de aprobación, permisos, bajas y retiradas directas. Volver a «Toda la licencia» para consultar los cambios generales.
+- **Gestión → Cambiar política** permite al propietario modificar la aprobación y la duración sin conexión de una licencia activa. El paso a aprobación automática anula las invitaciones sin consumir. Las solicitudes anteriores siguen pendientes hasta que se decidan o caduquen. Se registra la política previa, la nueva, el motivo y el número de invitaciones vigentes anuladas.
+- Para emitir o renovar sin vencimiento, el propietario debe seleccionar la casilla correspondiente. Un gestor solo puede emitir con vencimiento o ampliar una fecha existente dentro de sus límites. Reducir el plazo de uso sin conexión o adelantar el vencimiento no elimina las reservas ya concedidas.
+
+## Comprobación antes del despliegue
+
+Verificar que el proyecto privado de Sites coincide con el identificador de panel/.openai/hosting.json y que el acceso está limitado al propietario. Desplegar la autoridad compatible con OTP y la ruta /v1/access antes del panel. Comprobar la identidad de Sites, la sesión, el alta de la llave y el cierre en el dominio definitivo con datos de prueba. La compilación local y el ensayo de Chromium con autenticador virtual no acreditan el despliegue remoto.
+
 ## Firma y rotación
 
 La aplicación confía en la clave pública raíz incorporada al compilar. Su privada se mantiene fuera de línea. La autoridad solo recibe la parte pública (LICENSE_ROOT_JWK y LICENSE_ROOT_KID) y el directorio ya firmado (LICENSE_DIRECTORY). El directorio es un JWS compacto ES256 de tipo nexora-keys+jwt con el identificador de la raíz como kid. El contenido tiene exclusivamente las propiedades siguientes.
