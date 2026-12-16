@@ -73,6 +73,7 @@ export function adminServer({ pool, admin, serviceKey, approvals, otp }) {
         "/v1/logout",
         "/v1/dashboard",
         "/v1/access",
+        "/v1/keys",
         "/v1/change",
         "/v1/prepare",
       ].includes(req.url),
@@ -109,12 +110,19 @@ export function adminServer({ pool, admin, serviceKey, approvals, otp }) {
     requireThat(await otp.session(subject, session), "otp_required");
     if (req.url === "/v1/access") return accessHistory(pool, subject, body);
     if (req.url === "/v1/dashboard") return dashboard(pool, subject, body);
-    if (req.url === "/v1/prepare") return approvals.prepare(subject, body);
-    requireThat(
-      await approvals.confirm(subject, body.command, body.proof),
-      "forbidden",
+    if (req.url === "/v1/keys") return approvals.keys(subject);
+    if (req.url === "/v1/prepare")
+      return approvals.prepare(subject, body, session);
+    const verified = await approvals.confirm(
+      subject,
+      body.command,
+      body.proof,
+      session,
     );
-    if (body.command.kind === "enroll") return { enrolled: true };
+    requireThat(verified, "forbidden");
+    if (body.command.kind === "backup") return verified;
+    if (["enroll", "enrollBackup", "removeKey"].includes(body.command.kind))
+      return { updated: true };
     return admin(subject, body.command);
   });
 }

@@ -18,7 +18,7 @@ El control de licencias se aplicará a la edición en las nuevas versiones comer
 
 > El objetivo es impedir activaciones no autorizadas en el servicio oficial y dificultar que se copie un permiso entre equipos. Una aplicación que funciona sin conexión en un ordenador controlado por el usuario nunca ofrece una garantía absoluta contra la modificación local.
 
-Las cifras de plazos, límites y capacidad de este informe son propuestas de producto. No se han dado de alta servicios, emitido licencias ni alterado la versión distribuida.
+Las cifras de plazos, límites y capacidad de este informe son propuestas de producto. La rama de pruebas ya incluye un panel y una autoridad local. La versión distribuida sigue sin cambios. Las páginas 16 y 17 detallan la depuración y los criterios de calidad previos al lanzamiento.
 
 ---
 
@@ -232,7 +232,7 @@ En Ajustes → Licencia, una tarjeta Angular Material muestra edición, equipo a
 
 ## Identidad y permisos
 
-Configurar un Site privado. El Worker obtiene la identidad que Sites pone a disposición del servidor. Asociar el identificador estable dentro del Site a un operador previamente autorizado. Denegar identidades desconocidas. El primer acceso nunca concede privilegios por sí mismo.
+Configurar un Site privado. El Worker obtiene la identidad que Sites pone a disposición del servidor. Asociar el identificador estable dentro del Site a un operador previamente autorizado. Denegar identidades desconocidas. El primer acceso nunca concede privilegios por sí mismo. La rama exige además un código temporal de seis cifras de la aplicación de autenticación.
 
 | Rol | Puede hacer | Requiere autorización superior |
 | --- | --- | --- |
@@ -245,7 +245,7 @@ Configurar un Site privado. El Worker obtiene la identidad que Sites pone a disp
 
 La API administrativa validará identidad de servicio, operador, alcance, revisión actual del recurso y contenido de la acción. La autorización del navegador no basta. Aplicar protección de origen y contra peticiones cruzadas, respuestas privadas sin caché y límites por actor. Evitar credenciales persistentes accesibles desde JavaScript.
 
-Para revocar, cambiar roles o ampliar límites globales, exigir una confirmación vinculada al resumen exacto del cambio. Evaluar WebAuthn con verificación de usuario en un dominio estable. Antes de comprometer esta interfaz se debe probar el origen real de Sites, el contexto de navegación y la compatibilidad con llaves físicas. Si falla, utilizar una página de aprobación independiente bajo dominio propio.
+Para revocar, cambiar roles o ampliar límites globales, exigir una confirmación vinculada al resumen exacto del cambio. La rama incorpora WebAuthn con verificación de usuario para confirmar cambios. Antes de comprometer esta interfaz se debe probar el origen real de Sites, el contexto de navegación y la compatibilidad con llaves físicas. Si falla, utilizar una página de aprobación independiente bajo dominio propio.
 
 ## Recuperación administrativa
 
@@ -388,9 +388,59 @@ Repetir la migración de libros de 1.6.4 y 1.7.1, normales y cifrados, con adjun
 
 ---
 
+# Depuración de errores
+
+**Prioridad de lanzamiento.** Cada fase incluye tiempo para reproducir fallos, corregir su causa y comprobar que la solución no rompe los demás recorridos. Un defecto que pueda alterar un libro, conceder acceso indebido o dejar al titular sin recuperación detiene la publicación.
+
+## Incidencias corregidas en la rama comercial
+
+| Caso y reproducción | Resultado exigido tras la corrección |
+| --- | --- |
+| 01 · Al emitir, dejar la fecha vacía producía una licencia perpetua sin una decisión expresa. | El formulario exige una fecha o una elección explícita del propietario. El servicio rechaza la emisión y la renovación perpetuas de un gestor. |
+| 02 · Con más de cien eventos, los más antiguos quedaban fuera de la ficha. | El filtro recorre 131 eventos directos en seis páginas sin perder ni repetir ninguno. Excluye la actividad de otro equipo. |
+| 03 · Tras el alta inicial, pulsar de nuevo «Registrar llave» llevaba a una autorización ya consumida. | «Mis llaves» ofrece un alta de reserva autorizada con la primera llave. La segunda permite retirar la primera y seguir trabajando. |
+| 04 · Al cerrar la ficha de llaves y abrir «Accesos», la confirmación anterior seguía en el contenido oculto. | Cerrar limpia el estado del diálogo. El historial conserva la entrada de auditoría correspondiente. |
+
+## Cómo se verifica una corrección
+
+1. Registrar versión, sistema operativo, rol, estado inicial, pasos mínimos, resultado observado y resultado esperado. Trabajar con datos sintéticos. Excluir códigos, cookies, claves, imágenes QR y contenido contable de capturas y registros.
+
+2. Reproducir el fallo, aislar la capa responsable y añadir una prueba que detecte la regresión. Tras aplicar el cambio, repetir el recorrido normal, la cancelación y el reintento. Comparar permisos, plazas e historial antes y después.
+
+3. Adjuntar la evidencia al cambio. Si la corrección afecta a identidad o datos, repetir también la recuperación y la actualización desde la última versión admitida. Reabrir el caso ante cualquier diferencia sin explicar.
+
+> Evidencia local · 14 pruebas superadas en la batería de autoridad, panel y restauración. El recorrido de Chromium utiliza dos autenticadores virtuales y PostgreSQL aislado. La prueba nativa de Rust se ejecuta por separado.
+
+---
+
+# Acabado y criterio de publicación
+
+**El sistema debe estar muy pulido antes de salir a producción.** Tanto el panel como Nexora deben permitir que una persona termine cada tarea sin adivinar qué ha ocurrido, si ha guardado un cambio o cómo recuperarse de un error.
+
+## Revisión de producto obligatoria
+
+| Área | Qué debe poder comprobar quien revisa |
+| --- | --- |
+| Acceso y recuperación | El alta explica qué dispositivo usar. Un código caducado informa del siguiente paso. Cancelar una verificación no modifica el estado. Perder una llave permite usar la reserva. |
+| Decisiones delicadas | Antes de confirmar se identifican cliente, equipo, efecto, reversibilidad y fecha efectiva. Una pulsación repetida no duplica el cambio. |
+| Estados de pantalla | Revisar carga, primer uso, lista vacía, búsqueda sin resultados, error, sesión caducada y conexión recuperada. La interfaz nunca afirma que se guardó algo sin confirmación. |
+| Lectura y accesibilidad | Probar teclado, foco visible, lector de pantalla, ampliación al 200 %, contraste y nombres largos. Ningún estado depende solo de un color. |
+| Diseño adaptativo | Revisar móvil desde 320 px, portátil y monitor amplio. Evitar textos cortados, acciones ocultas, desplazamiento lateral accidental y diálogos imposibles de cerrar. |
+| Continuidad del negocio | Ante caducidad o caída del servicio, explicar qué sigue disponible. Abrir, copiar y exportar libros propios conserva los controles originales. |
+
+## Decisión de salida
+
+**Bloquean la entrega** los defectos críticos o graves abiertos, cualquier pérdida de datos o de acceso legítimo, las acciones ambiguas con efectos irreversibles y los fallos que impidan completar una tarea principal. Los defectos menores requieren responsable, fecha y aceptación explícita antes de aplazarlos.
+
+**Pendiente de validación externa.** El conector de Sites no localiza el proyecto privado registrado. Hay que verificar el dominio definitivo, el acceso real con OTP, dos llaves físicas independientes, los equipos Windows y macOS y la recuperación con la infraestructura de producción. Las pruebas locales no acreditan estos puntos.
+
+> Antes de publicar, registrar la versión candidata, los entornos probados, los resultados y la decisión de salida. Ensayar la reversión y comprobar que conserva los libros y las revocaciones.
+
+---
+
 # Plan de ejecución por fases
 
-Estimación inicial para un desarrollador con experiencia en Tauri, infraestructura y aplicaciones web. Son semanas de trabajo efectivo, sin plazos de terceros ni revisión legal. Cada fase termina con una evidencia revisable.
+Estimación inicial para un desarrollador con experiencia en Tauri, infraestructura y aplicaciones web. Son semanas de trabajo efectivo, sin plazos de terceros ni revisión legal. Cada fase incluye depuración y revisión del acabado. La salida requiere las evidencias de las dos secciones anteriores.
 
 | Fase | Entrega y criterio de salida | Esfuerzo |
 | --- | --- | --- |

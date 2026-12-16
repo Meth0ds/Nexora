@@ -102,17 +102,19 @@ test("panel → loopback admin API → isolated PostgreSQL", async (t) => {
   page.setDefaultTimeout(5000);
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("WebAuthn.enable");
-  await cdp.send("WebAuthn.addVirtualAuthenticator", {
-    options: {
-      protocol: "ctap2",
-      transport: "internal",
-      hasResidentKey: true,
-      hasUserVerification: true,
-      isUserVerified: true,
-      automaticPresenceSimulation: true,
-    },
-  });
+  const addKey = () =>
+    cdp.send("WebAuthn.addVirtualAuthenticator", {
+      options: {
+        protocol: "ctap2",
+        transport: "internal",
+        hasResidentKey: true,
+        hasUserVerification: true,
+        isUserVerified: true,
+        automaticPresenceSimulation: true,
+      },
+    });
 
+  const firstKey = await addKey();
   const forwardBundle = await require("esbuild").build({
     bundle: true,
     write: false,
@@ -178,7 +180,7 @@ test("panel → loopback admin API → isolated PostgreSQL", async (t) => {
   const auth = testAuthenticator(image);
   await page.getByLabel("Código de seis cifras").fill(auth.generate());
   await click("Verificar acceso");
-  await page.getByRole("button", { name: "Registrar llave" }).waitFor();
+  await page.getByRole("button", { name: "Mis llaves" }).waitFor();
   const session = (await page.context().cookies()).find(
     (c) => c.name === "__Host-nexora-panel",
   );
@@ -192,15 +194,55 @@ test("panel → loopback admin API → isolated PostgreSQL", async (t) => {
     .getByText("Inicio de sesión", { exact: true })
     .waitFor({ state: "hidden" });
   await click("Cerrar registro");
-  const registered = page.waitForEvent("dialog");
+  await click("Mis llaves");
   await click("Registrar llave");
-  const notification = await registered;
-  assert.equal(notification.message(), "Llave registrada");
-  await notification.dismiss();
+  await page.getByText("Llave registrada", { exact: true }).waitFor();
+  assert.equal(
+    await page.getByRole("button", { name: "Retirar llave" }).count(),
+    0,
+  );
+  await click("Autorizar llave adicional");
+  await page.getByRole("button", { name: "Registrar otra llave" }).waitFor();
+  await cdp.send("WebAuthn.removeVirtualAuthenticator", firstKey);
+  await addKey();
+  await click("Registrar otra llave");
+  await page.getByText("Llave registrada", { exact: true }).waitFor();
+  const remove = page.getByRole("button", { name: "Retirar llave" });
+  assert.equal(await remove.count(), 2);
+  await page.setViewportSize({ width: 320, height: 640 });
+  const fits = async () =>
+    assert.ok(
+      await page
+        .getByRole("dialog")
+        .evaluate(
+          (d) =>
+            d.scrollWidth <= d.clientWidth &&
+            d.getBoundingClientRect().right <= innerWidth,
+        ),
+    );
+  await fits();
+  await remove.first().click();
+  await fits();
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({ state: "hidden" });
+  await click("Mis llaves");
+  await remove.first().click();
+  await click("Confirmar retirada");
+  await page.getByText("Llave retirada", { exact: true }).waitFor();
+  assert.equal(await remove.count(), 0);
+  await click("Cerrar llaves");
+  await click("Accesos");
+  await page.getByText("Llave adicional registrada").waitFor();
+  await page.getByText("Llave retirada").waitFor();
+  await click("Cerrar registro");
+  await page.setViewportSize({ width: 1366, height: 850 });
   await click("Emitir licencia");
   await page.getByLabel("Cliente", { exact: true }).fill("Taller Norte");
   await page.getByLabel("Plazas", { exact: true }).fill("3");
+  const end = page.getByLabel("Fin de vigencia en hora local");
+  assert.equal(await end.evaluate((el) => el.validity.valueMissing), true);
   await page.getByLabel("Sin fecha de caducidad").check();
+  assert.equal(await end.isDisabled(), true);
   await confirm();
   await page.getByRole("heading", { name: "Taller Norte" }).waitFor();
   await click("Generar invitación");

@@ -14,6 +14,7 @@ import {
   Copy,
   RefreshCw,
 } from "lucide-react";
+import { Keys } from "./keys";
 import { AccessLog } from "./access-log";
 import { PolicyFields, Expiry } from "./policy";
 import {
@@ -196,21 +197,7 @@ export default function Console({
           {name} · {labels[data?.role ?? ""]}
           {data && <AccessLog />}
           <button onClick={onLock}>Cerrar sesión</button>
-          {manage && (
-            <button
-              onClick={async () => {
-                try {
-                  await approve({ kind: "enroll" });
-                  setError("");
-                  alert("Llave registrada");
-                } catch (e) {
-                  setError((e as Error).message);
-                }
-              }}
-            >
-              Registrar llave
-            </button>
-          )}
+          {manage && <Keys />}
         </div>
       </header>
       <main>

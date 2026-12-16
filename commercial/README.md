@@ -31,7 +31,7 @@ Las pruebas crean bases de PostgreSQL temporales. Las de navegador necesitan Chr
 2. Configurar la autoridad en un entorno con gestión de secretos. DATABASE_URL identifica la base. LICENSE_ENV vale staging o production. INVITATION_KEY es material aleatorio independiente de al menos 32 bytes en base64url. PANEL_KEY es un secreto de servicio de alta entropía compartido únicamente con el Worker privado. PANEL_ORIGIN es el origen HTTPS exacto del Site sin barra final.
 3. Preparar una clave asimétrica de firma P-256 en KMS. Configurar KMS_KEY_ID, LICENSE_KID, LICENSE_PUBLIC_JWK y la región de AWS. Conceder al servicio solo la firma necesaria mediante su identidad de ejecución. La clave pública JWK debe corresponder al firmante. La firma de cada respuesta se valida antes de la entrega. Configurar además LICENSE_ROOT_JWK, LICENSE_ROOT_KID y LICENSE_DIRECTORY según el apartado de rotación. AUDIT_BUCKET debe apuntar a un archivo S3 independiente con versiones, retención y prohibición de borrado por el proceso de la autoridad.
 4. Ejecutar npm start desde authority/. Publicar cada puerto tras su propio origen HTTPS. Limitar tamaño, tasa y concurrencia en la entrada y supervisar los errores. El escritorio solo debe alcanzar las rutas de dispositivos. Configurar AUTHORITY_URL y PANEL_KEY en el Worker del Site, nunca en el escritorio.
-5. Con el identificador de usuario confirmado en el Site privado, provisionar el operador con rol owner y una ventana breve de alta en otp_enroll_until para vincular el autenticador. Abrir por separado la ventana enroll_until para WebAuthn. Verificar identidad y titularidad por un segundo canal antes del alta. La ventana se consume al registrar una llave. Habilitar una segunda ventana para el autenticador de reserva. No existe registro público de operadores.
+5. Con el identificador de usuario confirmado en el Site privado, provisionar el operador con rol owner y una ventana breve de alta en otp_enroll_until para vincular el autenticador. Abrir por separado la ventana enroll_until para WebAuthn. Verificar identidad y titularidad por un segundo canal antes del alta. La ventana se consume al registrar una llave. En «Mis llaves», autorizar la llave de reserva con la primera y registrarla en los dos minutos siguientes. No existe registro público de operadores.
 6. Para la aplicación, fijar en compilación NEXORA_COMMERCIAL_ORIGIN al origen HTTPS de dispositivos, NEXORA_COMMERCIAL_ENV al entorno, NEXORA_COMMERCIAL_ROOT_KID al identificador de la raíz y NEXORA_COMMERCIAL_ROOT_POINT al punto público de la raíz SEC1 sin comprimir de 65 bytes en base64url sin relleno. No son secretos. Compilar con la opción commercial-licenses. En macOS la persistencia requiere comprobar la identidad de firma, permisos y acceso al Llavero protegido.
 7. Validar primero con licencias sintéticas. Comprobar altas, permisos sin red, reinstalación, sustitución y retirada en equipos físicos antes de pasar a producción.
 
@@ -45,6 +45,12 @@ La autoridad necesita PANEL_OTP_KEY, una clave independiente de 32 bytes aleator
 4. Los cambios requieren además una llave WebAuthn. Cada operador mantiene una sola sesión activa. Cambiar su rol o deshabilitarlo cierra la sesión. El historial panel_access_log registra las altas, accesos, rechazos, bloqueos y cierres sin almacenar los códigos.
 5. Ante la pérdida del autenticador, deshabilitar al operador. Tras identificación independiente y autorización documentada, retirar su factor y revisar las llaves registradas. Volver a habilitar el operador con una ventana de alta limitada. No existe una contraseña universal ni un restablecimiento por correo.
 
+## Llaves de reserva
+
+Cada propietario o gestor puede registrar hasta cinco credenciales. Para disponer de una reserva real, usar un segundo autenticador independiente y probarlo antes de guardar el primero. Dos credenciales sincronizadas con la misma cuenta no prueban independencia. Registrar la referencia que aparece en «Mis llaves» junto al inventario físico. Para retirar una llave perdida, seleccionar su referencia y confirmar con otra llave de la misma cuenta. La última no se puede retirar desde el panel. El cambio invalida los desafíos restantes y queda reflejado en «Accesos».
+
+Si se pierden todas las llaves, suspender al operador desde la administración de infraestructura. Verificar identidad por otra vía, documentar la autorización, registrar la incidencia y notificar al responsable antes de eliminar las asociaciones antiguas e iniciar una nueva alta controlada. La recuperación de OTP es independiente. Un cierre de sesión no elimina las llaves.
+
 ## Operación del panel
 
 - **Accesos** muestra el registro de autenticación en páginas de 25 entradas. El propietario y el auditor ven a todos los operadores. Soporte y gestión solo ven su propia actividad. El filtro de incidencias reúne los rechazos y bloqueos.
@@ -54,7 +60,7 @@ La autoridad necesita PANEL_OTP_KEY, una clave independiente de 32 bytes aleator
 
 ## Comprobación antes del despliegue
 
-Verificar que el proyecto privado de Sites coincide con el identificador de panel/.openai/hosting.json y que el acceso está limitado al propietario. Desplegar la autoridad compatible con OTP y la ruta /v1/access antes del panel. Comprobar la identidad de Sites, la sesión, el alta de la llave y el cierre en el dominio definitivo con datos de prueba. La compilación local y el ensayo de Chromium con autenticador virtual no acreditan el despliegue remoto.
+Verificar que el proyecto privado de Sites coincide con el identificador de panel/.openai/hosting.json y que el acceso está limitado al propietario. Desplegar la autoridad compatible con OTP y las rutas /v1/access y /v1/keys antes del panel. Comprobar la identidad de Sites, la sesión, el alta de la llave y el cierre en el dominio definitivo con datos de prueba. La compilación local y el ensayo de Chromium con autenticador virtual no acreditan el despliegue remoto.
 
 ## Firma y rotación
 

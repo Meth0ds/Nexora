@@ -21,6 +21,7 @@ export async function forward(
     ![
       "dashboard",
       "access",
+      "keys",
       "change",
       "prepare",
       "state",

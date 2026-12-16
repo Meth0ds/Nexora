@@ -53,6 +53,9 @@ const errors: Record<string, string> = {
   enrollment_required: "Primero registra una llave de acceso.",
   forbidden: "Esta acción requiere permisos adicionales.",
   capacity: "No quedan plazas libres.",
+  key_changed:
+    "La lista de llaves ha cambiado. Necesitas otra llave para confirmar la retirada.",
+  key_limit: "Ya tienes cinco llaves registradas.",
   stale: "La ficha ha cambiado. Cierra y actualiza antes de continuar.",
   select_devices: "Selecciona los equipos que deben retirarse.",
   invalid: "Revisa los datos y la fecha de vencimiento.",
@@ -66,6 +69,7 @@ export const date = (s: string | null) =>
       })
     : "—";
 export type Responses = {
+  keys: { ref: string; created_at: string }[];
   prepare: { id: string; options: unknown };
   dashboard: Summary;
   access: {
@@ -78,7 +82,12 @@ export type Responses = {
     }[];
     more: boolean;
   };
-  change: { id: string; revision: number; invitation?: string };
+  change: {
+    id: string;
+    revision: number;
+    invitation?: string;
+    registration?: Responses["prepare"];
+  };
 };
 export async function rpc<A extends keyof Responses>(
   action: A,
@@ -100,9 +109,14 @@ export async function rpc<A extends keyof Responses>(
   return result;
 }
 export async function approve(command: Record<string, unknown>) {
-  const { id, options } = await rpc("prepare", command);
+  return signCommand(command, await rpc("prepare", command));
+}
+export async function signCommand(
+  command: Record<string, unknown>,
+  { id, options }: Responses["prepare"],
+) {
   const credential = (
-    command.kind === "enroll"
+    command.kind === "enroll" || command.kind === "enrollBackup"
       ? await navigator.credentials.create({
           publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(
             options as PublicKeyCredentialCreationOptionsJSON,

@@ -149,7 +149,7 @@ test("device history retains earlier pages and scopes direct events", async (t) 
   const binding = randomUUID();
   await pool.query(
     `INSERT INTO events(license_id,actor,action,details)
- SELECT $1,'system','issued',jsonb_build_object('binding',$2::text) FROM generate_series(1,27)`,
+ SELECT $1,'system','issued',jsonb_build_object('binding',$2::text) FROM generate_series(1,127)`,
     [id, binding],
   );
   for (const [action, details] of [
@@ -170,15 +170,21 @@ test("device history retains earlier pages and scopes direct events", async (t) 
     first.events.slice(0, 4).map((e) => e.action),
     ["release", "resize", "released", "register"],
   );
-  const { detail: next } = await dashboard(pool, "read", {
-    id,
-    binding,
-    before: first.events.at(-1).id,
-  });
-  assert.equal(next.events.length, 6);
-  assert.equal(next.more, false);
-  assert.equal(
-    new Set([...first.events, ...next.events].map((e) => e.id)).size,
-    31,
-  );
+  const events = [...first.events];
+  let page = first;
+  while (page.more) {
+    assert.equal(page.events.length, 25);
+    assert.ok(events.length <= 125);
+    page = (
+      await dashboard(pool, "read", {
+        id,
+        binding,
+        before: page.events.at(-1).id,
+      })
+    ).detail;
+    events.push(...page.events);
+  }
+  assert.equal(page.events.length, 6);
+  assert.equal(events.length, 131);
+  assert.equal(new Set(events.map((e) => e.id)).size, 131);
 });
