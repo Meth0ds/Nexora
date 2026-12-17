@@ -24,3 +24,9 @@ La copia local queda disponible aunque la autoridad esté detenida, siempre que 
 2. Crear un firmante en el destino. Firmar desde el equipo fuera de línea una revisión que incluya ambos firmantes públicos y conservar la misma raíz. Así los clientes ya instalados pueden verificar la transición.
 3. Detener las escrituras locales y sincronizar las últimas revocaciones, los cupos y los eventos. Aplicar la [restauración en cuarentena](../authority/RECOVERY.md). Mantener un solo servidor autorizado para emitir.
 4. Verificar el panel, el OTP, WebAuthn, las firmas y una activación sintética. Cambiar el conector del túnel al destino y verificar la API de dispositivos conservando los mismos dominios.
+
+## Compilación de la edición comercial
+
+Usar `src-tauri/tauri.commercial.conf.json` junto con la opción `commercial-licenses`. La edición tiene identificador propio para mantener sus datos separados de la edición estable. El ejecutable comercial deshabilita el actualizador hasta disponer de su propio canal firmado.
+
+Exportar `NEXORA_COMMERCIAL_ORIGIN=https://api-licencias.uvh.es` y `NEXORA_COMMERCIAL_ENV=production`. Tomar `NEXORA_COMMERCIAL_ROOT_KID` y `NEXORA_COMMERCIAL_ROOT_POINT` de los campos públicos `rootId` y `rootPoint` del directorio firmado. En macOS, ejecutar `npm run desktop:build -- --config src-tauri/tauri.macos.conf.json --config src-tauri/tauri.commercial.conf.json --features commercial-licenses --bundles app`. En Windows, omitir la configuración de macOS y usar el paquete NSIS. Verificar las credenciales de firma de cada versión, el acceso al almacén de claves del sistema y la activación en hardware antes de distribuir.
