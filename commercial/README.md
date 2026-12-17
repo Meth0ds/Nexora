@@ -32,6 +32,20 @@ npm run build
 
 Las pruebas crean bases de PostgreSQL temporales. Las de navegador necesitan Chromium de Playwright. La prueba del panel utiliza el componente real, una identidad de prueba, un autenticador virtual, las dos API sobre HTTP local, un equipo simulado y firmas reales de una clave efímera. No usa datos de clientes. La prueba entre Node y Rust necesita las dependencias de authority instaladas.
 
+## Auditoría del código comercial
+
+Se revisaron las entradas de Cloudflare y Sites, la autorización administrativa, el protocolo de activación en escritorio, la asignación de plazas, la firma y la recuperación de PostgreSQL. Las comprobaciones de permisos y revocación se ejecutaron con cuentas y licencias sintéticas. La comprobación de los dominios públicos se limitó a consultas ordinarias sin credenciales.
+
+| Hallazgo | Corrección y comprobación |
+| --- | --- |
+| La API comprobaba el OTP antes de que comenzara la transacción que confirma una llave o modifica una licencia u operador. Un cierre o reemplazo de sesión podía coincidir con una operación en curso. | La transacción comprueba y bloquea la fila de la sesión vigente tras bloquear al operador. El cierre y el reemplazo de sesión se serializan con el cambio. La prueba de WebAuthn verifica el rechazo después de retirar la sesión. |
+| La API de dispositivos limitaba la frecuencia. Las operaciones que ya estaban en curso carecían de un límite independiente. | El servidor deja procesar hasta 12 operaciones a la vez y rechaza el exceso con `429`. La prueba confirma que un fallo libera la plaza de procesamiento. |
+| El límite de 64 000 bytes del panel estaba implementado únicamente en la entrada de Cloudflare. La ruta anterior de Sites podía leer un cuerpo completo antes de validarlo. | Ambas entradas usan el mismo límite por bytes y validan UTF-8 y la estructura JSON antes de firmar o reenviar la petición. Las pruebas verifican el rechazo de cuerpos sobredimensionados y mal formados. |
+
+En la aplicación, la autorización de escritura se comprueba en Rust, y los permisos firmados quedan vinculados a la licencia, la instalación, el entorno y la caducidad. La prueba de integración verifica esos límites y el ciclo con PostgreSQL. La autoridad comprueba la posesión de la clave del equipo. La certificación remota del chip sigue pendiente. El uso offline conserva sus límites de revocación y de detección de retrocesos tras restaurar un perfil local.
+
+Queda por verificar el ciclo completo en una app macOS firmada y en Windows con TPM, y probar una restauración a partir de una copia externa del alojamiento actual. Las comprobaciones de laboratorio usan autenticadores y copias sintéticos. Los cambios de esta revisión se verifican en la rama comercial antes de cualquier despliegue.
+
 ## Puesta en marcha de un entorno aislado
 
 1. Crear una base vacía y aplicar una vez, en este orden, authority/src/schema.sql, authority/src/otp.sql, authority/src/operators.sql y authority/src/monitoring.sql. Separar el usuario de migraciones del de ejecución y usar PostgreSQL con transporte verificado. La tabla operators empieza vacía.

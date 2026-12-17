@@ -8,6 +8,21 @@ import { TOTP, Secret } from "otpauth";
 import QRCode from "qrcode";
 import { transaction, requireThat } from "./db.mjs";
 const digest = (token) => createHash("sha256").update(token).digest();
+const validSession = (token) => typeof token === "string" && /^[A-Za-z0-9_-]{43}$/.test(token);
+const currentSession = "s.subject=$1 AND s.digest=$2 AND s.expires_at>clock_timestamp() AND s.idle_until>clock_timestamp()";
+
+// Invoke after checking and locking the operator. Hold the session for the
+// transaction so logout and session replacement serialize with the change.
+export async function requirePanelSession(db, subject, token) {
+  requireThat(validSession(token), "otp_required");
+  const session = await db.one(
+    "SELECT 1 FROM panel_sessions s WHERE " + currentSession + " FOR SHARE",
+    subject,
+    digest(token),
+  );
+  requireThat(session, "otp_required");
+}
+
 const event = (db, subject, action) =>
   db.one(
     "INSERT INTO panel_access_log(subject,action) VALUES($1,$2)",
@@ -142,10 +157,9 @@ export function panelOtp(pool, key) {
     return result;
   }
   async function session(subject, token, touch = true) {
-    if (!token || typeof token !== "string" || token.length !== 43)
-      return false;
+    if (!validSession(token)) return false;
     const predicate =
-      "s.subject=$1 AND s.digest=$2 AND s.expires_at>clock_timestamp() AND s.idle_until>clock_timestamp() AND EXISTS(SELECT 1 FROM operators o WHERE o.subject=s.subject AND o.enabled)";
+      currentSession + " AND EXISTS(SELECT 1 FROM operators o WHERE o.subject=s.subject AND o.enabled)";
     const sql = touch
       ? "UPDATE panel_sessions s SET idle_until=clock_timestamp()+interval '10 minutes' WHERE " +
         predicate +

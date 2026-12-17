@@ -161,6 +161,12 @@ test("el Worker rechaza cuerpos grandes y no sigue redirecciones del origen", as
     method: "POST", headers, body: "A".repeat(64001),
   });
   assert.equal((await app.fetch(oversized, env)).status, 400);
+  for (const body of ["{", "null", '{"action":"state","body":[]}']) {
+    const malformed = new Request(origin + "/api/control", {
+      method: "POST", headers, body,
+    });
+    assert.equal((await app.fetch(malformed, env)).status, 400);
+  }
   assert.equal(calls, 0);
   const redirected = await app.fetch(req("/api/control", assertion, true), env);
   assert.equal(redirected.status, 503);

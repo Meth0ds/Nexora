@@ -89,31 +89,8 @@ async function route(request, env, getKeys, send) {
     !env.CONTROL_CLIENT_SECRET
   )
     return fail(503);
-  const declared = request.headers.get("Content-Length");
-  if (declared !== null && (!/^\d+$/.test(declared) || Number(declared) > 64000))
-    return fail(400);
-  if (!request.body) return fail(400);
-  const reader = request.body.getReader();
-  const chunks = [];
-  let length = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    length += value.byteLength;
-    if (length > 64000) {
-      await reader.cancel();
-      return fail(400);
-    }
-    chunks.push(value);
-  }
-  if (length === 0) return fail(400);
-  const bounded = new Request(request.url, {
-    method: request.method,
-    headers: request.headers,
-    body: await new Blob(chunks).arrayBuffer(),
-  });
   return forward(
-    bounded,
+    request,
     user.subject,
     { PANEL_KEY: env.PANEL_KEY, AUTHORITY_URL: authority },
     async (target, init) => {

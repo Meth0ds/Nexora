@@ -7,6 +7,7 @@ import { listOperators, changeOperator } from "./operators.mjs";
 import { monitoring } from "./monitoring.mjs";
 import { dashboard, accessHistory } from "./dashboard.mjs";
 import { budget } from "./limits.mjs";
+import { requirePanelSession } from "./otp.mjs";
 
 async function read(req) {
   requireThat(
@@ -55,14 +56,23 @@ function listen(route, admit) {
     },
   );
 }
-export function deviceServer(api, { cloudflareTunnel = false } = {}) {
+export function deviceServer(api, { cloudflareTunnel = false, maxInFlight = 12 } = {}) {
+  requireThat(Number.isSafeInteger(maxInFlight) && maxInFlight > 0);
   const admit = cloudflareTunnel
     ? budget({ burst: 60, perMinute: 120, maxSubjects: 20000 })
     : undefined;
+  let inFlight = 0;
   return listen(
-    (req, raw) => req.url === "/v1/challenge"
-      ? api.challenge(JSON.parse(raw))
-      : api.prove(JSON.parse(raw)),
+    async (req, raw) => {
+      requireThat(inFlight < maxInFlight, "rate_limited");
+      inFlight++;
+      try {
+        const body = JSON.parse(raw);
+        return await (req.url === "/v1/challenge" ? api.challenge(body) : api.prove(body));
+      } finally {
+        inFlight--;
+      }
+    },
     (req) => {
       requireThat(["/v1/challenge", "/v1/prove"].includes(req.url));
       if (admit) {
@@ -143,8 +153,9 @@ export function adminServer({ pool, admin, serviceKey, approvals, otp, signingDi
     if (body.command.kind === "backup") return verified;
     if (["enroll", "enrollBackup", "removeKey"].includes(body.command.kind))
       return { updated: true };
+    const authorize = (db) => requirePanelSession(db, subject, session);
     if (body.command.kind === "operator")
-      return changeOperator(pool, subject, body.command);
-    return admin(subject, body.command);
+      return changeOperator(pool, subject, body.command, authorize);
+    return admin(subject, body.command, authorize);
   });
 }

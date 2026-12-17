@@ -1,4 +1,40 @@
 const cookie = "__Host-nexora-panel";
+const maxBodyBytes = 64000;
+
+async function readInput(request: Request) {
+  const declared = request.headers.get("content-length");
+  if (
+    !request.body ||
+    (declared !== null && (!/^\d+$/.test(declared) || Number(declared) > maxBodyBytes))
+  ) return null;
+
+  const reader = request.body.getReader();
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  let body = "";
+  let length = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      length += value.byteLength;
+      if (length > maxBodyBytes) {
+        await reader.cancel();
+        return null;
+      }
+      body += decoder.decode(value, { stream: true });
+    }
+    const input = JSON.parse(body + decoder.decode());
+    if (!input || typeof input.action !== "string" ||
+        !input.body || typeof input.body !== "object" || Array.isArray(input.body)) return null;
+    return input as { action: string; body: Record<string, unknown> };
+  } catch {
+    await reader.cancel().catch(() => {});
+    return null;
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 export async function forward(
   request: Request,
   subject: string,
@@ -16,9 +52,9 @@ export async function forward(
     .map((x) => x.trim())
     .find((x) => x.startsWith(cookie + "="))
     ?.slice(cookie.length + 1);
-  const input = (await request.json()) as { action: string; body: unknown };
+  const input = await readInput(request);
   if (
-    ![
+    !input || ![
       "dashboard",
       "access",
       "keys",

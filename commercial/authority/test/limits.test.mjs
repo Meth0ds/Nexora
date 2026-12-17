@@ -56,3 +56,40 @@ test("malformed device proofs have a bounded budget independent of challenges", 
   await assert.rejects(api.prove({}), { message: "rate_limited" });
   await assert.rejects(api.challenge({}), (error) => error.message !== "rate_limited");
 });
+
+test("the public API releases its in-flight slot after a request fails", async (t) => {
+  const entered = Promise.withResolvers();
+  const work = Promise.withResolvers();
+  let handled = 0;
+  const server = deviceServer({
+    async challenge() {
+      if (++handled === 1) {
+        entered.resolve();
+        await work.promise;
+        throw Error("Synthetic dependency failure");
+      }
+      return { result: true };
+    },
+  }, { maxInFlight: 1 });
+  await once(server.listen(0, "127.0.0.1"), "listening");
+  t.after(() => {
+    work.resolve();
+    server.close();
+  });
+  const send = async () => {
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/v1/challenge`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{}",
+    });
+    await response.arrayBuffer();
+    return response.status;
+  };
+  const first = send();
+  await entered.promise;
+  assert.equal(await send(), 429);
+  assert.equal(handled, 1);
+  work.resolve();
+  assert.equal(await first, 503);
+  assert.equal(await send(), 200);
+});

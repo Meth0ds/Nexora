@@ -46,13 +46,14 @@ export function listOperators(pool, subject, input) {
   });
 }
 
-export function changeOperator(pool, subject, input) {
+export function changeOperator(pool, subject, input, authorize) {
   const parsed = command.safeParse(input);
   requireThat(parsed.success);
   const c = parsed.data;
   requireThat(c.target !== subject, "forbidden");
   return transaction(pool, async (db) => {
     requireThat((await operator(db, subject)) === "owner", "forbidden");
+    await authorize?.(db);
     return once(db, "operator:" + subject, c.op, c, async () => {
       const before = await db.one(
         "SELECT role,enabled,revision FROM operators WHERE subject=$1 FOR UPDATE",

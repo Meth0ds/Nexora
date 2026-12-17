@@ -7,6 +7,7 @@ import {
 import { createHash } from "node:crypto";
 import { requireThat, transaction } from "./db.mjs";
 import { operator } from "./admin.mjs";
+import { requirePanelSession } from "./otp.mjs";
 
 const fingerprint = (value) =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -75,6 +76,7 @@ export function approvals(pool, origin) {
     );
     return transaction(pool, async (db) => {
       const op = await lock(db, subject);
+      await requirePanelSession(db, subject, session);
       const rows = await list(db, subject);
       if (command.kind === "operator")
         requireThat(op.role === "owner", "forbidden");
@@ -110,6 +112,7 @@ export function approvals(pool, origin) {
     requireThat(session && proof?.id && proof?.response?.id, "forbidden");
     const result = await transaction(pool, async (db) => {
       const op = await lock(db, subject);
+      await requirePanelSession(db, subject, session);
       const item = await db.one(
         "DELETE FROM approvals WHERE id=$1 AND subject=$2 AND command=$3 AND expires_at>clock_timestamp() RETURNING challenge",
         proof.id,

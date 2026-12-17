@@ -64,7 +64,7 @@ export async function retire(db, license, id) {
 }
 export function administration(pool, secret) {
   requireThat(Buffer.isBuffer(secret) && secret.length >= 32);
-  return async (subject, input) => {
+  return async (subject, input, authorize) => {
     const parsed = schema.safeParse(input);
     requireThat(parsed.success);
     const c = parsed.data;
@@ -72,6 +72,7 @@ export function administration(pool, secret) {
     let invitation;
     const result = await transaction(pool, async (db) => {
       const role = await operator(db, subject);
+      await authorize?.(db);
       requireThat(
         role === "owner" ||
           (role === "manager" &&
