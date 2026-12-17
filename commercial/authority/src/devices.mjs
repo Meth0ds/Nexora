@@ -61,7 +61,9 @@ function canonicalKey(jwk) {
     requireThat(false);
   }
 }
-export function devices({ pool, secret, sign, environment, directory }) {
+export function devices({
+  pool, secret, sign, environment, directory, directoryExpiresAt = Infinity,
+}) {
   requireThat(
     ["test", "staging", "production"].includes(environment) &&
       secret?.length >= 32 &&
@@ -192,10 +194,9 @@ export function devices({ pool, secret, sign, environment, directory }) {
           "SELECT floor(extract(epoch from clock_timestamp()))::bigint::text AS now",
         );
         const iat = Number(now);
-        const exp = Math.min(
-          iat + l.offline_hours * 3600,
-          l.expires_at ? Math.floor(l.expires_at.getTime() / 1000) : Infinity,
-        );
+        const licenseExpiresAt = l.expires_at
+          ? Math.floor(l.expires_at.getTime() / 1000)
+          : Infinity;
         if (r.intent === "status")
           return {
             binding: b.id,
@@ -217,16 +218,15 @@ export function devices({ pool, secret, sign, environment, directory }) {
               b.state === "retiring"
                 ? Math.ceil(b.held_until.getTime() / 1000)
                 : null,
-            ends: l.expires_at
-              ? Math.floor(l.expires_at.getTime() / 1000)
-              : null,
+            ends: l.expires_at ? licenseExpiresAt : null,
             license: l.state,
             device: b.state,
             generation: l.generation,
-            expired: exp <= iat,
+            expired: licenseExpiresAt <= iat,
             serverTime: iat,
           };
         await usable(db, l);
+        const exp = Math.min(iat + l.offline_hours * 3600, licenseExpiresAt, directoryExpiresAt);
         requireThat(b.state === "active" && exp > iat, "unavailable");
         const claims = {
           iss: "nexora-authority",
@@ -290,7 +290,8 @@ export function devices({ pool, secret, sign, environment, directory }) {
         g.generation !== l.generation ||
         g.device_state !== "active" ||
         g.state === "cancelled" ||
-        (l.expires_at && g.expires_at > l.expires_at)
+        (l.expires_at && g.expires_at > l.expires_at) ||
+        g.expires_at.getTime() / 1000 > directoryExpiresAt
       ) {
         await db.one(
           "UPDATE grants SET state='cancelled' WHERE id=$1 AND state='reserved'",

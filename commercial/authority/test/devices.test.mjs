@@ -95,6 +95,22 @@ test("device registration and signed grants", async (t) => {
   assert.equal(payload.exp - payload.iat, 72 * 3600);
   assert.equal(payload.device, binding);
   assert.equal((await api.prove(await first(request))).token, token);
+  const directoryExpiresAt = payload.iat + 3600;
+  const limited = devices({
+    pool, secret, sign: signer, environment: "test", directoryExpiresAt,
+  });
+  const shortened = await limited.prove(await first({ intent: "renew", binding }));
+  const { payload: shortenedClaims } = await jwtVerify(shortened.token, root.publicKey);
+  assert.equal(shortenedClaims.exp, directoryExpiresAt);
+  const { status: limitedStatus } = await limited.prove(await first({ intent: "status", binding }));
+  const { payload: limitedStatusClaims } = await jwtVerify(limitedStatus, root.publicKey);
+  assert.equal(limitedStatusClaims.ends, null);
+  assert.equal(limitedStatusClaims.expired, false);
+  await assert.rejects(limited.prove(await first(request)), /unavailable/);
+  const expiredDirectory = devices({
+    pool, secret, sign: signer, environment: "test", directoryExpiresAt: 1,
+  });
+  await assert.rejects(expiredDirectory.prove(await first({ intent: "renew", binding })), /unavailable/);
   const next = await register(second);
   await assert.rejects(api.prove(next), /capacity/);
   const released = await api.prove(await first({ intent: "release", binding }));
@@ -113,6 +129,6 @@ test("device registration and signed grants", async (t) => {
   const grants = await pool.query("SELECT state FROM grants ORDER BY state");
   assert.deepEqual(
     grants.rows.map((g) => g.state),
-    ["cancelled", "issued"],
+    ["cancelled", "issued", "issued"],
   );
 });

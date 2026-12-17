@@ -101,7 +101,7 @@ La aplicación confía en la clave pública raíz incorporada al compilar. Su pr
 
 Preparar la nueva revisión con ambas claves operativas, actualizar la autoridad, verificar la distribución del directorio y cambiar el firmante activo. Mantener la antigua clave pública durante la vida de permisos legítimos. Una revisión nueva omite las claves retiradas. No volver a firmar con la misma revisión. Las instalaciones rechazan revisiones anteriores a la última almacenada en su perfil. Esta protección local no equivale a un contador de hardware resistente a la restauración de copias.
 
-Renovar el directorio con más de siete días de margen. El servicio no emite permisos que lo sobrepasen. El servidor de licencias nunca necesita la clave privada raíz.
+Renovar el directorio con más de siete días de margen. Si le queda menos vigencia que al permiso solicitado, la autoridad emite el permiso hasta la fecha de caducidad del directorio. La fecha comercial de la licencia permanece intacta. El servidor de licencias nunca necesita la clave privada raíz.
 
 La sección **Supervisión** muestra la revisión y el vencimiento del directorio cargado. Avisa con 14 días de margen y distingue una caducidad que ya interrumpe la emisión. Tras instalar una revisión, comprobar en el panel la fecha y el número de revisión informados por la autoridad.
 

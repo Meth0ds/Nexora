@@ -104,7 +104,7 @@ const panel = adminServer({
   signingDirectory: list,
 });
 const desktop = deviceServer(
-  devices({ pool, secret, sign, environment, directory }),
+  devices({ pool, secret, sign, environment, directory, directoryExpiresAt: list.exp }),
   { cloudflareTunnel },
 );
 const archive = await archiveStorage();
