@@ -110,7 +110,7 @@ test("device registration and signed grants", async (t) => {
   const expiredDirectory = devices({
     pool, secret, sign: signer, environment: "test", directoryExpiresAt: 1,
   });
-  await assert.rejects(expiredDirectory.prove(await first({ intent: "renew", binding })), /unavailable/);
+  await assert.rejects(expiredDirectory.prove(await first({ intent: "renew", binding })), /Signing directory expired/);
   const next = await register(second);
   await assert.rejects(api.prove(next), /capacity/);
   const released = await api.prove(await first({ intent: "release", binding }));

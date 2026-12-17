@@ -1,4 +1,4 @@
-import { jwtVerify } from "jose";
+import { compactVerify } from "jose";
 import { z } from "zod";
 import { requireThat } from "./db.mjs";
 const keys = z.record(
@@ -20,11 +20,10 @@ export async function verifyDirectory({
   issuer,
   kid,
   token,
+  allowExpired = false,
 }) {
-  const { payload, protectedHeader } = await jwtVerify(token, root, {
+  const { payload, protectedHeader } = await compactVerify(token, root, {
     algorithms: ["ES256"],
-    typ: "nexora-keys+jwt",
-    audience: "nexora.cashbook." + environment,
   });
   const list = z
     .strictObject({
@@ -34,7 +33,15 @@ export async function verifyDirectory({
       revision: z.int().positive(),
       keys,
     })
-    .parse(payload);
+    .parse(JSON.parse(Buffer.from(payload).toString("utf8")));
+  const now = Math.floor(Date.now() / 1000);
+  requireThat(
+    protectedHeader.typ === "nexora-keys+jwt" &&
+      list.aud === "nexora.cashbook." + environment &&
+      list.nbf <= now && list.exp > list.nbf &&
+      (allowExpired || list.exp > now),
+    "invalid_directory",
+  );
   requireThat(
     protectedHeader.kid === rootId && list.keys[kid] === point(issuer),
   );

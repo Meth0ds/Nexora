@@ -73,6 +73,10 @@ export function devices({
   const registration = budget({ burst: 12, perMinute: 10, maxSubjects: 20000 });
   const issuance = budget({ burst: 10, perMinute: 4, maxSubjects: 20000 });
   const audience = "nexora.cashbook." + environment;
+  function requireCurrentDirectory(intent) {
+    if (intent !== "release" && Date.now() >= directoryExpiresAt * 1000)
+      throw Error("Signing directory expired");
+  }
   function message(id, target) {
     return "nexora-device-v1." + audience + "." + id + "." + target;
   }
@@ -85,6 +89,7 @@ export function devices({
   async function challenge(input) {
     ingress("challenge");
     const r = parse(request, input);
+    requireCurrentDirectory(r.intent);
     canonicalKey(r.key);
     const target = hash(r);
     const thumb = await calculateJwkThumbprint(r.key);
@@ -101,6 +106,7 @@ export function devices({
   async function prove(input) {
     ingress("prove");
     const { challenge: id, request: r, signature } = parse(proof, input);
+    requireCurrentDirectory(r.intent);
     const thumb = await calculateJwkThumbprint(r.key);
     const target = hash(r);
     const actor = "device:" + thumb;

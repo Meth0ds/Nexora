@@ -57,6 +57,7 @@ const list = await verifyDirectory({
   issuer: key,
   kid: required("LICENSE_KID"),
   token: directory,
+  allowExpired: true,
 });
 const provider = process.env.LICENSE_SIGNER ?? "aws";
 if (!["aws", "oci", "mac"].includes(provider)) throw Error("Invalid signing provider");
@@ -120,7 +121,8 @@ function deliver() {
 try {
   await requireReady(pool);
   await pool.query("SELECT subject FROM panel_factors LIMIT 0");
-  await checkSigner(signMessage, key);
+  if (Date.now() < list.exp * 1000) await checkSigner(signMessage, key);
+  else console.error("Signing directory expired. Device signing unavailable.");
   await maintain(pool);
   await once(panel.listen(panelPort, bindHost), "listening");
   await once(desktop.listen(devicePort, bindHost), "listening");
