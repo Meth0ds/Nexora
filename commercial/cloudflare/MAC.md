@@ -10,6 +10,14 @@ Cloudflare Access controla la entrada al panel y al origen administrativo. Cloud
 - El archivo de auditoría local verifica SHA-256 y evita sobrescribir eventos al reintentar. En este alojamiento el archivo y la base comparten equipo. Mantener copias cifradas verificadas en un destino separado para cubrir averías o pérdida del Mac.
 - La raíz está cifrada con age. Tras custodiar el archivo cifrado y su identidad en almacenamiento fuera de línea, retirar la identidad del equipo que aloja el servicio. No copiar una clave privada raíz al servidor de destino.
 
+## Copias del Mac
+
+El agente `com.nexora.licencias.backup` ejecuta la copia cifrada diaria a las 03:20. Usa una cuenta propia del grupo `nexora_backup` y un servicio de libpq con contraseña en un archivo privado. El proceso de copia solo recibe la clave pública de age.
+
+El comando `node --env-file=/ruta/backup.env commercial/authority/src/backup-local.mjs` espera `PGSERVICE`, `PGSERVICEFILE`, `PGPASSFILE`, `BACKUP_DIRECTORY` y `BACKUP_RECIPIENTS_FILE`. Usa `pg_dump` y `age` del PATH. Publica el fichero solo si ambos procesos terminan correctamente. Para comprobar el último resultado, revisar `backup.out` y `backup.err` en la carpeta privada.
+
+La copia local queda disponible aunque la autoridad esté detenida, siempre que PostgreSQL siga accesible. Las copias locales no se registran como copias externas confirmadas en el panel. Para recuperar ante pérdida del equipo, mantener fuera del Mac un ejemplar de los volcados cifrados, el archivo de auditoría y las identidades de descifrado bajo custodia separada. Si el historial de auditoría es posterior a la copia, hace falta recuperar una base más reciente antes de volver a emitir licencias.
+
 ## Pasar a otro servidor
 
 1. Hacer una copia cifrada de la base y comprobar que el archivo de eventos está completo. Exportar las claves operativas **públicas**, el directorio firmado y el inventario de operadores. Preservar por un canal seguro las claves de invitaciones, OTP y servicio que deban seguir activas.

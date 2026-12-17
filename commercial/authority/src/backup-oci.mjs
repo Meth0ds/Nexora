@@ -1,37 +1,14 @@
-import { execFile, spawn } from "node:child_process";
+import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { once } from "node:events";
-import { createReadStream, createWriteStream } from "node:fs";
+import { createReadStream } from "node:fs";
 import { mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { pipeline } from "node:stream/promises";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
-import { snapshot } from "./snapshot.mjs";
+import { encryptSnapshot } from "./snapshot.mjs";
 
 const pgSql = promisify(execFile);
-
-async function encryptSnapshot(output, recipients, env) {
-  const child = spawn("age", ["--encrypt", "--recipients-file", recipients], {
-    stdio: ["pipe", "pipe", "inherit"],
-    env: { PATH: env.PATH },
-  });
-  const tasks = [
-    once(child, "close").then(([status]) => {
-      if (status !== 0) throw Error("Snapshot encryption failed");
-    }),
-    pipeline(child.stdout, createWriteStream(output, { flags: "wx", mode: 0o600 })),
-    snapshot(child.stdin, env),
-  ];
-  try {
-    await Promise.all(tasks);
-  } catch (error) {
-    child.kill();
-    await Promise.allSettled(tasks);
-    throw error;
-  }
-}
 
 async function sql(statement, env) {
   const { stdout } = await pgSql(
