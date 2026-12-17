@@ -263,7 +263,7 @@
             }<button mat-menu-item (click)="panels.history(null, bookMenuButton)">
               Historial del libro
             </button>
-            @if (desktop) {
+            @if (desktop && !updater.channelUnavailable()) {
               <button mat-menu-item (click)="openUpdates()">Actualizaciones</button>
             }
             @if (security.state()?.protected) {

@@ -125,6 +125,8 @@ export class UpdaterService {
     checkedAt: this.checkedAt(),
   }));
   readonly currentVersion = signal(version);
+  private readonly configured = signal<boolean | null>(null);
+  readonly channelUnavailable = computed(() => this.configured() === false);
   readonly retryInstall = computed(
     () =>
       this.status().phase === "error" && this.failure().recovery === "install",
@@ -198,7 +200,9 @@ export class UpdaterService {
     if (!desktop || this.running) return;
     this.running = true;
     try {
-      if (!(await call<boolean>("update_configured"))) return;
+      const configured = await call<boolean>("update_configured");
+      this.configured.set(configured);
+      if (!configured) return;
       const result = await call<Release | null>("restore_release");
       if (!result) return;
       this.accept(result);
@@ -224,7 +228,7 @@ export class UpdaterService {
   configure(auto: boolean) {
     this.auto = auto;
     clearTimeout(this.timer);
-    if (auto && desktop && !this.running && this.state().phase === "idle")
+    if (auto && desktop && !this.channelUnavailable() && !this.running && this.state().phase === "idle")
       this.timer = setTimeout(() => void this.check(true), 2500);
   }
   private accept(s: Release) {
@@ -261,6 +265,7 @@ export class UpdaterService {
   async check(background = false) {
     if (
       this.running ||
+      this.channelUnavailable() ||
       this.locked() ||
       this.scheduled() ||
       this.state().phase === "restart_pending"
@@ -270,10 +275,16 @@ export class UpdaterService {
     this.state.set({ ...empty, phase: "checking" });
     this.log("checking");
     try {
-      if (!desktop || !(await call<boolean>("update_configured")))
+      if (!desktop)
         throw Error(
           "El canal de actualizaciones no está disponible en esta vista. Abre Nexora en la aplicación de escritorio.",
         );
+      const configured = await call<boolean>("update_configured");
+      this.configured.set(configured);
+      if (!configured) {
+        this.state.set({ ...empty });
+        return;
+      }
       const found = await call<Release | null>("check_release");
       this.checkedAt.set(new Date().toISOString());
       this.accept(found ?? { ...empty, phase: "current" });

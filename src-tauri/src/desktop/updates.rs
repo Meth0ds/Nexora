@@ -203,12 +203,17 @@ fn record(state: &AppState, event: &str, detail: &str) -> Result<()> {
 
 #[tauri::command]
 pub fn update_configured(app: tauri::AppHandle) -> bool {
-    !cfg!(feature = "license-pilot")
+    plugin_enabled(app.config())
         && app.config().plugins.0.get("updater").is_some_and(|v| {
             v.get("endpoints")
                 .and_then(|v| v.as_array())
                 .is_some_and(|v| !v.is_empty())
         })
+}
+
+pub(super) fn plugin_enabled(config: &tauri::Config) -> bool {
+    !cfg!(any(feature = "license-pilot", feature = "commercial-licenses"))
+        && config.plugins.0.contains_key("updater")
 }
 
 #[cfg(all(test, target_os = "macos", feature = "verify-updater"))]

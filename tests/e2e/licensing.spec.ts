@@ -386,6 +386,10 @@ test("licencia comercial distingue edición, permiso local y plazas en dos tama�
 }, testInfo) => {
   await fixture(page, { commercial: true });
   await page.goto(origin);
+  await page.getByRole("button", { name: "Más acciones del libro" }).click();
+  await expect(page.getByRole("menuitem", { name: "Historial del libro" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Actualizaciones" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Gestionar licencia" }).click();
   const view = page.locator("nx-license");
   await expect(view.getByText("Solo consulta")).toBeVisible();

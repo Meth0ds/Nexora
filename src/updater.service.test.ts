@@ -41,6 +41,20 @@ async function prepared() {
   return u;
 }
 describe("actualizaciones integradas", () => {
+  it("omite la recuperación y las consultas si la edición carece de canal", async () => {
+    vi.useFakeTimers();
+    handlers.update_configured = () => false;
+    const u = new UpdaterService();
+    u.configure(true);
+    await u.initialize(() => null, () => true);
+    await vi.advanceTimersByTimeAsync(3000);
+    await u.check();
+    expect(u.channelUnavailable()).toBe(true);
+    expect(u.status().phase).toBe("idle");
+    expect(calls("update_configured")).toHaveLength(1);
+    expect(calls("restore_release")).toHaveLength(0);
+    expect(calls("check_release")).toHaveLength(0);
+  });
   it("consulta una sola vez, sin bloquear el libro", async () => {
     const u = new UpdaterService();
     await Promise.all([u.check(), u.check()]);

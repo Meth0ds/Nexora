@@ -850,14 +850,14 @@
             <div class="app-version">
               <img src="/app-icon.png" alt="" width="36" height="36" />
               <div>
-                <h4 id="updates-section-title">Actualizaciones</h4>
+                <h4 id="updates-section-title">{{ updater.channelUnavailable() ? 'Versión de Nexora' : 'Actualizaciones' }}</h4>
                 <p>Versión instalada {{ updater.currentVersion() }}</p>
               </div>
             </div>
-            <mat-checkbox formControlName="check_updates"
-              >Buscar actualizaciones al abrir</mat-checkbox
-            >
-            <nx-update-center [embedded]="true" [pending]="busy() || hasChanges()" [auto]="form.controls.check_updates.value"/>
+            @if (!updater.channelUnavailable()) {
+              <mat-checkbox formControlName="check_updates">Buscar actualizaciones al abrir</mat-checkbox>
+              <nx-update-center [embedded]="true" [pending]="busy() || hasChanges()" [auto]="form.controls.check_updates.value"/>
+            }
           </section>
           <div class="settings-actions align-end">
             @if (hasSectionChanges('app')) {

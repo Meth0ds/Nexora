@@ -152,11 +152,13 @@ fn install_macos_menu(app: &tauri::App) -> tauri::Result<()> {
     let about = MenuItem::with_id(handle, "about", "Acerca de Nexora", true, None::<&str>)?;
     let settings = MenuItem::with_id(handle, "settings", "Ajustes…", true, Some("CmdOrCtrl+,"))?;
     let lock = MenuItem::with_id(handle, "lock-book", "Bloquear libro", true, None::<&str>)?;
-    let updates = MenuItem::with_id(app, "updates", "Buscar actualizaciones…", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "nexora-quit", "Salir de Nexora", true, Some("CmdOrCtrl+Q"))?;
-    let app_menu = SubmenuBuilder::new(handle, "Nexora")
-        .item(&about)
-        .item(&updates)
+    let mut app_menu = SubmenuBuilder::new(handle, "Nexora").item(&about);
+    if updates::update_configured(handle.clone()) {
+        let updates = MenuItem::with_id(app, "updates", "Buscar actualizaciones…", true, None::<&str>)?;
+        app_menu = app_menu.item(&updates);
+    }
+    let app_menu = app_menu
         .item(&settings)
         .item(&lock)
         .separator()
@@ -190,8 +192,7 @@ pub fn run() {
         "Nexora Comercial requiere su propio identificador de aplicación"
     );
     // Commercial builds need a separate signed update feed before enabling updates.
-    let has_updater = !cfg!(any(feature = "license-pilot", feature = "commercial-licenses"))
-        && context.config().plugins.0.contains_key("updater");
+    let has_updater = updates::plugin_enabled(context.config());
     let mut builder = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             show_main_window(app);

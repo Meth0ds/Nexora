@@ -320,10 +320,14 @@ export class AppComponent {
   }
 
   async openUpdates(check=false) {
-    if (!desktop || this.protectedScreen() || !this.store.book()?.settings) return;
+    if (
+      !desktop || this.updater.channelUnavailable() || this.protectedScreen() ||
+      !this.store.book()?.settings
+    ) return;
     if (this.dialogs.openDialogs.length) return;
     const { UpdateCenterComponent }=await import("./update-center.component");
-    if (this.dialogs.openDialogs.length || this.protectedScreen() || this.destroy.destroyed) return;
+    if (this.updater.channelUnavailable() || this.dialogs.openDialogs.length ||
+        this.protectedScreen() || this.destroy.destroyed) return;
     this.dialogs.open(UpdateCenterComponent, {
       id:"updates", ariaLabel:"Actualizaciones",width:"540px",maxWidth:"calc(100vw - 20px)",
       maxHeight:"calc(100dvh - 24px)",disableClose:this.updater.locked(),
