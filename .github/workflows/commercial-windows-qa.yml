@@ -1,0 +1,87 @@
+name: Instalador comercial de prueba para Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - codex/licencias-mejoras
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      startsWith(github.event.head_commit.message, 'qa(windows): compilar ')
+    runs-on: windows-2025
+    timeout-minutes: 45
+    env:
+      NEXORA_COMMERCIAL_ORIGIN: ${{ vars.NEXORA_COMMERCIAL_ORIGIN }}
+      NEXORA_COMMERCIAL_ENV: production
+      NEXORA_COMMERCIAL_ROOT_KID: ${{ vars.NEXORA_COMMERCIAL_ROOT_KID }}
+      NEXORA_COMMERCIAL_ROOT_POINT: ${{ vars.NEXORA_COMMERCIAL_ROOT_POINT }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+      - name: Validar la configuración pública de licencias
+        shell: pwsh
+        run: |
+          node --input-type=module -e @'
+          import { ECDH } from 'node:crypto';
+          const { NEXORA_COMMERCIAL_ORIGIN: origin, NEXORA_COMMERCIAL_ROOT_KID: id,
+            NEXORA_COMMERCIAL_ROOT_POINT: encoded } = process.env;
+          if (!origin || new URL(origin).protocol !== 'https:' || new URL(origin).origin !== origin)
+            throw Error('NEXORA_COMMERCIAL_ORIGIN debe ser un origen HTTPS');
+          if (!id || !/^[A-Za-z0-9_-]{1,64}$/.test(id))
+            throw Error('Falta el identificador público de la raíz de licencias');
+          if (!encoded || !/^[A-Za-z0-9_-]{87}$/.test(encoded))
+            throw Error('Falta el punto público SEC1 de la raíz de licencias');
+          const point = Buffer.from(encoded, 'base64url');
+          if (point.length !== 65 || point[0] !== 4 || point.toString('base64url') !== encoded)
+            throw Error('El punto público debe usar SEC1 sin comprimir');
+          ECDH.convertKey(point, 'prime256v1');
+          '@
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+          targets: x86_64-pc-windows-msvc
+      - name: Preparar Perl para compilar OpenSSL
+        shell: pwsh
+        run: |
+          $perlBin = "$env:SystemDrive\Strawberry\perl\bin"
+          if (!(Test-Path "$perlBin\perl.exe")) {
+            choco install strawberryperl --no-progress -y
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          if (!(Test-Path "$perlBin\perl.exe")) { throw "Falta Strawberry Perl." }
+          $perlBin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - run: npm ci
+      - run: npm run check:versions
+      - run: npm run prepare:pdfium
+      - name: Compilar instalador comercial NSIS
+        run: npm run desktop:build -- --config src-tauri/tauri.commercial.conf.json --features commercial-licenses --bundles nsis
+      - name: Preparar el instalador y su suma SHA-256
+        shell: pwsh
+        run: |
+          $bundle = 'src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis'
+          $installers = @(Get-ChildItem -LiteralPath $bundle -File -Filter '*-setup.exe')
+          if ($installers.Count -ne 1) { throw 'Se esperaba un instalador comercial de Windows.' }
+          $file = $installers[0]
+          if ($file.Name -notmatch '^Nexora[ _-]+Comercial_.+_x64-setup\.exe$') {
+            throw "Identidad inesperada del instalador: $($file.Name)"
+          }
+          $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          '{0}  {1}' -f $hash, $file.Name | Set-Content -LiteralPath (Join-Path $bundle 'SHA256SUMS.txt') -Encoding utf8
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: nexora-comercial-windows-x64-qa
+          path: |
+            src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe
+            src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 3
