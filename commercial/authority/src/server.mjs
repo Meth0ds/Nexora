@@ -1,7 +1,7 @@
 import { panelOtp } from "./otp.mjs";
 import { requireReady } from "./recovery.mjs";
-import { S3Client } from "@aws-sdk/client-s3";
-import { archiveBatch, s3Archive } from "./archive.mjs";
+import { archiveBatch } from "./archive.mjs";
+import { archiveStorage } from "./archive-storage.mjs";
 import { verifyDirectory } from "./directory.mjs";
 import { KMSClient } from "@aws-sdk/client-kms";
 import { Pool } from "pg";
@@ -89,12 +89,11 @@ const panel = adminServer({
 const desktop = deviceServer(
   devices({ pool, secret, sign, environment, directory }),
 );
-const archiveClient = new S3Client({});
-const archive = s3Archive(archiveClient, required("AUDIT_BUCKET"), environment);
+const archive = await archiveStorage();
 let delivery;
 function deliver() {
   if (delivery) return;
-  delivery = archiveBatch(pool, archive)
+  delivery = archiveBatch(pool, archive.write)
     .catch(() => console.error("Archive delivery pending"))
     .finally(() => {
       delivery = undefined;
@@ -110,7 +109,7 @@ try {
 } catch (error) {
   await closeServers();
   await pool.end();
-  archiveClient.destroy();
+  archive.close();
   closeSigningClient();
   throw error;
 }
@@ -131,7 +130,7 @@ async function stop() {
   clearInterval(timer);
   clearInterval(archiveTimer);
   await delivery;
-  archiveClient.destroy();
+  archive.close();
   await closeServers();
   await pool.end();
   closeSigningClient();

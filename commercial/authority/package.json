@@ -17,6 +17,7 @@
     "jose": "^6.3.1",
     "oci-common": "2.150.0",
     "oci-keymanagement": "2.150.0",
+    "oci-objectstorage": "2.150.0",
     "otpauth": "^9.6.0",
     "pg": "^8.23.1",
     "qrcode": "^1.5.4",
