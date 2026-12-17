@@ -1,0 +1,34 @@
+services:
+  authority:
+    build:
+      context: ../authority
+    env_file:
+      - ${NEXORA_AUTHORITY_ENV_FILE:?Set NEXORA_AUTHORITY_ENV_FILE to the absolute path of the authority configuration}
+    environment:
+      AUTHORITY_BIND_HOST: "0.0.0.0"
+    ports:
+      - "127.0.0.1:8211:8211"
+      - "127.0.0.1:8212:8212"
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    stop_grace_period: 30s
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - |
+          const { connect } = require("node:net");
+          for (const port of [8211, 8212]) {
+            const socket = connect({ port, host: "127.0.0.1" });
+            socket.once("connect", () => socket.end());
+            socket.once("error", () => process.exit(1));
+            socket.setTimeout(2000, () => process.exit(1));
+          }
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
