@@ -4,8 +4,8 @@
   "compatibility_date": "2026-04-15",
   "workers_dev": false,
   "preview_urls": false,
-  // No exponer el Worker hasta verificar Access y el túnel de administración.
-  "routes": [],
+  // Mantener la aplicación de Access activa antes de desplegar este dominio.
+  "routes": [{ "pattern": "licencias.uvh.es", "custom_domain": true }],
   "keep_vars": true,
   "assets": {
     "directory": "./public",
