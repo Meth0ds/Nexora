@@ -1,0 +1,7 @@
+{
+  "ref": "nexora_device_api_surface",
+  "description": "Nexora: limitar métodos y rutas de la API de dispositivos",
+  "action": "block",
+  "expression": "(http.host eq \"api-licencias.uvh.es\" and (http.request.method ne \"POST\" or not http.request.uri.path in {\"/v1/challenge\" \"/v1/prove\"} or http.request.uri.query ne \"\"))",
+  "enabled": true
+}

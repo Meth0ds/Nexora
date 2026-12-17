@@ -2,6 +2,8 @@
 
 Cloudflare Access controla la entrada al panel y al origen administrativo. Cloudflare Tunnel conecta los dos dominios de la autoridad con el Mac. PostgreSQL y las dos API escuchan en el bucle local. Docker Desktop proporciona la base persistente y launchd arranca la autoridad y el conector en la sesión del usuario.
 
+La [regla WAF de dispositivos](device-waf.json) limita `api-licencias.uvh.es` a solicitudes POST a `/v1/challenge` y `/v1/prove`, sin parámetros de consulta. Si se usa otra zona, adaptar el hostname y añadir la regla a la fase `http_request_firewall_custom` de esa zona. Conservar las reglas existentes. Verificar que un desafío válido responde y que una ruta, un método o una consulta fuera del contrato se bloquean antes de llegar al túnel.
+
 ## Datos y procesos
 
 - La carpeta privada `~/.local/share/nexora-licencias` contiene la configuración de ejecución, el token del túnel, el archivo de auditoría local y las referencias de firma. Conservarla fuera del repositorio. La referencia de firma solo funciona en el Secure Enclave de este Mac.
