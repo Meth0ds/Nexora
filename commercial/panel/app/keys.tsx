@@ -1,9 +1,17 @@
 "use client";
-import { useRef, useState } from "react";
+import { useRef, useState, type Ref } from "react";
 import { X } from "lucide-react";
 import { approve, date, rpc, signCommand, type Responses } from "./client";
 
-export function Keys() {
+export function Keys({
+  buttonRef,
+  windowOpen,
+  onRegistered,
+}: {
+  buttonRef?: Ref<HTMLButtonElement>;
+  windowOpen?: boolean;
+  onRegistered?: () => void;
+}) {
   const modal = useRef<HTMLDialogElement>(null);
   const [keys, setKeys] = useState<Responses["keys"]>();
   const [pending, setPending] = useState<Responses["prepare"]>();
@@ -29,7 +37,10 @@ export function Keys() {
       } else if (kind === "removeKey") {
         await approve({ kind, ref: target });
         setTarget(undefined);
-      } else if (kind === "enroll") await approve({ kind });
+      } else if (kind === "enroll") {
+        await approve({ kind });
+        onRegistered?.();
+      }
       setKeys(undefined);
       setKeys(await rpc("keys", {}));
       if (kind !== "list")
@@ -49,6 +60,7 @@ export function Keys() {
   return (
     <>
       <button
+        ref={buttonRef}
         onClick={() => {
           modal.current?.showModal();
           void run("list");
@@ -110,13 +122,14 @@ export function Keys() {
         ) : keys ? (
           keys.length === 0 ? (
             <>
-              <p>
-                El responsable debe habilitar el alta inicial antes del
-                registro.
-              </p>
-              <button className="primary" onClick={() => run("enroll")}>
-                Registrar llave
-              </button>
+              <p>{windowOpen === false
+                ? "La ventana de alta está cerrada. Solicita que la abran y actualiza el panel."
+                : "El navegador te pedirá verificarte con Touch ID o con una llave de seguridad compatible."}</p>
+              {windowOpen !== false && (
+                <button className="primary" onClick={() => run("enroll")}>
+                  Registrar llave
+                </button>
+              )}
             </>
           ) : (
             <>

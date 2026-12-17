@@ -24,6 +24,7 @@ export type Device = {
 };
 export type Summary = {
   role: string;
+  key_setup?: { ready: boolean; window_open: boolean };
   health: { waiting: number; oldest: string | null };
   environment: string;
   stats: { total: number; active: number; pending: number; expiring: number };

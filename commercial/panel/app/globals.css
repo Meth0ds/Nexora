@@ -533,6 +533,20 @@ button, input, select { min-height: 42px; }
   letter-spacing: -.042em;
 }
 .console-heading p { color: var(--muted); margin: 8px 0 0; }
+.key-setup-notice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 16px 0;
+  padding: 14px;
+  border: 1px solid #9accbd;
+  border-radius: 12px;
+  background: var(--tint);
+}
+.key-setup-notice > svg { color: var(--teal); flex: 0 0 auto; }
+.key-setup-notice > div { flex: 1 1 240px; min-width: 0; }
+.key-setup-notice p { margin: 2px 0 0; }
 .metrics { gap: 10px; margin: 24px 0 16px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .metrics button {
   min-height: 90px;

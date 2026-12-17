@@ -96,6 +96,7 @@ export default function Console({
   const request = useRef(0);
   const mobileSelection = useRef<string | undefined>(undefined);
   const detailTitle = useRef<HTMLHeadingElement>(null);
+  const keysButton = useRef<HTMLButtonElement>(null);
   const detail = data?.detail;
   const l = detail?.license;
   useEffect(() => {
@@ -107,8 +108,9 @@ export default function Console({
   }, [l?.id]);
   const owner = data?.role === "owner";
   const manage = owner || data?.role === "manager";
+  const needsKey = manage && data?.key_setup?.ready === false;
   const edit =
-    manage &&
+    manage && !needsKey &&
     l?.state !== "revoked" &&
     (owner || ((l?.seats ?? 0) <= 25 && l?.offline_hours !== 168));
   const [history, setHistory] = useState<{ binding?: string; pages: string[] }>(
@@ -228,7 +230,16 @@ export default function Console({
           </span>
           {owner && <Operators />}
           {data && <AccessLog />}
-          {manage && <Keys />}
+          {manage && (
+            <Keys
+              buttonRef={keysButton}
+              windowOpen={data?.key_setup?.window_open}
+              onRegistered={() => setData((previous) => previous && {
+                ...previous,
+                key_setup: { ready: true, window_open: false },
+              })}
+            />
+          )}
           <button className="session-exit" onClick={onLock} aria-label="Cerrar sesión">
             <LogOut size={17} aria-hidden="true" />
             <span>Cerrar sesión</span>
@@ -266,12 +277,24 @@ export default function Console({
               <RefreshCw size={17} />
             </button>
             {manage && (
-              <button className="primary" onClick={() => open("issue")}>
+              <button className="primary" disabled={needsKey} onClick={() => open("issue")}>
                 <Plus size={18} /> Emitir licencia
               </button>
             )}
           </div>
         </div>
+        {needsKey && (
+          <aside className="key-setup-notice" aria-label="Llave de seguridad pendiente">
+            <ShieldCheck size={24} aria-hidden="true" />
+            <div>
+              <strong>Completa el alta para gestionar licencias</strong>
+              <p>{data?.key_setup?.window_open
+                ? "Registra una llave de seguridad para autorizar emisiones y cambios."
+                : "Puedes consultar las licencias. Para emitir o hacer cambios, solicita una nueva ventana de alta de la llave."}</p>
+            </div>
+            <button onClick={() => keysButton.current?.click()}>Configurar llave</button>
+          </aside>
+        )}
         {error && <p role="alert">{error}</p>}
         {!data && !error && <p>Consultando licencias…</p>}
         {data && (

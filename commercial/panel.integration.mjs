@@ -227,9 +227,13 @@ test(
       .getByText("Inicio de sesión", { exact: true })
       .waitFor({ state: "hidden" });
     await click("Cerrar registro");
-    await click("Mis llaves");
+    await page.getByText("Completa el alta para gestionar licencias").waitFor();
+    assert.ok(await page.getByRole("button", { name: "Emitir licencia" }).isDisabled());
+    await click("Configurar llave");
     await click("Registrar llave");
     await page.getByText("Llave registrada", { exact: true }).waitFor();
+    assert.ok(await page.getByRole("button", { name: "Emitir licencia" }).isEnabled());
+    await page.getByText("Completa el alta para gestionar licencias").waitFor({ state: "hidden" });
     assert.equal(
       await page.getByRole("button", { name: "Retirar llave" }).count(),
       0,

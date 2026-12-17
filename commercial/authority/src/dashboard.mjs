@@ -29,6 +29,14 @@ export function dashboard(pool, subject, filter = {}) {
   return transaction(pool, async (db) => {
     await db.one("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
     const role = await operator(db, subject);
+    const keySetup = ["owner", "manager"].includes(role)
+      ? await db.one(
+          `SELECT EXISTS (SELECT 1 FROM authenticators WHERE subject=o.subject) AS ready,
+                  coalesce(o.enroll_until>clock_timestamp(),false) AS window_open
+           FROM operators o WHERE o.subject=$1`,
+          subject,
+        )
+      : undefined;
     const stats = await db.one(`SELECT count(*)::int AS total,
  count(*) FILTER(WHERE state='active' AND (expires_at IS NULL OR expires_at>now()))::int AS active,
  count(*) FILTER(WHERE state='active' AND expires_at BETWEEN now() AND now()+interval '30 days')::int AS expiring,
@@ -97,6 +105,7 @@ export function dashboard(pool, subject, filter = {}) {
  min(e.occurred_at) AS oldest FROM outbox o JOIN events e ON o.event_id=e.id WHERE o.archived_at IS NULL`);
     return {
       role,
+      key_setup: keySetup,
       stats,
       licenses,
       detail,
