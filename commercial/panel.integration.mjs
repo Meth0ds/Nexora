@@ -86,6 +86,7 @@ test(
       serviceKey: key,
       otp: panelOtp(runtime, randomBytes(32)),
       approvals: approvals(runtime, url),
+      signingDirectory: { revision: 3, exp: Math.floor(Date.now() / 1000) + 10 * 86400 },
     });
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
     t.after(() => server.close());
@@ -342,6 +343,8 @@ test(
     await click("Supervisión");
     await page.getByText(/1 firma de renovación/).waitFor();
     await page.getByText(/Sin confirmación de copia externa/).waitFor();
+    await page.getByText("Revisión 3", { exact: true }).waitFor();
+    await page.getByText(/directorio de firma vence en los próximos 14 días/).waitFor();
     await page.getByLabel("Plataforma").selectOption("windows");
     await page.getByText(/Sin actividad registrada/).waitFor();
     await page.getByLabel("Plataforma").selectOption("macos");

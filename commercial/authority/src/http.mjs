@@ -73,7 +73,7 @@ export function deviceServer(api, { cloudflareTunnel = false } = {}) {
     },
   );
 }
-export function adminServer({ pool, admin, serviceKey, approvals, otp }) {
+export function adminServer({ pool, admin, serviceKey, approvals, otp, signingDirectory }) {
   requireThat(
     typeof otp?.session === "function" &&
       serviceKey?.length >= 32 &&
@@ -128,7 +128,8 @@ export function adminServer({ pool, admin, serviceKey, approvals, otp }) {
     if (req.url === "/v1/access") return accessHistory(pool, subject, body);
     if (req.url === "/v1/dashboard") return dashboard(pool, subject, body);
     if (req.url === "/v1/operators") return listOperators(pool, subject, body);
-    if (req.url === "/v1/monitoring") return monitoring(pool, subject, body);
+    if (req.url === "/v1/monitoring")
+      return monitoring(pool, subject, body, signingDirectory);
     if (req.url === "/v1/keys") return approvals.keys(subject);
     if (req.url === "/v1/prepare")
       return approvals.prepare(subject, body, session);

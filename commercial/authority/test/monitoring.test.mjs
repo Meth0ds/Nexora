@@ -27,6 +27,13 @@ test("service separates renewal failures, pending work, status errors and backup
   const baseline = await monitoring(pool, "admin");
   assert.equal(baseline.service.expiring, 1);
   assert.deepEqual(baseline.alerts, ["backup"]);
+  const now = Math.floor(Date.now() / 1000);
+  for (const [days, flag] of [[15, undefined], [10, "directory_soon"], [-1, "directory_expired"]]) {
+    const exp = now + days * 86400;
+    const result = await monitoring(pool, "read", {}, { revision: 3, exp });
+    assert.deepEqual(result.service.signing_directory, { revision: 3, expires_at: new Date(exp * 1000) });
+    assert.deepEqual(result.alerts, flag ? ["backup", flag] : ["backup"]);
+  }
   assert.equal(baseline.stats[0].status_failures, 1);
   assert.equal(baseline.stats[0].attempts, 20);
   assert.equal(baseline.stats[0].failures, 1);

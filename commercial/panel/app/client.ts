@@ -90,6 +90,7 @@ export type Responses = {
       oldest: string | null;
       stalled: number;
       expiring: number;
+      signing_directory?: { revision: number; expires_at: string };
     };
     alerts: string[];
     recent: { failures: number; attempts: number };

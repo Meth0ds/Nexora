@@ -9,6 +9,8 @@ const alertText: Record<string, string> = {
   archive:
     "La auditoría lleva más de cinco minutos sin completar el archivo de algún evento.",
   backup: "Sin confirmación de copia externa en las últimas 24 horas.",
+  directory_soon: "El directorio de firma vence en los próximos 14 días. Prepara una revisión nueva para mantener la emisión de licencias.",
+  directory_expired: "El directorio de firma ha caducado. Publica una nueva revisión para reanudar la emisión de licencias.",
 };
 const causes: Record<string, string> = {
   pending: "Pendiente",
@@ -142,6 +144,13 @@ export function Monitoring({
                     : "Sin confirmar"}
                 </dd>
               </div>
+              {data.service.signing_directory && (
+                <div>
+                  <dt>Directorio de firma</dt>
+                  <dd>Revisión {data.service.signing_directory.revision}</dd>
+                  <small>Vence el {date(data.service.signing_directory.expires_at)}</small>
+                </div>
+              )}
             </dl>
             <button
               onClick={() => {

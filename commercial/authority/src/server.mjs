@@ -101,6 +101,7 @@ const panel = adminServer({
   admin: administration(pool, secret),
   approvals: approvals(pool, required("PANEL_ORIGIN")),
   serviceKey,
+  signingDirectory: list,
 });
 const desktop = deviceServer(
   devices({ pool, secret, sign, environment, directory }),

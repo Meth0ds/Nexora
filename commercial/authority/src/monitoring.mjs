@@ -53,7 +53,7 @@ export async function monitoredSign(pool, sign, request, claims, type) {
   }
 }
 
-export function monitoring(pool, subject, input = {}) {
+export function monitoring(pool, subject, input = {}, directory) {
   const parsed = filters.safeParse(input);
   requireThat(parsed.success);
   const f = parsed.data;
@@ -102,8 +102,16 @@ export function monitoring(pool, subject, input = {}) {
     if (service.oldest && age(service.oldest) > 300000) alerts.push("archive");
     if (!service.backup_at || age(service.backup_at) > 86400000)
       alerts.push("backup");
+    const signingDirectory = directory
+      ? { revision: directory.revision, expires_at: new Date(directory.exp * 1000) }
+      : undefined;
+    if (signingDirectory) {
+      const remaining = -age(signingDirectory.expires_at);
+      if (remaining <= 0) alerts.push("directory_expired");
+      else if (remaining <= 14 * 86400000) alerts.push("directory_soon");
+    }
     return {
-      service,
+      service: { ...service, signing_directory: signingDirectory },
       recent,
       alerts,
       stats,
