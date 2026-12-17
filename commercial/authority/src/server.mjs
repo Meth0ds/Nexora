@@ -73,6 +73,7 @@ const pool = new Pool({
   connectionTimeoutMillis: 5000,
   statement_timeout: 10000,
 });
+pool.on("error", () => console.error("Idle database connection lost"));
 const otpKey = Buffer.from(required("PANEL_OTP_KEY"), "base64url");
 if (
   otpKey.equals(secret) ||
@@ -115,10 +116,13 @@ try {
 }
 deliver();
 const archiveTimer = setInterval(deliver, 10000);
-const timer = setInterval(
-  () => maintain(pool).catch(() => console.error("Maintenance failed")),
-  60000,
-);
+let maintenance;
+const timer = setInterval(() => {
+  if (maintenance) return;
+  maintenance = maintain(pool)
+    .catch(() => console.error("Maintenance failed"))
+    .finally(() => { maintenance = undefined; });
+}, 60000);
 async function closeServers() {
   await Promise.all(
     [panel, desktop]
@@ -126,14 +130,18 @@ async function closeServers() {
       .map((server) => new Promise((resolve) => server.close(resolve))),
   );
 }
-async function stop() {
+let stopping;
+function stop() {
+  if (stopping) return stopping;
   clearInterval(timer);
   clearInterval(archiveTimer);
-  await delivery;
-  archive.close();
-  await closeServers();
-  await pool.end();
-  closeSigningClient();
+  stopping = (async () => {
+    await Promise.all([closeServers(), delivery, maintenance]);
+    archive.close();
+    await pool.end();
+    closeSigningClient();
+  })();
+  return stopping;
 }
 process.once("SIGINT", stop);
 process.once("SIGTERM", stop);
