@@ -6,6 +6,32 @@ import { changeOperator, listOperators } from "../src/operators.mjs";
 import { accessHistory } from "../src/dashboard.mjs";
 import { panelOtp } from "../src/otp.mjs";
 import { testAuthenticator } from "./authenticator.mjs";
+import { openOwnerKey } from "../src/open-owner-key.mjs";
+
+test("the owner bootstrap requires confirmed OTP, audits the opening and preserves existing keys", async (t) => {
+  const pool = await temporaryDatabase(t);
+  const subject = "cf:lab:owner";
+  await pool.query(
+    "INSERT INTO operators(subject,role) VALUES($1,'owner')",
+    [subject],
+  );
+  await assert.rejects(openOwnerKey(pool, subject), /owner_key_enrollment_unavailable/);
+  await pool.query(
+    "INSERT INTO panel_factors(subject,sealed,setup_until,confirmed_at) VALUES($1,$2,now(),now())",
+    [subject, Buffer.alloc(32)],
+  );
+  const opened = await Promise.allSettled([openOwnerKey(pool, subject), openOwnerKey(pool, subject)]);
+  assert.equal(opened.filter(({ status }) => status === "fulfilled").length, 1);
+  assert.equal((await pool.query(
+    "SELECT 1 FROM panel_access_log WHERE subject=$1 AND action='operator_openKey'", [subject],
+  )).rowCount, 1);
+  await pool.query("UPDATE operators SET enroll_until=NULL WHERE subject=$1", [subject]);
+  await pool.query(
+    "INSERT INTO authenticators(id,subject,public_key,counter) VALUES('fixture',$1,$2,0)",
+    [subject, Buffer.alloc(32)],
+  );
+  await assert.rejects(openOwnerKey(pool, subject), /owner_key_enrollment_unavailable/);
+});
 
 test("delegation keeps owners separate and invalidates access on role changes", async (t) => {
   const pool = await temporaryDatabase(t);

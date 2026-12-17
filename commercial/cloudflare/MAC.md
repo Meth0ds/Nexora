@@ -14,6 +14,10 @@ La [regla WAF de dispositivos](device-waf.json) limita `api-licencias.uvh.es` a 
 - El archivo de auditoría local verifica SHA-256 y evita sobrescribir eventos al reintentar. En este alojamiento el archivo y la base comparten equipo. Mantener copias cifradas verificadas en un destino separado para cubrir averías o pérdida del Mac.
 - La raíz está cifrada con age. Tras custodiar el archivo cifrado y su identidad en almacenamiento fuera de línea, retirar la identidad del equipo que aloja el servicio. No copiar una clave privada raíz al servidor de destino.
 
+## Alta de la llave del propietario
+
+Para reabrir el alta inicial de una llave del propietario, confirmar de nuevo su referencia de Cloudflare y que está listo en el panel. Desde una sesión de administración de PostgreSQL, configurar `OWNER_ADMIN_DATABASE_URL` fuera del repositorio y ejecutar `node commercial/authority/src/open-owner-key.mjs REFERENCIA_CF`. El comando abre cinco minutos y registra la apertura. Requiere OTP confirmado y no modifica las cuentas que ya tengan una llave o una ventana activa.
+
 ## Copias del Mac
 
 El agente `com.nexora.licencias.backup` ejecuta la copia cifrada diaria a las 03:20. Usa una cuenta propia del grupo `nexora_backup` y un servicio de libpq con contraseña en un archivo privado. El proceso de copia solo recibe la clave pública de age.
