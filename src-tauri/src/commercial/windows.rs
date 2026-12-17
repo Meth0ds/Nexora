@@ -41,9 +41,11 @@ impl PlatformKey {
         if !matches!(scope, "staging" | "production") {
             return Err(Refusal::Scope);
         }
-        let name: Vec<u16> = format!("Nexora.Commercial.v1.{scope}\0")
-            .encode_utf16()
-            .collect();
+        Self::open_named(&format!("Nexora.Commercial.v1.{scope}"), create)
+    }
+
+    fn open_named(name: &str, create: bool) -> Result<Self, Refusal> {
+        let name: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
         let mut provider = Handle(0);
         let mut key = Handle(0);
         // Keep the provider alive until the key is closed. No machine-wide or overwrite flag.
@@ -97,6 +99,65 @@ fn platform_codes_keep_missing_key_separate_from_tpm_and_access_errors() {
     assert_eq!(check(NTE_SILENT_CONTEXT), Err(Refusal::DeviceWindowsAccess));
     assert_eq!(check(NTE_EXISTS), Err(Refusal::Device));
 }
+
+#[cfg(test)]
+#[test]
+#[ignore = "Requires Windows with an initialized TPM"]
+fn windows_tpm_reopens_the_same_key_and_verifies_a_signature() {
+    struct ProbeKey(String);
+
+    impl ProbeKey {
+        fn remove(&self) -> Result<(), Refusal> {
+            let mut key = match PlatformKey::open_named(&self.0, false) {
+                Ok(key) => key,
+                Err(Refusal::DeviceMissing) => return Ok(()),
+                Err(error) => return Err(error),
+            };
+            check(unsafe { NCryptDeleteKey(key.key.0, NCRYPT_SILENT_FLAG) })?;
+            key.key.0 = 0; // A successful deletion also frees the handle.
+            Ok(())
+        }
+    }
+
+    impl Drop for ProbeKey {
+        fn drop(&mut self) {
+            let _ = self.remove();
+        }
+    }
+
+    let name = ProbeKey(format!("Nexora.QA.Tpm.{}", uuid::Uuid::new_v4()));
+    let first =
+        PlatformKey::open_named(&name.0, true).expect("Could not create the probe key in the TPM");
+    let point = first.public_point().unwrap();
+    drop(first);
+    let reopened = PlatformKey::open_named(&name.0, false).unwrap();
+    assert_eq!(reopened.public_point().unwrap(), point);
+    let message = b"Nexora Windows TPM smoke test";
+    let signature = reopened.sign(message).unwrap();
+    let verify = |digest: &[u8]| unsafe {
+        NCryptVerifySignature(
+            reopened.key.0,
+            null(),
+            digest.as_ptr(),
+            digest.len() as u32,
+            signature.as_ptr(),
+            signature.len() as u32,
+            NCRYPT_SILENT_FLAG,
+        )
+    };
+    assert_eq!(verify(&Sha256::digest(message)), 0);
+    assert_eq!(
+        verify(&Sha256::digest(b"Different message")),
+        windows_sys::Win32::Foundation::NTE_BAD_SIGNATURE
+    );
+    drop(reopened);
+    name.remove().unwrap();
+    assert!(matches!(
+        PlatformKey::open_named(&name.0, false),
+        Err(Refusal::DeviceMissing)
+    ));
+}
+
 impl DeviceKey for PlatformKey {
     fn public_point(&self) -> Result<[u8; 65], Refusal> {
         let mut blob = [0u8; 72];
