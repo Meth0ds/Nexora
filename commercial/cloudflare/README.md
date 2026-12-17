@@ -26,6 +26,8 @@ Para OCI Vault, usar una clave de firma ECDSA P-256 y fijar `LICENSE_SIGNER=oci`
 
 Para OCI Object Storage, configurar `AUDIT_PROVIDER=oci`, `OCI_OBJECT_NAMESPACE` y `AUDIT_BUCKET`. El bucket debe ser privado y tener una regla de retención. La instancia de la autoridad solo necesita crear objetos nuevos y leer sus metadatos. La instancia de recuperación necesita listar los eventos y consultar sus sumas SHA-256, sin permisos de escritura. Configurar `OCI_OBJECT_REGION` si el bucket está en otra región. Antes de cambiar el backend de auditoría de una instalación existente, conciliar el historial completo en el destino. Un bucket vacío sirve para iniciar un entorno nuevo.
 
+Después de aplicar las migraciones a la base dedicada, ejecutar [privileges.sql](../authority/src/privileges.sql) con la identidad administradora de PostgreSQL. Asignar `nexora_runtime` al usuario de `DATABASE_URL` y `nexora_backup` a un usuario distinto para las copias. Ambos roles son grupos sin acceso directo. Usar cuentas sin privilegios de administración ni propiedad sobre las tablas. La recuperación opera con una identidad independiente y exclusivamente sobre la copia aislada.
+
 ## Activación en orden
 
 1. Completar el [alta de Zero Trust](https://developers.cloudflare.com/cloudflare-one/setup/). Crear una aplicación de Access para licencias.uvh.es que cubra todas las rutas. Permitir solamente las identidades aprobadas. Conservar su audiencia y el nombre del equipo. No habilitar reglas de omisión.

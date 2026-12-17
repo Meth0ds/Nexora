@@ -21,6 +21,15 @@ export function testPool(options) {
   };
   return pool;
 }
+export function testRolePool(owner, role, replicas) {
+  const pool = testPool({
+    ...owner.options,
+    password: owner.options.password,
+    options: "-c role=" + role,
+  });
+  replicas.push(pool);
+  return pool;
+}
 export async function temporaryDatabase(t, replicas = []) {
   const s = createServer();
   await new Promise((resolve) => s.listen(0, "127.0.0.1", resolve));

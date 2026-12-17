@@ -7,7 +7,7 @@ import { testAuthenticator } from "./authority/test/authenticator.mjs";
 import { randomBytes, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
-import { temporaryDatabase } from "./authority/test/database.mjs";
+import { temporaryDatabase, testRolePool } from "./authority/test/database.mjs";
 import { administration } from "./authority/src/admin.mjs";
 import { approvals } from "./authority/src/approval.mjs";
 import { generateKeyPairSync, sign, verify } from "node:crypto";
@@ -20,7 +20,12 @@ test(
   (cloudflare ? "Cloudflare Worker" : "Sites") +
     " → panel → loopback admin API → isolated PostgreSQL",
   async (t) => {
-    const pool = await temporaryDatabase(t);
+    const replicas = [];
+    const pool = await temporaryDatabase(t, replicas);
+    await pool.query(
+      await readFile(new URL("./authority/src/privileges.sql", import.meta.url), "utf8"),
+    );
+    const runtime = testRolePool(pool, "nexora_runtime", replicas);
     const key = randomBytes(32).toString("base64url");
     await pool.query(
       "UPDATE operators SET otp_enroll_until=now()+interval '10 minutes',enroll_until=now()+interval '5 minutes' WHERE subject='admin'",
@@ -46,7 +51,7 @@ test(
       issuer.publicKey,
     );
     const client = deviceServer(
-      devices({ pool, secret, sign: signer, environment: "test" }),
+      devices({ pool: runtime, secret, sign: signer, environment: "test" }),
     );
     await new Promise((resolve) => client.listen(0, "127.0.0.1", resolve));
     t.after(() => client.close());
@@ -76,11 +81,11 @@ test(
       return send("prove", { request, challenge, signature });
     }
     const server = adminServer({
-      pool,
-      admin: administration(pool, secret),
+      pool: runtime,
+      admin: administration(runtime, secret),
       serviceKey: key,
-      otp: panelOtp(pool, randomBytes(32)),
-      approvals: approvals(pool, url),
+      otp: panelOtp(runtime, randomBytes(32)),
+      approvals: approvals(runtime, url),
     });
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
     t.after(() => server.close());
