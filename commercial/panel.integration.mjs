@@ -201,6 +201,9 @@ test(
       await click("Confirmar");
       assert.equal((await result).status(), 200);
     };
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.getByRole("heading", { name: "Configura tu autenticador" }).waitFor();
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
     await click("Mostrar código QR");
     const image = await page
       .getByAltText("QR para vincular el autenticador")
@@ -209,6 +212,7 @@ test(
     await page.getByLabel("Código de seis cifras").fill(auth.generate());
     await click("Verificar acceso");
     await page.getByRole("button", { name: "Mis llaves" }).waitFor();
+    await page.setViewportSize({ width: 1366, height: 850 });
     const session = (await page.context().cookies()).find(
       (c) => c.name === "__Host-nexora-panel",
     );
@@ -457,6 +461,13 @@ test(
       await page.evaluate(() => document.documentElement.scrollWidth),
       375,
     );
+    await page.getByRole("button", { name: /Taller Norte.*plazas/ }).click();
+    assert.equal(
+      await page.evaluate(() => document.activeElement?.textContent),
+      "Taller Norte",
+    );
+    await page.getByRole("link", { name: "Volver al listado" }).click();
+    assert.equal(new URL(page.url()).hash, "#license-list-title");
     await click("Cerrar sesión");
     await page.getByLabel("Código de seis cifras").waitFor();
     await page.waitForFunction(

@@ -131,19 +131,19 @@ export default function Access({
   const first = state && !state.enrolled && state.canEnroll;
   return (
     <>
-      <header>
+      <header className="masthead">
         <div className="brand">
-          <KeyRound /> Nexora <span>/ Licencias</span>
+          <span className="brand-mark"><KeyRound size={20} aria-hidden="true" /></span>
+          Nexora <span>Licencias</span>
         </div>
       </header>
       <main className="gate">
-        <section className="sheet">
-          <ShieldCheck size={36} color="#08776c" />
-          <small>ACCESO PRIVADO</small>
+        <section className="sheet" aria-label="Acceso al panel">
+          <div className="access-mark"><ShieldCheck size={29} aria-hidden="true" /></div>
           <h1>
             {first ? "Configura tu autenticador" : "Verifica tu identidad"}
           </h1>
-          <p>{name}</p>
+          <p className="account-address">{name}</p>
           {subject && !busy && !state?.enrolled && (
             <details>
               <summary>Mi referencia de operador</summary>
@@ -155,13 +155,13 @@ export default function Access({
             </details>
           )}
           {!state && (
-            <p>
+            <div className="gate-retry">
               {busy ? (
                 "Comprobando acceso…"
               ) : (
                 <button onClick={() => run("state")}>Reintentar</button>
               )}
-            </p>
+            </div>
           )}
           {first && (
             <>
@@ -215,7 +215,7 @@ export default function Access({
               </p>
             )
           )}
-          {error && <p role="alert">{error}</p>}
+          {error && <p className="inline-alert" role="alert">{error}</p>}
         </section>
       </main>
     </>

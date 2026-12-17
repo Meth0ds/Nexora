@@ -13,6 +13,7 @@ import {
   X,
   Copy,
   RefreshCw,
+  LogOut,
 } from "lucide-react";
 import { Capacity, Resize, Consequences } from "./capacity";
 import { Monitoring } from "./monitoring";
@@ -93,8 +94,17 @@ export default function Console({
   const [formError, setFormError] = useState("");
   const modal = useRef<HTMLDialogElement>(null);
   const request = useRef(0);
+  const mobileSelection = useRef<string | undefined>(undefined);
+  const detailTitle = useRef<HTMLHeadingElement>(null);
   const detail = data?.detail;
   const l = detail?.license;
+  useEffect(() => {
+    if (l?.id && mobileSelection.current === l.id) {
+      mobileSelection.current = undefined;
+      if (window.matchMedia("(max-width: 820px)").matches)
+        detailTitle.current?.focus();
+    }
+  }, [l?.id]);
   const owner = data?.role === "owner";
   const manage = owner || data?.role === "manager";
   const edit =
@@ -206,30 +216,32 @@ export default function Console({
   const kind = dialog?.kind;
   return (
     <>
-      <header>
+      <header className="masthead">
         <div className="brand">
-          <KeyRound /> Nexora <span>/ Licencias</span>
+          <span className="brand-mark"><KeyRound size={20} aria-hidden="true" /></span>
+          Nexora <span>Licencias</span>
         </div>
-        <div>
-          {name} · {labels[data?.role ?? ""]}
+        <div className="account-tools">
+          <span className="session-profile">
+            <strong>{name}</strong>
+            {data?.role && <small>{labels[data.role]}</small>}
+          </span>
           {owner && <Operators />}
           {data && <AccessLog />}
-          <button onClick={onLock}>Cerrar sesión</button>
           {manage && <Keys />}
+          <button className="session-exit" onClick={onLock} aria-label="Cerrar sesión">
+            <LogOut size={17} aria-hidden="true" />
+            <span>Cerrar sesión</span>
+          </button>
         </div>
       </header>
-      <main>
-        <div className="line">
+      <main className="license-console">
+        <div className="line console-heading">
           <div>
-            <small>
-              ADMINISTRACIÓN ·{" "}
-              {data?.environment === "production"
-                ? "PRODUCCIÓN"
-                : data
-                  ? "PRUEBAS"
-                  : "CONECTANDO"}
-            </small>
             <h1>Licencias</h1>
+            {data && (
+              <p>{data.environment === "production" ? "Producción" : "Entorno de pruebas"} · Gestiona clientes, equipos y plazas.</p>
+            )}
           </div>
           <div className="actions">
             {(owner || data?.role === "auditor") && (
@@ -289,7 +301,7 @@ export default function Console({
                 );
               })}
             </div>
-            <div className="line">
+            <div className="line list-filters">
               <select
                 aria-label="Filtrar licencias"
                 value={filter}
@@ -307,17 +319,18 @@ export default function Console({
                 <option value="suspended">Suspendidas</option>
                 <option value="revoked">Revocadas</option>
               </select>
-              <small>
+              <small className="audit-health" data-pending={Boolean(data.health.waiting)}>
                 Auditoría ·{" "}
                 {data.health.waiting
                   ? data.health.waiting +
-                    " eventos por archivar desde " +
+                    (data.health.waiting === 1 ? " evento por archivar desde " : " eventos por archivar desde ") +
                     date(data.health.oldest)
                   : "Al día"}
               </small>
             </div>
             <div className="workspace">
-              <section>
+              <section className="license-list" aria-labelledby="license-list-title">
+                <h2 id="license-list-title" tabIndex={-1}>Listado de licencias</h2>
                 <label className="search">
                   <Search size={18} />
                   <input
@@ -337,6 +350,10 @@ export default function Console({
                     aria-pressed={l?.id === item.id}
                     onClick={() => {
                       setTab("Equipos");
+                      if (window.matchMedia("(max-width: 820px)").matches) {
+                        if (l?.id === item.id) detailTitle.current?.focus();
+                        else mobileSelection.current = item.id;
+                      }
                       load(query, page, item.id);
                     }}
                   >
@@ -373,11 +390,12 @@ export default function Console({
                   </button>
                 </footer>
               </section>
-              <section className="sheet">
+              <section className="sheet license-detail" aria-label="Detalle de licencia">
                 {l && detail ? (
                   <>
+                    <a className="back-to-list" href="#license-list-title"><ChevronLeft size={17} /> Volver al listado</a>
                     <div className="line">
-                      <h2>{l.customer}</h2>
+                      <h2 ref={detailTitle} tabIndex={-1}>{l.customer}</h2>
                       <Badge value={state(l)} />
                     </div>
                     <small>{l.id}</small>
