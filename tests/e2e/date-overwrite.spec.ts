@@ -31,6 +31,24 @@ test("las fechas se sobrescriben con números, conservan el año y mantienen la 
   await date.press("Tab");
 });
 
+test("la primera cifra respeta el mes seleccionado al enfocar una fecha", async ({ page }) => {
+  await page.goto("http://127.0.0.1:1422");
+  await page.getByRole("button", { name: "Entrada", exact: true }).click();
+  const date = page.getByRole("dialog", { name: "Nueva entrada" })
+    .getByLabel("Fecha", { exact: true });
+  await date.fill("15/12/2026");
+  await date.press("Tab");
+  await expect(date).not.toBeFocused();
+  await date.evaluate((field: HTMLInputElement) => {
+    field.focus();
+    field.setSelectionRange(3, 5);
+  });
+  await page.keyboard.press("0");
+  await expect(date).toHaveValue("15/0_/2026");
+  await page.keyboard.press("3");
+  await expect(date).toHaveValue("15/03/2026");
+});
+
 test("los campos de un intervalo admiten la escritura numérica y conservan las barras", async ({ page }) => {
   await page.goto("http://127.0.0.1:1422");
   await page.getByRole("button", { name: "Filtros", exact: true }).click();
