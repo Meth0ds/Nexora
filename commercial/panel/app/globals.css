@@ -397,3 +397,62 @@ dialog.operators {
 .gate summary {
   cursor: pointer;
 }
+dialog.monitor {
+  width: min(760px, 94vw);
+  max-height: 90vh;
+  overflow-wrap: anywhere;
+}
+.monitor .line,
+.monitor-filters,
+.monitor form {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.monitor-filters,
+.monitor form {
+  align-items: flex-end;
+}
+.monitor form,
+.monitor label {
+  margin: 0;
+}
+.monitor label {
+  display: grid;
+  gap: 4px;
+}
+.monitor input {
+  width: 125px;
+}
+.monitor h3 {
+  margin: 20px 0 12px;
+}
+.monitor .watch {
+  background: #fff3dc;
+  color: #704210;
+  padding: 8px 14px;
+  border-radius: 10px;
+  margin: 12px 0;
+}
+.monitor .watch p {
+  margin: 4px 0;
+}
+.vitals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  gap: 10px;
+}
+.vitals div {
+  padding: 12px;
+  border: 1px solid #dfe7ef;
+  border-radius: 10px;
+}
+.vitals dt {
+  color: #526a80;
+}
+.vitals dd {
+  font-weight: 600;
+  margin: 2px 0;
+  font-variant-numeric: tabular-nums;
+}

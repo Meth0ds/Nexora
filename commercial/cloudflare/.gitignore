@@ -1,0 +1,9 @@
+node_modules/
+.wrangler/
+.dev.vars*
+.env*
+.build/
+public/
+*.pem
+*.key
+*credentials*.json

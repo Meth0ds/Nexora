@@ -1,0 +1,11 @@
+# Plantilla para la máquina de la autoridad. Sustituir solo en la copia de despliegue.
+tunnel: UUID_DEL_TUNEL
+credentials-file: /etc/cloudflared/UUID_DEL_TUNEL.json
+ingress:
+  - hostname: control-licencias.uvh.es
+    path: ^/v1/(state|setup|verify|logout|operators|monitoring|access|keys|dashboard|prepare|change)$
+    service: http://127.0.0.1:8211
+  - hostname: api-licencias.uvh.es
+    path: ^/v1/(challenge|prove)$
+    service: http://127.0.0.1:8212
+  - service: http_status:404

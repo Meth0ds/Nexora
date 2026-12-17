@@ -165,7 +165,7 @@ export function Operators() {
               </div>
             ) : (
               <label>
-                Referencia de Sites
+                Referencia de operador
                 <input
                   name="target"
                   readOnly={busy}

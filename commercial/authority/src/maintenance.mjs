@@ -9,6 +9,12 @@ export async function maintain(pool) {
   for (const l of rows)
     await transaction(pool, (db) => lockLicense(db, l.license_id));
   await pool.query(
+    "UPDATE signing_attempts SET result='interrupted' WHERE result='pending' AND started_at<now()-interval '10 minutes'",
+  );
+  await pool.query(
+    "DELETE FROM signing_attempts WHERE started_at<now()-interval '30 days'",
+  );
+  await pool.query(
     "DELETE FROM panel_sessions WHERE least(idle_until,expires_at)<=now()",
   );
   await pool.query(

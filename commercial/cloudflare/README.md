@@ -1,0 +1,34 @@
+# Nexora en Cloudflare
+
+El Worker nexora-licencias se ha cargado en la cuenta de uvh.es sin rutas, dominios, vistas previas ni secretos. La primera versión cargada es 62f6f887-677a-47c6-8993-f9a12772e482. El dominio no está en producción. La API de la cuenta indicó que Access aún no estaba habilitado.
+
+## Arquitectura
+
+| Host previsto | Destino | Quién entra |
+| --- | --- | --- |
+| licencias.uvh.es | Worker con recursos estáticos, comprobación del JWT y sesión del panel | Personas autorizadas por Access y por la autoridad de Nexora |
+| control-licencias.uvh.es | Túnel hacia el puerto local 8211 | Solo el Worker con identidad de servicio de Access y firma HMAC propia |
+| api-licencias.uvh.es | Túnel hacia el puerto local 8212 | Aplicación de escritorio con prueba de posesión de clave |
+
+El panel reutiliza los componentes React de panel/app. No depende de las cabeceras de ChatGPT. El Worker valida la firma y los campos del JWT de Access, usa la referencia cf:equipo:sub como identidad y muestra el correo solo como nombre. El backend sigue siendo la autoridad de las licencias. Se conservan PostgreSQL, el directorio de firma, el material de confianza y la auditoría. Una migración de esos componentes a otros productos requiere pruebas independientes.
+
+## Preparación
+
+Desde commercial, instalar las dependencias con npm ci en authority, panel y cloudflare. Ejecutar npm run check y npm run integration desde cloudflare. El segundo comando prueba el panel empaquetado con Chromium, un JWT de laboratorio, llaves WebAuthn virtuales y PostgreSQL temporal. El navegador intercepta las peticiones del dominio y las procesa en local.
+
+## Activación en orden
+
+1. Completar el [alta de Zero Trust](https://developers.cloudflare.com/cloudflare-one/setup/). Crear una aplicación de Access para licencias.uvh.es que cubra todas las rutas. Permitir solamente las identidades aprobadas. Conservar su audiencia y el nombre del equipo. No habilitar reglas de omisión.
+2. Crear otra aplicación de Access para control-licencias.uvh.es con una política Service Auth limitada al [token de servicio](https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/) dedicado al Worker. No usar la clave global de Cloudflare. Comprobar que la cuenta humana no puede entrar directamente en la API de control.
+3. En el host de la autoridad, verificar la copia de seguridad, las migraciones de [la guía comercial](../README.md) y el estado de PostgreSQL. Mantener ambas API en la interfaz local. Configurar PANEL_ORIGIN con https://licencias.uvh.es y rotar PANEL_KEY al cambiar de proveedor del panel. Mantener las claves de firma del producto separadas de esta rotación.
+4. Crear el túnel dedicado y adaptar [la plantilla](tunnel.example.yml) fuera del repositorio. Validar las reglas de entrada antes de asociar los dos nombres de API al túnel. Aplicar límites de tráfico y comprobar desde fuera que el host público de dispositivos solo entrega los dos comandos previstos. Nunca publicar los puertos de PostgreSQL ni los de la autoridad directamente.
+5. Con el Wrangler del proyecto, establecer como secretos del Worker ACCESS_TEAM, ACCESS_AUD, CONTROL_CLIENT_ID, CONTROL_CLIENT_SECRET y PANEL_KEY mediante wrangler secret put. ACCESS_TEAM es la etiqueta anterior a .cloudflareaccess.com. ACCESS_AUD pertenece a la aplicación del panel. No pegar valores en el chat, no ponerlos en el código y no cargar credenciales generales del proveedor en el Worker.
+6. Con las políticas ya activas, cambiar routes en wrangler.jsonc a [{"pattern":"licencias.uvh.es","custom_domain":true}]. Ejecutar las comprobaciones y desplegar con ../panel/node_modules/.bin/wrangler deploy --keep-vars desde este directorio. Verificar que la raíz, los recursos, /identity y /api/control quedan protegidos. No habilitar workers.dev ni las URL de vista previa.
+7. Tras verificar por separado la identidad del primer propietario, crear su referencia de operador de Cloudflare en la autoridad y habilitar un alta OTP y otra de llave de duración limitada. Registrar la segunda llave. No renombrar operadores anteriores ni copiar sus factores. La semilla OTP está vinculada al identificador y WebAuthn al dominio anterior. Archivar el historial de las identidades anteriores y deshabilitarlas durante el cambio, sin cancelar licencias.
+8. Antes de cambiar la compilación comercial a NEXORA_COMMERCIAL_ORIGIN=https://api-licencias.uvh.es, probar una licencia sintética con aprobación, reserva, renovación, desconexión, suspensión, reanudación, retirada y revocación en las plataformas admitidas. Comparar las referencias y la ocupación de las licencias existentes. Mantener el origen anterior de dispositivos durante la transición si hay clientes que lo usan.
+
+## Reversión
+
+Desconectar la ruta del Worker si falla Access. Cerrar las sesiones administrativas, rotar las credenciales de servicio y revisar el registro antes de volver a activar el panel anterior. Mantener una sola autoridad operativa y la base actual. Una copia antigua podría deshacer revocaciones. No retirar el origen de dispositivos ni borrar operadores por un fallo del panel.
+
+Referencias de Cloudflare sobre [JWT de Access](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/), [rutas de túnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/do-more-with-tunnels/local-management/configuration-file/) y [dominios de Workers](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/).

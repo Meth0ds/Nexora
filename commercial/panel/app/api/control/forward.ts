@@ -23,6 +23,7 @@ export async function forward(
       "access",
       "keys",
       "operators",
+      "monitoring",
       "change",
       "prepare",
       "state",

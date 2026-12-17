@@ -82,6 +82,37 @@ export type Operator = {
   last_login: string | null;
 };
 export type Responses = {
+  monitoring: {
+    service: {
+      checked_at: string;
+      backup_at: string | null;
+      queued: number;
+      oldest: string | null;
+      stalled: number;
+      expiring: number;
+    };
+    alerts: string[];
+    recent: { failures: number; attempts: number };
+    more: boolean;
+    stats: {
+      platform: string;
+      attempts: number;
+      failures: number;
+      status_failures: number;
+      p95: number | null;
+    }[];
+    incidents: {
+      id: string;
+      license_id: string;
+      binding: string;
+      alias: string;
+      platform: string;
+      version: string | null;
+      started_at: string;
+      kind: string;
+      result: string;
+    }[];
+  };
   operators: { items: Operator[]; more: boolean };
   keys: { ref: string; created_at: string }[];
   prepare: { id: string; options: unknown };

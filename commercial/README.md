@@ -2,9 +2,13 @@
 
 Este proyecto tiene su propio protocolo, operadores, identificadores y material de firma. La rama conserva el contrato de comandos de escritorio para evitar cambios en la aplicación estable. No se conecta al servicio piloto ni usa sus claves o base de datos.
 
+## Cloudflare · destino de la migración
+
+Seguir la [guía de cambio a uvh.es](cloudflare/README.md) para el panel privado, las identidades y el túnel. Este procedimiento reemplaza las instrucciones de conexión a Sites que siguen disponibles para el entorno anterior. Las dos variantes usan el mismo servicio de licencias. El dominio activo de WebAuthn lo determina PANEL_ORIGIN.
+
 ## Componentes
 
-- [Panel privado de Sites](https://nexora-control-licencias.nativescarf64.chatgpt.site). El código de Vinext está en panel/. Sin configuración muestra el alta inicial. Se exigen identidad de ChatGPT y código TOTP para consultar el panel. Un operador debe tener una fila habilitada y una llave WebAuthn registrada para hacer cambios.
+- Variante anterior · [Panel privado de Sites](https://nexora-control-licencias.nativescarf64.chatgpt.site). El código de Vinext está en panel/. Sin configuración muestra el alta inicial. Se exigen identidad de ChatGPT y código TOTP para consultar el panel. Un operador debe tener una fila habilitada y una llave WebAuthn registrada para hacer cambios.
 - authority/ contiene las dos API HTTP, las reglas de asignación, la base PostgreSQL, la cola de eventos y el adaptador de AWS KMS. Solo escuchan en la interfaz de bucle local. La API administrativa usa el puerto 8211 y la de dispositivos el 8212.
 - La opción de Cargo commercial-licenses selecciona el nuevo adaptador de escritorio. Es incompatible con license-pilot. La compilación normal conserva el comportamiento anterior. El actualizador Tauri continúa activo.
 - La aplicación identifica la instalación por una clave P-256 vinculada al perfil del sistema. La versión actual exige un proveedor de plataforma. No hay alternativa automática de software. Un equipo con varias cuentas puede consumir varias plazas y el servidor todavía no certifica el hardware remoto.
@@ -27,7 +31,7 @@ Las pruebas crean bases de PostgreSQL temporales. Las de navegador necesitan Chr
 
 ## Puesta en marcha de un entorno aislado
 
-1. Crear una base vacía y aplicar una vez, en este orden, authority/src/schema.sql, authority/src/otp.sql y authority/src/operators.sql. Separar el usuario de migraciones del de ejecución y usar PostgreSQL con transporte verificado. La tabla operators empieza vacía.
+1. Crear una base vacía y aplicar una vez, en este orden, authority/src/schema.sql, authority/src/otp.sql, authority/src/operators.sql y authority/src/monitoring.sql. Separar el usuario de migraciones del de ejecución y usar PostgreSQL con transporte verificado. La tabla operators empieza vacía.
 2. Configurar la autoridad en un entorno con gestión de secretos. DATABASE_URL identifica la base. LICENSE_ENV vale staging o production. INVITATION_KEY es material aleatorio independiente de al menos 32 bytes en base64url. PANEL_KEY es un secreto de servicio de alta entropía compartido únicamente con el Worker privado. PANEL_ORIGIN es el origen HTTPS exacto del Site sin barra final.
 3. Preparar una clave asimétrica de firma P-256 en KMS. Configurar KMS_KEY_ID, LICENSE_KID, LICENSE_PUBLIC_JWK y la región de AWS. Conceder al servicio solo la firma necesaria mediante su identidad de ejecución. La clave pública JWK debe corresponder al firmante. La firma de cada respuesta se valida antes de la entrega. Configurar además LICENSE_ROOT_JWK, LICENSE_ROOT_KID y LICENSE_DIRECTORY según el apartado de rotación. AUDIT_BUCKET debe apuntar a un archivo S3 independiente con versiones, retención y prohibición de borrado por el proceso de la autoridad.
 4. Ejecutar npm start desde authority/. Publicar cada puerto tras su propio origen HTTPS. Limitar tamaño, tasa y concurrencia en la entrada y supervisar los errores. El escritorio solo debe alcanzar las rutas de dispositivos. Configurar AUTHORITY_URL y PANEL_KEY en el Worker del Site, nunca en el escritorio.
@@ -39,7 +43,7 @@ Las pruebas crean bases de PostgreSQL temporales. Las de navegador necesitan Chr
 
 La autoridad necesita PANEL_OTP_KEY, una clave independiente de 32 bytes aleatorios codificada en base64url. Conservarla en el gestor de secretos del servidor y mantener una copia de recuperación protegida. No enviarla a Sites, al navegador ni a Nexora. La base guarda la semilla TOTP cifrada con AES-256-GCM y vinculada al identificador de operador. No registrar cuerpos HTTP, cookies, QR ni códigos en el proxy o los logs de aplicación.
 
-1. Para una base comercial existente, detener la autoridad y verificar una copia restaurable. Aplicar solo las migraciones pendientes en orden, primero authority/src/otp.sql y después authority/src/operators.sql. Comprobar la columna operators.revision, la columna panel_access_log.operator_change y el disparador operator_revision antes del arranque. Verificar los privilegios de la cuenta de ejecución sobre las nuevas tablas, columnas y secuencia. No aplicar al piloto.
+1. Para una base comercial existente, detener la autoridad y verificar una copia restaurable. Aplicar solo las migraciones pendientes en orden, primero authority/src/otp.sql, después authority/src/operators.sql y por último authority/src/monitoring.sql. Comprobar la columna operators.revision, la columna panel_access_log.operator_change y el disparador operator_revision antes del arranque. Verificar los privilegios de la cuenta de ejecución sobre las nuevas tablas, columnas y secuencia. No aplicar al piloto.
 2. Una vez comprobada la identidad por un canal independiente, el responsable de infraestructura habilita otp_enroll_until durante diez minutos para ese operador. El panel genera una imagen QR localmente en la autoridad y la entrega una sola vez. Escanear con la aplicación de autenticación y confirmar antes de cinco minutos. Si se perdió el QR antes de confirmar, esperar cinco minutos y volver a solicitarlo dentro de la ventana autorizada.
 3. En los accesos posteriores se pide un código de seis cifras de la aplicación cada vez que se abre una sesión. El paso es de 30 segundos y se admite una diferencia de un paso. Los códigos confirmados no se admiten de nuevo. Cinco fallos consecutivos bloquean la verificación durante 15 minutos. La sesión dura como máximo 30 minutos y vence a los diez minutos sin operaciones. Consultar el estado de sesión no amplía ese plazo.
 4. Los cambios requieren además una llave WebAuthn. Cada operador mantiene una sola sesión activa. Cambiar su rol o deshabilitarlo cierra la sesión. El historial panel_access_log registra las altas, accesos, rechazos, bloqueos y cierres sin almacenar los códigos.
@@ -73,6 +77,14 @@ Si se pierden todas las llaves, suspender al operador desde la administración d
 La ficha separa los equipos en uso de las plazas reservadas por permisos anteriores. Una reducción programada bloquea altas por encima del objetivo desde el momento de la confirmación. La fecha prevista corresponde al primer vencimiento que permita encajar la ocupación restante en el nuevo límite. Puede adelantarse si se retiran equipos sin permisos vigentes. La aplicación indica la última información recibida del servidor y no concede altas por su cuenta.
 
 En «Cambiar plazas», seleccionar los equipos que se retirarán y revisar el efecto antes de confirmar. Los permisos emitidos entre la consulta y la confirmación pueden cambiar la previsión. El evento de reducción registra la fecha calculada al confirmar. En el equipo retirado, Nexora conserva la fecha de fin de la reserva tras cerrar y volver a abrir. Una invitación nueva sigue siendo necesaria para otro equipo.
+
+## Supervisión
+
+El propietario y el auditor pueden consultar los fallos de firma de renovaciones y de consultas de estado. Los filtros de tiempo, plataforma y versión acotan las cifras de diagnóstico. Las alertas generales siempre se calculan sobre el servicio completo. Las versiones proceden del cliente y solo sirven para diagnóstico. Las muestras se eliminan a los 30 días.
+
+El porcentaje de fallos se calcula con firmas de renovación terminadas en los diez minutos anteriores. Se avisa por encima del 5 % a partir de 20 intentos. Se avisa también de esperas superiores a dos minutos, eventos sin archivar durante más de cinco minutos y ausencia de evidencia de copia en 24 horas. Las peticiones que no llegaron al servicio, las denegaciones comerciales y las entregas canceladas después de firmar quedan fuera de la tasa. Las consultas de estado correctas no generan muestras.
+
+La tarea externa de copia debe insertar en backup_receipts la hora UTC del punto respaldado y la suma SHA-256 hexadecimal del objeto cifrado solo después de comprobar la subida y la integridad. Reservar la escritura a la identidad del proceso de copias. La autoridad solo necesita leer los recibos. Sin esa integración el indicador debe permanecer en «Sin confirmar». La evidencia de entrega no sustituye al ensayo de restauración.
 
 ## Comprobación antes del despliegue
 

@@ -1,5 +1,6 @@
 import { createHash, randomUUID, createPublicKey, verify } from "node:crypto";
 import { calculateJwkThumbprint } from "jose";
+import { monitoredSign, version } from "./monitoring.mjs";
 import { budget } from "./limits.mjs";
 import { z } from "zod";
 import {
@@ -33,6 +34,7 @@ const request = z.discriminatedUnion("intent", [
   ...["status", "renew", "release"].map((intent) =>
     z.strictObject({
       intent: z.literal(intent),
+      version: version.optional(),
       op: z.uuid(),
       key,
       binding: z.uuid(),
@@ -255,7 +257,10 @@ export function devices({ pool, secret, sign, environment, directory }) {
       });
     });
     if (r.intent === "status")
-      return { status: await sign(result, "nexora-status+jwt"), directory };
+      return {
+        status: await monitoredSign(pool, sign, r, result, "nexora-status+jwt"),
+        directory,
+      };
     if (!result.grant) return result;
     // Signing is external. No database lock is held during the KMS call.
     const {
@@ -267,7 +272,9 @@ export function devices({ pool, secret, sign, environment, directory }) {
       reservation && reservation.state !== "cancelled",
       "unavailable",
     );
-    const token = reservation.token ?? (await sign(reservation.claims));
+    const token =
+      reservation.token ??
+      (await monitoredSign(pool, sign, r, reservation.claims));
     const delivered = await transaction(pool, async (db) => {
       const l = await lockLicense(db, result.license);
       const g = await db.one(

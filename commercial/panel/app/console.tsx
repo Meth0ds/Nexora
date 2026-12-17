@@ -15,6 +15,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { Capacity, Resize, Consequences } from "./capacity";
+import { Monitoring } from "./monitoring";
 import { Operators } from "./operators";
 import { Keys } from "./keys";
 import { AccessLog } from "./access-log";
@@ -231,6 +232,21 @@ export default function Console({
             <h1>Licencias</h1>
           </div>
           <div className="actions">
+            {(owner || data?.role === "auditor") && (
+              <Monitoring
+                inspect={(id, binding) => {
+                  setTab("Actividad");
+                  void load(query, page, id, { binding, pages: [] });
+                }}
+                expiring={() => {
+                  setFilter("offline");
+                  setPage(0);
+                  setQuery("");
+                  setTab("Equipos");
+                  if (filter === "offline" && !query && !page) void load("", 0);
+                }}
+              />
+            )}
             <button
               aria-label="Actualizar"
               onClick={() => load(query, page, l?.id)}
@@ -284,6 +300,7 @@ export default function Console({
               >
                 <option value="total">Todas las licencias</option>
                 <option value="active">Activas</option>
+                <option value="offline">Permisos que vencen en 24 h</option>
                 <option value="pending">Con solicitudes pendientes</option>
                 <option value="expiring">Vencen en 30 días</option>
                 <option value="expired">Caducadas</option>

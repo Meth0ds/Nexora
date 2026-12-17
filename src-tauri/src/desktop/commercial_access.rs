@@ -111,6 +111,9 @@ impl Config {
     }
     async fn request(&self, key: &(impl DeviceKey + Sync), mut body: Value) -> Result<Value> {
         let point = key.public_point().map_err(|_| DEVICE)?;
+        if matches!(body["intent"].as_str(), Some("status" | "renew")) {
+            body["version"] = json!(env!("CARGO_PKG_VERSION"));
+        }
         body["key"] = json!({"kty":"EC","crv":"P-256","x":B64.encode(&point[1..33]),"y":B64.encode(&point[33..])});
         body["key"].as_object_mut().unwrap().sort_keys();
         body.as_object_mut().unwrap().sort_keys();

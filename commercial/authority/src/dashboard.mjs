@@ -10,6 +10,7 @@ export function dashboard(pool, subject, filter = {}) {
           "active",
           "pending",
           "expiring",
+          "offline",
           "expired",
           "revoked",
           "suspended",
@@ -43,6 +44,7 @@ export function dashboard(pool, subject, filter = {}) {
  WHEN 'total' THEN TRUE
  WHEN 'active' THEN state='active' AND (expires_at IS NULL OR expires_at>now())
  WHEN 'expired' THEN state='active' AND expires_at<=now()
+ WHEN 'offline' THEN EXISTS (SELECT 1 FROM bindings WHERE license_id=l.id AND state='active' AND held_until BETWEEN now() AND now()+interval '24 hours')
  WHEN 'expiring' THEN state='active' AND expires_at BETWEEN now() AND now()+interval '30 days'
  WHEN 'pending' THEN EXISTS (SELECT 1 FROM bindings WHERE license_id=l.id AND state='pending' AND created_at>now()-interval '24 hours')
  ELSE state=$3 END

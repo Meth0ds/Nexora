@@ -110,6 +110,9 @@ export async function requireReady(pool) {
     "SELECT 1 FROM recovery_gate WHERE ready",
   );
   requireThat(rowCount === 1, "recovery_required");
+  await pool.query(
+    "SELECT a.result,b.snapshot_at FROM signing_attempts a CROSS JOIN backup_receipts b LIMIT 0",
+  );
   // Check the commercial migrations before serving any requests.
   await pool.query(
     "SELECT o.revision,o.otp_enroll_until,l.operator_change FROM operators o CROSS JOIN panel_access_log l LIMIT 0",
@@ -131,6 +134,9 @@ export async function releaseRestore(pool, index) {
     const result = await verifySnapshot(db, index);
     // Discard transient approvals, never carry over enrollment windows or unsigned work.
     await db.one("TRUNCATE challenges,approvals,service_nonces,panel_sessions");
+    await db.one(
+      "UPDATE signing_attempts SET result='interrupted' WHERE result='pending'",
+    );
     await db.one("DELETE FROM panel_factors WHERE confirmed_at IS NULL");
     await db.one(
       "UPDATE operators SET enroll_until=NULL,otp_enroll_until=NULL WHERE role='owner'",

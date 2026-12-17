@@ -3,6 +3,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { Rejection, requireThat } from "./db.mjs";
 import { listOperators, changeOperator } from "./operators.mjs";
+import { monitoring } from "./monitoring.mjs";
 import { dashboard, accessHistory } from "./dashboard.mjs";
 
 async function read(req) {
@@ -76,6 +77,7 @@ export function adminServer({ pool, admin, serviceKey, approvals, otp }) {
         "/v1/access",
         "/v1/keys",
         "/v1/operators",
+        "/v1/monitoring",
         "/v1/change",
         "/v1/prepare",
       ].includes(req.url),
@@ -113,6 +115,7 @@ export function adminServer({ pool, admin, serviceKey, approvals, otp }) {
     if (req.url === "/v1/access") return accessHistory(pool, subject, body);
     if (req.url === "/v1/dashboard") return dashboard(pool, subject, body);
     if (req.url === "/v1/operators") return listOperators(pool, subject, body);
+    if (req.url === "/v1/monitoring") return monitoring(pool, subject, body);
     if (req.url === "/v1/keys") return approvals.keys(subject);
     if (req.url === "/v1/prepare")
       return approvals.prepare(subject, body, session);

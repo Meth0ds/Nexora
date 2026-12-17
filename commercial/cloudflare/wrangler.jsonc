@@ -1,0 +1,16 @@
+{
+  "name": "nexora-licencias",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-04-15",
+  "workers_dev": false,
+  "preview_urls": false,
+  // No exponer el Worker hasta verificar Access y el túnel de administración.
+  "routes": [],
+  "keep_vars": true,
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+  },
+  "observability": { "enabled": false },
+}

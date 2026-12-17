@@ -1,8 +1,8 @@
 # Nexora · Licencias desde cero
 
-16 de diciembre de 2026 · Diseño para Windows x64 y macOS Apple Silicon · Base 1.7.1 · 90df45e
+17 de diciembre de 2026 · Diseño para Windows x64 y macOS Apple Silicon · Base 1.7.1 · 90df45e
 
-**Decisión recomendada.** Construir un panel privado en ChatGPT Sites y un servicio independiente de licencias. Cada instalación autorizada demuestra que conserva una clave propia. El servidor decide qué equipos ocupan plaza y emite permisos temporales firmados que Nexora puede verificar sin conexión.
+**Decisión recomendada.** Usar un panel privado en Cloudflare Workers con Access y un servicio independiente de licencias. Cada instalación autorizada demuestra que conserva una clave propia. El servidor decide qué equipos ocupan plaza y emite permisos temporales firmados que Nexora puede verificar sin conexión.
 
 ## Qué compra el cliente
 
@@ -37,7 +37,7 @@ He revisado el árbol local de Nexora, la separación entre la compilación esta
 
 ## Separación desde el primer día
 
-Crear otro Site, otra identidad de servicio, otra base de datos, claves nuevas por entorno y un protocolo propio con identificadores de producto y audiencia diferentes. No importar sesiones, códigos, decisiones, claves, tablas ni componentes del piloto. Conservarlo intacto hasta que el propietario decida su destino.
+Crear un Worker independiente, otra identidad de servicio, otra base de datos, claves nuevas por entorno y un protocolo propio con identificadores de producto y audiencia diferentes. No importar sesiones, códigos, decisiones, claves, tablas ni componentes del piloto. Conservarlo intacto hasta que el propietario decida su destino.
 
 La aplicación estable seguirá teniendo su identificador, sus libros, su configuración de actualización y su formato de datos. El módulo comercial se integrará en una versión futura. No se reutilizará la firma de actualizaciones para emitir permisos.
 
@@ -49,14 +49,14 @@ Las versiones 1.7.0 y 1.7.1 ya distribuidas no pueden adquirir una obligación d
 
 # Arquitectura y límites de confianza
 
-La recomendación prioriza el control de las claves y la recuperación ante incidentes. Sites será la interfaz de gestión. La autoridad que concede derechos permanecerá en un servicio con almacenamiento transaccional y firma administrada.
+La recomendación prioriza el control de las claves y la recuperación ante incidentes. El panel se alojará en licencias.uvh.es. La autoridad que concede derechos permanecerá en un servicio con almacenamiento transaccional y firma administrada.
 
 ## Recorrido de las operaciones
 
 | Origen | Destino | Responsabilidad |
 | --- | --- | --- |
-| Operador | Site privado de ChatGPT | Inicio de sesión, búsquedas, revisión de cambios y confirmaciones. |
-| Worker del Site | API administrativa por HTTPS | Traslada la identidad verificada, la operación exacta y una autorización de servicio de alcance limitado. |
+| Operador | Cloudflare Access | Inicio de sesión, búsquedas, revisión de cambios y confirmaciones. |
+| Worker del panel | API administrativa por HTTPS | Traslada la identidad verificada, la operación exacta y una autorización de servicio de alcance limitado. |
 | Nexora en Rust | API pública de dispositivos | Registro, activación, consulta, renovación y devolución de plaza. Sin rutas administrativas. |
 | Ambas API | Autoridad de licencias | Aplica la misma política, serializa los cambios por licencia y registra su resultado. |
 | Autoridad | PostgreSQL y firmante KMS | Guarda el estado, autoriza la firma y conserva evidencia de cada emisión. |
@@ -64,13 +64,13 @@ La recomendación prioriza el control de las claves y la recuperación ante inci
 
 ## Por qué esta división
 
-Las capacidades consultadas de Sites incluyen Workers, D1 y R2. La guía de ejecución indica conexiones HTTP y acceso autenticado para sitios privados. El escritorio necesita un origen público independiente para activar sin una cuenta de ChatGPT. Nunca se distribuirá una credencial privada del Site dentro de Nexora.
+El Worker privado usará control-licencias.uvh.es con una identidad de servicio. El escritorio accederá a api-licencias.uvh.es mediante la clave del equipo. Las dos rutas previstas en el túnel terminan en puertos separados. Los dispositivos no reciben credenciales de administración.
 
 Un único servicio modular con dos puertas de entrada es suficiente al principio. La base central será la única fuente de plazas. D1 podría guardar preferencias de visualización del panel. Se evitará duplicar el registro de licencias en D1 y PostgreSQL.
 
 ## Alternativa de menor coste
 
-Un segundo Site para dispositivos con Worker y D1 requeriría validar por separado acceso entre servicios, límites, atomicidad, recuperación y conectividad al firmante. Solo lo adoptaría tras un prototipo que supere los mismos ensayos concurrentes. La propuesta principal implica contratar infraestructura externa.
+Un segundo servicio para dispositivos con Worker y D1 requeriría validar por separado acceso entre servicios, límites, atomicidad, recuperación y conectividad al firmante. Solo lo adoptaría tras un prototipo que supere los mismos ensayos concurrentes. La propuesta principal implica contratar infraestructura externa.
 
 ---
 
@@ -172,7 +172,7 @@ Al agotarse el plazo, impedir nuevas operaciones de edición. Las transacciones 
 
 ---
 
-# Panel privado en ChatGPT Sites
+# Panel privado en Cloudflare
 
 El panel debe responder en segundos a tres preguntas. ¿Qué licencia corresponde a este cliente? ¿Qué equipos pueden editar ahora? ¿Qué cambiará si confirmo la operación?
 
@@ -232,7 +232,7 @@ La vista de Angular Material separa la vigencia de la licencia, el tiempo sin co
 
 ## Identidad y permisos
 
-Configurar un Site privado. El Worker obtiene la identidad que Sites pone a disposición del servidor. Asociar el identificador estable dentro del Site a un operador previamente autorizado. Denegar identidades desconocidas. El primer acceso nunca concede privilegios por sí mismo. La rama exige además un código temporal de seis cifras de la aplicación de autenticación.
+El Worker verifica el JWT de Cloudflare Access. Asociar la referencia estable del equipo de Access y del usuario a un operador previamente autorizado. Denegar identidades desconocidas. El primer acceso nunca concede privilegios por sí mismo. La rama exige además un código temporal de seis cifras de la aplicación de autenticación.
 
 | Rol | Puede hacer | Requiere autorización superior |
 | --- | --- | --- |
@@ -241,19 +241,19 @@ Configurar un Site privado. El Worker obtiene la identidad que Sites pone a disp
 | Soporte | Consultar datos mínimos, proponer traslados, añadir motivos | Activar, conceder días extra y cambiar condiciones |
 | Auditor | Consultar historial y exportar informes filtrados | Toda modificación |
 
-El panel permite al propietario crear cuentas delegadas, cambiar roles y suspender accesos. Cada cambio exige motivo y llave. El alta OTP y el primer registro de llave se autorizan por separado. La restauración pausa los accesos delegados hasta su revisión. La invitación privada de cada operador en Sites queda pendiente de verificación.
+El panel permite al propietario crear cuentas delegadas, cambiar roles y suspender accesos. Cada cambio exige motivo y llave. El alta OTP y el primer registro de llave se autorizan por separado. La restauración pausa los accesos delegados hasta su revisión. La invitación privada de cada operador en Access queda pendiente de verificación.
 
 ## Operaciones sensibles
 
 La API administrativa validará identidad de servicio, operador, alcance, revisión actual del recurso y contenido de la acción. La autorización del navegador no basta. Aplicar protección de origen y contra peticiones cruzadas, respuestas privadas sin caché y límites por actor. Evitar credenciales persistentes accesibles desde JavaScript.
 
-Para revocar, cambiar roles o ampliar límites globales, exigir una confirmación vinculada al resumen exacto del cambio. La rama incorpora WebAuthn con verificación de usuario para confirmar cambios. Antes de comprometer esta interfaz se debe probar el origen real de Sites, el contexto de navegación y la compatibilidad con llaves físicas. Si falla, utilizar una página de aprobación independiente bajo dominio propio.
+Para revocar, cambiar roles o ampliar límites globales, exigir una confirmación vinculada al resumen exacto del cambio. La rama incorpora WebAuthn con verificación de usuario para confirmar cambios. Antes de comprometer esta interfaz se debe probar el origen licencias.uvh.es, el contexto de navegación y la compatibilidad con llaves físicas. Si falla, utilizar una página de aprobación independiente bajo dominio propio.
 
 ## Recuperación administrativa
 
-Si existe un único propietario, registrar dos autenticadores independientes y conservar uno como reserva. Para acciones masivas exigir revisión individual o una segunda persona cuando exista. Mantener un procedimiento de recuperación documentado, con demora y notificación. Revisar trimestralmente miembros, administradores del Site y permisos sobre despliegues.
+Si existe un único propietario, registrar dos autenticadores independientes y conservar uno como reserva. Para acciones masivas exigir revisión individual o una segunda persona cuando exista. Mantener un procedimiento de recuperación documentado, con demora y notificación. Revisar trimestralmente miembros, administradores de Cloudflare y permisos sobre despliegues.
 
-La capacidad de modificar el Site es un privilegio sensible. Separar, cuando sea viable, a quien despliega la interfaz de quien administra la autoridad de firma.
+La capacidad de modificar el Worker es un privilegio sensible. Separar, cuando sea viable, a quien despliega la interfaz de quien administra la autoridad de firma.
 
 ---
 
@@ -268,7 +268,7 @@ La autoridad mantendrá identificadores aleatorios, fechas UTC y revisiones crec
 | devices, bindings | Clave pública, alias, evidencia, licencia, generación del vínculo, último contacto y fin de reserva. |
 | invitations, requests | Huella autenticada, plazo, solicitante, estado y resultado de aprobación. |
 | grants, operations | Identificador único, datos exactos por firmar, vencimiento, versión de clave, idempotencia y resultado. |
-| operators, approvals | Identidad del Site, rol, alcance, límites, autorización reciente y operación aprobada. |
+| operators, approvals | Identidad de Access, rol, alcance, límites, autorización reciente y operación aprobada. |
 | audit_events, outbox | Actor, causa, revisión, cambios mínimos, referencia de correlación y entrega al archivo. |
 
 ## Garantía de plazas
@@ -415,7 +415,7 @@ Con cinco plazas contratadas, tres ocupadas y un nuevo límite de dos, el contad
 
 3. Adjuntar la evidencia al cambio. Si la corrección afecta a identidad o datos, repetir también la recuperación y la actualización desde la última versión admitida. Reabrir el caso ante cualquier diferencia sin explicar.
 
-> Evidencia local · 17 pruebas de autoridad, panel y restauración, 2 de integración nativa con PostgreSQL y 10 de licencia en WebKit superadas. Chromium utiliza dos autenticadores virtuales.
+> Evidencia local · 18 pruebas de autoridad, panel y restauración, 2 de integración nativa con PostgreSQL y 10 de licencia en WebKit superadas. Chromium utiliza dos autenticadores virtuales.
 
 ---
 
@@ -438,7 +438,7 @@ Con cinco plazas contratadas, tres ocupadas y un nuevo límite de dos, el contad
 
 **Bloquean la entrega** los defectos críticos o graves abiertos, cualquier pérdida de datos o de acceso legítimo, las acciones ambiguas con efectos irreversibles y los fallos que impidan completar una tarea principal. Los defectos menores requieren responsable, fecha y aceptación explícita antes de aplazarlos.
 
-**Pendiente de validación externa.** El conector de Sites no localiza el proyecto privado registrado. Hay que verificar el dominio definitivo, el acceso real con OTP, dos llaves físicas independientes, los equipos Windows y macOS y la recuperación con la infraestructura de producción. Las pruebas locales no acreditan estos puntos.
+**Pendiente de validación externa.** El Worker ya está cargado sin rutas públicas. Access y el túnel aún no están activos. Hay que verificar el dominio definitivo, el acceso real con OTP, dos llaves físicas independientes, los equipos Windows y macOS y la recuperación con la infraestructura de producción. Las pruebas locales no acreditan estos puntos.
 
 > Antes de publicar, registrar la versión candidata, los entornos probados, los resultados y la decisión de salida. Ensayar la reversión y comprobar que conserva los libros y las revocaciones.
 
@@ -469,7 +469,7 @@ Estimación inicial para un desarrollador con experiencia en Tauri, infraestruct
 | Fase | Entrega y criterio de salida | Esfuerzo |
 | --- | --- | --- |
 | 0 · Producto | Condiciones para clientes antiguos, definición de equipo, plazos y plan de continuidad aprobados. | 0,5–1 semana |
-| 1 · Viabilidad | Site privado de prueba, identidad, autorización adicional, flujo HTTPS al servicio, KMS y claves reales en ambos sistemas. | 1–2 semanas |
+| 1 · Viabilidad | Worker privado de prueba, identidad, autorización adicional, flujo HTTPS al servicio, KMS y claves reales en ambos sistemas. | 1–2 semanas |
 | 2 · Autoridad | Modelo nuevo, emisión, reservas, renovación, revocación, eventos y pruebas de concurrencia. | 2–3 semanas |
 | 3 · Panel | Resumen, buscador, ficha, asistente, equipos, políticas, roles e historial con datos ficticios y después integración. | 2–3 semanas |
 | 4 · Nexora | Módulo Rust, vistas Angular Material, modo consulta, renovación, traslado y continuidad del actualizador. | 2–4 semanas |
@@ -478,7 +478,7 @@ Estimación inicial para un desarrollador con experiencia en Tauri, infraestruct
 
 ## Orden recomendado
 
-El total orientativo es de 9,5 a 17 semanas si se ejecuta en serie. La primera inversión debe validar los supuestos difíciles de cambiar. Antes de construir todas las pantallas, demostrar en laboratorio la continuidad de la clave tras actualizar, la identidad de operador en Sites y la exclusión de solicitudes simultáneas para una sola plaza.
+El total orientativo es de 9,5 a 17 semanas si se ejecuta en serie. La primera inversión debe validar los supuestos difíciles de cambiar. Antes de construir todas las pantallas, demostrar en laboratorio la continuidad de la clave tras actualizar, la identidad de operador en Access y la exclusión de solicitudes simultáneas para una sola plaza.
 
 Empezar con datos sintéticos y entornos separados. En la primera cohorte registrar el resultado de la política sin bloquear. Habilitar restricciones solo en la edición comercial que lo anuncie y para clientes con condiciones aceptadas. Si falla el despliegue, detener nuevas incorporaciones, preservar permisos emitidos y mantener acceso de recuperación a los libros.
 
@@ -492,15 +492,15 @@ Empezar con datos sintéticos y entornos separados. En la primera cohorte regist
 2. **Asignación.** Alta manual para el primer equipo y futuras incorporaciones. Admitir invitación automática como opción por contrato.
 3. **Trabajo sin red.** Tres días por defecto, un día en política estricta y hasta siete con aprobación. Ninguna ampliación silenciosa.
 4. **Salida comercial.** Proteger las nuevas funciones contratadas y garantizar consulta, exportación y recuperación. Decidir las condiciones de transición antes de anunciar precios.
-5. **Infraestructura.** ChatGPT Sites privado para administración y servicio independiente para la autoridad. Validar disponibilidad, cuotas, costes y requisitos de protección de datos antes de contratar.
+5. **Infraestructura.** Cloudflare Workers con Access para administración y servicio independiente para la autoridad. Validar disponibilidad, cuotas, costes y requisitos de protección de datos antes de contratar.
 
 ## Referencias técnicas
 
 1. [Microsoft · Trusted Platform Module](https://learn.microsoft.com/en-us/windows/security/hardware-security/tpm/trusted-platform-module-overview) y [atestación de claves TPM](https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/manage/component-updates/tpm-key-attestation). Distinguir protección y acreditación remota. La segunda referencia describe un entorno de certificación concreto.
 2. [Apple · Protección de claves con Secure Enclave](https://developer.apple.com/documentation/security/protecting-keys-with-the-secure-enclave) y [clave de firma P-256](https://developer.apple.com/documentation/cryptokit/secureenclave/p256/signing/privatekey).
-3. [W3C · Web Authentication](https://www.w3.org/TR/webauthn-3/) para la aprobación administrativa. Su funcionamiento en el origen definitivo de Sites requiere una prueba específica.
+3. [W3C · Web Authentication](https://www.w3.org/TR/webauthn-3/) para la aprobación administrativa. Su funcionamiento en el dominio definitivo requiere una prueba específica.
 4. [AWS KMS · Especificaciones de claves](https://docs.aws.amazon.com/kms/latest/developerguide/asymmetric-key-specs.html). Ejemplo de proveedor para comparar, sin selección contractual.
-5. [Cloudflare · Límites de D1](https://developers.cloudflare.com/d1/platform/limits/). Las cuotas concretas de Sites deben comprobarse en el entorno contratado.
+5. [Cloudflare · Validación de JWT](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/) y [configuración de túneles](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/do-more-with-tunnels/local-management/configuration-file/).
 6. [Unión Europea · Reglamento 2016/679](https://eur-lex.europa.eu/eli/reg/2016/679/oj/spa), en particular artículos 5, 6, 13, 25 y 32. La propuesta requiere revisión jurídica según el tratamiento real.
 
 También se ha consultado la guía local de ChatGPT Sites sobre identidad, secretos y ejecución de Workers, y el inventario de capacidades disponible en esta sesión. El informe no presupone permisos de administración ni acceso a datos de clientes.

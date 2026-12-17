@@ -1,0 +1,14 @@
+{
+  "name": "@nexora/cloudflare",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "jose": "6.3.1"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test test/*.test.mjs",
+    "integration": "npm run build && NEXORA_TEST_WORKER=1 node --test ../panel.integration.mjs",
+    "check": "npm run build && npm test && ../panel/node_modules/.bin/wrangler deploy --dry-run --outdir .build"
+  }
+}
