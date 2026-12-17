@@ -64,10 +64,22 @@ async function verifySnapshot(db, index) {
  (SELECT count(*)::int FROM events) events,
  (SELECT count(*)::int FROM outbox) tracked`);
   requireThat(stats.events === stats.tracked, "incomplete_outbox");
-  const inconsistent = await db.one(`SELECT id FROM licenses l WHERE
+  const inconsistent = await db.one(`SELECT l.id FROM licenses l
+ LEFT JOIN LATERAL (
+  SELECT e.action FROM events e
+  WHERE e.license_id=l.id AND e.action IN ('issue','suspend','resume','revoke')
+  ORDER BY e.id DESC LIMIT 1
+ ) latest ON true
+ WHERE
  (SELECT count(*) FROM bindings b WHERE b.license_id=l.id AND (state='active' OR (state='retiring' AND held_until>now())))>l.seats
  OR NOT EXISTS(SELECT 1 FROM events e WHERE e.license_id=l.id AND e.action='issue')
- OR (l.state='revoked') <> EXISTS(SELECT 1 FROM events e WHERE e.license_id=l.id AND e.action='revoke')
+ OR l.state IS DISTINCT FROM CASE latest.action
+   WHEN 'issue' THEN 'active'
+   WHEN 'resume' THEN 'active'
+   WHEN 'suspend' THEN 'suspended'
+   WHEN 'revoke' THEN 'revoked'
+ END
+ OR (l.state<>'revoked' AND EXISTS(SELECT 1 FROM events e WHERE e.license_id=l.id AND e.action='revoke'))
  OR (l.state='revoked' AND EXISTS(SELECT 1 FROM bindings b WHERE b.license_id=l.id AND b.state IN ('active','pending')))
  LIMIT 1`);
   requireThat(!inconsistent, "license_state_mismatch");

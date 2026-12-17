@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { randomUUID, randomBytes } from "node:crypto";
+import { createHash, randomUUID, randomBytes } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { Writable } from "node:stream";
 
@@ -9,6 +9,7 @@ import { administration } from "../src/admin.mjs";
 import { archiveBatch, s3Archive } from "../src/archive.mjs";
 import {
   archiveIndex,
+  checkRecovery,
   releaseRestore,
   requireReady,
 } from "../src/recovery.mjs";
@@ -18,6 +19,34 @@ import { kmsSigner } from "../src/signer.mjs";
 import { panelOtp } from "../src/otp.mjs";
 import { testAuthenticator } from "./authenticator.mjs";
 import { snapshot } from "../src/snapshot.mjs";
+
+test("recovery refuses a reactivated row when audit still records a suspension", async (t) => {
+  const pool = await temporaryDatabase(t);
+  const admin = administration(pool, randomBytes(32));
+  const license = await admin("admin", {
+    kind: "issue", op: randomUUID(), customer: "Demo", reason: "Prueba",
+    seats: 1, hours: 72, manual: true, end: null,
+  });
+  const suspended = await admin("admin", {
+    ...license, kind: "suspend", op: randomUUID(), reason: "Prueba",
+  });
+  const archive = async () => {
+    const { rows } = await pool.query("SELECT * FROM events ORDER BY id");
+    return rows.map((row) => ({
+      id: row.id,
+      digest: createHash("sha256").update(JSON.stringify(row)).digest("base64"),
+    }));
+  };
+  const history = await archive();
+  assert.equal((await checkRecovery(pool, history)).verified, 2);
+  await pool.query("UPDATE licenses SET state='active' WHERE id=$1", [license.id]);
+  await assert.rejects(checkRecovery(pool, history), { message: "license_state_mismatch" });
+  await pool.query("UPDATE licenses SET state='suspended' WHERE id=$1", [license.id]);
+  await admin("admin", {
+    ...suspended, kind: "resume", op: randomUUID(), reason: "Prueba",
+  });
+  assert.equal((await checkRecovery(pool, await archive())).verified, 3);
+});
 
 test("pg_dump and pg_restore quarantine stale copies and retain revocations and held seats", async (t) => {
   const replicas = [];
