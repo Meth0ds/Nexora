@@ -11,6 +11,12 @@ pub enum Refusal {
     Scope,
     Time,
     Device,
+    #[cfg(target_os = "macos")]
+    DevicePermission,
+    #[cfg(target_os = "macos")]
+    DeviceLocked,
+    #[cfg(target_os = "macos")]
+    DeviceHardware,
 }
 
 #[derive(Deserialize)]

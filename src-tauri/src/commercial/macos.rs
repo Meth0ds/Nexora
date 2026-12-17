@@ -12,6 +12,17 @@ pub struct PlatformKey {
     scope: u8,
     point: [u8; 65],
 }
+
+fn check_status(status: i32) -> Result<(), Refusal> {
+    match status {
+        0 => Ok(()),
+        -34018 => Err(Refusal::DevicePermission), // errSecMissingEntitlement
+        -25308 => Err(Refusal::DeviceLocked),     // errSecInteractionNotAllowed
+        -7 => Err(Refusal::DeviceHardware),       // Bridge: Secure Enclave unavailable
+        _ => Err(Refusal::Device),
+    }
+}
+
 impl PlatformKey {
     pub fn open(scope: &str, create: bool) -> Result<Self, Refusal> {
         let scope = match scope {
@@ -30,7 +41,8 @@ impl PlatformKey {
                 point.as_mut_ptr(),
             )
         };
-        if status != 0 || point[0] != 4 {
+        check_status(status)?;
+        if point[0] != 4 {
             return Err(Refusal::Device);
         }
         Ok(Self { scope, point })
@@ -52,9 +64,16 @@ impl DeviceKey for PlatformKey {
                 sig.as_mut_ptr(),
             )
         };
-        if status != 0 {
-            return Err(Refusal::Device);
-        }
+        check_status(status)?;
         Ok(sig)
     }
+}
+
+#[cfg(test)]
+#[test]
+fn keychain_status_distinguishes_permission_lock_and_missing_hardware() {
+    assert_eq!(check_status(-34018), Err(Refusal::DevicePermission));
+    assert_eq!(check_status(-25308), Err(Refusal::DeviceLocked));
+    assert_eq!(check_status(-7), Err(Refusal::DeviceHardware));
+    assert_eq!(check_status(-25300), Err(Refusal::Device));
 }

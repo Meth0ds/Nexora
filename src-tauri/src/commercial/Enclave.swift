@@ -5,7 +5,8 @@ import CryptoKit
 @_cdecl("nx_commercial_key")
 public func commercialKey(_ scope: UInt8, _ create: UInt8, _ message: UnsafePointer<UInt8>?,
                           _ length: Int, _ output: UnsafeMutablePointer<UInt8>) -> Int32 {
-    guard SecureEnclave.isAvailable, scope == 1 || scope == 2 else { return -1 }
+    guard scope == 1 || scope == 2 else { return -1 }
+    guard SecureEnclave.isAvailable else { return -7 }
     let identity: [String: Any] = [
         kSecClass as String: kSecClassGenericPassword,
         kSecAttrService as String: "com.nexora.commercial.device.v1",
@@ -30,7 +31,7 @@ public func commercialKey(_ scope: UInt8, _ create: UInt8, _ message: UnsafePoin
             item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
             let saved = SecItemAdd(item as CFDictionary, nil)
             guard saved == errSecSuccess else { return saved }
-        } else { return -3 }
+        } else { return status == errSecSuccess ? -3 : status }
         if let message {
             let signature = try key.signature(for: Data(bytes: message, count: length)).rawRepresentation
             guard signature.count == 64 else { return -4 }

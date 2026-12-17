@@ -25,6 +25,19 @@ const RATE_LIMIT: &str = "NEXORA_LICENSE_NETWORK:Demasiadas solicitudes al servi
 const DEVICE: &str = "NEXORA_LICENSE_DEVICE:No se pudo usar la clave protegida de este equipo.";
 const CONFIG: &str = "NEXORA_LICENSE_CONFIG:Falta configurar la edición comercial.";
 const LOCKED: &str = "NEXORA_LICENSE_REQUIRED:Activa la licencia para editar el libro.";
+
+fn device_error(error: commercial::Refusal) -> &'static str {
+    match error {
+        #[cfg(target_os = "macos")]
+        commercial::Refusal::DevicePermission => "NEXORA_LICENSE_DEVICE:Esta copia de Nexora no tiene permiso para usar el llavero protegido de macOS. Instala una compilación firmada y aprovisionada para Nexora Comercial.",
+        #[cfg(target_os = "macos")]
+        commercial::Refusal::DeviceLocked => "NEXORA_LICENSE_DEVICE:El llavero protegido no está disponible en esta sesión. Desbloquea tu sesión de macOS y vuelve a intentarlo.",
+        #[cfg(target_os = "macos")]
+        commercial::Refusal::DeviceHardware => "NEXORA_LICENSE_DEVICE:El Secure Enclave no está disponible. Nexora Comercial necesita un Mac compatible para proteger la clave de este equipo.",
+        _ => DEVICE,
+    }
+}
+
 fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -129,7 +142,7 @@ impl Config {
         if challenge["message"] != message {
             return Err(RESPONSE.into());
         }
-        let signature = B64.encode(key.sign(message.as_bytes()).map_err(|_| DEVICE)?);
+        let signature = B64.encode(key.sign(message.as_bytes()).map_err(device_error)?);
         self.post(
             "prove",
             &json!({"challenge":id,"request":body,"signature":signature}),
@@ -357,7 +370,7 @@ impl Licensing {
     async fn sync(&self, app: &AppHandle, action: &str, code: Option<String>) -> Result<Status> {
         let _guard = self.serial.lock().await;
         let c = self.config.as_ref().ok_or(CONFIG)?;
-        let key = PlatformKey::open(&c.scope, code.is_some()).map_err(|_| DEVICE)?;
+        let key = PlatformKey::open(&c.scope, code.is_some()).map_err(device_error)?;
         let result = self.sync_device(c, &key, action, code).await;
         let _ = app.emit("nexora:license", ());
         result
