@@ -16,6 +16,8 @@ Ejecutar desde commercial/authority con PGSERVICE apuntando al servicio libpq de
 
 No guardar la salida en el repositorio. Validar el estado de todos los procesos de la tubería y la integridad del objeto cifrado antes de marcar la copia como completa. La copia excluye los datos de recovery_gate, desafíos, autorizaciones pendientes y números de operación efímeros del Worker. Conserva la trazabilidad y los permisos ya entregados.
 
+En Oracle, ejecutar `npm run backup:oci` desde la máquina de copias con `psql`, `pg_dump` y `age` instalados. Configurar `PGSERVICE` con el usuario separado del grupo `nexora_backup` y establecer `LICENSE_ENV`, `OCI_OBJECT_NAMESPACE`, `BACKUP_BUCKET` y `BACKUP_RECIPIENTS_FILE`. Si el bucket está en otra región, establecer `OCI_OBJECT_REGION`. Usar un bucket privado con retención separado de la auditoría. El principal de la máquina solo necesita crear objetos nuevos y consultar sus metadatos. El archivo de destinatarios contiene las claves públicas de age. Mantener las claves privadas de descifrado en el entorno de recuperación. El comando envía directamente el volcado a age, sube exclusivamente el resultado cifrado y registra el recibo después de verificar longitud y SHA-256 remotos. El campo `snapshot_at` identifica el objeto bajo `<entorno>/postgres/v1/` con fecha UTC de seis decimales y sufijo `.dump.age`.
+
 ## Restauración aislada
 
 1. Detener las escrituras y las emisiones del servidor anterior. Si está disponible, vaciar su cola de auditoría y comprobar que el archivo independiente está actualizado. Mantener el servicio anterior detenido hasta finalizar el cambio.
@@ -30,3 +32,5 @@ No guardar la salida en el repositorio. Validar el estado de todos los procesos 
 ## Prueba reproducible
 
 Con pg_dump y pg_restore en PATH, ejecutar npm run test:restore. La prueba crea un clúster efímero y dos bases de destino, firma un permiso de laboratorio y compara copias anteriores y posteriores a su revocación. También simula una suma incorrecta y un archivo paginado. No requiere acceso a AWS ni a una base externa.
+
+Con `age`, `age-keygen` y las herramientas de PostgreSQL en PATH, ejecutar `node --test test/backup-oci.integration.mjs`. Esta prueba genera claves de laboratorio, comprueba que una suma incorrecta impide registrar el recibo y restaura el volcado descifrado en cuarentena. Simula las respuestas de Object Storage.
