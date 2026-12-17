@@ -30,6 +30,10 @@ test("the authority entry point refuses an incorrect signer or a quarantined dat
   });
   await once(mockKms.listen(0, "127.0.0.1"), "listening");
   t.after(() => mockKms.close());
+  const sockets = [createServer(), createServer()];
+  await Promise.all(sockets.map((server) => once(server.listen(0, "127.0.0.1"), "listening")));
+  const [panelPort, devicePort] = sockets.map((server) => server.address().port);
+  await Promise.all(sockets.map((server) => new Promise((resolve) => server.close(resolve))));
   const token = await new SignJWT({
     aud: "nexora.cashbook.staging",
     revision: 1,
@@ -50,6 +54,8 @@ test("the authority entry point refuses an incorrect signer or a quarantined dat
       {
         env: {
           LICENSE_ENV: "staging",
+          AUTHORITY_PANEL_PORT: String(panelPort),
+          AUTHORITY_DEVICE_PORT: String(devicePort),
           LICENSE_ROOT_KID: "root",
           LICENSE_ROOT_JWK: JSON.stringify(root.publicKey.export({ format: "jwk" })),
           LICENSE_KID: "issuer",
@@ -89,12 +95,12 @@ test("the authority entry point refuses an incorrect signer or a quarantined dat
   const ready = launch();
   let response;
   for (let attempt = 0; attempt < 30 && !response && ready.child.exitCode === null; attempt++) {
-    response = await post(8211, "state").catch(() => undefined);
+    response = await post(panelPort, "state").catch(() => undefined);
     if (!response) await delay(50);
   }
   assert.equal(response?.status, 403, ready.errors());
   await response.text();
-  const client = await post(8212, "challenge");
+  const client = await post(devicePort, "challenge");
   assert.equal(client.status, 400);
   await client.text();
   ready.child.kill("SIGTERM");
@@ -104,8 +110,8 @@ test("the authority entry point refuses an incorrect signer or a quarantined dat
   const invalid = launch();
   assert.equal((await invalid.exited)[0], 1);
   assert.match(invalid.errors(), /kms_key_mismatch/);
-  await assert.rejects(post(8211, "state"));
-  await assert.rejects(post(8212, "challenge"));
+  await assert.rejects(post(panelPort, "state"));
+  await assert.rejects(post(devicePort, "challenge"));
 
   await db.query("DELETE FROM recovery_gate");
   const quarantined = launch();

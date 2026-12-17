@@ -27,6 +27,14 @@ if (!["production", "staging"].includes(environment))
   throw Error("Invalid environment");
 const bindHost = process.env.AUTHORITY_BIND_HOST ?? "127.0.0.1";
 if (!isIP(bindHost)) throw Error("Invalid authority bind address");
+function bindPort(name, fallback) {
+  const port = Number(process.env[name] ?? fallback);
+  if (!Number.isInteger(port) || port < 1 || port > 65535)
+    throw Error("Invalid port: " + name);
+  return port;
+}
+const panelPort = bindPort("AUTHORITY_PANEL_PORT", 8211);
+const devicePort = bindPort("AUTHORITY_DEVICE_PORT", 8212);
 const secret = Buffer.from(required("INVITATION_KEY"), "base64url");
 const serviceKey = Buffer.from(required("PANEL_KEY"));
 const key = createPublicKey({
@@ -109,8 +117,8 @@ try {
   await pool.query("SELECT subject FROM panel_factors LIMIT 0");
   await checkSigner(signMessage, key);
   await maintain(pool);
-  await once(panel.listen(8211, bindHost), "listening");
-  await once(desktop.listen(8212, bindHost), "listening");
+  await once(panel.listen(panelPort, bindHost), "listening");
+  await once(desktop.listen(devicePort, bindHost), "listening");
 } catch (error) {
   await closeServers();
   await pool.end();

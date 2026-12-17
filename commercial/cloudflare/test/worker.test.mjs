@@ -103,7 +103,7 @@ test("el Worker separa identidad, sesión del navegador y autorización del tún
     async (url, init) => {
       calls++;
       assert.equal(url.href, "https://control-licencias.uvh.es/v1/verify");
-      assert.equal(init.redirect, "error");
+      assert.equal(init.redirect, "manual");
       assert.equal(
         init.headers.get("cf-access-client-secret"),
         env.CONTROL_CLIENT_SECRET,
@@ -124,7 +124,9 @@ test("el Worker separa identidad, sesión del navegador y autorización del tún
       return Response.json({ token: raw });
     },
   );
-  const result = await app.fetch(req("/api/control", assertion, true), env);
+  const request = req("/api/control", assertion, true);
+  request.headers.delete("content-length");
+  const result = await app.fetch(request, env);
   assert.equal(calls, 1);
   assert.equal(result.status, 200);
   assert.deepEqual(await result.json(), { authenticated: true });
@@ -142,5 +144,26 @@ test("el Worker separa identidad, sesión del navegador y autorización del tún
     ).status,
     503,
   );
+  assert.equal(calls, 1);
+});
+
+test("el Worker rechaza cuerpos grandes y no sigue redirecciones del origen", async () => {
+  let calls = 0;
+  const app = createWorker(() => publicKey, async () => {
+    calls++;
+    return new Response(null, {
+      status: 302, headers: { Location: "https://example.test/" },
+    });
+  });
+  const headers = req("/api/control", assertion, true).headers;
+  headers.delete("content-length");
+  const oversized = new Request(origin + "/api/control", {
+    method: "POST", headers, body: "A".repeat(64001),
+  });
+  assert.equal((await app.fetch(oversized, env)).status, 400);
+  assert.equal(calls, 0);
+  const redirected = await app.fetch(req("/api/control", assertion, true), env);
+  assert.equal(redirected.status, 503);
+  assert.equal(redirected.headers.get("location"), null);
   assert.equal(calls, 1);
 });

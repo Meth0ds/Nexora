@@ -89,19 +89,47 @@ async function route(request, env, getKeys, send) {
     !env.CONTROL_CLIENT_SECRET
   )
     return fail(503);
-  const length = Number(request.headers.get("Content-Length"));
-  if (!Number.isSafeInteger(length) || length < 1 || length > 64000)
+  const declared = request.headers.get("Content-Length");
+  if (declared !== null && (!/^\d+$/.test(declared) || Number(declared) > 64000))
     return fail(400);
+  if (!request.body) return fail(400);
+  const reader = request.body.getReader();
+  const chunks = [];
+  let length = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    length += value.byteLength;
+    if (length > 64000) {
+      await reader.cancel();
+      return fail(400);
+    }
+    chunks.push(value);
+  }
+  if (length === 0) return fail(400);
+  const bounded = new Request(request.url, {
+    method: request.method,
+    headers: request.headers,
+    body: await new Blob(chunks).arrayBuffer(),
+  });
   return forward(
-    request,
+    bounded,
     user.subject,
     { PANEL_KEY: env.PANEL_KEY, AUTHORITY_URL: authority },
-    (target, init) => {
+    async (target, init) => {
       if (target.origin !== authority) throw Error("Invalid destination");
       const headers = new Headers(init.headers);
       headers.set("CF-Access-Client-Id", env.CONTROL_CLIENT_ID);
       headers.set("CF-Access-Client-Secret", env.CONTROL_CLIENT_SECRET);
-      return send(target, { ...init, headers });
+      const response = await send(target, { ...init, headers, redirect: "manual" });
+      if (
+        (response.status >= 300 && response.status < 400) ||
+        !response.headers.get("content-type")?.startsWith("application/json")
+      ) {
+        console.error("Unexpected authority response", response.status);
+        return fail(503);
+      }
+      return response;
     },
   );
 }
@@ -111,7 +139,8 @@ export function createWorker(getKeys = keys, send = fetch) {
     async fetch(request, env) {
       try {
         return secure(await route(request, env, getKeys, send));
-      } catch {
+      } catch (error) {
+        console.error("Panel request failed", error?.name);
         return secure(fail(503));
       }
     },
