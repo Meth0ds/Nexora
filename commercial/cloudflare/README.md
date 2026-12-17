@@ -18,6 +18,8 @@ El panel reutiliza los componentes React de panel/app. No depende de las cabecer
 
 Desde commercial, instalar las dependencias con npm ci en authority, panel y cloudflare. Ejecutar npm run check y npm run integration desde cloudflare. El segundo comando prueba el panel empaquetado con Chromium, un JWT de laboratorio, llaves WebAuthn virtuales y PostgreSQL temporal. El navegador intercepta las peticiones del dominio y las procesa en local.
 
+Cloudflare Tunnel permite conectar una máquina existente al plan gratuito. Para empaquetar la autoridad, ejecutar `docker build -t nexora-authority commercial/authority` desde la raíz. La imagen ejecuta el servicio como usuario sin privilegios y espera la configuración de producción del gestor de secretos. En un único host, ejecutar `cloudflared` en la máquina y enlazar los puertos del contenedor solo a su bucle local. Establecer `AUTHORITY_BIND_HOST=0.0.0.0` dentro del contenedor y publicar únicamente `127.0.0.1:8211:8211` y `127.0.0.1:8212:8212`. Fuera del contenedor, el servicio escucha en `127.0.0.1` por defecto. El arranque comprueba la base y prueba la firma en KMS antes de abrir ambos puertos.
+
 ## Activación en orden
 
 1. Completar el [alta de Zero Trust](https://developers.cloudflare.com/cloudflare-one/setup/). Crear una aplicación de Access para licencias.uvh.es que cubra todas las rutas. Permitir solamente las identidades aprobadas. Conservar su audiencia y el nombre del equipo. No habilitar reglas de omisión.

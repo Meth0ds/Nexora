@@ -9,9 +9,11 @@ import { createPublicKey } from "node:crypto";
 import { administration } from "./admin.mjs";
 import { devices } from "./devices.mjs";
 import { approvals } from "./approval.mjs";
-import { kmsSigner } from "./signer.mjs";
+import { checkKmsSigner, kmsSigner } from "./signer.mjs";
 import { adminServer, deviceServer } from "./http.mjs";
 import { maintain } from "./maintenance.mjs";
+import { once } from "node:events";
+import { isIP } from "node:net";
 
 function required(name) {
   const value = process.env[name];
@@ -21,6 +23,8 @@ function required(name) {
 const environment = required("LICENSE_ENV");
 if (!["production", "staging"].includes(environment))
   throw Error("Invalid environment");
+const bindHost = process.env.AUTHORITY_BIND_HOST ?? "127.0.0.1";
+if (!isIP(bindHost)) throw Error("Invalid authority bind address");
 const secret = Buffer.from(required("INVITATION_KEY"), "base64url");
 const serviceKey = Buffer.from(required("PANEL_KEY"));
 const key = createPublicKey({
@@ -42,12 +46,8 @@ const list = await verifyDirectory({
   kid: required("LICENSE_KID"),
   token: directory,
 });
-const kmsSign = kmsSigner(
-  kms,
-  required("KMS_KEY_ID"),
-  required("LICENSE_KID"),
-  key,
-);
+const keyId = required("KMS_KEY_ID");
+const kmsSign = kmsSigner(kms, keyId, required("LICENSE_KID"), key);
 const sign = async (claims, type) => {
   if (Date.now() >= list.exp * 1000 || claims.exp > list.exp)
     throw Error("Renew signing directory");
@@ -86,27 +86,39 @@ function deliver() {
       delivery = undefined;
     });
 }
-await requireReady(pool);
-await pool.query("SELECT subject FROM panel_factors LIMIT 0");
-await maintain(pool);
+try {
+  await requireReady(pool);
+  await pool.query("SELECT subject FROM panel_factors LIMIT 0");
+  await checkKmsSigner(kms, keyId, key);
+  await maintain(pool);
+  await once(panel.listen(8211, bindHost), "listening");
+  await once(desktop.listen(8212, bindHost), "listening");
+} catch (error) {
+  await closeServers();
+  await pool.end();
+  archiveClient.destroy();
+  kms.destroy();
+  throw error;
+}
 deliver();
 const archiveTimer = setInterval(deliver, 10000);
 const timer = setInterval(
   () => maintain(pool).catch(() => console.error("Maintenance failed")),
   60000,
 );
-panel.listen(8211, "127.0.0.1");
-desktop.listen(8212, "127.0.0.1");
+async function closeServers() {
+  await Promise.all(
+    [panel, desktop]
+      .filter((server) => server.listening)
+      .map((server) => new Promise((resolve) => server.close(resolve))),
+  );
+}
 async function stop() {
   clearInterval(timer);
   clearInterval(archiveTimer);
   await delivery;
   archiveClient.destroy();
-  await Promise.all(
-    [panel, desktop].map(
-      (server) => new Promise((resolve) => server.close(resolve)),
-    ),
-  );
+  await closeServers();
   await pool.end();
   kms.destroy();
 }
