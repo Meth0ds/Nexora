@@ -381,7 +381,8 @@ test("edición, desglose pendiente, errores, teclado y selección entre periodos
   await page.keyboard.press(outgoingShortcut);
   editor = page.getByRole("dialog", { name: "Nueva salida" });
   const conceptInput = editor.getByRole("combobox", { name: "Concepto" });
-  await expect(conceptInput).toBeFocused();
+  await expect(editor.getByLabel("Fecha", { exact: true })).toBeFocused();
+  await conceptInput.focus();
   await conceptInput.fill("Recaudación pendiente");
   await expect(
     page.getByRole("option", { name: "Recaudación pendiente de prueba" }),
@@ -561,7 +562,7 @@ test("interfaz legible con escalado, diálogo adaptable y preferencias persisten
     await expect(
       dialog.getByRole("button", { name: "Guardar", exact: true }),
     ).toBeInViewport();
-    await expect(dialog.getByRole("checkbox").first()).toBeFocused();
+    await expect(dialog.getByLabel("Fecha", { exact: true })).toBeFocused();
     await page.screenshot({
       path: testInfo.outputPath(`entrada-${scale}.png`),
     });
@@ -769,9 +770,7 @@ test("formulario adaptable, selección revisable y ajustes sin cambios reales", 
   await page.goto("/");
   await page.getByRole("button", { name: "Entrada", exact: true }).click();
   let editor = page.getByRole("dialog", { name: "Nueva entrada" });
-  await expect(
-    editor.getByRole("checkbox", { name: "Caja 1", exact: true }),
-  ).toBeFocused();
+  await expect(editor.getByLabel("Fecha", { exact: true })).toBeFocused();
   await editor.getByRole("checkbox", { name: "Caja 3", exact: true }).check();
   await editor.getByLabel("Importe", { exact: true }).fill("12,50");
   await page.setViewportSize({ width: 960, height: 600 });

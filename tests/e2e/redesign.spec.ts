@@ -190,7 +190,7 @@ test("libro extenso: jornadas, legibilidad, foco y selección en ventanas adapta
   await page.emulateMedia({ forcedColors: "none" });
   await page.getByRole("button", { name: "Entrada", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Nueva entrada" });
-  await expect(dialog.getByRole("checkbox").first()).toBeFocused();
+  await expect(dialog.getByLabel("Fecha", { exact: true })).toBeFocused();
   await page.setViewportSize({ width: 900, height: 640 });
   await expect(
     dialog.getByRole("button", { name: "Guardar", exact: true }),
