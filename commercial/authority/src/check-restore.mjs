@@ -1,8 +1,8 @@
 import { Pool } from "pg";
 import { archiveStorage } from "./archive-storage.mjs";
 import { checkRecovery, releaseRestore } from "./recovery.mjs";
-const { RECOVERY_DATABASE_URL, AUDIT_BUCKET, LICENSE_ENV } = process.env;
-if (!RECOVERY_DATABASE_URL || !AUDIT_BUCKET || !LICENSE_ENV)
+const { RECOVERY_DATABASE_URL } = process.env;
+if (!RECOVERY_DATABASE_URL)
   throw Error("Missing recovery configuration");
 const pool = new Pool({ connectionString: RECOVERY_DATABASE_URL, max: 1 });
 const archive = await archiveStorage();

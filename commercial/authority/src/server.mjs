@@ -11,6 +11,7 @@ import { devices } from "./devices.mjs";
 import { approvals } from "./approval.mjs";
 import { awsSignMessage, checkSigner, licenseSigner } from "./signer.mjs";
 import { ociSigningClient, ociSignMessage } from "./oci-signing.mjs";
+import { macSignMessage } from "./mac-signing.mjs";
 import { adminServer, deviceServer } from "./http.mjs";
 import { maintain } from "./maintenance.mjs";
 import { once } from "node:events";
@@ -47,9 +48,12 @@ const list = await verifyDirectory({
   token: directory,
 });
 const provider = process.env.LICENSE_SIGNER ?? "aws";
-if (!["aws", "oci"].includes(provider)) throw Error("Invalid signing provider");
+if (!["aws", "oci", "mac"].includes(provider)) throw Error("Invalid signing provider");
 let signMessage, closeSigningClient;
-if (provider === "oci") {
+if (provider === "mac") {
+  signMessage = macSignMessage(required("MAC_SIGNER_PROGRAM"), required("MAC_SIGNER_HANDLE"));
+  closeSigningClient = () => {};
+} else if (provider === "oci") {
   const keyId = required("OCI_KEY_ID");
   const keyVersion = required("OCI_KEY_VERSION_ID");
   const client = await ociSigningClient(required("OCI_KMS_ENDPOINT"));

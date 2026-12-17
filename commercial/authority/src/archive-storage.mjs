@@ -2,12 +2,16 @@ import { S3Client } from "@aws-sdk/client-s3";
 import { s3Archive } from "./archive.mjs";
 import { ociArchive } from "./oci-archive.mjs";
 import { archiveIndex } from "./recovery.mjs";
+import { localArchive } from "./local-archive.mjs";
 
 export async function archiveStorage(env = process.env) {
   const { AUDIT_BUCKET: bucket, LICENSE_ENV: environment } = env;
-  if (!bucket || !["production", "staging"].includes(environment))
+  const provider = env.AUDIT_PROVIDER ?? "aws";
+  if (!["production", "staging"].includes(environment) || (!bucket && provider !== "local"))
     throw Error("Invalid archive configuration");
-  switch (env.AUDIT_PROVIDER ?? "aws") {
+  switch (provider) {
+    case "local":
+      return localArchive(env.AUDIT_DIRECTORY, environment);
     case "aws": {
       const client = new S3Client({});
       return {

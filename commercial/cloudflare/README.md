@@ -1,5 +1,7 @@
 # Nexora en Cloudflare
 
+Consultar la [operación del alojamiento temporal en el Mac](MAC.md) para el despliegue actual. Esta guía describe los componentes y los pasos para trasladar la autoridad a otro servidor.
+
 Zero Trust está activo en la organización Nexora. Access protege `licencias.uvh.es` con código por correo, limitado al correo de la cuenta autenticada durante el despliegue. El dominio personalizado del Worker está activo. Se ha comprobado que la raíz, los recursos, la identidad y la API de control redirigen a Access sin sesión.
 
 La aplicación de Access de `control-licencias.uvh.es` tiene una política Service Auth exclusiva del token dedicado al Worker. Sus credenciales están en los secretos del Worker. Quedan pendientes el origen de la autoridad, sus servicios de datos y firma, y la configuración de `PANEL_KEY`. Los dos nombres de API aún no tienen origen operativo.
