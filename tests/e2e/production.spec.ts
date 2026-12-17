@@ -732,7 +732,7 @@ test("Nueva entrada alinea los campos y conserva el foco y las acciones en tamaÃ
       .getByRole("button", { name: "Entrada", exact: true })
       .press("Enter");
     const panel = page.getByRole("dialog", { name: "Nueva entrada" });
-    await expect(panel.getByRole("checkbox").first()).toBeFocused();
+    await expect(panel.getByLabel("Fecha", { exact: true })).toBeFocused();
     const rect = async (selector: string) => {
       const field = panel.locator(selector).first();
       await expect(field).toBeVisible();

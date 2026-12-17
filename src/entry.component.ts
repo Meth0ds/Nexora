@@ -110,6 +110,12 @@ export class EntryComponent implements OnDestroy {
   private readonly injector = inject(Injector);
   private readonly destroy = inject(DestroyRef);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly startWithDate =
+    !this.data.initial &&
+    !this.data.duplicate &&
+    !this.data.template &&
+    !this.data.allocationOnly &&
+    !this.data.kind.startsWith("adjustment");
   readonly seed = movementSeed(
     this.data.initial ?? this.data.duplicate ?? this.data.template,
     this.store.book()?.boxes ?? [],
@@ -212,18 +218,13 @@ export class EntryComponent implements OnDestroy {
     } finally { this.choosingAttachment.set(false); }
   }
   constructor() {
+    if (this.startWithDate) {
+      // Allow typing as soon as the form renders, without waiting for its animation.
+      afterNextRender(() => this.focusOpeningField(), { injector: this.injector });
+    }
     this.sub.add(
       this.ref.afterOpened().subscribe(() => {
-        requestAnimationFrame(() => {
-          // Opening animations must not steal focus after the user has started
-          // typing into another field (including a fast keyboard-driven entry).
-          if (
-            this.dialogs.openDialogs.at(-1) !== this.ref ||
-            document.activeElement?.closest(".entry-panel")
-          )
-            return;
-          this.focusEntry(!!(this.data.duplicate || this.data.template));
-        });
+        requestAnimationFrame(() => this.focusOpeningField());
       }),
     );
     this.sub.add(this.ref.backdropClick().subscribe(() => void this.close()));
@@ -305,6 +306,30 @@ export class EntryComponent implements OnDestroy {
     } finally {
       this.openingTemplatePicker.set(false);
     }
+  }
+  private focusOpeningField() {
+    // The animation must never take focus back from a field the user already chose.
+    if (
+      this.destroy.destroyed ||
+      this.dialogs.openDialogs.at(-1) !== this.ref ||
+      document.activeElement?.closest(".entry-panel")
+    )
+      return;
+
+    if (this.startWithDate) {
+      const field = this.host.nativeElement.querySelector<HTMLInputElement>(
+        ".form-grid nx-date-field input",
+      );
+      if (field && !field.disabled && !field.readOnly) {
+        field.focus();
+        if (document.activeElement === field) {
+          field.setSelectionRange(0, 0);
+          return;
+        }
+      }
+    }
+
+    this.focusEntry(!!(this.data.duplicate || this.data.template));
   }
   private focusEntry(reviewAmount: boolean) {
     if (this.dialogs.openDialogs.at(-1) !== this.ref) return;

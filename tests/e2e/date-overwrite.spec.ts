@@ -49,3 +49,29 @@ test("los campos de un intervalo admiten la escritura numérica y conservan las 
   await to.press("Tab");
   await expect(to).not.toBeFocused();
 });
+
+for (const movement of ["Entrada", "Salida"] as const) {
+  for (const reducedMotion of ["no-preference", "reduce"] as const) {
+    test(`${movement}: la fecha queda lista para escribir el día sin pulsar el campo (${reducedMotion})`, async ({ page }) => {
+      await page.emulateMedia({ reducedMotion });
+      await page.goto("http://127.0.0.1:1422");
+      await page.getByRole("button", { name: movement, exact: true }).click();
+      const dialog = page.getByRole("dialog", { name: `Nueva ${movement.toLowerCase()}` });
+      const date = dialog.getByLabel("Fecha", { exact: true });
+      await expect(date).toBeFocused();
+      const initial = await date.inputValue();
+      expect(initial).toMatch(/^\d{2}\/\d{2}\/\d{4}$/);
+      await expect.poll(() =>
+        date.evaluate((field: HTMLInputElement) => [field.selectionStart, field.selectionEnd]),
+      ).toEqual([0, 0]);
+
+      const day = initial.startsWith("15/") ? "16" : "15";
+      // Send keys to the currently focused element, rather than focusing it via the locator.
+      for (const digit of day) await page.keyboard.press(digit);
+      await expect(date).toHaveValue(day + initial.slice(2));
+      await page.keyboard.press("Tab");
+      await expect(date).not.toBeFocused();
+      await expect(date).toHaveValue(day + initial.slice(2));
+    });
+  }
+}
