@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 import { temporaryDatabase } from "./database.mjs";
 import { monitoring, monitoredSign } from "../src/monitoring.mjs";
 import { maintain } from "../src/maintenance.mjs";
+import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 test("service separates renewal failures, pending work, status errors and backup evidence", async (t) => {
   const pool = await temporaryDatabase(t);
@@ -27,6 +30,15 @@ test("service separates renewal failures, pending work, status errors and backup
   const baseline = await monitoring(pool, "admin");
   assert.equal(baseline.service.expiring, 1);
   assert.deepEqual(baseline.alerts, ["backup"]);
+  const local = await mkdtemp(join(tmpdir(), "nexora-backup-monitor-"));
+  t.after(() => rm(local, { recursive: true, force: true }));
+  const file = join(local, "2026-12-17T050000.000Z.dump.age");
+  await writeFile(file, "fixture");
+  await writeFile(join(local, "2026-12-17T060000.000Z.dump.age"), "");
+  const monitored = await monitoring(pool, "admin", {}, undefined, local);
+  assert.deepEqual(monitored.service.local_backup, { completed_at: (await stat(file)).mtime, unavailable: false });
+  assert.equal(monitored.service.backup_at, null);
+  assert.deepEqual(monitored.alerts, ["backup"]);
   const now = Math.floor(Date.now() / 1000);
   for (const [days, flag] of [[15, undefined], [10, "directory_soon"], [-1, "directory_expired"]]) {
     const exp = now + days * 86400;

@@ -25,6 +25,12 @@ try {
   // Publish only after pg_dump and age both exit successfully.
   const filename = date + ".dump.age";
   await link(temporary, join(directory, filename));
+  const directoryHandle = await open(directory, "r");
+  try {
+    await directoryHandle.sync();
+  } finally {
+    await directoryHandle.close();
+  }
   console.log("Encrypted database snapshot: " + filename);
 } finally {
   await rm(staging, { recursive: true, force: true });

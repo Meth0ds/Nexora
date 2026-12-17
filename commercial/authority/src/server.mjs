@@ -103,6 +103,7 @@ const panel = adminServer({
   approvals: approvals(pool, required("PANEL_ORIGIN")),
   serviceKey,
   signingDirectory: list,
+  localBackupDirectory: process.env.LOCAL_BACKUP_DIRECTORY,
 });
 const desktop = deviceServer(
   devices({ pool, secret, sign, environment, directory, directoryExpiresAt: list.exp }),

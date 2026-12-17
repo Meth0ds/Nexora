@@ -26,6 +26,8 @@ El comando `node --env-file=/ruta/backup.env commercial/authority/src/backup-loc
 
 La copia local queda disponible aunque la autoridad esté detenida, siempre que PostgreSQL siga accesible. Las copias locales no se registran como copias externas confirmadas en el panel. Para recuperar ante pérdida del equipo, mantener fuera del Mac un ejemplar de los volcados cifrados, el archivo de auditoría y las identidades de descifrado bajo custodia separada. Si el historial de auditoría es posterior a la copia, hace falta recuperar una base más reciente antes de volver a emitir licencias.
 
+Configurar `LOCAL_BACKUP_DIRECTORY` en la autoridad para que Supervisión muestre la fecha del último archivo local publicado. La fecha es informativa. La integridad del volcado se comprueba en un ensayo de restauración y la copia externa conserva su propio indicador.
+
 Para una migración, se puede reunir el volcado, el historial de auditoría, el directorio firmado, la JWK del firmante y la configuración de la autoridad en un archivo `.tar.age`. Probar antes el volcado en una base aislada con `check:restore`, y validar el archivo cifrado usando la suma SHA-256 adjunta. El paquete contiene configuración sensible y debe permanecer cifrado fuera del repositorio. Guardar la identidad de descifrado por separado. Tras recuperar, sustituir las rutas y credenciales de la base, configurar un nuevo firmante en el destino y mantener la raíz privada en su custodia independiente.
 
 ## Pasar a otro servidor

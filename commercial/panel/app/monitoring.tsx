@@ -137,13 +137,23 @@ export function Monitoring({
                 )}
               </div>
               <div>
-                <dt>Última copia confirmada</dt>
+                <dt>Última copia externa confirmada</dt>
                 <dd>
                   {data.service.backup_at
                     ? date(data.service.backup_at)
                     : "Sin confirmar"}
                 </dd>
               </div>
+              {data.service.local_backup && (
+                <div>
+                  <dt>Última copia cifrada en el Mac</dt>
+                  <dd>{data.service.local_backup.unavailable
+                    ? "Carpeta no disponible"
+                    : data.service.local_backup.completed_at
+                      ? date(data.service.local_backup.completed_at)
+                      : "Sin copias locales"}</dd>
+                </div>
+              )}
               {data.service.signing_directory && (
                 <div>
                   <dt>Directorio de firma</dt>

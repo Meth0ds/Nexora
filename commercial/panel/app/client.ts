@@ -96,6 +96,7 @@ export type Responses = {
     service: {
       checked_at: string;
       backup_at: string | null;
+      local_backup?: { completed_at: string | null; unavailable: boolean };
       queued: number;
       oldest: string | null;
       stalled: number;

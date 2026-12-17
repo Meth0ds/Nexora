@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { operator } from "./admin.mjs";
 import { transaction, requireThat } from "./db.mjs";
+import { newestLocalBackup } from "./local-backup-status.mjs";
 
 export const version = z
   .string()
@@ -53,7 +54,7 @@ export async function monitoredSign(pool, sign, request, claims, type) {
   }
 }
 
-export function monitoring(pool, subject, input = {}, directory) {
+export function monitoring(pool, subject, input = {}, directory, localBackupDirectory) {
   const parsed = filters.safeParse(input);
   requireThat(parsed.success);
   const f = parsed.data;
@@ -110,8 +111,14 @@ export function monitoring(pool, subject, input = {}, directory) {
       if (remaining <= 0) alerts.push("directory_expired");
       else if (remaining <= 14 * 86400000) alerts.push("directory_soon");
     }
+    const local_backup = localBackupDirectory
+      ? await newestLocalBackup(localBackupDirectory).then(
+          (completed_at) => ({ completed_at, unavailable: false }),
+          () => ({ completed_at: null, unavailable: true }),
+        )
+      : undefined;
     return {
-      service: { ...service, signing_directory: signingDirectory },
+      service: { ...service, signing_directory: signingDirectory, local_backup },
       recent,
       alerts,
       stats,
