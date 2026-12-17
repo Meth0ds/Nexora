@@ -1,6 +1,11 @@
 use super::{DeviceKey, Refusal};
 use sha2::{Digest, Sha256};
 use std::ptr::null;
+use windows_sys::Win32::Foundation::{
+    NTE_BAD_KEYSET, NTE_DEVICE_NOT_FOUND, NTE_DEVICE_NOT_READY, NTE_EXISTS, NTE_PERM,
+    NTE_SILENT_CONTEXT, TBS_E_TPM_NOT_FOUND, TPM_E_PCP_AUTHENTICATION_FAILED,
+    TPM_E_PCP_DEVICE_NOT_READY, TPM_E_PCP_NOT_SUPPORTED,
+};
 use windows_sys::Win32::Security::Cryptography::*;
 struct Handle(usize);
 impl Drop for Handle {
@@ -17,10 +22,18 @@ pub struct PlatformKey {
     _provider: Handle,
 }
 fn check(status: i32) -> Result<(), Refusal> {
-    if status == 0 {
-        Ok(())
-    } else {
-        Err(Refusal::Device)
+    match status {
+        0 => Ok(()),
+        NTE_DEVICE_NOT_FOUND
+        | NTE_DEVICE_NOT_READY
+        | TBS_E_TPM_NOT_FOUND
+        | TPM_E_PCP_DEVICE_NOT_READY
+        | TPM_E_PCP_NOT_SUPPORTED => Err(Refusal::DeviceHardware),
+        NTE_BAD_KEYSET => Err(Refusal::DeviceMissing),
+        NTE_PERM | NTE_SILENT_CONTEXT | TPM_E_PCP_AUTHENTICATION_FAILED => {
+            Err(Refusal::DeviceWindowsAccess)
+        }
+        _ => Err(Refusal::Device),
     }
 }
 impl PlatformKey {
@@ -42,16 +55,28 @@ impl PlatformKey {
             ))?;
             let status =
                 NCryptOpenKey(provider.0, &mut key.0, name.as_ptr(), 0, NCRYPT_SILENT_FLAG);
-            if create && status == windows_sys::Win32::Foundation::NTE_BAD_KEYSET {
-                check(NCryptCreatePersistedKey(
+            if create && status == NTE_BAD_KEYSET {
+                let creation = NCryptCreatePersistedKey(
                     provider.0,
                     &mut key.0,
                     NCRYPT_ECDSA_P256_ALGORITHM,
                     name.as_ptr(),
                     0,
                     0,
-                ))?;
-                check(NCryptFinalizeKey(key.0, NCRYPT_SILENT_FLAG))?;
+                );
+                if creation == NTE_EXISTS {
+                    // Another caller already registered this name. Reopen without replacing it.
+                    check(NCryptOpenKey(
+                        provider.0,
+                        &mut key.0,
+                        name.as_ptr(),
+                        0,
+                        NCRYPT_SILENT_FLAG,
+                    ))?;
+                } else {
+                    check(creation)?;
+                    check(NCryptFinalizeKey(key.0, NCRYPT_SILENT_FLAG))?;
+                }
             } else {
                 check(status)?;
             }
@@ -61,6 +86,16 @@ impl PlatformKey {
             _provider: provider,
         })
     }
+}
+
+#[cfg(test)]
+#[test]
+fn platform_codes_keep_missing_key_separate_from_tpm_and_access_errors() {
+    assert_eq!(check(NTE_BAD_KEYSET), Err(Refusal::DeviceMissing));
+    assert_eq!(check(NTE_DEVICE_NOT_READY), Err(Refusal::DeviceHardware));
+    assert_eq!(check(TBS_E_TPM_NOT_FOUND), Err(Refusal::DeviceHardware));
+    assert_eq!(check(NTE_SILENT_CONTEXT), Err(Refusal::DeviceWindowsAccess));
+    assert_eq!(check(NTE_EXISTS), Err(Refusal::Device));
 }
 impl DeviceKey for PlatformKey {
     fn public_point(&self) -> Result<[u8; 65], Refusal> {

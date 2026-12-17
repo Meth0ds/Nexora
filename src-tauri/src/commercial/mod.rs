@@ -15,8 +15,12 @@ pub enum Refusal {
     DevicePermission,
     #[cfg(target_os = "macos")]
     DeviceLocked,
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     DeviceHardware,
+    #[cfg(target_os = "windows")]
+    DeviceMissing,
+    #[cfg(target_os = "windows")]
+    DeviceWindowsAccess,
 }
 
 #[derive(Deserialize)]

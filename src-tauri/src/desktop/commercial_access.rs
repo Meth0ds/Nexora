@@ -34,6 +34,12 @@ fn device_error(error: commercial::Refusal) -> &'static str {
         commercial::Refusal::DeviceLocked => "NEXORA_LICENSE_DEVICE:El llavero protegido no está disponible en esta sesión. Desbloquea tu sesión de macOS y vuelve a intentarlo.",
         #[cfg(target_os = "macos")]
         commercial::Refusal::DeviceHardware => "NEXORA_LICENSE_DEVICE:El Secure Enclave no está disponible. Nexora Comercial necesita un Mac compatible para proteger la clave de este equipo.",
+        #[cfg(target_os = "windows")]
+        commercial::Refusal::DeviceHardware => "NEXORA_LICENSE_DEVICE:El TPM de Windows no está disponible o no admite la operación necesaria. Comprueba su estado en Seguridad de Windows o consulta con el administrador del equipo.",
+        #[cfg(target_os = "windows")]
+        commercial::Refusal::DeviceMissing => "NEXORA_LICENSE_DEVICE:Windows no encuentra la clave protegida de la instalación. Comprueba que has iniciado sesión con la cuenta que activó Nexora; si se perdió la clave, solicita una invitación nueva.",
+        #[cfg(target_os = "windows")]
+        commercial::Refusal::DeviceWindowsAccess => "NEXORA_LICENSE_DEVICE:Windows no permitió usar la clave protegida en esta sesión. Vuelve a abrir Nexora con la cuenta que activó el equipo.",
         _ => DEVICE,
     }
 }
@@ -127,7 +133,7 @@ impl Config {
         Ok(value)
     }
     async fn request(&self, key: &(impl DeviceKey + Sync), mut body: Value) -> Result<Value> {
-        let point = key.public_point().map_err(|_| DEVICE)?;
+        let point = key.public_point().map_err(device_error)?;
         if matches!(body["intent"].as_str(), Some("status" | "renew")) {
             body["version"] = json!(env!("CARGO_PKG_VERSION"));
         }
@@ -390,7 +396,7 @@ impl Licensing {
             let alias = format!(
                 "{} · {}",
                 if cfg!(windows) { "Windows" } else { "Mac" },
-                &commercial::thumbprint(&key.public_point().map_err(|_| DEVICE)?)
+                &commercial::thumbprint(&key.public_point().map_err(device_error)?)
                     .map_err(|_| DEVICE)?[..6]
             );
             let request = json!({
@@ -463,7 +469,7 @@ impl Licensing {
             || remote.binding != cache.binding
             || remote.sub != cache.license
             || remote.thumbprint
-                != commercial::thumbprint(&key.public_point().map_err(|_| DEVICE)?)
+                != commercial::thumbprint(&key.public_point().map_err(device_error)?)
                     .map_err(|_| DEVICE)?
         {
             return Err(RESPONSE.into());
