@@ -115,6 +115,12 @@ test(
     const page = await browser.newPage({
       viewport: { width: 1366, height: 850 },
     });
+    await page.addInitScript(() => {
+      // Older browsers can support WebAuthn without the newer JSON helpers.
+      Reflect.deleteProperty(PublicKeyCredential, "parseCreationOptionsFromJSON");
+      Reflect.deleteProperty(PublicKeyCredential, "parseRequestOptionsFromJSON");
+      Reflect.deleteProperty(PublicKeyCredential.prototype, "toJSON");
+    });
     page.setDefaultTimeout(5000);
     const cdp = await page.context().newCDPSession(page);
     await cdp.send("WebAuthn.enable");

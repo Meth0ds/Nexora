@@ -1,3 +1,12 @@
+import {
+  browserSupportsWebAuthn,
+  startAuthentication,
+  startRegistration,
+  WebAuthnError,
+  type PublicKeyCredentialCreationOptionsJSON,
+  type PublicKeyCredentialRequestOptionsJSON,
+} from "@simplewebauthn/browser";
+
 type Policy = { hours: number; manual: boolean };
 export type License = {
   id: string;
@@ -162,28 +171,31 @@ export async function rpc<A extends keyof Responses>(
   return result;
 }
 export async function approve(command: Record<string, unknown>) {
+  checkWebAuthn();
   return signCommand(command, await rpc("prepare", command));
+}
+function checkWebAuthn() {
+  if (!browserSupportsWebAuthn())
+    throw Error("Abre el panel en Safari, Chrome, Edge o Firefox actualizado para usar tu llave.");
 }
 export async function signCommand(
   command: Record<string, unknown>,
   { id, options }: Responses["prepare"],
 ) {
-  const credential = (
-    command.kind === "enroll" || command.kind === "enrollBackup"
-      ? await navigator.credentials.create({
-          publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(
-            options as PublicKeyCredentialCreationOptionsJSON,
-          ),
-        })
-      : await navigator.credentials.get({
-          publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(
-            options as PublicKeyCredentialRequestOptionsJSON,
-          ),
-        })
-  ) as PublicKeyCredential | null;
-  if (!credential) throw Error("Verificación cancelada.");
+  checkWebAuthn();
+  const enroll = command.kind === "enroll" || command.kind === "enrollBackup";
+  let credential;
+  try {
+    credential = enroll
+      ? await startRegistration({ optionsJSON: options as PublicKeyCredentialCreationOptionsJSON })
+      : await startAuthentication({ optionsJSON: options as PublicKeyCredentialRequestOptionsJSON });
+  } catch (error) {
+    if (error instanceof WebAuthnError || error instanceof DOMException)
+      throw Error("No se completó la verificación. Comprueba tu llave o Touch ID. Si estás en el navegador integrado, prueba en un navegador de escritorio.");
+    throw error;
+  }
   return rpc("change", {
     command,
-    proof: { id, response: credential.toJSON() },
+    proof: { id, response: credential },
   });
 }
