@@ -22,6 +22,8 @@ Cloudflare Tunnel permite conectar una máquina existente al plan gratuito. Para
 
 La [configuración de Compose](compose.yml) ya incluye ese enlace, el reinicio automático y una comprobación local de ambos puertos. Desde la raíz, indicar mediante `NEXORA_AUTHORITY_ENV_FILE` la ruta absoluta de la configuración protegida fuera del repositorio. Con PostgreSQL inicializado y el firmante disponible, ejecutar `docker compose -f commercial/cloudflare/compose.yml up -d --build`. Si PostgreSQL está en la misma máquina, proporcionar una dirección que sea accesible desde la red privada del contenedor y restringir el acceso a esa red. Comprobar el estado del servicio antes de arrancar el túnel. Con el túnel activo, verificar también desde fuera Access, la activación y la renovación de una licencia sintética.
 
+Para OCI Vault, usar una clave de firma ECDSA P-256 y fijar `LICENSE_SIGNER=oci`, `OCI_KMS_ENDPOINT` (el endpoint criptográfico HTTPS del vault), `OCI_KEY_ID` y `OCI_KEY_VERSION_ID`. El proceso se autentica con el principal de la instancia. Limitar su grupo dinámico a la instancia de la autoridad y conceder solo permiso de firma para la clave designada. Configurar `LICENSE_PUBLIC_JWK` con la clave pública de esa versión y distribuir un directorio autorizado por la raíz. El arranque exige una firma válida de la versión configurada. La configuración de firma es independiente del archivo de auditoría, que sigue usando la interfaz S3.
+
 ## Activación en orden
 
 1. Completar el [alta de Zero Trust](https://developers.cloudflare.com/cloudflare-one/setup/). Crear una aplicación de Access para licencias.uvh.es que cubra todas las rutas. Permitir solamente las identidades aprobadas. Conservar su audiencia y el nombre del equipo. No habilitar reglas de omisión.

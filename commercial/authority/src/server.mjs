@@ -9,7 +9,8 @@ import { createPublicKey } from "node:crypto";
 import { administration } from "./admin.mjs";
 import { devices } from "./devices.mjs";
 import { approvals } from "./approval.mjs";
-import { checkKmsSigner, kmsSigner } from "./signer.mjs";
+import { awsSignMessage, checkSigner, licenseSigner } from "./signer.mjs";
+import { ociSigningClient, ociSignMessage } from "./oci-signing.mjs";
 import { adminServer, deviceServer } from "./http.mjs";
 import { maintain } from "./maintenance.mjs";
 import { once } from "node:events";
@@ -33,7 +34,6 @@ const key = createPublicKey({
 });
 if (key.asymmetricKeyDetails?.namedCurve !== "prime256v1")
   throw Error("Expected P-256");
-const kms = new KMSClient({});
 const directory = required("LICENSE_DIRECTORY");
 const list = await verifyDirectory({
   root: createPublicKey({
@@ -46,8 +46,22 @@ const list = await verifyDirectory({
   kid: required("LICENSE_KID"),
   token: directory,
 });
-const keyId = required("KMS_KEY_ID");
-const kmsSign = kmsSigner(kms, keyId, required("LICENSE_KID"), key);
+const provider = process.env.LICENSE_SIGNER ?? "aws";
+if (!["aws", "oci"].includes(provider)) throw Error("Invalid signing provider");
+let signMessage, closeSigningClient;
+if (provider === "oci") {
+  const keyId = required("OCI_KEY_ID");
+  const keyVersion = required("OCI_KEY_VERSION_ID");
+  const client = await ociSigningClient(required("OCI_KMS_ENDPOINT"));
+  signMessage = ociSignMessage(client, keyId, keyVersion, key);
+  closeSigningClient = () => client.close();
+} else {
+  const keyId = required("KMS_KEY_ID");
+  const client = new KMSClient({});
+  signMessage = awsSignMessage(client, keyId);
+  closeSigningClient = () => client.destroy();
+}
+const kmsSign = licenseSigner(signMessage, required("LICENSE_KID"), key);
 const sign = async (claims, type) => {
   if (Date.now() >= list.exp * 1000 || claims.exp > list.exp)
     throw Error("Renew signing directory");
@@ -89,7 +103,7 @@ function deliver() {
 try {
   await requireReady(pool);
   await pool.query("SELECT subject FROM panel_factors LIMIT 0");
-  await checkKmsSigner(kms, keyId, key);
+  await checkSigner(signMessage, key);
   await maintain(pool);
   await once(panel.listen(8211, bindHost), "listening");
   await once(desktop.listen(8212, bindHost), "listening");
@@ -97,7 +111,7 @@ try {
   await closeServers();
   await pool.end();
   archiveClient.destroy();
-  kms.destroy();
+  closeSigningClient();
   throw error;
 }
 deliver();
@@ -120,7 +134,7 @@ async function stop() {
   archiveClient.destroy();
   await closeServers();
   await pool.end();
-  kms.destroy();
+  closeSigningClient();
 }
 process.once("SIGINT", stop);
 process.once("SIGTERM", stop);
