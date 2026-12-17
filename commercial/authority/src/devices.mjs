@@ -67,7 +67,7 @@ export function devices({ pool, secret, sign, environment, directory }) {
       secret?.length >= 32 &&
       typeof sign === "function",
   );
-  const ingress = budget({ burst: 300, perMinute: 6000, maxSubjects: 1 });
+  const ingress = budget({ burst: 300, perMinute: 6000, maxSubjects: 2 });
   const registration = budget({ burst: 12, perMinute: 10, maxSubjects: 20000 });
   const issuance = budget({ burst: 10, perMinute: 4, maxSubjects: 20000 });
   const audience = "nexora.cashbook." + environment;
@@ -97,6 +97,7 @@ export function devices({ pool, secret, sign, environment, directory }) {
     return { challenge: row.id, message: message(row.id, target) };
   }
   async function prove(input) {
+    ingress("prove");
     const { challenge: id, request: r, signature } = parse(proof, input);
     const thumb = await calculateJwkThumbprint(r.key);
     const target = hash(r);
