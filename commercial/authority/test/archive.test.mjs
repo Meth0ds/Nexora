@@ -1,9 +1,27 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { randomUUID, randomBytes } from "node:crypto";
+import { createHash, randomUUID, randomBytes } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { temporaryDatabase } from "./database.mjs";
 import { administration } from "../src/admin.mjs";
 import { archiveBatch, s3Archive } from "../src/archive.mjs";
+import { localArchive } from "../src/local-archive.mjs";
+
+test("the local archive acknowledges identical concurrent writes without replacing the event", async (t) => {
+  const path = await mkdtemp(join(tmpdir(), "nexora-audit-test-"));
+  t.after(() => rm(path, { recursive: true, force: true }));
+  const archive = await localArchive(path, "staging");
+  const event = { id: "12", action: "revoke" };
+  await Promise.all([archive.write(event), archive.write(event)]);
+  await assert.rejects(archive.write({ ...event, action: "issue" }), /Archive digest mismatch/);
+  const reopened = await localArchive(path, "staging");
+  assert.deepEqual(await Array.fromAsync(reopened.index()), [{
+    id: event.id,
+    digest: createHash("sha256").update(JSON.stringify(event)).digest("base64"),
+  }]);
+});
 test("an uncertain upload retries without replacing evidence", async (t) => {
   const pool = await temporaryDatabase(t);
   const run = administration(pool, randomBytes(32));

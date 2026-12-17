@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { link, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { link, mkdir, mkdtemp, open, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 
 const checksum = (data) => createHash("sha256").update(data).digest("base64");
@@ -8,6 +8,12 @@ export async function localArchive(root, environment) {
   if (!root || !isAbsolute(root)) throw Error("Set an absolute AUDIT_DIRECTORY");
   const directory = join(root, environment);
   await mkdir(directory, { recursive: true, mode: 0o700 });
+  const rootHandle = await open(root, "r");
+  try {
+    await rootHandle.sync();
+  } finally {
+    await rootHandle.close();
+  }
   return {
     async write(event) {
       const name = String(event.id).padStart(20, "0") + ".json";
@@ -23,6 +29,13 @@ export async function localArchive(root, environment) {
         });
         if (checksum(await readFile(path)) !== checksum(data))
           throw Error("Archive digest mismatch");
+        // The outbox can acknowledge delivery once the directory entry is durable.
+        const handle = await open(directory, "r");
+        try {
+          await handle.sync();
+        } finally {
+          await handle.close();
+        }
       } finally {
         await rm(work, { recursive: true, force: true });
       }
