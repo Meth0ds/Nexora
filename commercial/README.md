@@ -10,17 +10,20 @@ Seguir la [guía de cambio a uvh.es](cloudflare/README.md) para el panel privado
 
 - Variante anterior · [Panel privado de Sites](https://nexora-control-licencias.nativescarf64.chatgpt.site). El código de Vinext está en panel/. Sin configuración muestra el alta inicial. Se exigen identidad de ChatGPT y código TOTP para consultar el panel. Un operador debe tener una fila habilitada y una llave WebAuthn registrada para hacer cambios.
 - authority/ contiene las dos API HTTP, las reglas de asignación, la base PostgreSQL, la cola de eventos y el adaptador de AWS KMS. Solo escuchan en la interfaz de bucle local. La API administrativa usa el puerto 8211 y la de dispositivos el 8212.
-- La opción de Cargo commercial-licenses selecciona el nuevo adaptador de escritorio. Es incompatible con license-pilot. La compilación normal conserva el comportamiento anterior. El actualizador Tauri continúa activo.
+- La opción de Cargo `commercial-licenses` selecciona el adaptador comercial y es incompatible con `license-pilot`. Empaquetar con `src-tauri/tauri.commercial.conf.json` para usar un identificador de aplicación independiente. El actualizador Tauri sigue activo en la edición estable y queda deshabilitado en la comercial hasta que tenga un canal de actualizaciones firmado propio.
 - La aplicación identifica la instalación por una clave P-256 vinculada al perfil del sistema. La versión actual exige un proveedor de plataforma. No hay alternativa automática de software. Un equipo con varias cuentas puede consumir varias plazas y el servidor todavía no certifica el hardware remoto.
 
 ## Pruebas locales
 
-Usar Node 22.13 o posterior, las dependencias de escritorio de Nexora y las del panel de Sites. Ejecutar desde la raíz con las dependencias del proyecto principal instaladas. Para el panel usar el instalador del complemento Sites en commercial/panel.
+Usar Node 22.13 o posterior, las dependencias de escritorio de Nexora y las del panel de Sites. Ejecutar desde la raíz con las dependencias del proyecto principal instaladas. Para el panel usar el instalador del complemento Sites en `commercial/panel`.
+
+Para las pruebas de restauración, añadir al `PATH` `pg_dump`, `pg_restore` y `psql` de PostgreSQL 18. Si libpq está instalado con Homebrew, usar `export PATH="$(brew --prefix libpq@18)/bin:$PATH"`. La prueba de copias cifradas necesita también `age` y `age-keygen`.
 
 ```sh
 npm ci --prefix commercial/authority
 npm test --prefix commercial/authority
 npm run test:restore --prefix commercial/authority
+node --test commercial/authority/test/backup-oci.integration.mjs commercial/authority/test/server.integration.mjs
 node --test commercial/panel.integration.mjs
 cargo test --locked --manifest-path src-tauri/Cargo.toml --features commercial-licenses --lib --test commercial
 npm test

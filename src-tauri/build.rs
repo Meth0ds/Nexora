@@ -1,4 +1,6 @@
 fn main() {
+    #[cfg(feature = "desktop")]
+    verify_commercial_bundle();
     #[cfg(feature = "commercial-licenses")]
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         commercial_bridge();
@@ -23,6 +25,26 @@ fn main() {
     }
     #[cfg(feature = "desktop")]
     tauri_build::build();
+}
+
+#[cfg(feature = "desktop")]
+fn verify_commercial_bundle() {
+    println!("cargo:rerun-if-env-changed=TAURI_CONFIG");
+    let overlay = std::env::var("TAURI_CONFIG").ok().map(|config| {
+        serde_json::from_str::<serde_json::Value>(&config).expect("Invalid TAURI_CONFIG")
+    });
+    let bundle_id = overlay
+        .as_ref()
+        .and_then(|config| config["identifier"].as_str());
+    let is_commercial_bundle = bundle_id == Some("com.nexora.cashbook.commercial");
+    let is_commercial_build = cfg!(feature = "commercial-licenses");
+    let is_release = std::env::var("PROFILE").as_deref() == Ok("release");
+
+    // Plain debug builds are used by cargo test without a Tauri overlay.
+    if is_release || overlay.is_some() {
+        assert_eq!(is_commercial_build, is_commercial_bundle,
+            "Use --features commercial-licenses and --config src-tauri/tauri.commercial.conf.json together");
+    }
 }
 
 #[cfg(all(target_os = "macos", feature = "local-macos-license-pilot"))]

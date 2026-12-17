@@ -184,6 +184,11 @@ fn install_macos_menu(app: &tauri::App) -> tauri::Result<()> {
 }
 pub fn run() {
     let context = tauri::generate_context!();
+    assert_eq!(
+        cfg!(feature = "commercial-licenses"),
+        context.config().identifier == "com.nexora.cashbook.commercial",
+        "Nexora Comercial requiere su propio identificador de aplicación"
+    );
     // Commercial builds need a separate signed update feed before enabling updates.
     let has_updater = !cfg!(any(feature = "license-pilot", feature = "commercial-licenses"))
         && context.config().plugins.0.contains_key("updater");
