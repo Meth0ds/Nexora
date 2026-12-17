@@ -103,6 +103,8 @@ Preparar la nueva revisión con ambas claves operativas, actualizar la autoridad
 
 Renovar el directorio con más de siete días de margen. El servicio no emite permisos que lo sobrepasen. El servidor de licencias nunca necesita la clave privada raíz.
 
+Generar y publicar cada revisión en el equipo fuera de línea con `authority/src/sign-directory.mjs`. El comando recibe la ruta de un manifiesto JSON con `environment`, `rootId`, `expiresAt` (segundos UTC) e `issuers` (mapa de identificadores a JWK públicas P-256), la ruta del directorio de revisiones y la clave raíz privada PEM por la entrada estándar. Si la raíz está custodiada con age, enviar la salida de `age --decrypt` directamente al comando y comprobar el estado de toda la tubería. Mantener un único archivo de revisiones por entorno, con copia protegida, para que el comando pueda comprobar el predecesor y calcular la revisión siguiente. Tras guardar el JWS, imprime la ruta, el identificador, la JWK pública y el punto público SEC1 de la raíz para configurar el servicio y la app. Transferir únicamente esos datos públicos y el JWS al servidor.
+
 ## Auditoría
 
 La transacción de negocio escribe un evento y una referencia en outbox. El archivador envía cada evento bajo una clave determinista por entorno, sin sobrescribir objetos existentes. Verifica la suma SHA-256 remota antes de marcar la entrega. En caso de fallo mantiene la referencia pendiente. Aislar el archivo y restringir la identidad del proceso a escritura condicional y consulta de metadatos. El control de retención se configura en el proveedor. Antes de reactivar emisiones tras una recuperación hay que conciliar los eventos pendientes y las últimas revocaciones.
