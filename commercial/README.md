@@ -23,7 +23,7 @@ Para las pruebas de restauración, añadir al `PATH` `pg_dump`, `pg_restore` y `
 npm ci --prefix commercial/authority
 npm test --prefix commercial/authority
 npm run test:restore --prefix commercial/authority
-node --test commercial/authority/test/backup-oci.integration.mjs commercial/authority/test/server.integration.mjs
+node --test commercial/authority/test/backup.integration.mjs commercial/authority/test/server.integration.mjs
 node --test commercial/panel.integration.mjs
 cargo test --locked --manifest-path src-tauri/Cargo.toml --features commercial-licenses --lib --test commercial
 npm test
