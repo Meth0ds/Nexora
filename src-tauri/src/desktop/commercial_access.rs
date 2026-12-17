@@ -21,6 +21,7 @@ use uuid::Uuid;
 const STORAGE: &str = "NEXORA_LICENSE_STORAGE:No se pudo guardar la autorización.";
 const NETWORK: &str = "NEXORA_LICENSE_NETWORK:No se pudo contactar con el servicio de licencias.";
 const RESPONSE: &str = "NEXORA_LICENSE_RESPONSE:La respuesta de autorización no es válida.";
+const RATE_LIMIT: &str = "NEXORA_LICENSE_NETWORK:Demasiadas solicitudes al servicio de licencias. Espera un momento y vuelve a intentarlo.";
 const DEVICE: &str = "NEXORA_LICENSE_DEVICE:No se pudo usar la clave protegida de este equipo.";
 const CONFIG: &str = "NEXORA_LICENSE_CONFIG:Falta configurar la edición comercial.";
 const LOCKED: &str = "NEXORA_LICENSE_REQUIRED:Activa la licencia para editar el libro.";
@@ -95,6 +96,9 @@ impl Config {
             .map_err(|_| NETWORK)?;
         if response.status().is_server_error() {
             return Err(NETWORK.into());
+        }
+        if response.status() == reqwest::StatusCode::TOO_MANY_REQUESTS {
+            return Err(RATE_LIMIT.into());
         }
         let mut bytes = Vec::new();
         while let Some(chunk) = response.chunk().await.map_err(|_| NETWORK)? {

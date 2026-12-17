@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import { budget } from "../src/limits.mjs";
 import { randomBytes } from "node:crypto";
 import { performance } from "node:perf_hooks";
+import { once } from "node:events";
 import { devices } from "../src/devices.mjs";
+import { deviceServer } from "../src/http.mjs";
 test("admission budgets are isolated, bounded and refill over time", () => {
   let now = 0;
   const take = budget({
@@ -22,6 +24,27 @@ test("admission budgets are isolated, bounded and refill over time", () => {
   assert.throws(() => take("A"), /rate_limited/);
   now = 30001;
   take("C");
+});
+
+test("the tunnel device limit is applied before parsing JSON and is scoped to a client", async (t) => {
+  t.mock.method(performance, "now", () => 0);
+  const server = deviceServer({}, { cloudflareTunnel: true });
+  await once(server.listen(0, "127.0.0.1"), "listening");
+  t.after(() => server.close());
+  const url = "http://127.0.0.1:" + server.address().port + "/v1/prove";
+  async function send(ip) {
+    const headers = { "content-type": "application/json" };
+    if (ip) headers["cf-connecting-ip"] = ip;
+    const response = await fetch(url, { method: "POST", headers, body: "{" });
+    await response.arrayBuffer();
+    return response.status;
+  }
+  assert.equal(await send(), 403);
+  for (let count = 0; count < 60; count++) {
+    assert.equal(await send("192.0.2.1"), 400);
+  }
+  assert.equal(await send("192.0.2.1"), 429);
+  assert.equal(await send("192.0.2.2"), 400);
 });
 
 test("malformed device proofs have a bounded budget independent of challenges", async (t) => {

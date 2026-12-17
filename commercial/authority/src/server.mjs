@@ -35,6 +35,9 @@ function bindPort(name, fallback) {
 }
 const panelPort = bindPort("AUTHORITY_PANEL_PORT", 8211);
 const devicePort = bindPort("AUTHORITY_DEVICE_PORT", 8212);
+const cloudflareTunnel = process.env.AUTHORITY_TRUST_CLOUDFLARE === "1";
+if (cloudflareTunnel && !["127.0.0.1", "::1"].includes(bindHost))
+  throw Error("Cloudflare client IP requires a loopback-only origin");
 const secret = Buffer.from(required("INVITATION_KEY"), "base64url");
 const serviceKey = Buffer.from(required("PANEL_KEY"));
 const key = createPublicKey({
@@ -101,6 +104,7 @@ const panel = adminServer({
 });
 const desktop = deviceServer(
   devices({ pool, secret, sign, environment, directory }),
+  { cloudflareTunnel },
 );
 const archive = await archiveStorage();
 let delivery;

@@ -1,10 +1,12 @@
 import { createServer } from "node:http";
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { isIP } from "node:net";
 import { z } from "zod";
 import { Rejection, requireThat } from "./db.mjs";
 import { listOperators, changeOperator } from "./operators.mjs";
 import { monitoring } from "./monitoring.mjs";
 import { dashboard, accessHistory } from "./dashboard.mjs";
+import { budget } from "./limits.mjs";
 
 async function read(req) {
   requireThat(
@@ -19,13 +21,14 @@ async function read(req) {
   }
   return Buffer.concat(chunks).toString("utf8");
 }
-function listen(route) {
+function listen(route, admit) {
   return createServer(
     { requestTimeout: 15000, headersTimeout: 10000 },
     async (req, res) => {
       res.setHeader("content-type", "application/json");
       res.setHeader("cache-control", "no-store");
       try {
+        admit?.(req);
         const raw = await read(req);
         const result = await route(req, raw);
         res.end(JSON.stringify(result));
@@ -52,13 +55,23 @@ function listen(route) {
     },
   );
 }
-export function deviceServer(api) {
-  return listen((req, raw) => {
-    requireThat(["/v1/challenge", "/v1/prove"].includes(req.url));
-    return req.url === "/v1/challenge"
+export function deviceServer(api, { cloudflareTunnel = false } = {}) {
+  const admit = cloudflareTunnel
+    ? budget({ burst: 60, perMinute: 120, maxSubjects: 20000 })
+    : undefined;
+  return listen(
+    (req, raw) => req.url === "/v1/challenge"
       ? api.challenge(JSON.parse(raw))
-      : api.prove(JSON.parse(raw));
-  });
+      : api.prove(JSON.parse(raw)),
+    (req) => {
+      requireThat(["/v1/challenge", "/v1/prove"].includes(req.url));
+      if (admit) {
+        const address = req.headers["cf-connecting-ip"];
+        requireThat(typeof address === "string" && isIP(address), "forbidden");
+        admit(address);
+      }
+    },
+  );
 }
 export function adminServer({ pool, admin, serviceKey, approvals, otp }) {
   requireThat(
