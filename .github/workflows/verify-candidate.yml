@@ -9,7 +9,7 @@ on:
         description: Versión pública de partida
         required: true
 permissions:
-  contents: read
+  contents: write # GitHub exige acceso de escritura para listar borradores privados.
 jobs:
   install:
     if: github.ref == 'refs/heads/main'
