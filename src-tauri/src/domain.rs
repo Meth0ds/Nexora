@@ -276,6 +276,9 @@ pub struct HistoryQuery {
     pub text: String,
     pub from: Option<String>,
     pub until: Option<String>,
+    pub accounting_date: Option<String>,
+    pub day_events_only: bool,
+    pub box_id: Option<String>,
     pub actions: Vec<String>,
 }
 

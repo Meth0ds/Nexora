@@ -1,3 +1,4 @@
+import { SecurityCredentialComponent } from "./security-credential.component";
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, afterNextRender, inject, signal } from "@angular/core";
 import { FormsModule } from "@angular/forms";
 import { MatButtonModule } from "@angular/material/button";
@@ -20,7 +21,7 @@ interface Review {
 }
 
 @Component({
-  imports: [FormsModule, MatButtonModule, MatDialogModule, MatFormFieldModule,
+  imports: [SecurityCredentialComponent, FormsModule, MatButtonModule, MatDialogModule, MatFormFieldModule,
     MatInputModule, MatSelectModule, DateFieldComponent, MoneyInputDirective],
   templateUrl: "./correction.component.html",
   styleUrl: "./book-workflows.scss",
@@ -55,6 +56,7 @@ export class CorrectionComponent {
   date = today();
   amount = inputMoney(this.entry.cents);
   reason = "";
+  dayKey = "";
   box = this.entry.allocations.length === 1 ? this.entry.allocations[0].box_id : "";
 
   private active() {
@@ -70,12 +72,13 @@ export class CorrectionComponent {
   edit() {
     if (this.busy()) return;
     this.review.set(null);
+    this.dayKey = "";
     this.error.set("");
     this.focus("#corrected-amount");
   }
 
   async submit() {
-    if (this.busy() || this.blocked() || !this.active()) return;
+    if (this.busy() || this.blocked() || !this.active() || (this.review()?.preview.protected && !this.dayKey)) return;
     this.busy.set(true);
     this.ref.disableClose = true;
     this.error.set("");
@@ -92,7 +95,9 @@ export class CorrectionComponent {
         return;
       }
       // A transport retry keeps the reviewed payload and operation identifier.
-      await this.store.mutate({ type: "correct_movement", ...current });
+      await this.store.mutate({ type: "correct_movement", ...current,
+        ...(this.dayKey ? { credentials: { current: this.dayKey } } : {}),
+      });
       if (this.active()) this.ref.close(current.draft.compensation_date ? "compensate" : "reopen");
     } catch (error) {
       if (!this.active()) return;
@@ -103,6 +108,7 @@ export class CorrectionComponent {
       this.error.set(errorText(error));
       this.focus("[role=alert]");
     } finally {
+      this.dayKey = "";
       this.busy.set(false);
       this.ref.disableClose = false;
     }

@@ -1,3 +1,4 @@
+use super::day_protection::{DayAccessEvent, DayProtectionChange, DayProtectionMode};
 use super::{err, now, Action, CashCountDraft, Store};
 use crate::domain::{amount, date, validate_query, Query, Result};
 use chrono::{Datelike, Days, Local, Months, NaiveDate};
@@ -49,6 +50,9 @@ pub struct DayReview {
     closed_at: Option<String>,
     reason: Option<String>,
     book_revision: Option<String>,
+    protected: bool,
+    box_count: Option<Vec<DayBoxSnapshot>>,
+    access_log: Vec<DayAccessEvent>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -57,6 +61,30 @@ pub struct CloseDay {
     pub book_revision: Option<String>,
     pub count: CashCountDraft,
     pub reason: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub box_count: Vec<DayBoxCount>,
+    #[serde(default, skip_serializing_if = "DayProtectionMode::is_keep")]
+    pub protection: DayProtectionMode,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DayBoxCount {
+    pub box_id: String,
+    pub cents: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct DayBoxSnapshot {
+    box_id: String,
+    name: String,
+    cents: String,
+}
+
+pub(super) fn validate_reopening_reason(reason: &str) -> Result<()> {
+    if reason.trim().is_empty() || reason.trim().chars().count() > 500 {
+        return Err("Escribe un motivo de hasta 500 caracteres para esta operación.".into());
+    }
+    Ok(())
 }
 
 impl Store {
@@ -76,11 +104,16 @@ impl Store {
                 ..Query::default()
             })
             .await?;
-        let old = sqlx::query("SELECT status,revision,closing_cents,counted_cents,closed_at,reason FROM day_closures WHERE date=?")
+        let old = sqlx::query("SELECT status,revision,closing_cents,counted_cents,closed_at,reason,box_count_json,password_verifier IS NOT NULL AS protected FROM day_closures WHERE date=?")
             .bind(day).fetch_optional(&mut self.conn).await.map_err(err)?;
         let totals = view.totals;
+        let access_log = self.day_access_log(day).await?;
         Ok(DayReview {
             date: day.into(),
+            protected: old.as_ref().is_some_and(|row| row.get::<bool, _>("protected")),
+            box_count: old.as_ref().and_then(|row| row.get::<Option<String>, _>("box_count_json"))
+                .map(|value| serde_json::from_str(&value)).transpose().map_err(err)?,
+            access_log,
             state: old
                 .as_ref()
                 .map(|r| r.get("status"))
@@ -123,9 +156,9 @@ impl Store {
         Ok(())
     }
 
-    pub(super) async fn mark_changed_closures(&mut self, from: &str) -> Result<()> {
-        let candidates: Vec<(String, i64)> = sqlx::query_as(
-            "SELECT date,closing_cents FROM day_closures WHERE status='closed' AND date>=? ORDER BY date",
+    pub(super) async fn mark_changed_closures(&mut self, from: &str, movement: Option<&str>) -> Result<()> {
+        let candidates: Vec<(String, i64, String, i64)> = sqlx::query_as(
+            "SELECT date,closing_cents,status,revision FROM day_closures WHERE status<>'open' AND date>=? ORDER BY date",
         ).bind(from).fetch_all(&mut self.conn).await.map_err(err)?;
         if candidates.is_empty() {
             return Ok(());
@@ -140,7 +173,7 @@ impl Store {
             "SELECT date,cents,kind FROM journal_entries WHERE date>=? AND date<=? AND voided=0 ORDER BY date,position,id",
         ).bind(from).bind(&candidates.last().unwrap().0).fetch_all(&mut self.conn).await.map_err(err)?;
         let mut changes = flows.into_iter().peekable();
-        for (day, saved_balance) in candidates {
+        for (day, saved_balance, status, revision) in candidates {
             while changes.peek().is_some_and(|(date, _, _)| date <= &day) {
                 let (_, cents, kind) = changes.next().unwrap();
                 let outgoing = matches!(
@@ -151,21 +184,30 @@ impl Store {
                     .checked_add(if outgoing { -cents } else { cents })
                     .ok_or("saldo: Se ha superado el límite de cálculo del libro.")?;
             }
-            if balance != saved_balance {
-                sqlx::query(
-                    "UPDATE day_closures SET status='review',revision=revision+1 WHERE date=?",
-                )
-                .bind(&day)
-                .execute(&mut self.conn)
-                .await
-                .map_err(err)?;
-                self.audit(None, "cierre pendiente de revisión", None, Some(serde_json::json!({"date":day,"before":saved_balance.to_string(),"after":balance.to_string()}).to_string())).await?;
+            let previous = if status == "review" {
+                sqlx::query_scalar::<_, String>(
+                    "SELECT CAST(json_extract(after_json,'$.after') AS TEXT) FROM audit_events
+                     WHERE entry_id IS NULL AND action='cierre pendiente de revisión'
+                     AND CASE WHEN json_valid(after_json) THEN json_extract(after_json,'$.date') END=?
+                     ORDER BY id DESC LIMIT 1",
+                ).bind(&day).fetch_optional(&mut self.conn).await.map_err(err)?
+                    .and_then(|value| value.parse::<i64>().ok())
+            } else {
+                Some(saved_balance)
+            };
+            if previous != Some(balance) && (status == "review" || balance != saved_balance) {
+                sqlx::query("UPDATE day_closures SET status='review',revision=revision+1 WHERE date=?")
+                    .bind(&day).execute(&mut self.conn).await.map_err(err)?;
+                self.audit(None, "cierre pendiente de revisión",
+                    Some(serde_json::json!({"date":day,"day_state":status,"revision":revision,"cents":saved_balance.to_string(),"expected_cents":previous.map(|value| value.to_string())}).to_string()),
+                    Some(serde_json::json!({"date":day,"day_state":"review","revision":revision+1,"after":balance.to_string(),"expected_cents":balance.to_string(),"cents":saved_balance.to_string(),"movement_id":movement}).to_string())
+                ).await?;
             }
         }
         Ok(())
     }
 
-    pub(super) async fn close_day(&mut self, draft: CloseDay) -> Result<String> {
+    pub(super) async fn close_day(&mut self, operation: Uuid, mut draft: CloseDay, protection: DayProtectionChange) -> Result<String> {
         let day = draft.count.date.clone();
         if day > Local::now().date_naive().to_string() {
             return Err("Puedes cerrar la jornada de hoy o una anterior.".into());
@@ -178,14 +220,20 @@ impl Store {
         {
             return Err("NEXORA_CONFLICT:La jornada ha cambiado. Actualiza el recuento.".into());
         }
-        let counted = draft.count.validate()?;
-        let expected = report.expected_cents.parse::<i64>().map_err(err)?;
         let reason = draft.reason.trim();
-        if reason.chars().count() > 500
-            || ((counted != expected || report.pending_count > 0) && reason.is_empty())
-        {
-            return Err("Escribe un motivo de hasta 500 caracteres para dejar constancia de las diferencias o los repartos pendientes.".into());
+        if reason.chars().count() > 500 {
+            return Err("Las observaciones del cierre pueden tener hasta 500 caracteres.".into());
         }
+        // Some denotes an explicitly selected adjustment, even when the user
+        // leaves the optional notes blank.
+        if let Some(adjustment_reason) = &mut draft.count.adjustment_reason {
+            if adjustment_reason.trim().is_empty() {
+                *adjustment_reason = "Diferencia del recuento de cierre".into();
+            }
+        }
+        let counted = draft.count.validate()?;
+        let box_count = self.validate_day_box_count(&draft.box_count, counted).await?;
+        let expected = report.expected_cents.parse::<i64>().map_err(err)?;
         let action_reason = draft.count.adjustment_reason.as_deref();
         let adjustment = if report.state == "review" && action_reason.is_some() {
             return Err("Reabre la jornada antes de registrar un ajuste.".into());
@@ -205,36 +253,128 @@ impl Store {
         let opening = report.opening_cents.parse::<i64>().map_err(err)?;
         self.insert_cash_count(&draft.count, adjustment.as_deref())
             .await?;
-        sqlx::query("INSERT INTO day_closures(date,status,revision,opening_cents,closing_cents,counted_cents,cash_count_id,closed_at,reason) VALUES(?,'closed',?,?,?,?,?,?,?) ON CONFLICT(date) DO UPDATE SET status='closed',revision=excluded.revision,opening_cents=excluded.opening_cents,closing_cents=excluded.closing_cents,counted_cents=excluded.counted_cents,cash_count_id=excluded.cash_count_id,closed_at=excluded.closed_at,reason=excluded.reason")
+        let breakdown = box_count.as_ref().map(serde_json::to_string).transpose().map_err(err)?;
+        let timestamp = now();
+        let before = self.day_closure_snapshot(&day).await?;
+        sqlx::query("INSERT INTO day_closures(date,status,revision,opening_cents,closing_cents,counted_cents,cash_count_id,closed_at,reason,box_count_json)
+            VALUES(?,'closed',?,?,?,?,?,?,?,?) ON CONFLICT(date) DO UPDATE SET
+            status='closed',revision=excluded.revision,opening_cents=excluded.opening_cents,
+            closing_cents=excluded.closing_cents,counted_cents=excluded.counted_cents,cash_count_id=excluded.cash_count_id,
+            closed_at=excluded.closed_at,reason=excluded.reason,box_count_json=excluded.box_count_json")
             .bind(&day).bind(report.revision + 1).bind(opening).bind(closing).bind(counted)
-            .bind(draft.count.id.to_string()).bind(now()).bind(reason).execute(&mut self.conn).await.map_err(err)?;
-        self.audit(None, "cierre de jornada", report.saved_cents.map(|v|serde_json::json!({"cents":v}).to_string()), Some(serde_json::json!({"date": day,"cents": closing.to_string(),"counted": counted.to_string(),"reason": reason}).to_string())).await?;
+            .bind(draft.count.id.to_string()).bind(&timestamp).bind(reason).bind(breakdown)
+            .execute(&mut self.conn).await.map_err(err)?;
+        let protected = match &protection {
+            DayProtectionChange::Keep => report.protected,
+            DayProtectionChange::Replace { .. } => true,
+            DayProtectionChange::Remove => false,
+        };
+        let protection_change = match (&protection, report.protected) {
+            (DayProtectionChange::Replace { .. }, false) => Some("Activada"),
+            (DayProtectionChange::Replace { .. }, true) => Some("Cambiada"),
+            (DayProtectionChange::Remove, true) => Some("Retirada"),
+            _ => None,
+        };
+        self.apply_day_protection(&day, protection).await?;
+        if report.protected && report.state == "review" { self.reset_day_attempts(&day).await?; }
+        let event = serde_json::json!({
+            "date": day, "operation": operation, "closed_at": timestamp, "revision":report.revision+1,
+            "day_state":"closed","opening_cents":opening.to_string(),"expected_cents":expected.to_string(),
+            "cents":closing.to_string(),"counted":counted.to_string(),"difference_cents":(i128::from(counted)-i128::from(expected)).to_string(),
+            "reason":reason,"protected":protected,"protection_change":protection_change,
+            "authorization": if report.protected && (report.state == "review" || !draft.protection.is_keep()) { Some("Clave de jornada") } else { None },
+            "pending_count":report.pending_count,"cash_count_id":draft.count.id,"adjustment_id":adjustment,
+            "denominations":draft.count.denominations,
+            "box_count":box_count, "unassigned_cents": box_count.as_ref().map(|boxes| {
+                (counted - boxes.iter().filter_map(|row| row.cents.parse::<i64>().ok()).sum::<i64>()).to_string()
+            }),
+        });
+        let action = if report.state == "review" { "cierre revisado" } else { "cierre de jornada" };
+        self.audit(None, action, before.map(|value| value.to_string()), Some(event.to_string())).await?;
         Ok(day)
     }
 
+    async fn validate_day_box_count(&mut self, rows: &[DayBoxCount], counted: i64) -> Result<Option<Vec<DayBoxSnapshot>>> {
+        if rows.is_empty() { return Ok(None); }
+        let boxes = self.boxes().await?;
+        if rows.len() > boxes.len() {
+            return Err("Revisa las cajas indicadas en el desglose.".into());
+        }
+        let mut ids = std::collections::HashSet::new();
+        let mut total = 0i64;
+        let mut snapshot = Vec::with_capacity(rows.len());
+        for row in rows {
+            let cash_box = boxes.iter().find(|cash_box| cash_box.id == row.box_id)
+                .ok_or("Hay una caja del desglose que ya no está disponible.")?;
+            if !ids.insert(&row.box_id) { return Err("Una caja aparece dos veces en el desglose.".into()); }
+            let cents = amount(&row.cents, true)?;
+            total = total.checked_add(cents).filter(|total| *total <= counted)
+                .ok_or("El desglose por caja supera el efectivo contado.")?;
+            snapshot.push(DayBoxSnapshot { box_id: row.box_id.clone(), name: cash_box.name.clone(), cents: cents.to_string() });
+        }
+        Ok(Some(snapshot))
+    }
+
+    async fn day_closure_snapshot(&mut self, day: &str) -> Result<Option<serde_json::Value>> {
+        let row = sqlx::query("SELECT status, revision, opening_cents, closing_cents, counted_cents, closed_at,
+            reason, c.cash_count_id, c.password_verifier IS NOT NULL AS protected, c.box_count_json,
+            k.adjustment_entry_id, k.details
+            FROM day_closures c JOIN cash_counts k ON k.id=c.cash_count_id WHERE c.date=?")
+            .bind(day).fetch_optional(&mut self.conn).await.map_err(err)?;
+        let Some(row) = row else { return Ok(None); };
+        let box_count = row.get::<Option<String>, _>("box_count_json")
+            .map(|json| serde_json::from_str::<Vec<DayBoxSnapshot>>(&json)).transpose().map_err(err)?;
+        let cash_count = serde_json::from_str::<CashCountDraft>(&row.get::<String, _>("details")).ok();
+        Ok(Some(serde_json::json!({
+            "date":day, "day_state":row.get::<String,_>("status"), "revision":row.get::<i64,_>("revision"),
+            "opening_cents":row.get::<i64,_>("opening_cents").to_string(),
+            "expected_cents":cash_count.as_ref().map(|value| &value.expected_cents),
+            "denominations":cash_count.as_ref().and_then(|value| value.denominations.as_ref()),
+            "cents":row.get::<i64,_>("closing_cents").to_string(),
+            "counted":row.get::<i64,_>("counted_cents").to_string(),
+            "closed_at":row.get::<String,_>("closed_at"), "reason":row.get::<String,_>("reason"),
+            "cash_count_id":row.get::<String,_>("cash_count_id"),
+            "adjustment_id":row.get::<Option<String>,_>("adjustment_entry_id"),
+            "protected":row.get::<bool,_>("protected"), "box_count":box_count,
+        })))
+    }
+
     pub(super) async fn reopen_day(
-        &mut self,
-        day: String,
-        revision: i64,
-        reason: String,
+        &mut self, operation: Uuid, day: String, revision: i64, reason: String, movement: Option<&str>,
     ) -> Result<String> {
         date(&day)?;
-        let reason = reason.trim();
-        if reason.is_empty() || reason.chars().count() > 500 {
-            return Err("Escribe un motivo de reapertura de hasta 500 caracteres.".into());
-        }
+        validate_reopening_reason(&reason)?;
+        let before = self.day_closure_snapshot(&day).await?;
         if sqlx::query("UPDATE day_closures SET status='open',revision=revision+1 WHERE date=? AND revision=? AND status<>'open'")
             .bind(&day).bind(revision).execute(&mut self.conn).await.map_err(err)?.rows_affected() != 1
         {
             return Err("NEXORA_CONFLICT:El cierre ha cambiado. Vuelve a abrir la jornada.".into());
         }
-        self.audit(
-            None,
-            "reapertura de jornada",
-            None,
-            Some(serde_json::json!({"date":day,"reason":reason}).to_string()),
-        )
-        .await?;
+        let protected = before.as_ref().and_then(|value| value["protected"].as_bool()).unwrap_or(false);
+        if protected { self.reset_day_attempts(&day).await?; }
+        self.audit(None, "reapertura de jornada", before.map(|value| value.to_string()),
+            Some(serde_json::json!({"date":day,"day_state":"open","reason":reason.trim(),"revision":revision+1,
+                "operation":operation,"protected":protected,"movement_id":movement,
+                "authorization":if protected { "Clave de jornada" } else { "Sin clave" }}).to_string())
+        ).await?;
+        Ok(day)
+    }
+
+    pub(super) async fn reset_day_protection(
+        &mut self, operation: Uuid, day: String, revision: i64, reason: String, change: DayProtectionChange,
+    ) -> Result<String> {
+        validate_reopening_reason(&reason)?;
+        let before = self.day_closure_snapshot(&day).await?;
+        if sqlx::query("UPDATE day_closures SET revision=revision+1 WHERE date=? AND revision=? AND password_verifier IS NOT NULL")
+            .bind(&day).bind(revision).execute(&mut self.conn).await.map_err(err)?.rows_affected() != 1
+        {
+            return Err("NEXORA_CONFLICT:La protección de la jornada ha cambiado.".into());
+        }
+        self.apply_day_protection(&day, change).await?;
+        self.audit(None, "clave de jornada recuperada", before.map(|value| value.to_string()),
+            Some(serde_json::json!({"date":day,"revision":revision+1,"operation":operation,
+                "reason":reason.trim(),"protected":true,"authorization":"Clave de recuperación"}).to_string())
+        ).await?;
         Ok(day)
     }
 

@@ -1,0 +1,172 @@
+import { expect } from "@playwright/test";
+import { test } from "./isolated-book";
+import { today } from "../../src/money";
+
+test("cierra con clave y desglose parcial y reabre con motivo en el libro real", async ({
+  page,
+  request,
+  isolatedBridge,
+}) => {
+  const post = (name: string, data: unknown = {}) =>
+    request.post(`${isolatedBridge}/${name}`, { data });
+  const dir = await (await post("default_backup_dir")).json();
+  const day = today();
+  const initialized = await post("mutate", {
+    action: {
+      type: "initialize",
+      settings: {
+        business: "Jornadas de prueba",
+        opening_date: day,
+        opening_cents: "50000",
+        backup_dir: dir,
+        retention: 2,
+        check_updates: false,
+      },
+      boxes: [1, 2, 3, 10, 11].map((id) => ({
+        id: String(id),
+        name: "Caja " + id,
+        active: true,
+      })),
+      confirm_zero: false,
+    },
+  });
+  expect(initialized.ok(), await initialized.text()).toBe(true);
+  await page.exposeFunction(
+    "dayFixtureCommand",
+    async (name: string, args: unknown) => {
+      const response = await post(name, args);
+      return { ok: response.ok(), body: await response.json() };
+    },
+  );
+  await page.addInitScript(() => {
+    const hooks = window as unknown as {
+      dayFixtureCommand(
+        name: string,
+        args: unknown,
+      ): Promise<{ ok: boolean; body: { error?: unknown } }>;
+    };
+    Object.assign(window, {
+      isTauri: true,
+      __TAURI_INTERNALS__: {
+        transformCallback: () => 1,
+        invoke: async (name: string, args: unknown = {}) => {
+          if (name === "plugin:event|listen") return 1;
+          if (name === "plugin:event|unlisten") return;
+          if (name === "plugin:app|version") return "1.7.2";
+          if (name === "license_status")
+            return { required: false, state: "disabled", canWrite: true };
+          if (name === "security_status")
+            return {
+              phase: "plain",
+              protected: false,
+              session: "test",
+              revision: 1,
+            };
+          if (name === "update_configured") return false;
+          const { ok, body } = await hooks.dayFixtureCommand(name, args);
+          if (!ok) throw body.error;
+          return body;
+        },
+      },
+    });
+  });
+  await page.setViewportSize({ width: 390, height: 760 });
+  await page.goto("http://127.0.0.1:1422");
+  await page.getByRole("button", { name: "Más acciones del libro" }).click();
+  await page
+    .getByRole("menuitem", { name: "Cierre de jornada", exact: true })
+    .click();
+  const dialog = page.getByRole("dialog", { name: "Cierre de jornada" });
+  await dialog
+    .getByRole("textbox", { name: "Efectivo contado", exact: true })
+    .fill("500");
+  await dialog
+    .getByText("Desglose por caja · opcional", { exact: true })
+    .click();
+  await dialog
+    .getByRole("textbox", { name: "Caja 1", exact: true })
+    .fill("250");
+  await expect(dialog.getByText("Sin asignar en el desglose")).toBeVisible();
+  await dialog
+    .getByText("Protección de la jornada · opcional", { exact: true })
+    .click();
+  await dialog.getByRole("combobox", { name: "Protección al cerrar" }).click();
+  await page.getByRole("option", { name: "Proteger con clave" }).click();
+  await dialog
+    .getByRole("button", { name: "Revisar cierre", exact: true })
+    .click();
+
+  const key = "clave ficticia de la jornada";
+  await dialog.getByLabel("Nueva clave de jornada", { exact: true }).fill(key);
+  await dialog
+    .getByLabel("Repite la clave de jornada", { exact: true })
+    .fill(key);
+  await dialog
+    .getByRole("button", { name: "Generar clave de recuperación" })
+    .click();
+  await dialog
+    .getByRole("checkbox", { name: "He guardado la clave de recuperación" })
+    .check();
+  await dialog.getByRole("button", { name: "Cerrar y proteger" }).click();
+  await expect(
+    dialog.getByText("Cierre guardado", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    dialog.getByText("Protegida con clave", { exact: true }),
+  ).toBeVisible();
+
+  await dialog
+    .getByRole("button", { name: "Reabrir jornada", exact: true })
+    .click();
+  const reopen = dialog.getByRole("button", { name: "Confirmar reapertura" });
+  await expect(reopen).toBeDisabled();
+  await dialog
+    .getByLabel("Motivo de reapertura")
+    .fill("Revisar un apunte del turno");
+  await expect(reopen).toBeDisabled();
+  await dialog
+    .getByLabel("Clave de esta jornada", { exact: true })
+    .fill("clave de prueba equivocada");
+  await reopen.click();
+  await expect(dialog.getByRole("alert")).toContainText("no es correcta");
+  await dialog.getByLabel("Clave de esta jornada", { exact: true }).fill(key);
+  await reopen.click();
+  await expect(
+    dialog.getByRole("status").filter({ hasText: "Jornada reabierta" }),
+  ).toBeVisible();
+
+  await dialog
+    .getByRole("button", { name: "Ver historial de la jornada", exact: true })
+    .click();
+  await expect(
+    dialog.getByText("Revisar un apunte del turno", { exact: true }),
+  ).toBeVisible();
+  const closedEvent = dialog.locator(".day-events > li").filter({
+    hasText: "Jornada cerrada",
+  });
+  await closedEvent.getByText("Jornada cerrada", { exact: true }).click();
+  await expect(closedEvent.getByText("Caja 1", { exact: true })).toBeVisible();
+  await expect(
+    closedEvent.getByText("250,00 €", { exact: true }).first(),
+  ).toBeVisible();
+  await page.setViewportSize({ width: 320, height: 760 });
+  expect(
+    await dialog.evaluate((element) => element.scrollWidth),
+  ).toBeLessThanOrEqual(320);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await page.getByRole("button", { name: "Más acciones del libro" }).click();
+  await page
+    .getByRole("menuitem", { name: "Historial del libro", exact: true })
+    .click();
+  const bookHistory = page.getByRole("dialog", { name: "Historial del libro" });
+  await bookHistory.getByRole("button", { name: /Jornada reabierta/ }).click();
+  await bookHistory
+    .getByRole("button", { name: "Ver historial de la jornada", exact: true })
+    .click();
+  await expect(
+    page
+      .getByRole("dialog", { name: "Cierre de jornada" })
+      .getByText("Revisar un apunte del turno", { exact: true }),
+  ).toBeVisible();
+});

@@ -1022,7 +1022,7 @@ impl Store {
             }
             membership.map_err(err)?;
         }
-        self.mark_changed_closures(&earliest).await?;
+        self.mark_changed_closures(&earliest, None).await?;
         self.audit(None, "importación de movimientos", None, Some(id.clone()))
             .await?;
         Ok(id)
@@ -1095,7 +1095,7 @@ impl Store {
                  FROM json_each(?)",
             ).bind(&timestamp).bind(input.as_str()).execute(&mut self.conn).await.map_err(err)?;
         }
-        self.mark_changed_closures(&earliest).await?;
+        self.mark_changed_closures(&earliest, None).await?;
         self.audit(None, "reversión de importación", None, Some(id.clone()))
             .await?;
         Ok(id)

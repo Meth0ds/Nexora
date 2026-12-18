@@ -17,6 +17,7 @@ export interface CorrectionPreview {
   delta_cents: string;
   affected_days: string[];
   closure_revision: number;
+  protected?: boolean;
   book_revision: string | null;
 }
 

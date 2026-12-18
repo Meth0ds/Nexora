@@ -89,7 +89,7 @@ export class BookPanels {
         ariaLabelledBy: "history-title",
         autoFocus: "#history-title",
         delayFocusTrap: false,
-        width: id ? "760px" : "980px",
+        width: "1240px",
         maxWidth: "calc(100vw - 24px)",
         height: "min(812px, calc(100dvh - 24px))",
         maxHeight: "calc(100dvh - 24px)",

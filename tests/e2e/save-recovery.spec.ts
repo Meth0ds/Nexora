@@ -68,8 +68,7 @@ test("el historial encuentra el concepto anterior y recupera solo el importe tra
   await dialog.getByRole("button", { name: /Movimiento editado/ }).press("Enter");
   await dialog.getByRole("button", { name: "Historial del movimiento" }).press("Enter");
   await expect(dialog.getByRole("heading", { name: "Historial del movimiento" })).toBeFocused();
-  await dialog.getByRole("button", { name: /Movimiento editado/ }).press("Enter");
-  await dialog.getByRole("button", { name: "Recuperar valores anteriores" }).press("Enter");
+  await dialog.getByRole("button", { name: /Recuperar valores anteriores/ }).press("Enter");
   await expect(dialog.getByRole("region", { name: "Versión elegida" }))
     .toContainText("Versión anterior al cambio");
   const amount = dialog.getByRole("checkbox", { name: "Importe", exact: true });
@@ -192,7 +191,7 @@ test("el registro paginado muestra los días vacíos y el historial conserva la 
     const history = page.getByRole("dialog");
     const event = history.locator("article").filter({ hasText: concept });
     await event.getByRole("button").click();
-    await event.getByRole("button", { name: "Historial del movimiento" }).click();
+    await history.getByRole("button", { name: "Historial del movimiento" }).click();
     await history.getByRole("button", { name: "Ver en el libro" }).click();
   };
   const before = openings.length;

@@ -1,8 +1,7 @@
+import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
+import { DayClosureComponent } from "./day-closure.component";
 import { rememberChoice } from "./device-preferences";
-import { CashDenominationsComponent } from "./cash-denominations.component";
-import { denominationCount } from "./denomination-count";
 import { BookSecurity } from "./book-security.service";
-import { MoneyInputDirective } from "./money-input.directive";
 import { afterNextRender, ChangeDetectionStrategy, Component, computed, DestroyRef, ElementRef, inject, Injector, signal } from "@angular/core";
 import { FormsModule } from "@angular/forms";
 import { MatButtonModule } from "@angular/material/button";
@@ -16,19 +15,18 @@ import { api, call } from "./api";
 import { BookService, errorText } from "./book.service";
 import { errorCode } from "./ipc-error";
 import { LicensingService } from "./licensing.service";
-import { dateLabel, inputMoney, MAX_AMOUNT_CENTS, money, parseMoney } from "./money";
 import { ErrorMessage, Icon } from "./ui";
 import { ConfirmComponent } from "./confirm.component";
 import { firstValueFrom } from "rxjs";
 import { newPasswordIssue, SecurityCredentialComponent } from "./security-credential.component";
 import type { Query, RestorePreview } from "./types";
-import type { BookCatalog, DayReview, QueryPeriod, SavedQuery, SavedQueryResult } from "./book-workflows";
+import type { BookCatalog, QueryPeriod, SavedQuery, SavedQueryResult } from "./book-workflows";
 
-export type WorkflowDialogData = { mode: "catalog"; checkedCopy?: RestorePreview; unavailableActive?: boolean } | { mode: "queries" } | { mode: "day"; date: string };
-export type WorkflowDialogResult = { refresh: true } | { query: Query } | { pendingDate: string };
+export type WorkflowDialogData = { mode: "catalog"; checkedCopy?: RestorePreview; unavailableActive?: boolean } | { mode: "queries" } | { mode: "day"; date: string; historyOnly?: boolean; canReveal?: boolean };
+export type WorkflowDialogResult = { refresh: true } | { query: Query } | { pendingDate: string } | { movement: string; refresh: boolean };
 
 @Component({
-  imports: [CashDenominationsComponent, MoneyInputDirective, FormsModule, MatButtonModule, MatCheckboxModule, MatDialogModule, MatFormFieldModule, MatInputModule, MatProgressBarModule, MatSelectModule, ErrorMessage, Icon, SecurityCredentialComponent],
+  imports: [DayClosureComponent, FormsModule, MatButtonModule, MatCheckboxModule, MatDialogModule, MatFormFieldModule, MatInputModule, MatProgressBarModule, MatSelectModule, ErrorMessage, Icon, SecurityCredentialComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <h2 mat-dialog-title id="workflow-title">{{ title() }}</h2>
@@ -36,7 +34,7 @@ export type WorkflowDialogResult = { refresh: true } | { query: Query } | { pend
       @if (security.switchingBook(); as name) {
         <p class="catalog-progress-label" role="status">Abriendo {{ name }}…</p>
         <mat-progress-bar mode="indeterminate" aria-label="Cambio de libro" />
-      } @else if (busy()) { <mat-progress-bar mode="indeterminate" [aria-label]="title()" /> }
+      } @else if (busy() && data.mode !== "day") { <mat-progress-bar mode="indeterminate" [aria-label]="title()" /> }
       <nx-error [message]="error()" />
       @switch (data.mode) {
         @case ("catalog") {
@@ -122,69 +120,10 @@ export type WorkflowDialogResult = { refresh: true } | { query: Query } | { pend
           }
         }
         @case ("day") {
-          @if (review(); as day) {
-            <div class="workflow-heading">
-              <strong>{{ dateLabel(day.date, fullDate) }}</strong>
-              <span class="workflow-status">{{ day.state === "closed" ? "Cerrada" : day.state === "review" ? "Revisión pendiente" : "Abierta" }}</span>
-            </div>
-            <dl class="workflow-totals">
-              <div><dt>Saldo inicial</dt><dd>{{ money(day.opening_cents) }}</dd></div>
-              <div><dt>Entradas</dt><dd>{{ money(day.income_cents) }}</dd></div>
-              <div><dt>Salidas</dt><dd>{{ money(day.outgoing_cents) }}</dd></div>
-              <div><dt>Ajustes</dt><dd>{{ money(day.adjustment_cents) }}</dd></div>
-              @if (day.saved_cents !== null) {
-                <div><dt>Último cierre</dt><dd>{{ money(day.saved_cents) }}</dd></div>
-                <div><dt>Efectivo contado al cerrar</dt><dd>{{ money(day.saved_counted_cents) }}</dd></div>
-              }
-              <div class="workflow-total"><dt>Saldo actual de la jornada</dt><dd>{{ money(day.expected_cents) }}</dd></div>
-            </dl>
-            @if (day.reason) { <p class="hint">Motivo del último cierre · {{ day.reason }}</p> }
-            @if (day.pending_count) {
-              <p class="hint">Hay {{ day.pending_count }} {{ day.pending_count === 1 ? "recaudación pendiente" : "recaudaciones pendientes" }} de reparto.</p>
-              @if (day.state === "open" && !readOnly()) {
-                <button mat-stroked-button [disabled]="busy()" (click)="ref.close({pendingDate: day.date})">Revisar desgloses de la jornada</button>
-              }
-            }
-            @if (!readOnly()) {
-              @if (day.state !== "closed") {
-                <mat-checkbox [ngModel]="byUnits()" (ngModelChange)="byUnits.set($event); adjust = false"
-                  [disabled]="busy()">Contar billetes y monedas</mat-checkbox>
-                @if (byUnits()) {
-                  <nx-cash-denominations [quantities]="quantities()" [busy]="busy()"
-                    (quantitiesChange)="quantities.set($event); adjust = false" />
-                  <p role="status">Efectivo contado · {{ money(cash().cents) }}</p>
-                  @if (cash().error; as issue) { <p role="alert">{{ issue }}</p> }
-                } @else {
-                <mat-form-field appearance="outline">
-                  <mat-label>Efectivo contado</mat-label>
-                  <input matInput inputmode="decimal" nxMoneyInput [ngModel]="counted()"
-                    (ngModelChange)="updateCount($event)" [disabled]="busy()" />
-                </mat-form-field>
-                }
-                @if (difference(); as delta) {
-                  <p role="status">Diferencia {{ money(delta) }}</p>
-                  @if (canAdjust()) {
-                    <mat-checkbox [(ngModel)]="adjust" [disabled]="busy()">Registrar un ajuste por la diferencia</mat-checkbox>
-                  }
-                }
-              }
-              <mat-form-field appearance="outline">
-                <mat-label>{{ day.state === "closed" ? "Motivo de reapertura" : "Motivo u observaciones" }}</mat-label>
-                <textarea matInput [(ngModel)]="reason" maxlength="500" rows="2" [disabled]="busy()"></textarea>
-                @if (requiresReason() && !reason.trim()) {
-                  <mat-hint>Indica el motivo de la diferencia o del reparto pendiente.</mat-hint>
-                }
-              </mat-form-field>
-              <div class="workflow-actions">
-                @if (day.state !== "closed") {
-                  <button mat-flat-button [disabled]="busy() || !canCloseDay(day)" (click)="closeDay(day)">Confirmar cierre</button>
-                }
-                @if (day.state !== "open") {
-                  <button mat-stroked-button [disabled]="busy() || conflict() || !reason.trim()" (click)="reopen(day)">Reabrir jornada</button>
-                }
-              </div>
-            }
-          }
+          <nx-day-closure [day]="data.date" [historyOnly]="data.historyOnly ?? false"
+            [canReveal]="data.canReveal ?? false" [readOnly]="readOnly()"
+            (changed)="recordChange()" (pending)="ref.close({pendingDate: $event})"
+            (reveal)="revealDayMovement($event)" (busyChange)="dayBusy($event)" />
         }
         @case ("queries") {
           @if (!queries().length && !busy() && !error()) { <p class="hint">Guarda los filtros actuales para volver a usarlos aquí.</p> }
@@ -254,7 +193,6 @@ export class BookWorkflowsComponent {
   private readonly injector = inject(Injector);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   readonly catalog = signal<BookCatalog | null>(null);
-  readonly review = signal<DayReview | null>(null);
   readonly queries = signal<SavedQueryResult[]>([]);
   readonly queryRefreshPending = signal(false);
   readonly conflict = signal(false);
@@ -271,40 +209,11 @@ export class BookWorkflowsComponent {
   readonly copyPath = signal("");
   readonly copy = signal<RestorePreview | null>(null);
   readonly readOnly = this.licensing.readOnly;
-  readonly money = money;
-  readonly dateLabel = dateLabel;
-  readonly fullDate = { weekday: "long", day: "numeric", month: "long", year: "numeric" } as const;
-  readonly counted = signal("");
-  readonly byUnits = signal(false);
-  readonly quantities = signal<Record<number, string>>({});
-  readonly cash = computed(() => denominationCount(this.quantities()));
-  readonly countedCents = computed(() => {
-    if (this.byUnits()) return this.cash().cents;
-    try { return parseMoney(this.counted(), true); }
-    catch { return null; }
-  });
-  readonly difference = computed(() => {
-    const review = this.review();
-    if (!review) return null;
-    const cents = this.countedCents();
-    return cents === null ? null : (BigInt(cents) - BigInt(review.expected_cents)).toString();
-  });
-  readonly requiresReason = computed(() => {
-    const day = this.review();
-    const delta = this.difference();
-    return !!day && day.state !== "closed" && (day.pending_count > 0 || (delta !== null && delta !== "0"));
-  });
-  readonly canAdjust = computed(() => {
-    const delta = BigInt(this.difference() ?? "0");
-    return this.review()?.state === "open" && delta !== 0n && delta <= MAX_AMOUNT_CENTS && delta >= -MAX_AMOUNT_CENTS;
-  });
   readonly labels: Record<QueryPeriod, string> = {
     fixed: "Fechas guardadas", today: "Hoy", current_month: "Este mes", previous_month: "Mes anterior",
   };
   readonly periods = Object.keys(this.labels) as QueryPeriod[];
   name = "";
-  reason = "";
-  adjust = false;
   credential = "";
   password = "";
   passwordRepeat = "";
@@ -318,6 +227,17 @@ export class BookWorkflowsComponent {
   private lastOperation?: { key: string; id: string };
 
   constructor() {
+    if (this.data.mode === "day") {
+      this.ref.disableClose = true;
+      this.ref.keydownEvents().pipe(takeUntilDestroyed()).subscribe((event) => {
+        if (event.key !== "Escape" || event.defaultPrevented || this.busy()) return;
+        event.preventDefault();
+        this.finish();
+      });
+      this.ref.backdropClick().pipe(takeUntilDestroyed()).subscribe(() => {
+        if (!this.busy()) this.finish();
+      });
+    }
     if (this.data.mode === "catalog" && this.data.checkedCopy) {
       this.copyPath.set(this.data.checkedCopy.path);
       this.setCopy(this.data.checkedCopy);
@@ -328,7 +248,7 @@ export class BookWorkflowsComponent {
       const token = this.copy()?.token;
       if (token && !this.switching()) void call("discard_backup_preview", { token }).catch(() => undefined);
     });
-    void this.load();
+    if (this.data.mode !== "day") void this.load();
   }
 
   title() {
@@ -381,19 +301,18 @@ export class BookWorkflowsComponent {
       this.conflict.set(false);
       this.queryRefreshPending.set(false);
     }
-    else {
-      const review = await call<DayReview>("day_review", { date: this.data.date });
-      if (this.destroy.destroyed) return;
-      const previous = this.review();
-      this.review.set(review);
-      this.conflict.set(false);
-      this.adjust = false;
-      if (previous?.date === review.date && previous.state === review.state) return;
-      this.reason = "";
-      this.byUnits.set(false);
-      this.quantities.set({});
-      this.counted.set(review.saved_counted_cents ? inputMoney(review.saved_counted_cents) : "");
-    }
+  }
+
+  recordChange() {
+    this.refresh = true;
+  }
+
+  dayBusy(busy: boolean) {
+    this.busy.set(busy);
+  }
+
+  revealDayMovement(id: string) {
+    this.ref.close({ movement: id, refresh: this.refresh });
   }
 
   private async changeBook(action: object, title = this.name.trim() || "libro") {
@@ -480,48 +399,6 @@ export class BookWorkflowsComponent {
   private setCopy(copy: RestorePreview) {
     this.copy.set(copy);
     if (!this.name.trim()) this.name = copy.business;
-  }
-
-  updateCount(value: string) {
-    const previous = this.difference();
-    this.counted.set(value);
-    if (this.difference() !== previous) this.adjust = false;
-  }
-
-  canCloseDay(day: DayReview) {
-    return !this.readOnly() && !this.conflict() && day === this.review() && day.state !== "closed" &&
-      this.difference() !== null && (!this.requiresReason() || !!this.reason.trim());
-  }
-
-  async closeDay(day: DayReview) {
-    if (!this.canCloseDay(day)) return;
-    await this.run(async () => {
-      const amount = this.countedCents();
-      if (amount === null) return;
-      const payload = {
-        type: "close_day", draft: {
-          expected_revision: day.revision, book_revision: day.book_revision,
-          reason: this.reason, count: {
-            date: day.date, expected_cents: day.expected_cents, counted_cents: amount,
-            denominations: this.byUnits() ? this.cash().denominations : null,
-            adjustment_reason: this.adjust && this.canAdjust() ? this.reason : null,
-          },
-        },
-      };
-      const operation = this.operation(payload);
-      await call("mutate", { action: { ...payload, operation, draft: { ...payload.draft, count: { ...payload.draft.count, id: operation } } } });
-      this.refresh = true;
-      this.ref.close({ refresh: true });
-    });
-  }
-
-  reopen(day: DayReview) {
-    if (this.readOnly() || this.conflict() || day !== this.review() || day.state === "open" || !this.reason.trim()) return;
-    return this.run(async () => {
-      await this.mutate({ type: "reopen_day", date: day.date, revision: day.revision, reason: this.reason });
-      this.refresh = true;
-      this.ref.close({ refresh: true });
-    });
   }
 
   applySavedQuery(result: SavedQueryResult) {

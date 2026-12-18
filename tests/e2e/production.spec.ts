@@ -823,6 +823,7 @@ async function openWorkflowFixture(page: Page, conflict?: "day" | "query") {
     const saved = { id: "original", name: "Guardada", pinned: false, period: "fixed", revision: 1, query: book.query };
     let queries: unknown[] = conflict === "query" ? [{ item: saved, resolved: saved.query, missing_boxes: [] }] : [];
     let dayChanged = false;
+    let dayClosed = false;
     let queriesNeedRefresh = false;
     let savedOnce = false;
     Object.assign(window, {
@@ -847,8 +848,9 @@ async function openWorkflowFixture(page: Page, conflict?: "day" | "query") {
           if (command === "book_catalog") return {
             active: "current", books: [{ id: "current", alias: "Libro principal" }, { id: "other", alias: "Tienda" }],
           };
+          if (command === "history") return { items: [], next_before: null, current: null };
           if (command === "day_review") return {
-            date: args.date, state: conflict === "day" ? "open" : "closed", revision: 1, opening_cents: "45000",
+            date: args.date, state: conflict === "day" && !dayClosed ? "open" : "closed", revision: 1, opening_cents: "45000",
             expected_cents: dayChanged ? "46000" : "45000", income_cents: dayChanged ? "1000" : "0", outgoing_cents: "0", adjustment_cents: "0",
             pending_count: 0, saved_cents: "45000", saved_counted_cents: "45000",
             closed_at: "2026-11-07T10:00:00Z", reason: "", book_revision: dayChanged ? "new" : "rev",
@@ -862,6 +864,7 @@ async function openWorkflowFixture(page: Page, conflict?: "day" | "query") {
             if (draft.book_revision !== "new" || draft.count.expected_cents !== "46000" ||
               draft.count.counted_cents !== "42000" || draft.count.adjustment_reason !== null)
               throw Error("El cierre no corresponde al recuento revisado.");
+            dayClosed = true;
             return draft.count.date;
           }
           if (command === "mutate" && args.action.type === "save_query") {
@@ -906,11 +909,12 @@ test("el cierre conserva el recuento al actualizar y exige volver a elegir el aj
   const { open } = await openWorkflowFixture(page, "day");
   const dialog = await open("Cierre de jornada");
   const counted = dialog.getByRole("textbox", { name: "Efectivo contado" });
-  const reason = dialog.getByLabel("Motivo u observaciones");
+  const reason = dialog.getByLabel("Motivo u observaciones (opcional)");
   const adjust = dialog.getByRole("checkbox", { name: "Registrar un ajuste por la diferencia" });
-  const submit = dialog.getByRole("button", { name: "Confirmar cierre" });
+  const review = dialog.getByRole("button", { name: "Revisar cierre", exact: true });
+  const submit = dialog.getByRole("button", { name: "Confirmar cierre", exact: true });
   await counted.fill("430");
-  await expect.soft(submit).toBeDisabled();
+  await expect(review).toBeEnabled();
   await reason.fill("Recuento manual");
   await adjust.check();
   await counted.fill("450");
@@ -918,16 +922,20 @@ test("el cierre conserva el recuento al actualizar y exige volver a elegir el aj
   await counted.fill("420");
   await expect.soft(adjust).not.toBeChecked();
   await adjust.check();
+  await review.click();
   await submit.click();
   await expect(dialog.getByRole("alert")).toContainText("La jornada ha cambiado");
-  await expect(submit).toBeDisabled();
-  await dialog.getByRole("button", { name: "Actualizar datos" }).click();
-  await expect(dialog.getByRole("status")).toContainText("Diferencia −40,00 €");
+  await expect(review).toBeDisabled();
+  await dialog.getByRole("button", { name: "Actualizar jornada" }).click();
+  await expect(dialog.getByRole("status").filter({ hasText: "Faltan" })).toContainText("40,00 €");
   await expect(counted).toHaveValue("420");
   await expect(reason).toHaveValue("Recuento manual");
+  await reason.clear();
   await expect(adjust).not.toBeChecked();
+  await expect(review).toBeEnabled();
+  await review.click();
   await submit.click();
-  await expect(dialog).toHaveCount(0);
+  await expect(dialog.getByText("Cierre guardado", { exact: true })).toBeVisible();
 });
 
 test("la consulta guardada modificada conserva el borrador y bloquea la versión antigua", async ({ page }) => {
@@ -974,9 +982,10 @@ test("los flujos de cierre, consultas y comparación conservan controles y foco"
   const { menu, open } = await openWorkflowFixture(page);
   const closure = await open("Cierre de jornada");
   await expect(closure.getByText("Cerrada", { exact: true })).toBeVisible();
-  await expect(closure.getByRole("button", { name: "Reabrir jornada" })).toBeDisabled();
+  await closure.getByRole("button", { name: "Reabrir jornada", exact: true }).click();
+  await expect(closure.getByRole("button", { name: "Confirmar reapertura" })).toBeDisabled();
   await closure.getByLabel("Motivo de reapertura").fill("Recuento comprobado");
-  await expect(closure.getByRole("button", { name: "Reabrir jornada" })).toBeEnabled();
+  await expect(closure.getByRole("button", { name: "Confirmar reapertura" })).toBeEnabled();
   await page.keyboard.press("Escape");
   await expect(menu).toBeFocused();
   const saved = await open("Consultas guardadas");

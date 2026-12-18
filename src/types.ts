@@ -258,6 +258,9 @@ export interface HistoryQuery {
   text: string;
   from: string | null;
   until: string | null;
+  accounting_date?: string;
+  day_events_only?: boolean;
+  box_id?: string;
   actions: string[];
 }
 export type HistorySide = "before" | "after";
@@ -287,7 +290,7 @@ export interface RestorePreview extends BackupInfo {
   encrypted?: boolean;
 }
 export type Action =
-  | { type: "correct_movement"; operation: string; draft: import("./correction-model").CorrectionDraft; preview: import("./correction-model").CorrectionPreview }
+  | { type: "correct_movement"; operation: string; draft: import("./correction-model").CorrectionDraft; preview: import("./correction-model").CorrectionPreview; credentials?: { current: string } }
   | { type: "save_category_settings"; operation: string; settings: import("./category-model").CategorySettings }
   | { type: "save_monthly_budget"; operation: string; month: string; revision: number; items: { category: string; cents: string }[] }
   | { type: "save_named_reports"; operation: string; revision: number; items: import("./report-model").ReportPreset[] }

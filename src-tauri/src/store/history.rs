@@ -154,6 +154,44 @@ impl Store {
             }
             list.push_unseparated(")");
         }
+        let day_events = "e.entry_id IS NULL AND e.action IN ('cierre de jornada','cierre revisado',
+            'reapertura de jornada','cierre pendiente de revisión','clave de jornada recuperada')";
+        if query.day_events_only {
+            sql.push(" AND ").push(day_events);
+        }
+        if let Some(day) = &query.accounting_date {
+            crate::domain::date(day)?;
+            sql.push(" AND ((").push(day_events)
+                .push(" AND CASE WHEN json_valid(e.after_json) THEN json_extract(e.after_json,'$.date') END=")
+                .push_bind(day).push(")");
+            if !query.day_events_only {
+                sql.push(" OR EXISTS (SELECT 1 FROM audit_events a
+                    WHERE (a.id=e.id OR (e.operation_id IS NOT NULL AND a.operation_id=e.operation_id))
+                    AND a.entry_id IS NOT NULL
+                    AND (json_extract(CASE WHEN json_valid(a.before_json) THEN a.before_json END,'$.date')=")
+                    .push_bind(day)
+                    .push(" OR json_extract(CASE WHEN json_valid(a.after_json) THEN a.after_json END,'$.date')=")
+                    .push_bind(day)
+                    .push("))");
+            }
+            sql.push(")");
+        }
+        if let Some(box_id) = &query.box_id {
+            sql.push(" AND EXISTS (SELECT 1 FROM audit_events a
+                WHERE (a.id=e.id OR (e.operation_id IS NOT NULL AND a.operation_id=e.operation_id))
+                AND ((a.entry_id IS NULL AND a.action='caja' AND
+                    (json_extract(CASE WHEN json_valid(a.before_json) THEN a.before_json END,'$.id')=")
+                .push_bind(box_id)
+                .push(" OR json_extract(CASE WHEN json_valid(a.after_json) THEN a.after_json END,'$.id')=")
+                .push_bind(box_id)
+                .push(")) OR EXISTS (SELECT 1 FROM json_each(
+                    CASE WHEN json_valid(a.before_json) THEN a.before_json END,'$.boxes') b WHERE b.value=")
+                .push_bind(box_id)
+                .push(") OR EXISTS (SELECT 1 FROM json_each(
+                    CASE WHEN json_valid(a.after_json) THEN a.after_json END,'$.boxes') b WHERE b.value=")
+                .push_bind(box_id)
+                .push(")))");
+        }
         if !query.text.trim().is_empty() {
             let concepts = "coalesce(j.concept,'') || char(10) ||
                 coalesce(json_extract(CASE WHEN json_valid(a.before_json) THEN a.before_json END,'$.concept'),'') || char(10) ||

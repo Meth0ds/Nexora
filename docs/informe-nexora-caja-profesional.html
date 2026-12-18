@@ -1,0 +1,583 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nexora · Informe de evolución para caja profesional</title>
+<style>
+  :root { --ink:#082f49; --text:#192f3e; --muted:#486173; --accent:#006f68; --line:#d6e1e6; --wash:#edf3f6; --mint:#e8f4f0; --amber:#754b13 }
+  * { box-sizing:border-box }
+  html { scroll-padding-top:24px }
+  body { margin:0; color:var(--text); background:#fff; font:16px/1.62 Roboto,system-ui,sans-serif }
+  main { width:min(1130px,93%); margin:auto; padding-bottom:60px }
+  header { border-top:7px solid var(--accent); padding-top:22px; color:var(--ink) }
+  .meta,nav { display:flex; flex-wrap:wrap; gap:8px 18px; font-size:14px }
+  .meta { justify-content:space-between; color:var(--muted) }
+  nav { padding-top:8px }
+  a { color:var(--accent); text-underline-offset:.2em }
+  a:focus-visible, .scroll:focus-visible { outline:3px solid #185ba4; outline-offset:3px }
+  h1,h2,h3 { color:var(--ink); line-height:1.16; text-wrap:balance }
+  h1 { margin:32px 0 16px; max-width:18ch; font-size:clamp(36px,6.7vw,72px); letter-spacing:-.043em }
+  h2 { margin:0 0 16px; font-size:clamp(25px,3vw,34px); letter-spacing:-.022em }
+  h3 { margin:24px 0 8px; font-size:21px }
+  h4 { margin:18px 0 6px; color:var(--ink) }
+  p,li { max-width:80ch }
+  li+li { margin-top:7px }
+  .lead { max-width:63ch; font-size:clamp(19px,2.2vw,24px); line-height:1.43 }
+  section { margin-top:35px; padding-top:24px; border-top:1px solid var(--line) }
+  small,.note { color:var(--muted); font-size:14px }
+  table { width:100%; border-collapse:collapse; text-align:left; font-size:15px; font-variant-numeric:tabular-nums }
+  caption { text-align:left; color:var(--muted); padding:0 0 6px }
+  td,th { padding:11px 13px; vertical-align:top; border-bottom:1px solid var(--line); overflow-wrap:anywhere }
+  th { background:var(--wash); color:var(--ink); font-weight:650 }
+  td:first-child { font-weight:620 }
+  .scroll { overflow:auto }
+  .scroll table { min-width:630px }
+  .callout { padding:11px 15px; border-left:4px solid var(--accent); background:var(--mint) }
+  .priority { white-space:nowrap; color:var(--accent) }
+  .future { color:var(--amber) }
+  .flow { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:0; margin:18px 0; padding:0; list-style:none; border:1px solid var(--line); border-radius:8px; overflow:hidden }
+  .flow li { margin:0; padding:14px; background:var(--wash) }
+  .flow li+li { border-inline-start:1px solid var(--line) }
+  .flow strong { display:block;color:var(--ink);margin-bottom:4px }
+  .diagram { border:1px solid var(--line); border-radius:8px; padding:14px 18px; font-variant-numeric:tabular-nums }
+  .diagram p { margin:5px 0 }
+  .diagram .left { color:var(--accent); font-weight:650 }
+  code { overflow-wrap:anywhere }
+  @media(max-width:670px) {
+    .flow { grid-template-columns:1fr 1fr }
+    .flow li:nth-child(n+3) { border-top:1px solid var(--line) }
+    .flow li:nth-child(3) { border-inline-start:0 }
+    .scroll { border-inline-end:1px solid var(--line) }
+  }
+  @media(max-width:410px) {
+    .flow { grid-template-columns:1fr }
+    .flow li+li { border-inline-start:0;border-top:1px solid var(--line) }
+    .scroll td,.scroll th { padding:8px }
+  }
+  @media print {
+    @page { size:A4; margin:13mm }
+    main { width:100%; padding:0 }
+    body { font-size:10pt }
+    h1 { font-size:34pt; margin-top:18px }
+    h2 { font-size:19pt }
+    h3 { font-size:14pt }
+    nav { display:none }
+    section { margin-top:20px; padding-top:12px }
+    h2,h3,h4 { break-after:avoid }
+    tr,.diagram,.flow,.callout { break-inside:avoid }
+    .scroll { overflow:visible }
+    .scroll table { min-width:0 }
+    table { font-size:9pt }
+    td,th { padding:6px; }
+    a { color:inherit }
+  }
+  .transfer { margin:20px 0 12px; border:1px solid var(--line); border-radius:12px; background:#fff; font-size:15px; font-variant-numeric:tabular-nums }
+  .transfer-bar,.transfer-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px 18px; padding:14px clamp(14px,2.4vw,28px) }
+  .transfer-bar { border-radius:11px 11px 0 0; color:white; background:var(--ink); font-size:14px }
+  .transfer-bar strong { font-size:18px }
+  .transfer-bar span:last-child { margin-left:auto; color:#aaefe4 }
+  .transfer-body { display:grid; grid-template-columns: minmax(0,4fr) minmax(0,5fr); gap:clamp(18px,4vw,48px); padding:clamp(14px,2.4vw,28px) }
+  .transfer h4 { font-size:clamp(21px,2.2vw,26px); line-height:1.2; margin:0 }
+  .route { margin:6px 0 22px }
+  .transfer label { display:block; font-weight:600 }
+  .amount-wrap { display:flex; align-items:center; gap:8px; max-width:295px; border:1px solid #718a98; border-radius:8px; padding:0 12px; margin:6px 0; font-size:24px; color:var(--ink) }
+  .amount-wrap input { width:100%; min-width:0; border:0; padding:8px 0; font:inherit; font-variant-numeric:tabular-nums; text-align:right; color:inherit; outline:none }
+  .amount-wrap:focus-within,.transfer button:focus-visible { outline:3px solid #185ba4; outline-offset:3px }
+  .amount-wrap:has([aria-invalid=true]) { border-color:#af3232 }
+  #problem { margin:4px 0 0; color:#922929 }
+  .transfer caption { color:var(--ink); font-size:17px; font-weight:600 }
+  .transfer :is(th,td) { text-align:right; padding:8px; white-space:nowrap; overflow-wrap:normal }
+  .transfer th:first-child { text-align:left }
+  .transfer tbody th { background:transparent; font-weight:500 }
+  .transfer tfoot :is(th,td) { color:var(--accent); background:var(--mint); font-weight:650; border:none }
+  .transfer-actions { background:var(--wash); border-radius:0 0 11px 11px }
+  #impact { flex:1 1 270px }
+  .transfer button { min-height:44px; padding:8px 18px; background:var(--accent); color:#fff; border:none; font:inherit; font-weight:600; border-radius:8px; cursor:pointer }
+  .transfer button:hover:enabled { background:#00534e }
+  .transfer button:disabled { background:#d5dfe6; color:#44545c; cursor:default }
+  @media(max-width:820px) {
+    .transfer-body { grid-template-columns:minmax(0,1fr) }
+    .transfer-bar span:last-child { margin:0 }
+  }
+  @media(max-width:480px) {
+    .transfer button { width:100% }
+    .transfer table { font-size:clamp(12px,3.8vw,15px) }
+    .transfer :is(th,td) { padding:8px 2px }
+    .transfer th:first-child { white-space:normal; overflow-wrap:anywhere }
+  }
+  @media print { .transfer { display:none } }
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div class="meta"><strong>Nexora · Estrategia de producto</strong><span>18 de diciembre de 2026 · Revisión de Nexora 1.7.2 y cambios locales</span></div>
+  <h1>Nexora como sistema profesional de caja</h1>
+  <p class="lead">El próximo salto es poder responder con evidencia a cuatro preguntas. ¿Dónde está el dinero? ¿Quién lo recibió o contó? ¿Qué falta por cuadrar? ¿Llegó al banco?</p>
+  <nav aria-label="Contenido del informe">
+    <a href="#resumen">Resumen</a><a href="#base">Punto de partida</a><a href="#mercado">Mercado</a><a href="#funciones">Qué añadir</a><a href="#casos">Casos completos</a><a href="#experiencia">Experiencia y maqueta</a><a href="#alcance">Qué rediseñar</a><a href="#codigo">Organización del código</a><a href="#modelo">Modelo técnico</a><a href="#hoja">Hoja de ruta</a><a href="#pruebas">Validación</a><a href="#fuentes">Fuentes</a>
+  </nav>
+</header>
+
+<section id="resumen">
+  <h2>Qué haría primero</h2>
+  <p>Nexora puede aspirar a cubrir con profundidad la operativa de efectivo y tesorería de negocios con varias cajas, responsables y cierres recurrentes. El cliente inicial que propongo es un comercio u operación de hostelería que ya tiene un TPV, pero dedica tiempo a perseguir retiradas, comprobar turnos y justificar descuadres. El tamaño de referencia para validar el diseño es de uno a tres locales y entre dos y diez puestos de caja. Es un supuesto de mercado para validar, no un dato de clientes actuales.</p>
+  <ol>
+    <li><strong>Saldos por ubicación física y traspasos.</strong> Saber cuánto dinero hay en cada cajón, en la caja fuerte, en caja chica y en tránsito. Una retirada de mostrador a caja fuerte cambia la custodia del efectivo y deja intacto el total del negocio.</li>
+    <li><strong>Turnos, arqueo ciego y entrega entre responsables.</strong> Registrar quién abre, quién cuenta y quién recibe, con turnos que puedan cruzar medianoche. Mantener el cierre simple actual con motivo y desglose por caja opcionales.</li>
+    <li><strong>Créditos bancarios, liquidaciones y conciliación.</strong> Emparejar la bolsa de efectivo y el abono bancario, o la venta con tarjeta y su liquidación neta. Conectar un TPV y un proveedor de pagos por fichero antes de automatizarlos por API.</li>
+    <li><strong>Usuarios, excepciones y aprobaciones.</strong> Dar permisos por libro y local, registrar autores verificados y hacer llegar un descuadre al responsable. La clave de jornada puede seguir siendo una protección local, mientras las autorizaciones de equipo se vinculan a cuentas individuales.</li>
+    <li><strong>Entrega a gestoría y recuperación comprobada.</strong> Generar un expediente de cierre reproducible, con incidencias y justificantes. Ensayar la recuperación de un local y medir cuánto tarda en volver a operar.</li>
+  </ol>
+  <p class="callout"><strong>Primera entrega que pondría a prueba en un negocio.</strong> Cerrar un turno por cajón, trasladar el excedente a caja fuerte, preparar un depósito, emparejarlo con el banco y exportar el expediente. El piloto debería resolver este caso completo aunque tenga un solo local y las fuentes entren por CSV.</p>
+  <p><strong>Criterio de entrega para todas las fases.</strong> Cada función se prueba desde la tarea real hasta su resultado en el libro. El alcance incluye rediseñar pantallas relacionadas o sustituir piezas cuando mejoren el recorrido y se pueda demostrar la compatibilidad. Ver la <a href="#maqueta">maqueta de traspaso</a>, el <a href="#alcance">mapa de cambios</a> y los <a href="#codigo">criterios de implementación</a>.</p>
+</section>
+
+<section id="base">
+  <h2>Punto de partida comprobado</h2>
+  <p>La revisión se hizo sobre la rama local que contiene el historial rediseñado, el nuevo cierre y la corrección que vuelve opcional el motivo de cierre. La versión declarada es 1.7.2. Hay cambios de trabajo sin publicar. El inventario se apoya en la guía, el modelo Rust y las pantallas del repositorio. La comparación de mercado se basa en documentación pública de proveedores y no en pruebas de sus productos. <a href="guia-de-uso.md">Guía de Nexora</a> · <a href="../src-tauri/src/domain.rs">Modelo contable actual</a>.</p>
+  <div class="scroll" tabindex="0" role="region" aria-label="Capacidades actuales y brechas"><table>
+    <caption>Capacidades existentes y alcance de las mejoras</caption>
+    <thead><tr><th scope="col">Área</th><th scope="col">Qué existe en la rama revisada</th><th scope="col">Qué falta o ampliaría</th></tr></thead>
+    <tbody>
+      <tr><td>Libro y recaudación</td><td>Fondo general, importes exactos en céntimos, entradas, salidas, ajustes, orden, anulaciones y reparto por caja. Los importes agrupados sin repartir permanecen pendientes.</td><td>Saldos físicos independientes, cambio de custodia y movimientos internos atómicos. Separar local, puesto, cajón físico y caja de procedencia.</td></tr>
+      <tr><td>Arqueo y cierre</td><td>Total o denominaciones, diferencia, ajuste opcional, cierre bloqueable con clave, reapertura motivada, cierre revisado y desglose de importes opcional.</td><td>Sesiones por turno y cajón, entrega firmada con usuarios, arqueo ciego, testigos y reglas de aprobación por importe.</td></tr>
+      <tr><td>Historial y control</td><td>Antes y después, recuperación parcial de valores, búsqueda, historial de jornada, motivo, control local de intentos y Centro de revisión.</td><td>Autoría individual verificable, registro de autorizaciones, expediente de incidencia con responsable y vencimiento, exportación completa de la trazabilidad.</td></tr>
+      <tr><td>Documentos e importación</td><td>CSV/XLSX con vista previa y reversión de lotes según reglas de estado. Adjuntos PDF/PNG/JPEG. PDF cifrado opcional, informes y exportaciones.</td><td>Perfiles de importación persistentes, conectores, conciliación con fuentes externas, expedientes versionados y entrega estructurada a contabilidad.</td></tr>
+      <tr><td>Planificación y consulta</td><td>Consultas guardadas, comparativas de periodos, categorías, reglas de clasificación, presupuestos y recurrentes por confirmar.</td><td>Previsión de tesorería por vencimiento y medio, alertas operativas accionables y detalle a partir de cada cifra.</td></tr>
+      <tr><td>Libros y seguridad</td><td>Varios libros en catálogo con cambio de libro. Cifrado, bloqueo local, copias verificadas y restauración. El piloto de licencias gobierna el uso comercial de equipos.</td><td>Direcciones por local, supervisión consolidada, identidades de operarios separadas de la licencia, recuperación entre equipos y una estrategia explícita de concurrencia.</td></tr>
+    </tbody>
+  </table></div>
+  <p><strong>La distinción que condiciona toda la hoja de ruta.</strong> Hoy, «Caja 1» puede designar la procedencia de una recaudación sin decir qué cantidad queda físicamente en su cajón. El nuevo modelo debe añadir esa segunda respuesta sin cambiar el significado de los informes históricos ni inventar un saldo por caja para operaciones antiguas.</p>
+</section>
+
+<section id="mercado">
+  <h2>Qué aportan las referencias profesionales</h2>
+  <div class="scroll" tabindex="0" role="region" aria-label="Comparación de referencias profesionales"><table>
+    <caption>Comparación por capacidad documentada, evitando equiparar planes o afirmar carencias de otros productos</caption>
+    <thead><tr><th scope="col">Referencia</th><th scope="col">Capacidad documentada</th><th scope="col">Objetivo concreto para Nexora</th></tr></thead>
+    <tbody>
+      <tr><td>Oracle Simphony ECM</td><td>Seguimiento de efectivo por receptáculo, movimientos entre cajones y caja fuerte, depósitos y permisos de operación. <a href="https://docs.oracle.com/en/industries/food-beverage/simphony/simcg/c_ecm.htm">Gestión de efectivo</a> · <a href="https://docs.oracle.com/en/industries/food-beverage/simphony/simcg/t_ecm_config_ecm_privileges.htm">Permisos y operaciones</a>.</td><td>Trazar el dinero de extremo a extremo y controlar excepciones por rol y umbral. Una única pantalla debe explicar dónde se rompió la cadena de custodia.</td></tr>
+      <tr><td>Revo XEF</td><td>Varios turnos por jornada, hora de corte configurable, recuento por denominaciones según modalidad e informes de turno y jornada. Documenta además una integración con Cashlogy. <a href="https://support.revo.works/es/articles/109">Control de caja</a> · <a href="https://support.revo.works/es/articles/1248">Informes de turno</a> · <a href="https://support.revo.works/es/articles/715">Integración de efectivo</a>.</td><td>Adaptar jornada y turnos a la operativa real de hostelería. Empezar por el cuadre con un fichero exportado del TPV. Evaluar el hardware cuando haya demanda confirmada.</td></tr>
+      <tr><td>Square</td><td>Sesiones de cajón, cierre y consulta desde su panel. <a href="https://api.squareup.com/help/es/es/article/8344-start-and-end-a-cash-drawer-session">Sesiones de caja</a>.</td><td>Dar al operador un cierre guiado rápido y al responsable una vista clara de sesiones abiertas, pendientes y finalizadas.</td></tr>
+      <tr><td>Shopify POS Pro</td><td>Permisos del personal por operación y gestión por establecimiento, además de módulos de inventario y comercio omnicanal. <a href="https://www.shopify.com/es-es/pos/precios">Planes y funciones POS</a>.</td><td>Competir primero en operaciones de efectivo para equipos y locales. Integrar ventas e inventario con el sistema que ya posee esos datos cuando el cliente lo use.</td></tr>
+      <tr><td>Odoo y Stripe</td><td>Odoo documenta reglas de conciliación reutilizables. Stripe documenta la relación entre el abono y sus cobros, devoluciones, comisiones y ajustes. <a href="https://www.odoo.com/documentation/19.0/applications/finance/accounting/bank/reconciliation_models.html">Reglas de conciliación</a> · <a href="https://support.stripe.com/questions/find-what-transactions-were-included-in-or-impacted-a-payout-amount">Detalle de liquidaciones</a>.</td><td>Relacionar fuentes con evidencias, proponer coincidencias revisables y explicar hasta el último céntimo de cada ingreso.</td></tr>
+    </tbody>
+  </table></div>
+  <p>La profundidad de estas funciones importa más que asignar una etiqueta de precio a cada competidor. Si se compara el coste total, conviene valorar licencias por local, dispositivos, comisiones de cobro, instalación, migración, formación y soporte. La tarifa publicada en una moneda o región no equivale a una oferta para España.</p>
+</section>
+
+<section id="funciones">
+  <h2>Qué añadiría y cómo debería funcionar</h2>
+
+  <h3>1. Ubicaciones físicas, traspasos y custodia</h3>
+  <p><strong>Prioridad imprescindible.</strong> Crear ubicaciones como «Cajón mostrador», «Caja fuerte», «Caja chica» y «En tránsito». Mostrar en una misma vista el saldo esperado de cada lugar, el último recuento y su diferencia, más la fecha y el responsable de la última entrega cuando se conozca. Mantener el efectivo en tienda y en tránsito reconocible en el resumen.</p>
+  <ul>
+    <li><strong>Traspaso inmediato.</strong> Origen y destino se registran en una única transacción de importe idéntico. Retirar efectivo al final del turno o reponer cambio mueve el saldo entre ubicaciones. Solo puede quedar aplicada la operación completa.</li>
+    <li><strong>Entrega con recepción.</strong> Si cambia de manos, registrar «En tránsito» entre la salida y la recepción. Vincular número de bolsa o sobre, importe declarado y contado, responsable de ambos pasos y justificante cuando aplique.</li>
+    <li><strong>Diferencia en destino.</strong> Si se entregan 300 € y se reciben 295 €, dejar 5 € por aclarar. El sistema registra el hecho y abre una incidencia. Un operador autorizado decide después cómo resolverla.</li>
+    <li><strong>Implantación.</strong> Activar la operativa física por libro. Arrancar con una ubicación «Fondo general». El primer traspaso a ubicaciones nuevas se basa en un recuento de apertura fechado.</li>
+  </ul>
+  <p class="note"><strong>Prueba de aceptación.</strong> Un traspaso de 75 € reduce solo el origen y aumenta solo el destino. Un reintento tras perder la respuesta devuelve el resultado original y el total sigue siendo exacto.</p>
+
+  <h3>2. Turnos, arqueo ciego y entrega</h3>
+  <p>Crear una sesión por cajón con responsable, fondo de apertura, hora de inicio y fin y jornada de negocio. Un turno que termina a la 01:00 puede pertenecer al día anterior según el corte configurado. Guardar la regla usada en cada turno para que modificarla en Ajustes no reubique sesiones ya cerradas. Para los libros sencillos, conservar el cierre diario que ya funciona.</p>
+  <ul>
+    <li>Ofrecer arqueo rápido por total, arqueo por billetes y monedas y arqueo ciego según permiso. Mostrar el saldo esperado tras confirmar el recuento cuando se haya elegido el modo ciego. Registrar los recuentos repetidos y su secuencia.</li>
+    <li>Al concluir, elegir cuánto cambio queda y cuánto se entrega a caja fuerte. Validar que la retirada no supere lo disponible y que comenzar el siguiente turno parta del dinero recibido o contado.</li>
+    <li>En la jornada, mostrar turnos abiertos, cerrados y pendientes de revisión. Cerrar el día puede exigir que los turnos vinculados estén finalizados, con una excepción expresamente autorizada y documentada.</li>
+    <li>El motivo de cierre y el desglose por caja siguen siendo opcionales en la propuesta. La justificación obligatoria corresponde a una reapertura o a la resolución de una incidencia que requiere autorización.</li>
+  </ul>
+  <p class="note"><strong>Prueba de aceptación.</strong> Dos turnos en paralelo con distintos cajones y uno cruzando medianoche aparecen una vez en la jornada correcta. El cajero puede completar el recuento ciego con teclado y no ve el esperado antes de confirmarlo.</p>
+
+  <h3>3. Bandeja de descuadres y autorizaciones de operación</h3>
+  <p>Ampliar el Centro de revisión existente con incidencias que vivan hasta resolverse. Tipos iniciales útiles son arqueo con diferencia, depósito sin abono, traspaso sin recepción y fuente externa pendiente. Cada incidencia tiene una persona responsable, fecha objetivo, notas y evidencia, con acciones «Asignar», «Pedir revisión», «Resolver» o «Reabrir incidencia».</p>
+  <p>Definir umbrales por local, importe, recurrencia y antigüedad. Una regla puede dejar cerrar el turno con el descuadre documentado y elevarlo a supervisor sin ajustar el saldo. Por encima del umbral, exigir aprobación para registrar un ajuste o retirar efectivo. Si se usa doble control, dos personas distintas deben poder identificarse. Conservar propuestas rechazadas y motivos de resolución. Los avisos deben agruparse para evitar que un descuadre genere una notificación en cada consulta.</p>
+  <p class="note"><strong>Prueba de aceptación.</strong> El mismo cierre crea una incidencia. Cambiarle el responsable no toca los importes. Cualquier ajuste posterior se vincula a la incidencia y exige el permiso previsto.</p>
+
+  <h3>4. Usuarios reales y trazabilidad por acción</h3>
+  <p>Introducir cuentas de operario, supervisor, responsable de negocio y consulta de gestoría. Definir permisos por libro y local para registrar, contar, autorizar, reabrir, ver importes sensibles y exportar. Los cambios de persona en un terminal compartido deben ser rápidos e inequívocos. Los perfiles de administración, actualización de permisos y recuperación requieren un nivel de autenticación adecuado al impacto.</p>
+  <p>Registrar quién inició, quién aprobó, el equipo origen, la fecha contable, la hora, el motivo cuando corresponda y la acción vinculada. Si los cierres antiguos no tienen autor, mostrar «Sin autor identificado». Una clave compartida, una etiqueta escrita y la licencia del equipo no sirven para atribuir una operación a una persona.</p>
+  <p>Para supervisión remota, plantear registros de solo anexado y una verificación independiente de las exportaciones críticas. El registro local debe poder detectar incoherencias con evidencias verificables. La resistencia frente a alguien con acceso completo al equipo o al servidor requiere controles externos al archivo y un modelo de amenazas definido.</p>
+  <p class="note"><strong>Prueba de aceptación.</strong> Un cajero que intenta reabrir por otra ruta recibe la misma denegación del motor. El supervisor puede autorizarla. El permiso de exportar se verifica aunque se use una pantalla de historial o un atajo.</p>
+
+  <h3>5. Ingresos a banco y conciliación del efectivo</h3>
+  <p>Añadir expedientes de depósito con fecha, bolsa, cuenta destino, importe preparado, importe entregado, confirmación y adjuntos. Los estados operativos son preparado, en tránsito, recibido con diferencia y conciliado. Un abono bancario puede cubrir varias bolsas, una bolsa puede acabar en varios abonos y una comisión requiere una línea explicada.</p>
+  <p>Comenzar con extractos bancarios CSV/XLSX y perfiles de importación. Los campos mínimos son fecha de operación y valor, concepto, moneda, importe normalizado y referencia si existe. Guardar la línea original y su identidad para distinguir un duplicado de dos depósitos legítimos del mismo importe. Sugerir por referencia, importe exacto, ventana temporal y moneda. Las coincidencias ambiguas se quedan pendientes. Un usuario puede deshacer un emparejamiento dejando su motivo y rastro.</p>
+  <p class="note"><strong>Prueba de aceptación.</strong> Importar el extracto dos veces no duplica abonos. Un ingreso de 99 € para una bolsa de 100 € permanece abierto hasta acreditar el euro restante o aprobar la diferencia.</p>
+
+  <h3>6. Tarjeta, Bizum, otros medios y liquidaciones</h3>
+  <p>Incorporar medios de cobro sin sumarlos al saldo del cajón. Representar una venta fraccionada, por ejemplo, 20 € en efectivo y 30 € con tarjeta. Distinguir fecha de venta, liquidación esperada y abono efectivo. Los estados de un voucher, un crédito o un cobro pendiente deben reflejar cuándo nace el derecho de cobro y cuándo entra dinero.</p>
+  <p>El conciliador de adquirencia registra bruto, devoluciones, comisiones, correcciones, contracargos y neto. Empareja liquidaciones con extractos, identifica falta de abono y permite rastrear cada venta hasta su liquidación. Los cierres pueden seguir funcionando si la liquidación aún no llegó. Los conectores necesitan referencias de terminal y comercio para que una coincidencia no cruce proveedores o cuentas.</p>
+  <p class="note"><strong>Prueba de aceptación.</strong> Una devolución con tarjeta reduce la liquidación del proveedor y queda fuera del cajón. Una devolución en efectivo es visible en el cajón y en la jornada correspondiente. La conciliación nunca suma un segundo cobro al contabilizar el abono.</p>
+
+  <h3>7. Captura automática desde TPV, banco y gestoría</h3>
+  <p>Convertir la importación actual en una bandeja de entradas de datos con perfiles guardados por proveedor, previsualización, trazabilidad por fichero y revisión de excepciones. En un primer conector importa una dimensión bien resuelta. Para un TPV serían jornada, terminal, medio de pago, neto y referencias. Para un banco, la línea de extracto con moneda y fechas. Cada lote debe indicar qué se leyó, qué se aceptó, qué quedó pendiente y qué registros ya existían.</p>
+  <p>Después, integrar API de solo lectura y notificaciones cuando el proveedor ofrezca las garantías necesarias. Diseñar reintentos, ejecución parcial, reconciliación periódica y credenciales con alcance reducido. Si se agrega banca conectada, integrarla a través de un proveedor autorizado cuando el modelo lo exija. Aplazar cualquier iniciación de pagos hasta tener un caso de negocio, permisos y supervisión específicos.</p>
+  <p>Para gestoría, establecer un mapa configurable por clase, cuenta, local y medio, con exportación validada. Cada paquete debe saber qué periodo y revisión contiene, cuándo se exportó, y qué líneas se reenviaron tras una corrección. Probar primero un destinatario real antes de prometer formatos universales.</p>
+
+  <h3>8. Panel operativo, previsión y expedientes</h3>
+  <p>La pantalla de inicio debería responder a «¿qué requiere atención hoy?». Mostrar turnos abiertos, saldos por lugar, retiradas sin recibir, bolsas pendientes, días con descuadre y abonos con demora. Desde cualquier importe se llega a los movimientos y evidencias que lo componen. Mantener paneles de análisis históricos en su propia vista para que el registro diario siga rápido.</p>
+  <p>Ampliar presupuestos, comparativas y recurrentes existentes a una previsión de tesorería con horizontes de 7, 30 y 90 días. Diferenciar importes confirmados, programados y estimados. Mostrar saldos mínimos, escenarios de retraso y origen de cada predicción. Al pagar una recurrencia, enlazar el movimiento real y dejar de proyectar esa misma partida. Permitir excluir supuestos y comparar dos escenarios.</p>
+  <p>Exportar un expediente de jornada con resumen, turnos, arqueos, descuadres, aprobaciones, traspasos, referencias bancarias y anexos seleccionados. PDF para lectura, XLSX o CSV para conciliación y un índice para verificar el contenido. Un cierre posterior genera una nueva versión de expediente con vínculo a la anterior. Al compartirlo, minimizar datos de empleados y clientes.</p>
+
+  <h3>9. Varios locales y operación sin conexión</h3>
+  <p>Estructurar organización, entidad jurídica, local, libro, caja de procedencia, cajón físico, equipo y usuario. Añadir una vista de supervisión de solo lectura con hora de última actualización por local. No convertir varios libros en una suma contable indiscriminada. Una consolidación explícita puede agregar una moneda y un ámbito definidos, mostrando qué traspasos quedan dentro del grupo para evitar contarlos como ingresos.</p>
+  <p>Conservar el funcionamiento local. Para escrituras concurrentes, empezar con una autoridad por caja o local y una cola de operaciones pendientes. Una operación aparece como pendiente de sincronización hasta que se confirme. Controles que afectan a terceros, como aprobar un traspaso interlocal o reabrir una jornada en uso por otro equipo, deben resolverse con una validación de revisiones. Nunca sincronizar bases SQLite activas mediante copiar archivos.</p>
+  <p class="note"><strong>Orden de entrega.</strong> Primero consolidación de consultas con información de frescura. Después colaboración acotada en un piloto. La escritura distribuida entre varios equipos es el trabajo de mayor coste y riesgo de consistencia.</p>
+
+  <h3>10. Hardware e integraciones de operación física</h3>
+  <p>Priorizar impresión térmica de recibos internos de retirada y entrega, lectura de códigos de bolsa, y una hoja de arqueo imprimible. Después evaluar contadoras y recicladores con modelos concretos. Los estados «Equipo desconectado», «Cobro abortado» y «Pendiente de verificar» deben ser reconocibles. Abrir un cajón o reimprimir un justificante no debe modificar un saldo.</p>
+  <p>La certificación técnica contempla devolución parcial, atasco, pérdida de conexión, doble pulsación y retorno a operación manual. Una integración con fabricante debe definir qué datos comunica la máquina, qué interpreta Nexora y quién soporta cada incidencia. <a href="https://support.revo.works/es/articles/715">Ejemplo documentado de integración Revo y Cashlogy</a> · <a href="https://cashlogy.com/es/contacto/">Integración y mantenimiento de Cashlogy</a>.</p>
+
+  <h3>11. Comprobantes, dietas y caja chica</h3>
+  <p>Los adjuntos actuales permiten un siguiente paso de alto valor. Crear gastos de caja chica con solicitante, proveedor, centro de coste, importe, política de justificante y revisión. Diferenciar entrega de un anticipo, gasto acreditado y devolución del sobrante. Añadir vencimientos de justificación y exportar solo documentos que correspondan a ese lote contable.</p>
+  <p>La captura por cámara y el OCR pueden ahorrar tiempo si rellenan un borrador con origen y confianza por campo. El importe, fecha y proveedor deben poder corregirse antes de guardar. Conservar el documento original y la revisión humana. Empezar por adjuntos y reconocimiento fiable de importes, no por contabilización autónoma.</p>
+
+  <h3>12. Puesta en marcha, soporte y operación diaria</h3>
+  <p>Crear un asistente para migrar un libro, importar saldos iniciales con un recuento firmado internamente y recorrer el primer cierre sin datos reales. Ofrecer un entorno de prueba claramente identificado, con historial corto y regenerable. Publicar una matriz de compatibilidad por sistema, impresora e integración, y un procedimiento de respuesta para actualización fallida, disco lleno o cambio de terminal.</p>
+  <p>Permitir generar voluntariamente un diagnóstico con versiones, última copia verificada y códigos de error, sin importes ni adjuntos por defecto. Disponer de un canal de incidencias con prioridad de cierre, un procedimiento alternativo en papel y una guía de restauración probada. Un plan comercial premium puede incluir una revisión periódica de copias recuperables, formación y tiempos de respuesta publicados.</p>
+</section>
+
+<section id="casos">
+  <h2>Dos casos que la versión profesional debe resolver de principio a fin</h2>
+
+  <h3>Caso A · Del cajón al banco, con un descuadre</h3>
+  <ol class="flow" aria-label="Secuencia de efectivo">
+    <li><strong>Abrir el turno</strong>200 € en Mostrador y 300 € en Terraza.</li>
+    <li><strong>Registrar</strong>Mostrador cobra 300 € en efectivo y paga 20 €. Saldo esperado de Mostrador, 480 €.</li>
+    <li><strong>Retirar y contar</strong>350 € van a caja fuerte. Quedan 130 € esperados en Mostrador. El arqueo cuenta 128 €.</li>
+    <li><strong>Depositar</strong>Sale una bolsa de 350 € de la caja fuerte. Pasa por tránsito hasta confirmar el abono bancario.</li>
+  </ol>
+  <div class="diagram">
+    <p><span class="left">Después de retirar.</span> Mostrador 130 € + Terraza 300 € + caja fuerte 350 € = 780 € esperados. La retirada interna no cambió el total.</p>
+    <p><span class="left">Al contar.</span> Se observan 778 €. El esperado sigue en 780 € hasta que el supervisor resuelve la diferencia de 2 €. El ajuste, si se autoriza, entra con su propia referencia y el total esperado pasa a 778 €.</p>
+    <p><span class="left">Después del depósito conciliado.</span> Quedan 428 € físicos y se identifican 350 € en el banco. Durante el transporte, esos 350 € se mostraron como efectivo en tránsito. La suma de fondos del circuito sigue en 778 €.</p>
+  </div>
+  <p>En el expediente deben verse un traspaso interno, una incidencia de 2 €, su resolución, la bolsa y el abono. Si se pierde la respuesta de recepción, volver a confirmar la misma operación no vuelve a mover 350 €. Si se detecta un ingreso parcial, el expediente solo se cierra cuando se explica el resto.</p>
+
+  <h3>Caso B · Ventas con tarjeta que llegan agrupadas</h3>
+  <p>El TPV informa de 780 € cobrados con tarjeta. El proveedor liquida 780 € de cargos, devuelve 30 €, descuenta 12 € de comisiones y envía 738 € al banco. Nexora debería mostrar una liquidación de 738 € con su composición y enlazar el abono del extracto. La fórmula es 780 € − 30 € − 12 € = 738 €. Ninguno de estos pasos modifica el efectivo del cajón.</p>
+  <p>Si el banco registra dos abonos de 400 € y 338 €, se pueden vincular a esa liquidación con evidencia suficiente. Si hay dos abonos idénticos de 738 € y las referencias no resuelven la ambigüedad, ambas opciones quedan visibles para una revisión humana. Una devolución tardía queda vinculada a la venta original y a la liquidación en la que se descontó.</p>
+</section>
+
+<section id="experiencia">
+  <h2>Cómo debería sentirse trabajar con Nexora</h2>
+  <p class="lead">Al empezar el turno quiero saber en qué libro estoy, qué dinero tengo a mi cargo y qué queda pendiente. Si tengo que registrar una salida, quiero hacerlo directamente desde el libro y volver a la misma fila.</p>
+  <p>La propuesta sigue la secuencia de un día real. Al abrir el libro se recupera la última vista segura y se muestra claramente la fecha de trabajo. Si pertenece a otro día, se ofrece «Ir a hoy». Al terminar el turno, el mismo contexto conduce al recuento y a su justificante. Un negocio que solo lleva un fondo general puede seguir trabajando sin configurar puestos, responsables ni conciliación.</p>
+  <h3>Una navegación que crece con el negocio</h3>
+  <p>Actualmente el menú «Más acciones del libro» reúne el arqueo, el cierre, las plantillas, las importaciones, el historial y otras herramientas. Con los nuevos módulos, buscar cada tarea en esa lista resultaría cada vez más lento. Propongo reorganizar los accesos por frecuencia y conservar los nombres conocidos. <a href="../src/app.component.html">Distribución actual de acciones</a>.</p>
+  <ol class="flow" aria-label="Organización propuesta">
+    <li><strong>Libro</strong>Entradas, salidas y, si hay dos ubicaciones, traspasos. El saldo abre su composición.</li>
+    <li><strong>Jornada</strong>Estado del día, recuento, entrega y cierre. Solo se ve el turno cuando se trabaja por turnos.</li>
+    <li><strong>Revisión</strong>Incidencias por resolver, responsable y siguiente acción. El contador incluye solo asuntos abiertos y accesibles.</li>
+    <li><strong>Informes</strong>Consultas, comparativas y expedientes. Cada cifra lleva al detalle filtrado que la explica.</li>
+  </ol>
+  <p>El historial sigue accesible desde el libro y desde cada movimiento, jornada o traspaso. «Ver todo el historial» elimina el filtro de origen de forma explícita. Ajustes, copias, mantenimiento y licencias tienen un lugar estable fuera de las acciones monetarias. La conciliación aparece dentro de Revisión cuando se activa una fuente bancaria.</p>
+  <h3 id="maqueta">Maqueta interactiva · Retirar efectivo a caja fuerte</h3>
+  <p>En el <a href="#casos">caso A</a> hay 480 € en Mostrador antes de retirar el excedente. Prueba con 350 €, cambia el importe a 480,01 € y después simula la confirmación de una cantidad válida. El ejemplo usa datos ficticios en esta página y se reinicia al recargarla.</p>
+  <figure class="transfer" id="transfer" hidden aria-labelledby="transfer-title">
+    <div class="transfer-bar"><strong>Nexora</strong><span>Libro de demostración</span><span>Simulación local</span></div>
+    <div class="transfer-body">
+      <div>
+        <h4 id="transfer-title" tabindex="-1">Traspasar efectivo</h4>
+        <p class="route">De <b>Mostrador</b> a <b>Caja fuerte</b></p>
+        <div id="draft">
+          <label for="amount">Importe que vas a trasladar</label>
+          <div class="amount-wrap"><input id="amount" inputmode="decimal" maxlength="15" value="350,00" autocomplete="off" aria-describedby="hint problem" aria-label="Importe que vas a trasladar en euros"><span>€</span></div>
+          <small id="hint">Disponible en Mostrador · 480,00 €</small>
+          <p id="problem" role="alert"></p>
+        </div>
+        <p id="receipt" hidden></p>
+      </div>
+      <div class="balance-preview">
+        <table>
+          <caption id="preview-label">Así quedará el efectivo</caption>
+          <thead><tr><th scope="col">Ubicación</th><th scope="col">Antes</th><th scope="col">Después</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Mostrador</th><td>480,00 €</td><td id="from">130,00 €</td></tr>
+            <tr><th scope="row">Caja fuerte</th><td>0,00 €</td><td id="to">350,00 €</td></tr>
+            <tr><th scope="row">Terraza</th><td>300,00 €</td><td>300,00 €</td></tr>
+          </tbody>
+          <tfoot><tr><th scope="row">Total</th><td>780,00 €</td><td>780,00 €</td></tr></tfoot>
+        </table>
+      </div>
+    </div>
+    <div class="transfer-actions">
+      <span role="status" id="impact"></span>
+      <button type="button" id="confirm">Simular traspaso</button>
+      <button type="button" id="again" hidden>Repetir ejemplo</button>
+    </div>
+  </figure>
+  <p class="note">La demostración representa una entrega inmediata. Al traspasar 350 €, Mostrador pasa de 480 € a 130 €, la caja fuerte de 0 € a 350 € y Terraza conserva 300 €. El total de 780 € permanece intacto. Si hiciera falta que otra persona confirmase la recepción, el botón diría «Enviar a tránsito» y se identificaría al responsable de recibirlo.</p>
+
+  <h3>La misma lógica en todo el recorrido</h3>
+  <div class="scroll" tabindex="0" role="region" aria-label="Comportamiento por tarea"><table>
+    <caption>Qué ve la persona, qué decide y cómo regresa al trabajo</caption>
+    <thead><tr><th scope="col">Tarea</th><th scope="col">Primera vista</th><th scope="col">Detalle y salida</th></tr></thead>
+    <tbody>
+      <tr><td>Registrar una salida</td><td>Foco en importe, concepto y fecha visible. La ubicación se propone solo si es inequívoca. El botón indica «Guardar salida».</td><td>Adjuntos, plantilla y clasificación avanzada se despliegan a petición. Tras guardar, señalar la fila. Si un filtro la excluye, ofrecer «Ver movimiento» y conservar la consulta anterior.</td></tr>
+      <tr><td>Contar y cerrar</td><td>Elegir total o denominaciones. Mostrar «Esperado 130,00 €», «Contado 128,00 €» y «Faltan 2,00 €». En arqueo ciego, reservar la comparación hasta confirmar.</td><td>«Revisar cierre» resume el efecto. Mantener el ajuste desmarcado por defecto. El cierre simple admite motivo vacío, sin desglose y sin crear clave. Tras guardar, ofrecer el justificante y el historial de esa jornada.</td></tr>
+      <tr><td>Reabrir la jornada</td><td>Mostrar fecha, cierre afectado y consecuencia. Pedir motivo obligatorio y la clave si hay protección. Dar acceso a la recuperación prevista.</td><td>«Reabrir jornada» deja una nueva entrada en el historial. Conservar el cierre previo y vincular el siguiente. Al cancelar, devolver el foco al control de origen.</td></tr>
+      <tr><td>Explicar una diferencia</td><td>Desde «Faltan 2,00 €», abrir el recuento y los movimientos que lo explican. Ver quién puede actuar y qué queda por resolver.</td><td>Asignar, adjuntar evidencia o proponer ajuste son decisiones distintas. Al volver, mantener los filtros, el desplazamiento y la selección. Si se resolvió la última incidencia, mostrar «Todo revisado».</td></tr>
+      <tr><td>Conciliar y exportar</td><td>Comparar depósito y abono en paralelo, con fecha, referencia, importe y resto. En ventana estrecha se leen seguidos con los mismos rótulos.</td><td>Si coinciden dos candidatos, mantener ambos sin seleccionar. Antes de exportar, mostrar periodo, revisión, número de partidas, pendientes y anexos incluidos.</td></tr>
+    </tbody>
+  </table></div>
+  <p class="callout"><strong>Qué significa «opcional» en el cierre.</strong> El motivo puede quedar vacío incluso con diferencia o recaudaciones pendientes. Se admite un desglose parcial y se muestra lo que falta por asignar. Si la suma supera el total, indicar cuánto sobra y ofrecer «Corregir» o «Quitar desglose». Una clave existente conserva sus protecciones. La reapertura siempre exige un motivo con contenido. El recuento por caja y la atribución de recaudaciones tienen rótulos y acciones independientes.</p>
+
+  <h3>Reglas visuales y de uso para el escritorio</h3>
+  <ul>
+    <li><strong>Jerarquía.</strong> Una línea de contexto con libro, fecha y ubicación. Debajo, la tarea y su resultado. Reservar la zona más amplia para el libro o el formulario. En la consulta, abrir el detalle junto a la selección si cabe y en una vista con «Volver» si falta espacio. Evitar una cadena de ventanas superpuestas.</li>
+    <li><strong>Tipografía y dinero.</strong> Mantener Roboto. Probar 14 px para filas, 16 px para campos y 24 px para el importe decisivo. Conceptos a la izquierda, cifras tabulares a la derecha y dos decimales. Distinguir «Pendiente» de «0,00 €». Mostrar el nombre completo del local cuando dos rótulos recortados coincidan.</li>
+    <li><strong>Color y ritmo.</strong> Partir del azul del encabezado, verde azulado de acción y superficies del tema actual. Reservar ámbar para revisión y rojo para errores o acciones destructivas. Añadir siempre texto. Usar la escala existente de 4, 8, 12, 16 y 24 px, filas de 56 px y radios de 8 px en controles. Validar los equivalentes oscuros en la misma entrega.</li>
+    <li><strong>Comodidad.</strong> Controles principales con al menos 44 px de alto. Tabulación en orden de lectura, foco visible, Escape para volver y aviso al descartar cambios. La tecla Intro en un campo de importe puede pasar a revisión. Solo una acción explícita en la confirmación ejecuta un cierre, ajuste o traslado.</li>
+    <li><strong>Ventanas pequeñas.</strong> Cuando falte ancho, apilar contexto, edición y resumen. Mantener importe y acción accesibles al ampliar al 200 %. Un panel fijo nunca debe tapar el campo en edición. Priorizar fecha, concepto e importe en el libro y trasladar columnas secundarias al detalle. Respetar la preferencia de movimiento reducido.</li>
+  </ul>
+  <h3>Mensajes que permiten continuar</h3>
+  <p>Al cargar, indicar qué se consulta y mantener la última lectura identificada si pertenece al mismo libro. Un intervalo vacío ofrece «Cambiar fechas». Un filtro sin coincidencias ofrece «Quitar filtros». Una operación restringida explica el permiso necesario. En modo de solo lectura se mantienen accesibles las consultas autorizadas.</p>
+  <p>Para un importe excesivo, proponer una corrección junto al campo. Ante un cambio de saldo, mostrar el valor anterior y el actual y pedir una revisión. Si se guardó y falló la actualización, decir «Traspaso guardado. Actualiza los saldos» y ofrecer únicamente la lectura. Si se desconoce el resultado, mostrar «Comprobar operación» antes de permitir otro envío.</p>
+</section>
+
+<section id="alcance">
+  <h2>Qué conservaría, qué rediseñaría y qué reimplementaría</h2>
+  <p>Ampliaría el alcance cuando una tarea se rompa al pasar de una pantalla a otra. Por ejemplo, al añadir traspasos habría que revisar también el registro de salidas, el resumen, el historial y los informes. Si la caja fuerte aumenta en 350 € y el informe refleja 350 € de gasto, una pantalla de traspaso impecable seguirá dando una respuesta equivocada.</p>
+  <div class="scroll" tabindex="0" role="region" aria-label="Cambios transversales propuestos"><table>
+    <caption>Alcance propuesto por área. Las sustituciones condicionadas requieren demostrar el problema antes de retirar la pieza actual.</caption>
+    <thead><tr><th scope="col">Área y decisión</th><th scope="col">Qué cambiaría y por qué</th><th scope="col">Qué conservaría y cómo comprobarlo</th></tr></thead>
+    <tbody>
+      <tr><td>Cabecera y navegación<br><span class="priority">Rediseñar · fase 0–1</span></td><td>Separar tareas diarias de herramientas. Probar un acceso directo a Jornada y otro a Revisión. Hacer visible el día seleccionado al abrir el cierre desde una consulta histórica.</td><td>Mantener atajos, nombres y acciones permitidas. Inventariar cada entrada del menú anterior y su nueva ruta. Verificar que cambiar el ancho no hace desaparecer una función.</td></tr>
+      <tr><td>Libro y registro<br><span class="priority">Adaptar · fase 1</span></td><td>Separar «Salida» de «Traspaso». En cada fila interna mostrar origen, destino y referencia. El saldo del negocio y el del cajón deben poder leerse a la vez con su ámbito explícito.</td><td>Conservar el listado paginado, selección, filtros y orden. Comparar un libro antiguo antes y después, incluido el caso de una fila seleccionada fuera de la primera página.</td></tr>
+      <tr><td>Arqueo y cierre<br><span class="priority">Compartir · fases 1–2</span></td><td>Consolidar la edición del recuento y su validación donde se repitan. Separar visualmente «Guardar arqueo» de «Cerrar jornada». El modo ciego necesita una consulta restringida y una confirmación específica.</td><td>Reutilizar denominaciones, importes y protección. Probar que guardar un arqueo deja el día abierto, que el cierre conserva sus opciones y que la recuperación de clave sigue accesible.</td></tr>
+      <tr><td>Historial<br><span class="priority">Ampliar · fase 1</span></td><td>Añadir relaciones entre movimientos y una lectura cronológica de entregas. Si el detalle requiere varios diálogos, sustituir solo esa navegación por una pila de vistas con retorno al punto anterior.</td><td>Conservar búsqueda, comparación, recuperación autorizada y eventos antiguos. Abrir una retirada, seguirla hasta el depósito y volver a la misma fila sin repetir la consulta manualmente.</td></tr>
+      <tr><td>Centro de revisión<br><span class="priority">Replantear · fase 2</span></td><td>Probar la lista actual con asignación, estado y vencimiento. Si cuesta comparar y resolver dos incidencias seguidas, sustituir el contenedor de diálogo por una vista estable con lista y detalle.</td><td>Reutilizar el contexto de regreso, las consultas y los accesos a copias y recurrentes. Verificar la siguiente selección al resolver, incluidas la última fila y la última página.</td></tr>
+      <tr><td>Importación e informes<br><span class="priority">Extender · fase 3</span></td><td>Separar la lectura del fichero de la decisión de conciliar. Reutilizar la vista previa y añadir correspondencias, alertas y validación de totales. Incluir traspasos internos en un apartado propio del informe.</td><td>Conservar la importación de movimientos y su reversión permitida. Comparar resultados del mismo periodo en pantalla y exportación. Reimportar dos veces un fichero de prueba.</td></tr>
+      <tr><td>Ajustes y recuperación<br><span class="priority">Ordenar · por fase</span></td><td>Agrupar por libro, equipo y operación. Antes de activar custodia, mostrar su alcance, la fecha de corte y una vista previa de saldos. Hacer visible el camino a copias y recuperación.</td><td>Mantener protección, preferencias, licencias y permisos. Probar instalación limpia, actualización desde una copia y cancelación del asistente antes de confirmar.</td></tr>
+      <tr><td>Escritura de traspasos<br><span class="priority">Implementar · fase 1</span></td><td>Crear una acción de dominio atómica. Si algún cálculo actual presupone que todo movimiento cambia el fondo general, sustituir ese cálculo concreto por una consulta que distinga fondo y custodia.</td><td>Conservar el formato y significado de las operaciones antiguas. Validar que el fallo de una de las dos partes deja ambas sin aplicar y que un reintento produce una sola referencia.</td></tr>
+    </tbody>
+  </table></div>
+  <h3>Cuándo merece la pena sustituir una pieza</h3>
+  <p>Primero reproducir la dificultad con un ejemplo, medir el recorrido y probar la adaptación más pequeña. Reimplementar una parte cuando el diseño actual impida una garantía contable, obligue a duplicar reglas incompatibles o siga fallando una tarea medida. Documentar la decisión con una comparación de ambas opciones sobre los mismos casos. Una preferencia estética por sí sola puede resolverse en los estilos y la composición.</p>
+  <p><strong>Ejemplo de decisión condicionada.</strong> El Centro de revisión actual ya recuerda consulta, foco y posición. El ensayo consiste en resolver dos incidencias y volver al libro. Si la adaptación del diálogo conserva ese contexto y cumple tiempos y accesibilidad, se mantiene. Si se pierde la selección o el operador debe reconstruir los filtros, se prueba una vista de trabajo con navegación propia y se comparan ambos recorridos. <a href="../src/review-center.component.ts">Componente y contexto actuales</a>.</p>
+  <h3>Qué debe quedar escrito en cada cambio adicional</h3>
+  <ol>
+    <li><strong>Problema y alcance.</strong> Tarea afectada, ejemplo reproducible, pantallas y archivos implicados, alternativa de adaptación y motivo de la solución elegida.</li>
+    <li><strong>Antes y después.</strong> Captura o maqueta comparable, acciones que cambian de sitio, atajos, permisos y diferencia visible en el flujo simple y en el avanzado.</li>
+    <li><strong>Compatibilidad.</strong> Efecto sobre datos, exportaciones, copias, sesiones abiertas y migraciones. Indicar explícitamente cuándo el cambio es solo visual.</li>
+    <li><strong>Prueba y retirada.</strong> Resultado medido, regresiones cubiertas, forma de volver al comportamiento anterior y condición para eliminar el código sustituido. Actualizar la guía y señalar cualquier límite pendiente.</li>
+  </ol>
+</section>
+
+<section id="codigo">
+  <h2>Cómo organizar el código para mantener esa experiencia</h2>
+  <p>Conservaría Angular, Angular Material y Tauri con Rust. La rama ya ofrece patrones aprovechables. Arqueo y cierre comparten el editor de denominaciones y su cálculo. El cierre distingue una escritura confirmada de una lectura fallida. El historial comprueba la sesión del libro al navegar. La propuesta extiende estas decisiones a los flujos nuevos. <a href="../src/cash-count.component.ts">Arqueo</a> · <a href="../src/day-closure.component.ts">Cierre</a> · <a href="../src/history.component.ts">Historial</a>.</p>
+  <h3>Un ejemplo completo de organización para traspasos</h3>
+  <p>Los nombres siguientes son una propuesta de archivos nuevos. Agrupar la funcionalidad nueva en una carpeta y mover las piezas antiguas únicamente cuando se modifiquen por una razón funcional. Cada cambio debe poder revisarse por separado del formateo o del traslado de archivos.</p>
+  <div class="scroll" tabindex="0" role="region" aria-label="Responsabilidades de desarrollo"><table>
+    <caption>Recorrido desde el formulario hasta el libro guardado</caption>
+    <thead><tr><th scope="col">Pieza propuesta</th><th scope="col">Responsabilidad</th><th scope="col">Prueba que le corresponde</th></tr></thead>
+    <tbody>
+      <tr><td><code>src/transfers/transfer.component.ts</code> con HTML y SCSS locales</td><td>Etiquetas, edición, foco, resumen de impacto y acciones. Usar <code>OnPush</code>, señales para el estado local y valores derivados con <code>computed</code>. La plantilla consume resultados preparados.</td><td>Recorrido por teclado, importe inválido, revisión, cancelación, doble pulsación y retorno al libro.</td></tr>
+      <tr><td><code>src/transfers/transfer-model.ts</code></td><td>Funciones puras que validan el borrador y calculan la vista previa con <a href="../src/money.ts">las utilidades de dinero actuales</a>. Distinguir vacío, cero, céntimos y límite de saldo.</td><td>Pruebas unitarias con 0,01 €, 480 €, 480,01 €, texto mal formado y origen igual al destino. Comparar casos compartidos con Rust.</td></tr>
+      <tr><td><code>src/transfers/transfer.service.ts</code></td><td>Coordinar la sesión, revisión, identificador de operación y respuesta tipada a través de <a href="../src/api.ts">la API de Nexora</a>. Actualizar las consultas afectadas y traducir errores mediante <a href="../src/ipc-error.ts">los códigos comunes</a>.</td><td>Simular retraso, cambio de libro, conflicto, pérdida de respuesta y guardado confirmado con fallo posterior de lectura.</td></tr>
+      <tr><td><code>src-tauri/src/store/writes/transfers.rs</code></td><td>Integrar la acción en <a href="../src-tauri/src/store/writes.rs">el flujo de escritura</a>. Validar permiso, jornada, moneda, revisión, saldo y destinos en Rust. Registrar ambas partes, referencia e historial en la misma transacción.</td><td>Fallo intermedio, dos operadores sobre el mismo saldo, reintento idéntico, identificador reutilizado con otro contenido y consulta tras reiniciar.</td></tr>
+      <tr><td><code>tests/e2e/transfers.spec.ts</code></td><td>Seguir una operación completa en un libro aislado, desde la edición hasta el historial y el informe. Cubrir también la edición local sin custodia activada.</td><td>Comprobar el reparto 130 / 350 / 300, total 780, gasto adicional cero y una única operación visible. Contrastar el resultado con una prueba de integración sobre el almacenamiento real.</td></tr>
+    </tbody>
+  </table></div>
+  <h3>Reglas compartidas entre módulos</h3>
+  <ul>
+    <li><strong>Una fuente para cada dato.</strong> El libro confirmado llega del servicio. El borrador pertenece al formulario. La previsión se deriva de ambos y se identifica como tal. Transportar céntimos como cadenas decimales según el patrón actual y calcular con enteros. Rust vuelve a comprobar las reglas al guardar.</li>
+    <li><strong>Estados explícitos.</strong> Distinguir edición, revisión, envío, resultado incierto, confirmado y conflicto mediante un tipo de estado. Durante el envío bloquear el segundo envío. Si se pierde la respuesta, consultar la operación por su identificador. Un cambio de contenido tras resolver el intento anterior requiere una nueva identidad.</li>
+    <li><strong>Sesión y privacidad.</strong> Descartar respuestas de otro libro y limpiar borradores sensibles al bloquear o cambiar de sesión. Mantener claves y recuperación fuera de registros, historial de interfaz y capturas de diagnóstico. Para el arqueo ciego, omitir el saldo de la respuesta previa y comprobar también consultas auxiliares, exportaciones y contenido accesible.</li>
+    <li><strong>Componentes compartidos con un propósito.</strong> Reutilizar el campo monetario, denominaciones, aviso de error y confirmación. Extraer la comparación esperado/contado cuando coincida en dos vistas, con entradas explícitas. Dejar las reglas de reapertura y entrega en sus respectivas funcionalidades.</li>
+    <li><strong>Estilos previsibles.</strong> Extender <a href="../src/_tokens.scss">las variables de tema</a> para estados compartidos. Encapsular la disposición de cada vista en su SCSS. Revisar cambios globales también en Ajustes, copias y diálogos. Mantener textos de interfaz separados de errores técnicos.</li>
+    <li><strong>Listados largos.</strong> Mantener la lectura por páginas, identificar filas por su referencia estable y pedir el detalle al seleccionarlo. Cancelar o descartar respuestas obsoletas. Medir antes de cambiar la estrategia del <a href="../src/ledger-window.ts">listado del libro</a>.</li>
+  </ul>
+  <h3>Cómo cambiar una parte sin poner en riesgo las demás</h3>
+  <p>Fijar primero el comportamiento actual con pruebas y datos sintéticos. Después introducir el contrato nuevo y comparar lecturas antiguas y nuevas sobre la misma copia. Activar la nueva interfaz por libro piloto y mantener un único camino de escritura. Cada incorporación debe incluir pantalla, límites, pruebas y recuperación antes de ampliar el piloto.</p>
+  <p>Si la incidencia es visual, permitir volver a la vista anterior siempre que pueda representar todos los datos. Si ya hay traspasos que la versión anterior desconoce, impedir que esa versión escriba. Conservar la base actual, verificar el último movimiento y aplicar una corrección compatible. Ensayar la restauración en una copia separada y reconciliar los movimientos posteriores antes de cualquier sustitución. Retirar la ruta antigua solo al demostrar equivalencia y recuperación.</p>
+</section>
+
+<section id="modelo">
+  <h2>Decisiones de arquitectura y de producto</h2>
+  <h3>Un modelo contable que conserve lo que ya se puede verificar</h3>
+  <p>El cálculo de saldos debe permanecer en Rust y trabajar en céntimos enteros. Añadir movimientos con origen, destino y un identificador común que permita verificar conservación de importe. El libro debe distinguir tres dimensiones. La <strong>procedencia</strong> identifica qué caja generó una recaudación. La <strong>custodia</strong> indica dónde está el efectivo. El <strong>medio de cobro</strong> indica si se materializa en efectivo, liquidación pendiente o abono. Un filtro por procedencia conserva la semántica actual. Los totales de custodia y los de conciliación se presentan con sus propios rótulos.</p>
+  <p>Registrar la apertura de ubicaciones como operación explícita con recuento y fecha de corte. Al incorporar registros viejos, identificar qué saldo histórico era conocido a nivel de fondo general y qué reparto estaba pendiente. Mantener los informes históricos exportables con su significado original. Cualquier diferencia de migración se resuelve en una revisión explícita y queda documentada.</p>
+
+  <h3>Identidad, reintentos y estado verificable</h3>
+  <p>Las escrituras llevan identificador de operación y revisión esperada. Un reintento devuelve el resultado previo si describe la misma acción. Los lotes externos guardan además proveedor, cuenta, referencia estable y origen original. Si cambia un extracto o se corrige un identificador, queda una revisión. Dos registros que comparten fecha e importe pueden ser legítimos y deben conservar su identidad.</p>
+  <p>El historial reciente de jornada aporta una base reutilizable. Ampliarlo con vínculos entre turno, traslado, expediente, abono e incidencia, sin forzar a navegar por múltiples diálogos para reconstruir una operación. Los cierres y expedientes deben mostrar la revisión observada y sus diferencias con la versión posterior. Quien tenga acceso de consulta puede entender el diagnóstico sin adquirir permisos para reabrir.</p>
+
+  <h3>Conexiones, datos y cumplimiento en España</h3>
+  <ul>
+    <li><strong>Facturación.</strong> Esta propuesta cubre control de efectivo e intercambio de datos con sistemas de venta. Si más adelante se emiten facturas o facturas simplificadas desde Nexora, debe evaluarse el alcance del RRSIF y la modalidad aplicable, con su calendario, excepciones y territorio. La AEAT indica como fechas generales el 1 de enero de 2027 para los obligados del artículo 3.1.a y el 1 de julio de 2027 para los restantes obligados del artículo 3.1, según las condiciones publicadas. Una exportación de movimientos o un expediente interno no acreditan el cumplimiento de un sistema emisor. <a href="https://sede.agenciatributaria.gob.es/Sede/iva/sistemas-informaticos-facturacion-verifactu/preguntas-frecuentes/cuestiones-generales-objeto.html">Calendario y alcance según la AEAT</a> · <a href="https://www.boe.es/eli/es/rdl/2025/12/02/15">Texto del cambio en el BOE</a>.</li>
+    <li><strong>Ámbito territorial.</strong> Validar por negocio y territorio si hay regímenes forales u obligaciones específicas antes de comercializar un módulo fiscal. Separar operativa interna, exportación contable y emisión fiscal en los contratos e interfaces.</li>
+    <li><strong>Datos personales.</strong> Al añadir usuarios, justificantes o supervisión remota, definir finalidades, alcance de acceso, retención y respuesta a incidentes. Diseñar la minimización por defecto y separar el registro operativo del material de diagnóstico. Validar estos puntos en el modelo de despliegue concreto. <a href="https://eur-lex.europa.eu/legal-content/es/ALL/?uri=CELEX%3A32016R0679">RGPD, artículos 5, 25 y 32</a>.</li>
+    <li><strong>Pagos.</strong> Trabajar con referencias y extractos de los proveedores. Si Nexora llega a iniciar cobros, evaluar con el proveedor el alcance aplicable y delegar la introducción de datos de tarjeta en la infraestructura del proveedor. Priorizar conectores de lectura para el producto de caja.</li>
+  </ul>
+
+  <h3>Qué dejaría para una apuesta posterior</h3>
+  <p>Un TPV de venta completo requeriría catálogo, precios e impuestos, tickets, devoluciones, periféricos, inventario, mesas o pedidos, y operación comercial continua. Un ERP contable incluiría asientos, impuestos, ejercicios y circuitos de facturas. Son productos con economía y soporte propios. Empezaría con una integración estable con los sistemas que el negocio ya tiene. Evaluaría TPV, facturación propia, inventario avanzado y fidelización si los pilotos demuestran ventas perdidas por carecer de esas funciones, disposición a pagar y capacidad de mantenerlas.</p>
+</section>
+
+<section id="hoja">
+  <h2>Hoja de ruta con entregas comprobables</h2>
+  <div class="scroll" tabindex="0" role="region" aria-label="Hoja de ruta"><table>
+    <caption>Orden recomendado. El tamaño expresa complejidad relativa y depende de la capacidad de producto, backend, frontend y pruebas.</caption>
+    <thead><tr><th scope="col">Entrega</th><th scope="col">Incluye</th><th scope="col">Tamaño y dependencias</th><th scope="col">Condición para avanzar</th></tr></thead>
+    <tbody>
+      <tr><td class="priority">0 · Descubrimiento</td><td>Observar cierres reales, recoger ficheros anonimizados, medir tiempos y documentar excepciones. Validar qué significa «caja» en cada negocio.</td><td>Pequeño. Requiere acceso a usuarios de tienda y gestoría.</td><td>Se pueden reproducir tres días de operativa con fuentes reales de prueba y explicar todas las cifras.</td></tr>
+      <tr><td class="priority">1 · Efectivo físico</td><td>Ubicaciones, apertura fechada, traspaso, arqueo por ubicación, entrega simple, expediente y restauración probada.</td><td>Grande. Cambia el modelo del libro y exige banco de pruebas de migración.</td><td>Un piloto local cuadra el dinero por cajón y caja fuerte sin diferencias causadas por la aplicación.</td></tr>
+      <tr><td class="priority">2 · Operación por turnos</td><td>Sesiones, corte de jornada, arqueo ciego, roles, aprobación de excepciones y bandeja de incidencias.</td><td>Grande. Depende de ubicación y estructura de identidades. El «modo simple» debe seguir siendo fácil de usar.</td><td>Dos operadores pueden entregarse la caja con autoría y permisos trazables. El responsable explica un descuadre con un expediente único.</td></tr>
+      <tr><td class="priority">3 · Conciliación</td><td>Depósitos, importación de extracto, conciliación asistida y primera liquidación de tarjeta. Paquete para gestoría.</td><td>Grande. Requiere datos de prueba reales, reglas idempotentes y un destinatario contable.</td><td>Reconstrucción completa de depósitos y liquidaciones de un mes piloto, con pendientes identificados y sin duplicados al reimportar.</td></tr>
+      <tr><td class="priority">4 · Escala y conectores</td><td>Vista consolidada de locales, un conector repetible, previsión y recuperación entre equipos. Acceso remoto de solo lectura antes de probar escrituras simultáneas.</td><td>Muy grande si hay escritura sin conexión. Requiere control de sesiones, revisiones y observabilidad.</td><td>Una interrupción de red y la reconexión no rompen saldos ni permisos. Las sedes muestran frescura y pendientes por separado.</td></tr>
+      <tr><td class="future">5 · Opciones de expansión</td><td>Periféricos certificados, captura móvil, automatización avanzada, módulos comerciales o fiscales según demanda.</td><td>Variable. Cada conector o país añade certificación y soporte continuados.</td><td>Clientes piloto usan el módulo con frecuencia, el coste de mantenerlo está medido y el procedimiento de soporte está ensayado.</td></tr>
+    </tbody>
+  </table></div>
+
+  <p>En cada fase se aplican los <a href="#pruebas">criterios de uso, accesibilidad y código</a>. La primera revisión del prototipo debe preceder a los cambios de estructura. Antes de avanzar, documentar las diferencias con la versión anterior en la <a href="#alcance">ficha de cambios</a>.</p>
+
+  <h3>Los primeros cinco encargos de desarrollo</h3>
+  <ol>
+    <li>Escribir las invariantes monetarias y crear casos con fondo inicial, traspaso, bolsa parcial, arqueo con diferencia e importación duplicada.</li>
+    <li>Diseñar la migración de un libro existente a «Fondo general» y el asistente de apertura por ubicaciones, con prueba de reversión y recuperación.</li>
+    <li>Implementar traspasos y el resumen por ubicación con referencias auditadas, sin más pantallas de administración de las que requiere el piloto.</li>
+    <li>Integrar el cierre actual con arqueo por ubicación y expediente. Verificar que un libro de una sola caja puede seguir cerrando con total general y observaciones opcionales.</li>
+    <li>Dar el flujo completo a dos establecimientos piloto, medirlo y analizar los errores antes de añadir más conectores o lanzar la operativa remota.</li>
+  </ol>
+
+  <h3>Cómo decidir si merece un precio profesional</h3>
+  <p>En el piloto, contrastar tiempo de cierre y conciliación, tiempo de formación, incidencias explicadas y recuperación de una copia. Medir por separado licencias, equipos, migración, horas de soporte y comisiones de los proveedores. El precio cobra sentido si el responsable puede traducir la mejora a horas recuperadas y riesgo operativo reducido.</p>
+  <p>Como referencia de escala, una extensión que la página pública de Shopify muestra a 89 USD por local y mes equivaldría aritméticamente a 3.204 USD al año para tres ubicaciones, solo por ese complemento. Su plan base, hardware, comisiones e impuestos se valoran aparte. Es un escenario en la moneda mostrada por esa ficha, no una cotización en euros. <a href="https://www.shopify.com/es-es/pos/precios">Ficha de precios consultada</a>.</p>
+  <p>Una edición local puede incluir todas las funciones de control para un establecimiento. Una oferta para cadenas puede cobrar por supervisión de locales, conectores, usuarios administrados y soporte pactado. Conviene probar el valor del paquete completo antes de fijar precio o vincular el registro básico a servicios en línea.</p>
+</section>
+
+<section id="pruebas">
+  <h2>Qué medir para poder llamarlo profesional</h2>
+  <div class="scroll" tabindex="0" role="region" aria-label="Indicadores del piloto"><table>
+    <caption>Objetivos propuestos para un piloto. Son umbrales de aceptación, no resultados medidos de la versión actual.</caption>
+    <thead><tr><th scope="col">Indicador</th><th scope="col">Cómo medirlo</th><th scope="col">Objetivo inicial</th></tr></thead>
+    <tbody>
+      <tr><td>Tiempo de cierre</td><td>Mediana y percentil 90 desde abrir el flujo hasta guardar el cierre. Comparar mismo local, volumen y método de arqueo. Cronometrar por separado cuando hay un descuadre.</td><td>Reducir un 30 % la mediana total en el piloto, sin reducir los controles acordados.</td></tr>
+      <tr><td>Calidad del cuadre</td><td>Porcentaje de depósitos y liquidaciones con recorrido completo de origen a destino. Las excepciones justificadas permanecen visibles como tales.</td><td>Trazar el 100 % de los casos incluidos. Las coincidencias no confirmadas tienen responsable y fecha.</td></tr>
+      <tr><td>Falsos emparejamientos</td><td>Revisión de una muestra adjudicada manualmente con importes idénticos, parciales y retrasados.</td><td>Cero falsos positivos en las propuestas automáticas aprobadas durante el piloto. Ante ambigüedad, revisión humana.</td></tr>
+      <tr><td>Integridad de escritura</td><td>Repetir importaciones, cortar la respuesta después de guardar y probar dos acciones sobre la misma revisión.</td><td>Cero duplicados, saldos exactos y evidencia conservada en todos los ensayos.</td></tr>
+      <tr><td>Recuperación</td><td>Restaurar una copia verificada en otro equipo de prueba. Medir datos recuperados y tiempo hasta volver a operar.</td><td>Restablecer un libro representativo en 30 minutos en el ensayo. Revisar la pérdida máxima admisible con el negocio y medirla por proceso de copia, no inferirla del intervalo configurado.</td></tr>
+      <tr><td>Rendimiento</td><td>Medir p50 y p95 en macOS y Windows con libros sintéticos pequeños, medianos y grandes. Separar carga en frío, búsqueda, confirmación local, sincronización y exportación.</td><td>Como presupuesto inicial, p95 &lt; 1 s para abrir una jornada ya cargada en el equipo de referencia. Los trabajos largos muestran progreso y no bloquean la consulta.</td></tr>
+      <tr><td>Accesibilidad y aprendizaje</td><td>Completar registro, cierre, incidencia y consulta con teclado, ampliación de interfaz y lector de pantalla en pruebas seleccionadas.</td><td>Una persona nueva completa el cierre habitual tras una demostración breve y puede explicar qué cifra era esperada y cuál contó.</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>Prueba de comodidad antes de publicar cada fase</h3>
+  <p>En la fase 0, cronometrar el recorrido actual y probar el prototipo con cinco personas que combinen experiencia en caja y primera toma de contacto. Repetir con la implementación, alternando el orden de las versiones y usando importes distintos de dificultad equivalente. Anotar ayudas, dudas, errores, pasos atrás y duración. Es una prueba de detección de problemas de uso, con una muestra pequeña.</p>
+  <ol>
+    <li><strong>Libro sencillo.</strong> «Ayer pagaste 20 € de material. Regístralo, localiza el movimiento y vuelve a hoy». Verificar que se identifica la fecha y se recupera la consulta inicial.</li>
+    <li><strong>Custodia.</strong> «Lleva 350 € de Mostrador a la caja fuerte. ¿Cuánto queda en cada sitio y cuánto tiene ahora el negocio?». Pedir la respuesta antes de confirmar. Confundir un traspaso con un gasto obliga a revisar el diseño.</li>
+    <li><strong>Cierre y reapertura.</strong> «Has contado 128 € y esperabas 130 €. Cierra sin ajustar y sin escribir observaciones. Después necesitas corregir el recuento». Observar si la persona entiende qué quedó registrado, cuándo hace falta el motivo y cómo encontrar la versión anterior.</li>
+    <li><strong>Recuperación.</strong> Interrumpir la actualización tras confirmar. Pedir que se compruebe el resultado. Una persona debe poder distinguir una operación guardada de una pendiente sin repetir el traslado.</li>
+  </ol>
+  <p class="callout"><strong>Criterio propuesto de salida.</strong> Al menos cuatro de cinco personas completan cada tarea disponible sin ayuda. Las cinco identifican el efecto monetario antes de confirmar. Cualquier pérdida de datos, operación duplicada, error de libro o ajuste involuntario detiene la publicación. El cierre simple conserva o reduce los pasos y el tiempo de la versión de referencia. Los resultados se anotan por tarea y se repite el ensayo tras corregir los fallos.</p>
+  <h3>Revisión visual y técnica de cada entrega</h3>
+  <ul>
+    <li>Comparar capturas del mismo escenario a 1440, 1024 y 760 px de ancho, con temas claro y oscuro, nombres largos, importes límite y estados vacío, ocupado, sin permiso y con error. Probar también el espacio útil reducido por ampliación. Registrar cualquier recorte o acción inaccesible.</li>
+    <li>Probar con teclado y lector de pantalla el orden de foco, los avisos y el retorno. Repetir en las aplicaciones de escritorio de macOS y Windows. Comprobar el flujo en una ventana de poca altura y con movimiento reducido.</li>
+    <li>Ejecutar tipos, pruebas unitarias, integración de Rust y las suites aplicables de <a href="../tests/e2e/day-closure.spec.ts">cierre</a>, <a href="../tests/e2e/save-recovery.spec.ts">recuperación</a>, <a href="../tests/e2e/appearance.spec.ts">apariencia</a> y <a href="../tests/e2e/accessibility.spec.ts">accesibilidad</a>. Comparar rendimiento con el mismo conjunto de datos y equipo. Adjuntar resultados y fallos pendientes.</li>
+  </ul>
+
+  <h3>Casos que deben bloquear una publicación si fallan</h3>
+  <ul>
+    <li><strong>Conservación.</strong> Ingreso, salida, traspaso, entrega parcial, devolución y ajuste con fondos iniciales cero, fechas anteriores, importes límite y dos operadores en el mismo cajón.</li>
+    <li><strong>Tiempo.</strong> Corte nocturno, cambio de hora, cambio de zona entre sedes y modificación de la hora de corte. El informe de un turno ya cerrado mantiene su jornada original.</li>
+    <li><strong>Concurrencia y reintentos.</strong> Doble pulsación, pérdida de respuesta tras guardar, reinicio, fichero importado por dos equipos y corrección contra una revisión antigua. El resultado guarda una sola operación válida.</li>
+    <li><strong>Permisos.</strong> Un usuario de otro local no consulta ni exporta la jornada. Intentos de autorizar su propia operación se rechazan cuando hay doble control. El cierre sin motivo sigue disponible cuando el operador tiene permiso.</li>
+    <li><strong>Documentos.</strong> El PDF, Excel y los datos estructurados corresponden a la misma revisión. Se verifica el efecto de anulaciones, pagos mixtos, comisiones y monedas elegidas. Probar también el envío autorizado de adjuntos y un expediente sin anexos.</li>
+    <li><strong>Continuidad.</strong> Sin red, espacio insuficiente, copia dañada, fallo de un periférico y restauración en otro equipo. El operador puede distinguir lo guardado de lo pendiente y reanudar sin duplicar operaciones.</li>
+    <li><strong>Portabilidad.</strong> Una gestoría que no tiene Nexora entiende los documentos básicos. Un local puede rescatar su libro y sus justificantes de una copia verificada en un ensayo controlado.</li>
+  </ul>
+
+  <h3>Riesgos principales y cómo contenerlos</h3>
+  <div class="scroll" tabindex="0" role="region" aria-label="Riesgos principales"><table>
+    <thead><tr><th scope="col">Riesgo</th><th scope="col">Decisión de diseño</th><th scope="col">Señal de alerta temprana</th></tr></thead>
+    <tbody>
+      <tr><td>Confundir ventas, efectivo y tesorería</td><td>Etiquetas explícitas y protocolos de conciliación diseñados con casos reales. Conservación del saldo y rastreo de cada cifra.</td><td>Dos operadores interpretan de manera distinta el mismo saldo.</td></tr>
+      <tr><td>Complejidad para el comercio pequeño</td><td>Inicio con fondo general y controles avanzados por necesidad. Camino corto para cerrar y camino detallado para investigar.</td><td>El cierre habitual exige rellenar más campos aunque el negocio use un solo cajón.</td></tr>
+      <tr><td>Automatización que duplica datos</td><td>Identificadores estables, importación idempotente y aprobación explícita para sugerencias ambiguas.</td><td>La segunda carga de un fichero altera un saldo ya conciliado.</td></tr>
+      <tr><td>Soporte difícil de escalar</td><td>Compatibilidad publicada, diagnósticos acotados, simulador de conectores y responsables definidos para incidencias.</td><td>Una incidencia normal obliga sistemáticamente a editar bases de datos o acceder a un equipo con datos reales.</td></tr>
+      <tr><td>Prometer una sustitución fiscal o contable prematura</td><td>Oferta centrada en caja y tesorería. Tratamiento separado de integraciones fiscales y revisión especializada antes de habilitar emisión.</td><td>El cliente interpreta un justificante de caja como factura o espera liquidar impuestos desde Nexora.</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="fuentes">
+  <h2>Referencias y límites del informe</h2>
+  <p>La recomendación de producto presupone un núcleo de escritorio local para el primer piloto. Las propuestas de red, multiusuario y hardware describen trabajo nuevo y quedan sujetas a validación. Los indicadores y tamaños de entrega son estimaciones de diseño. Se deben concretar con muestras de datos, observación en caja y pruebas sobre los equipos donde se vaya a instalar.</p>
+  <h3>Evidencias del repositorio revisado</h3>
+  <ul>
+    <li>Flujos que usa el operador, capacidades de exportación, protección, copias, catálogos y cierres. <a href="guia-de-uso.md">Guía de Nexora</a>.</li>
+    <li>Modelo de fondo, clases de movimientos, cajas de procedencia, atribuciones, cierres y revisiones. <a href="../src-tauri/src/domain.rs">Modelo Rust</a> · <a href="../src-tauri/src/store/workflows.rs">Cierres y flujos de libro</a>.</li>
+    <li>Historial y cierre rediseñados, con motivo de cierre y desglose por caja opcionales. <a href="informe-historial-del-libro.html">Informe del historial</a> · <a href="informe-cierre-de-jornada.html">Informe de cierre</a> · <a href="../src/day-closure.component.html">Pantalla de cierre</a>.</li>
+    <li>Presupuestos, revisión de incidencias y ámbito de las licencias. <a href="../src/budget-model.ts">Modelo de presupuestos</a> · <a href="../src/review-center.component.ts">Centro de revisión</a> · <a href="licencias.md">Piloto de licencias</a>.</li>
+  </ul>
+  <h3>Documentación externa consultada</h3>
+  <ul>
+    <li>Operación de efectivo empresarial y permisos. <a href="https://docs.oracle.com/en/industries/food-beverage/simphony/simcg/c_ecm.htm">Oracle Simphony ECM</a> · <a href="https://docs.oracle.com/en/industries/food-beverage/simphony/simcg/t_ecm_config_ecm_privileges.htm">Permisos de efectivo</a>.</li>
+    <li>Turnos, arqueo y control de efectivo en el TPV. <a href="https://support.revo.works/es/articles/109">Revo XEF</a> · <a href="https://api.squareup.com/help/es/es/article/8344-start-and-end-a-cash-drawer-session">Square España</a> · <a href="https://www.shopify.com/es-es/pos/precios">Shopify POS</a>.</li>
+    <li>Conciliación y composición de liquidaciones. <a href="https://www.odoo.com/documentation/19.0/applications/finance/accounting/bank/reconciliation.html">Conciliación bancaria de Odoo</a> · <a href="https://support.stripe.com/questions/find-what-transactions-were-included-in-or-impacted-a-payout-amount">Abonos de Stripe</a>.</li>
+    <li>Ámbito y calendario de facturación y protección de datos. <a href="https://sede.agenciatributaria.gob.es/Sede/iva/sistemas-informaticos-facturacion-verifactu/preguntas-frecuentes/cuestiones-generales-objeto.html">AEAT</a> · <a href="https://www.boe.es/eli/es/rdl/2025/12/02/15">BOE</a> · <a href="https://eur-lex.europa.eu/legal-content/es/ALL/?uri=CELEX%3A32016R0679">EUR-Lex</a>.</li>
+  </ul>
+</section>
+</main>
+<script>
+(() => {
+  const byId = id => document.getElementById(id);
+  const input = byId("amount");
+  const confirm = byId("confirm");
+  const again = byId("again");
+  const balance = 48000n;
+  const euros = n => String(n / 100n) + "," + String(n % 100n).padStart(2, "0") + " €";
+  function preview() {
+    const raw = input.value.trim().replace(/\s*€$/, "");
+    const valid = /^(?:\d+|\d{1,3}(?:\.\d{3})+)(?:,\d{1,2})?$/.test(raw);
+    const [whole, fraction = ""] = raw.replaceAll(".", "").split(",");
+    const amount = valid ? BigInt(whole) * 100n + BigInt(fraction.padEnd(2, "0")) : 0n;
+    let issue = "";
+    if (!valid) issue = "Escribe un importe como 350,00.";
+    else if (!amount) issue = "El importe debe ser mayor que cero.";
+    else if (amount > balance) issue = "Superas el disponible en " + euros(amount - balance) + ". Reduce el importe.";
+    if (byId("problem").textContent !== issue) byId("problem").textContent = issue;
+    input.setAttribute("aria-invalid", String(Boolean(issue)));
+    confirm.disabled = Boolean(issue);
+    byId("from").textContent = issue ? "—" : euros(balance - amount);
+    byId("to").textContent = issue ? "—" : euros(amount);
+    byId("impact").textContent = issue ? "Revisa el importe para ver el reparto." :
+      "Quedarán " + euros(balance - amount) + " en Mostrador. El total se mantiene en 780,00 €.";
+    return issue ? null : amount;
+  }
+  input.addEventListener("input", preview);
+  function showResult(done) {
+    byId("draft").hidden = confirm.hidden = done;
+    byId("receipt").hidden = again.hidden = !done;
+    byId("transfer-title").textContent = done ? "Traspaso simulado" : "Traspasar efectivo";
+    byId("preview-label").textContent = done ? "Reparto simulado" : "Así quedará el efectivo";
+  }
+  confirm.addEventListener("click", () => {
+    const amount = preview();
+    if (amount === null) return;
+    showResult(true);
+    byId("receipt").textContent = "Historial de ejemplo · Traspaso de " + euros(amount) + " con recepción inmediata. Una operación vinculada a las dos ubicaciones.";
+    byId("impact").textContent = "Simulación completa. El total sigue en 780,00 €. El libro real permanece intacto.";
+    byId("transfer-title").focus();
+  });
+  again.addEventListener("click", () => {
+    showResult(false);
+    input.value = input.defaultValue;
+    preview();
+    input.focus();
+    input.select();
+  });
+  preview();
+  byId("transfer").hidden = false;
+})();
+</script>
+</body>
+</html>

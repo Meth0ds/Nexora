@@ -1,0 +1,148 @@
+:host {
+  display: block;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.day-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.4rem 1rem;
+  padding: 0.75rem 0;
+  border-block-end: 1px solid var(--line);
+}
+.day-header strong {
+  font-size: 1.13rem;
+}
+.day-status,
+.day-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.day-status span {
+  background: var(--surface-subtle);
+  padding: 0.15rem 0.55rem;
+  border-radius: 0.4rem;
+}
+.day-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 4fr);
+  gap: 1.2rem;
+}
+.day-form,
+.day-history {
+  min-width: 0;
+  padding-block: 0.8rem;
+}
+.day-history {
+  border-inline-start: 1px solid var(--line);
+  padding-inline-start: 1.2rem;
+}
+.day-amounts {
+  font-variant-numeric: tabular-nums;
+  margin: 0 0 0.65rem;
+}
+.day-amounts div {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.65rem;
+  padding: 0.45rem 0;
+  border-block-end: 1px solid var(--line);
+}
+.day-amounts dd {
+  margin: 0;
+  text-align: end;
+  font-weight: 650;
+}
+.day-warning-text,
+.day-warning {
+  color: var(--negative);
+}
+.day-warning,
+.day-notice {
+  background: var(--surface-subtle);
+  padding: 0.5rem 0.75rem;
+  border-inline-start: 3px solid currentColor;
+}
+.day-notice {
+  color: var(--teal);
+}
+.day-section {
+  margin: 0.6rem 0;
+  padding: 0.55rem 0.65rem;
+  background: var(--surface-subtle);
+  border-radius: var(--radius-control);
+}
+summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+.day-section[open] summary {
+  margin-block-end: 0.6rem;
+}
+.day-secret-fields {
+  display: grid;
+  gap: 0.65rem;
+}
+.day-secret-fields p {
+  margin: 0;
+}
+.day-recovery-code {
+  display: block;
+  padding: 0.6rem;
+  background: var(--surface-subtle);
+  user-select: all;
+}
+mat-form-field {
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+mat-checkbox {
+  display: block;
+  margin-block: 0.3rem;
+}
+.day-form h3 {
+  margin: 0.3rem 0 0.75rem;
+}
+.day-form h3:focus-visible {
+  outline: 2px solid var(--teal);
+}
+.day-form button {
+  min-height: 40px;
+  height: auto;
+  white-space: normal;
+}
+.day-mobile-history {
+  display: none;
+}
+.day-history-open {
+  display: block;
+}
+.day-history-open .day-form {
+  display: none;
+}
+.day-history-open .day-history {
+  border: 0;
+  padding-inline: 0;
+}
+@media (max-width: 760px) {
+  .day-layout {
+    display: block;
+  }
+  .day-history {
+    display: none;
+  }
+  .day-history-open .day-history {
+    display: block;
+  }
+  .day-mobile-history {
+    display: inline-flex;
+  }
+}
+
+.day-access-log {
+  margin: 0.3rem 0 0;
+  padding-inline-start: 1.3rem;
+}

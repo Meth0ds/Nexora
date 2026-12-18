@@ -19,6 +19,9 @@
     } @else {
       <p class="hint">La jornada quedará abierta. Vuelve a cerrarla después de comprobar el recuento.</p>
     }
+    @if (item.preview.protected) {
+      <nx-security-credential label="Clave de esta jornada" fieldName="correct-day-key" [(value)]="dayKey" [busy]="busy()" />
+    }
     @if (item.preview.affected_days.length) {
       <strong>Cierres que deberán revisarse</strong>
       <ul>@for (day of item.preview.affected_days; track day) { <li>{{ dateLabel(day) }}</li> }</ul>
@@ -60,7 +63,7 @@
 <mat-dialog-actions align="end">
   <button mat-button [disabled]="busy()" (click)="ref.close()">Cancelar</button>
   @if (review()) { <button mat-button [disabled]="busy()" (click)="edit()">Modificar</button> }
-  <button mat-flat-button [disabled]="busy() || blocked()" (click)="submit()">
+  <button mat-flat-button [disabled]="busy() || blocked() || (review()?.preview?.protected && !dayKey)" (click)="submit()">
     {{ review() ? (compensate ? "Registrar compensación" : "Reabrir y corregir") : "Revisar impacto" }}
   </button>
 </mat-dialog-actions>

@@ -1,12 +1,12 @@
 import { DestroyRef, inject, type Signal } from "@angular/core";
 import { MatDialog } from "@angular/material/dialog";
 import { MatSnackBar } from "@angular/material/snack-bar";
-import { currentBookSession, desktop, previewOnly } from "./api";
+import { call, currentBookSession, desktop, previewOnly } from "./api";
 import { BookService, emptyQuery, errorText } from "./book.service";
 import type { BookViewNavigation } from "./book-view-navigation";
 import type { WorkflowDialogData, WorkflowDialogResult } from "./book-workflows.component";
 import type { RecurrenceNavigation } from "./recurrences.component";
-import type { Query } from "./types";
+import type { Entry, Query } from "./types";
 
 export class BookDialogs {
   private readonly store = inject(BookService);
@@ -28,7 +28,8 @@ export class BookDialogs {
       if (this.destroy.destroyed || session !== currentBookSession() || this.dialogs.openDialogs.length) return;
       const ref = this.dialogs.open<InstanceType<typeof BookWorkflowsComponent>, WorkflowDialogData, WorkflowDialogResult>(
         BookWorkflowsComponent, {
-          data, ariaLabelledBy: "workflow-title", width: "620px",
+          data: data.mode === "day" ? { ...data, canReveal: true } : data,
+          ariaLabelledBy: "workflow-title", width: data.mode === "day" ? "1040px" : "620px",
           maxWidth: "calc(100vw - 24px)", maxHeight: "calc(100dvh - 24px)",
           autoFocus: "first-heading", delayFocusTrap: false,
         },
@@ -43,7 +44,8 @@ export class BookDialogs {
           });
         }
         if (!result) return;
-        if ("refresh" in result) void this.refreshAfterWorkflow();
+        if ("movement" in result) void this.revealDayMovement(result.movement, result.refresh, session);
+        else if ("refresh" in result) void this.refreshAfterWorkflow();
         else if ("pendingDate" in result) void this.openDayAllocations(result.pendingDate);
         else if (this.views.dayMode()) void this.views.navigateView("movements", { ...emptyQuery(), ...result.query });
         else void this.store.navigate({ ...emptyQuery(), ...result.query });
@@ -52,6 +54,16 @@ export class BookDialogs {
       if (!this.destroy.destroyed && session === currentBookSession()) this.snack.open(errorText(error), "Cerrar");
     }
   }
+  private async revealDayMovement(id: string, refresh: boolean, session: string | null) {
+    try {
+      if (refresh) await this.refreshAfterWorkflow();
+      const entry = await call<Entry>("ledger_entry", { id });
+      if (!this.destroy.destroyed && session === currentBookSession()) await this.views.revealFromHistory(entry);
+    } catch (issue) {
+      if (!this.destroy.destroyed && session === currentBookSession()) this.snack.open(errorText(issue), "Cerrar");
+    }
+  }
+
   async openBookTool(tool: "import" | "recurrence" | "comparison", trigger?: { focus(): void }) {
     if (!desktop || this.protectedScreen() || this.views.queryUnconfirmed() || this.dialogs.openDialogs.length) return;
     const session = currentBookSession();

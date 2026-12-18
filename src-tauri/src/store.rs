@@ -34,6 +34,8 @@ pub use report_spool::PreparedReportPages;
 pub use ledger::{LedgerCursor, LedgerDaySelection, LedgerOpen, LedgerPage, LedgerTarget, LedgerSelection, SelectionChange, SelectionPage, PendingAllocationsPage};
 pub use movement_templates::{MovementTemplate, MovementTemplateDraft};
 mod workflows;
+mod day_protection;
+pub use day_protection::{DayCredentials, DayProtectionMode};
 mod recurrence;
 mod comparison;
 mod attachments;
@@ -47,7 +49,7 @@ pub use imports::{
 pub use attachments::AttachmentInfo;
 pub use comparison::ComparisonPeriod;
 pub use recurrence::{OccurrenceAction, RecurrenceItem, RecurrenceSchedule};
-pub use workflows::{CloseDay, DayReview, QueryPeriod, SavedQuery, SavedQueryResult};
+pub use workflows::{DayBoxCount, CloseDay, DayReview, QueryPeriod, SavedQuery, SavedQueryResult};
 
 use crate::domain::*;
 use chrono::Utc;
@@ -72,9 +74,10 @@ fn now() -> String {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Action {
-    CorrectMovement { operation: Uuid, draft: Correction, preview: CorrectionPreview },
-    CloseDay { operation: Uuid, draft: CloseDay },
-    ReopenDay { operation: Uuid, date: String, revision: i64, reason: String },
+    CorrectMovement { operation: Uuid, draft: Correction, preview: CorrectionPreview, #[serde(default, skip_serializing)] credentials: DayCredentials },
+    CloseDay { operation: Uuid, draft: CloseDay, #[serde(default, skip_serializing)] credentials: DayCredentials },
+    ReopenDay { operation: Uuid, date: String, revision: i64, reason: String, #[serde(default, skip_serializing)] credentials: DayCredentials },
+    ResetDayProtection { operation: Uuid, date: String, revision: i64, reason: String, #[serde(default, skip_serializing)] credentials: DayCredentials },
     SaveQuery { operation: Uuid, item: SavedQuery },
     DeleteQuery { operation: Uuid, id: Uuid, revision: i64 },
     SaveRecurrence { operation: Uuid, id: Uuid, template: Uuid, revision: i64, schedule: RecurrenceSchedule },
@@ -155,7 +158,7 @@ impl Action {
             Self::ResetPreferences { operation, .. } | Self::UndoPreferences { operation, .. } |
             Self::SaveCategorySettings { operation, .. } | Self::SaveMonthlyBudget { operation, .. } |
             Self::SaveNamedReports { operation, .. } | Self::CorrectMovement { operation, .. } |
-            Self::RecoverItem { operation, .. } | Self::CloseDay { operation, .. } | Self::ReopenDay { operation, .. } |
+            Self::RecoverItem { operation, .. } | Self::CloseDay { operation, .. } | Self::ReopenDay { operation, .. } | Self::ResetDayProtection { operation, .. } |
             Self::SaveQuery { operation, .. } | Self::DeleteQuery { operation, .. } |
             Self::SaveRecurrence { operation, .. } | Self::HandleOccurrence { operation, .. } |
             Self::AddAttachment { operation, .. } | Self::RemoveAttachment { operation, .. } |

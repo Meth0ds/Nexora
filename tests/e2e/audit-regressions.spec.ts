@@ -325,6 +325,7 @@ test("el intervalo del historial admite una fecha vacía y vuelve a limpiar los 
   await page.getByRole("button", { name: "Más acciones del libro" }).click();
   await page.getByRole("menuitem", { name: "Historial del libro" }).click();
   const dialog = page.getByRole("dialog", { name: "Historial del libro" });
+  await dialog.getByRole("button", { name: "Fecha del cambio", exact: true }).click();
   const from = dialog.getByLabel("Cambios desde", { exact: true });
   const to = dialog.getByLabel("Cambios hasta", { exact: true });
   await from.fill("29/02/2024");
@@ -531,7 +532,7 @@ test("reintentar el historial conserva el foco durante la lectura y al mostrar l
 });
 
 test("al volver del historial de un movimiento se aplica la búsqueda pendiente y se enfoca el buscador", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 620 });
+  await page.setViewportSize({ width: 1280, height: 620 });
   let release!: () => void;
   const pending = new Promise<void>((resolve) => (release = resolve));
   const item = { id: 100, entry_id: "saldo-1", occurred_at: "2026-11-10T12:00:00Z",
@@ -1044,4 +1045,55 @@ test("el presupuesto conserva ambos gastos al guardar un límite desde la vista 
   await panel.getByText("Corregida",{exact:true}).click();
   await expect(row).toContainText("Gasto 80,00");
   await expect(row.locator(".remaining")).toContainText("70,00");
+});
+
+test("el historial muestra ambos cambios y abre una versión fuera de la primera página", async ({ page }) => {
+  const prior = {
+    id: "referencia",
+    concept: "Comisión inicial",
+    date: "2026-11-09",
+    cents: "1000",
+    kind: "expense",
+    boxes: [],
+    allocations: [],
+    voided: false,
+  };
+  const entry = { ...prior, concept: "Comisión revisada", date: "2026-11-10", cents: "2500" };
+  const original = {
+    id: 12, entry_id: entry.id, occurred_at: "2026-11-10T12:00:00Z",
+    action: "edición", before_json: JSON.stringify(prior), after_json: JSON.stringify(entry),
+    affected_count: 1,
+  };
+  const restored = { ...original, id: 90, action: "recuperación de valores",
+    context: { restored_from: 12, restored_side: "before" } };
+  const reads: (number | null)[] = [];
+  await page.route("**/bridge/get_book", (route) => route.fulfill({ json: preview(query) }));
+  await page.route("**/bridge/history", (route) => {
+    const { entry_id, before } = route.request().postDataJSON().query;
+    if (entry_id) reads.push(before);
+    return route.fulfill({ json: {
+      items: entry_id ? [before === 13 ? original : restored] : [restored],
+      next_before: entry_id && before === null ? 90 : null,
+      current: entry_id ? entry : null,
+    } });
+  });
+  await page.setViewportSize({ width: 390, height: 620 });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Más acciones del libro" }).press("Enter");
+  await page.getByRole("menuitem", { name: "Historial del libro" }).press("Enter");
+  const dialog = page.getByRole("dialog");
+  const row = dialog.locator("article button");
+  await expect(row).toContainText(/Fecha contable.+Importe/);
+  await row.press("Enter");
+  await expect(dialog.locator("#audit-detail-title")).toBeFocused();
+  await expect(dialog.locator(".audit-impact")).toContainText(/−?[-−]15,00/);
+  await dialog.getByRole("button", { name: "Ver cambio de origen" }).press("Enter");
+  await expect(dialog.locator("#audit-detail-title")).toBeVisible();
+  await expect(dialog.locator(".audit-detail-meta")).toContainText("Movimiento editado");
+  expect(reads).toEqual([null, 13]);
+  await dialog.getByRole("button", { name: "Volver al historial del libro" }).press("Enter");
+  await expect(dialog.getByRole("button", { name: "Ver cambio de origen" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(row).toBeFocused();
+  expect(await dialog.evaluate((element) => element.scrollWidth)).toBeLessThanOrEqual(390);
 });
