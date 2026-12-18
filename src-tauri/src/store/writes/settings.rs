@@ -121,7 +121,7 @@ impl Store {
         .await?;
         if old.opening_cents != settings.opening_cents || old.opening_date != settings.opening_date
         {
-            self.mark_changed_closures(&settings.opening_date).await?;
+            self.mark_changed_closures(&settings.opening_date, None).await?;
         }
         if old.backup_dir != settings.backup_dir {
             self.auto_day = None;

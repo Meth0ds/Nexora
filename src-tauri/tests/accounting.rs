@@ -18,8 +18,11 @@ mod preferences;
 async fn close_fixture_day(store: &mut Store, day: &str) -> Action {
     let review = serde_json::to_value(store.day_review(day).await.unwrap()).unwrap();
     Action::CloseDay {
+        credentials: Default::default(),
         operation: Uuid::new_v4(),
         draft: CloseDay {
+            box_count: vec![],
+            protection: Default::default(),
             expected_revision: review["revision"].as_i64().unwrap(),
             book_revision: review["book_revision"].as_str().map(str::to_owned),
             count: CashCountDraft { id: Uuid::new_v4(), date: day.into(),
@@ -44,7 +47,7 @@ async fn closing_protects_writes_and_a_prior_correction_requires_review() {
     store.mutate(action).await.unwrap();
     let remove = Action::VoidEntry { id, version: 1, voided: true };
     assert!(store.mutate(remove.clone()).await.unwrap_err().starts_with("NEXORA_DAY_CLOSED:"));
-    store.mutate(Action::ReopenDay { operation: Uuid::new_v4(), date: first.into(), revision: 1, reason: "Corrección documentada".into() })
+    store.mutate(Action::ReopenDay { credentials: Default::default(), operation: Uuid::new_v4(), date: first.into(), revision: 1, reason: "Corrección documentada".into() })
         .await.unwrap();
     store.mutate(remove).await.unwrap();
     let view = store.view(Query::default()).await.unwrap();
@@ -248,7 +251,7 @@ async fn saved_query_and_import_batch_survive_restore_and_reversal_is_atomic() {
     store.mutate(close).await.unwrap();
     assert!(store.mutate(reverse.clone()).await.is_err());
     assert!(store.entries().await.unwrap().iter().all(|entry| !entry.voided));
-    store.mutate(Action::ReopenDay { operation: Uuid::new_v4(), date: "2026-11-07".into(), revision: 1, reason: "Verificar anulación".into() }).await.unwrap();
+    store.mutate(Action::ReopenDay { credentials: Default::default(), operation: Uuid::new_v4(), date: "2026-11-07".into(), revision: 1, reason: "Verificar anulación".into() }).await.unwrap();
     store.mutate(reverse.clone()).await.unwrap();
     store.mutate(reverse).await.unwrap();
     assert!(store.entries().await.unwrap().iter().all(|entry| entry.voided));
@@ -1290,6 +1293,18 @@ async fn history_recovers_only_selected_values_and_refuses_a_stale_preview() {
     assert_eq!(found.items.len(), 1);
     let edit = &found.items[0].event;
     let change_time = chrono::DateTime::parse_from_rfc3339(&edit.occurred_at).unwrap();
+    for day in ["2026-11-03", "2026-11-05"] {
+        let dated = store
+            .query_history(HistoryQuery {
+                accounting_date: Some(day.into()),
+                actions: vec!["edición".into()],
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        assert_eq!(dated.items.len(), 1);
+        assert_eq!(dated.items[0].event.id, edit.id);
+    }
     let at_change = store
         .query_history(HistoryQuery {
             from: Some((change_time - chrono::Duration::seconds(1)).to_rfc3339()),
@@ -1594,6 +1609,17 @@ async fn history_collapses_reordering_paginates_and_keeps_historical_box_names()
     }
     let page = store.query_history(HistoryQuery::default()).await.unwrap();
     assert_eq!(page.items.len(), 50);
+    let by_box = store
+        .query_history(HistoryQuery {
+            box_id: Some("1".into()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(by_box.items.len(), 4);
+    assert!(by_box.next_before.is_none());
+    assert!(by_box.items.iter().any(|item| item.event.action == "caja"));
+    assert!(by_box.items.iter().any(|item| item.event.id == order.items[0].event.id));
     let older = store
         .query_history(HistoryQuery {
             before: page.next_before,
@@ -3484,6 +3510,9 @@ async fn a_version_one_book_and_its_backups_upgrade_without_altering_the_source_
         DROP TABLE recurrence_history;
         DROP TABLE recurring_movements;
         DROP TABLE movement_attachments;
+        DROP TABLE day_access_log;
+        DROP TABLE day_access_attempts;
+        DROP INDEX audit_day_events;
         DROP TABLE day_closures;
         DROP TABLE saved_queries;
         DROP TABLE workflow_operations;
@@ -3513,4 +3542,111 @@ async fn a_version_one_book_and_its_backups_upgrade_without_altering_the_source_
     store.restore(path.clone()).await.unwrap();
     assert_eq!(store.entries().await.unwrap()[0].id, id);
     assert_eq!(std::fs::read(path).unwrap(), original);
+}
+
+#[tokio::test]
+async fn protected_day_preserves_optional_counts_and_requires_authorization_on_every_path() {
+    let (directory, mut store) = setup().await;
+    let day = "2026-11-06";
+    let movement = save(&mut store, entry(day, Kind::Expense, "1000")).await;
+    let current = "frase de prueba para cierre";
+    let next = "otra frase de prueba para cierre";
+    let recovery = "88F2-E72C-D323-4034-8ABD-287F-18C2-5301-ED1E-525C";
+    let replacement = "6F00-91A1-B00C-4CB7-FC06-80A4-CB90-1B9F-4509-0A00";
+    let decode = |payload: serde_json::Value| serde_json::from_value::<Action>(payload).unwrap();
+    let mut close = serde_json::to_value(close_fixture_day(&mut store, day).await).unwrap();
+    close["draft"]["protection"] = "set".into();
+    close["draft"]["box_count"] = serde_json::json!([{"box_id":"1","cents":"0"}, {"box_id":"2","cents":"2500"}]);
+    close["credentials"] = serde_json::json!({"next":current,"new_recovery":recovery});
+    let action = decode(close);
+    let public = serde_json::to_string(&action).unwrap();
+    assert!(!public.contains(current) && !public.contains(recovery));
+    store.mutate(action.clone()).await.unwrap();
+    store.mutate(action).await.unwrap();
+
+    let reopen = |revision, key: Option<&str>, reason: &str| decode(serde_json::json!({
+        "type":"reopen_day","operation":Uuid::new_v4(),"date":day,"revision":revision,
+        "reason":reason,"credentials":{"current":key}
+    }));
+    assert!(store.mutate(reopen(1, None, "Revisión")).await.unwrap_err().starts_with("NEXORA_DAY_CREDENTIAL"));
+    assert!(store.mutate(reopen(1, Some("una clave incorrecta válida"), "Revisión")).await.unwrap_err().starts_with("NEXORA_DAY_CREDENTIAL"));
+
+    let draft: Correction = serde_json::from_value(serde_json::json!({
+        "id":movement,"version":1,"corrected_cents":"1200","reason":"Rectificar un cargo",
+        "box_id":null,"compensation_date":null
+    })).unwrap();
+    let preview = store.preview_correction(&draft).await.unwrap();
+    assert!(preview.protected);
+    let correction = decode(serde_json::json!({"type":"correct_movement","operation":Uuid::new_v4(),"draft":draft,"preview":preview}));
+    assert!(store.mutate(correction).await.unwrap_err().starts_with("NEXORA_DAY_CREDENTIAL"));
+
+    let reset = |revision, used: &str, generated: &str| decode(serde_json::json!({
+        "type":"reset_day_protection","operation":Uuid::new_v4(),"date":day,"revision":revision,"reason":"Se perdió la clave anterior",
+        "credentials":{"current":used,"next":next,"new_recovery":generated}
+    }));
+    store.mutate(reset(1, recovery, replacement)).await.unwrap();
+    assert!(store.mutate(reset(2, recovery, replacement)).await.unwrap_err().starts_with("NEXORA_DAY_CREDENTIAL"));
+    assert!(store.mutate(reopen(2, Some(next), "")).await.is_err());
+    store.mutate(reopen(2, Some(next), "Volver a contar antes de cerrar")).await.unwrap();
+    let draft = close_fixture_day(&mut store, day).await;
+    let closed = store.mutate(draft).await;
+    assert!(closed.is_ok());
+    let review = serde_json::to_value(store.day_review(day).await.unwrap()).unwrap();
+    assert_eq!(review["protected"], true);
+    assert_eq!(review["box_count"], serde_json::Value::Null);
+    let page = store.query_history(HistoryQuery { accounting_date: Some(day.into()),
+        day_events_only: true, ..Default::default() }).await.unwrap();
+    assert_eq!(page.items.len(), 4);
+    let serialized = serde_json::to_string(&page).unwrap();
+    for secret in [current, next, recovery, replacement] {
+        assert!(!serialized.contains(secret));
+    }
+    let initial: serde_json::Value = serde_json::from_str(page.items.last().unwrap().event.after_json.as_deref().unwrap()).unwrap();
+    assert_eq!(initial["box_count"][0]["cents"], "0");
+    assert_eq!(initial["box_count"][1]["name"], "Caja 2");
+    assert_eq!(initial["unassigned_cents"], "41500");
+    assert_eq!(store.cash_count_history(None).await.unwrap().items.len(), 2);
+
+    let backup = store.backup(directory.path().join("protected-copy"), false).await.unwrap();
+    let (_restored_directory, mut restored) = setup().await;
+    restored.restore(backup.path.into()).await.unwrap();
+    let review = serde_json::to_value(restored.day_review(day).await.unwrap()).unwrap();
+    let revision = review["revision"].as_i64().unwrap();
+    assert_eq!(review["protected"], true);
+    assert_eq!(review["access_log"].as_array().unwrap().len(), 2);
+    for _ in 0..3 {
+        assert!(restored.mutate(reopen(revision, Some(current), "Revisión protegida")).await
+            .unwrap_err().starts_with("NEXORA_DAY_CREDENTIAL"));
+    }
+    assert!(restored.mutate(reopen(revision, Some(next), "Revisión protegida")).await
+        .unwrap_err().starts_with("NEXORA_DAY_THROTTLED"));
+    let review = serde_json::to_value(restored.day_review(day).await.unwrap()).unwrap();
+    assert_eq!(review["state"], "closed");
+    assert_eq!(review["access_log"][0]["outcome"], "delayed");
+    assert_eq!(review["access_log"][1]["outcome"], "rejected");
+}
+
+#[tokio::test]
+async fn closing_day_needs_no_note_even_with_a_pending_collection_and_an_adjustment() {
+    let (_directory, mut store) = setup().await;
+    let day = "2026-11-06";
+    save(&mut store, collection(day, "30000", false)).await;
+    let draft = close_fixture_day(&mut store, day).await;
+    let Action::CloseDay {
+        operation, mut draft, credentials,
+    } = draft else { unreachable!() };
+    draft.count.counted_cents = "74900".into();
+    draft.count.adjustment_reason = Some(String::new());
+    store.mutate(Action::CloseDay { operation, draft, credentials }).await.unwrap();
+
+    let review = serde_json::to_value(store.day_review(day).await.unwrap()).unwrap();
+    assert_eq!(review["reason"], "");
+    assert_eq!(review["pending_count"], 1);
+    assert_eq!(review["saved_cents"], "74900");
+    let counts = store.cash_count_history(None).await.unwrap();
+    assert!(counts.items[0].adjustment_entry_id.is_some());
+    assert_eq!(
+        counts.items[0].details.adjustment_reason.as_deref(),
+        Some("Diferencia del recuento de cierre")
+    );
 }

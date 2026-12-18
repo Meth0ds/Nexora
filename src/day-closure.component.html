@@ -1,0 +1,608 @@
+@if (busy()) {
+  <mat-progress-bar mode="indeterminate" aria-label="Consultando jornada" />
+}
+<nx-error id="day-error" tabindex="-1" [message]="error()" />
+@if (conflict() || (!review() && error())) {
+  <button
+    mat-stroked-button
+    type="button"
+    id="day-refresh"
+    [disabled]="busy()"
+    (click)="reload()"
+  >
+    Actualizar jornada
+  </button>
+}
+@if (notice()) {
+  <p class="day-notice" role="status">{{ notice() }}</p>
+}
+@if (review(); as record) {
+  <header class="day-header">
+    <strong>{{ fullDate() }}</strong>
+    <div class="day-status">
+      <span>{{
+        record.state === "review"
+          ? "Pendiente de revisión"
+          : record.state === "closed"
+            ? "Cerrada"
+            : "Abierta"
+      }}</span>
+      @if (record.protected) {
+        <span>{{
+          record.state === "open"
+            ? "Clave conservada para el próximo cierre"
+            : "Protegida con clave"
+        }}</span>
+      }
+    </div>
+  </header>
+  <div class="day-layout" [class.day-history-open]="step() === 'history'">
+    <div class="day-form">
+      <button
+        mat-button
+        class="day-mobile-history"
+        id="show-day-history"
+        type="button"
+        [disabled]="busy()"
+        (click)="go('history', '#day-history-heading')"
+      >
+        Ver historial de la jornada
+      </button>
+      @switch (step()) {
+        @case ("edit") {
+          <h3 id="day-step-title" tabindex="-1">
+            {{
+              record.state === "closed"
+                ? "Último cierre"
+                : "Revisar el efectivo"
+            }}
+          </h3>
+          @if (record.state === "review") {
+            <p class="day-warning">
+              El saldo cambió después del cierre. Comprueba el recuento para
+              registrar una nueva versión.
+            </p>
+          }
+          <dl class="day-amounts">
+            @if (record.state !== "open" && record.saved_cents !== null) {
+              <div>
+                <dt>Saldo del cierre guardado</dt>
+                <dd>{{ money(record.saved_cents) }}</dd>
+              </div>
+            }
+            <div>
+              <dt>
+                {{
+                  record.state === "review"
+                    ? "Saldo recalculado"
+                    : "Saldo esperado"
+                }}
+              </dt>
+              <dd>{{ money(record.expected_cents) }}</dd>
+            </div>
+            <div>
+              <dt>
+                {{
+                  record.state === "closed"
+                    ? "Efectivo contado al cerrar"
+                    : "Efectivo contado"
+                }}
+              </dt>
+              <dd>
+                {{
+                  money(
+                    record.state === "closed"
+                      ? record.saved_counted_cents
+                      : countedCents()
+                  )
+                }}
+              </dd>
+            </div>
+            @if (record.state !== "closed" && difference() !== null) {
+              <div
+                role="status"
+                [class.day-warning-text]="absoluteDifference() > zero"
+              >
+                <dt>{{ differenceLabel() }}</dt>
+                <dd>{{ money(absoluteDifference()) }}</dd>
+              </div>
+            }
+          </dl>
+          <details class="day-section">
+            <summary>Cómo se calcula el saldo</summary>
+            <dl class="day-amounts">
+              <div>
+                <dt>Saldo inicial</dt>
+                <dd>{{ money(record.opening_cents) }}</dd>
+              </div>
+              <div>
+                <dt>Entradas</dt>
+                <dd>{{ money(record.income_cents) }}</dd>
+              </div>
+              <div>
+                <dt>Salidas</dt>
+                <dd>{{ money(record.outgoing_cents) }}</dd>
+              </div>
+              <div>
+                <dt>Ajustes</dt>
+                <dd>{{ money(record.adjustment_cents) }}</dd>
+              </div>
+            </dl>
+          </details>
+          @if (record.state === "closed") {
+            @if (record.reason) {
+              <p>{{ record.reason }}</p>
+            }
+            @if (record.box_count?.length) {
+              <details class="day-section">
+                <summary>Desglose guardado por caja</summary>
+                <dl class="day-amounts">
+                  @for (box of record.box_count; track box.box_id) {
+                    <div>
+                      <dt>{{ box.name }}</dt>
+                      <dd>{{ money(box.cents) }}</dd>
+                    </div>
+                  }
+                </dl>
+              </details>
+            }
+          }
+          @if (record.pending_count) {
+            <p class="day-warning">
+              {{ record.pending_count }}
+              {{
+                record.pending_count === 1
+                  ? "recaudación pendiente"
+                  : "recaudaciones pendientes"
+              }}
+              de reparto.
+            </p>
+            @if (!readOnly() && record.state === "open") {
+              <button
+                mat-button
+                type="button"
+                [disabled]="busy()"
+                (click)="pending.emit(record.date)"
+              >
+                Revisar desgloses de recaudaciones
+              </button>
+            }
+          }
+          @if (!readOnly() && record.state !== "closed") {
+            <mat-checkbox
+              [ngModel]="byUnits()"
+              (ngModelChange)="useDenominations($event)"
+              [disabled]="busy()"
+              >Contar billetes y monedas</mat-checkbox
+            >
+            @if (byUnits()) {
+              <nx-cash-denominations
+                [quantities]="quantities()"
+                [busy]="busy()"
+                (quantitiesChange)="changeQuantities($event)"
+              />
+              @if (cash().error; as issue) {
+                <p role="alert">{{ issue }}</p>
+              }
+            } @else {
+              <mat-form-field appearance="outline">
+                <mat-label>Efectivo contado</mat-label>
+                <input
+                  matInput
+                  nxMoneyInput
+                  inputmode="decimal"
+                  [ngModel]="counted()"
+                  (ngModelChange)="changeCount($event)"
+                  [disabled]="busy()"
+                />
+              </mat-form-field>
+            }
+            @if (canAdjust()) {
+              <mat-checkbox
+                [ngModel]="adjust()"
+                (ngModelChange)="adjust.set($event)"
+                [disabled]="busy()"
+                >Registrar un ajuste por la diferencia</mat-checkbox
+              >
+            }
+            <mat-form-field appearance="outline">
+              <mat-label>Motivo u observaciones (opcional)</mat-label>
+              <textarea
+                matInput
+                [ngModel]="reason()"
+                (ngModelChange)="reason.set($event)"
+                maxlength="500"
+                rows="2"
+                [disabled]="busy()"
+              ></textarea>
+            </mat-form-field>
+            <details class="day-section">
+              <summary>Desglose por caja · opcional</summary>
+              <p>
+                Indica qué parte del efectivo contado corresponde a cada caja.
+                Puedes dejar cualquier importe vacío.
+              </p>
+              @if (boxes().length > 5) {
+                <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                  <mat-label>Buscar caja</mat-label>
+                  <input
+                    matInput
+                    type="search"
+                    [ngModel]="boxSearch()"
+                    (ngModelChange)="boxSearch.set($event)"
+                  />
+                </mat-form-field>
+              }
+              @for (box of visibleBoxes(); track box.id) {
+                <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                  <mat-label
+                    >{{ box.name
+                    }}{{ box.active ? "" : " (inactiva)" }}</mat-label
+                  >
+                  <input
+                    matInput
+                    nxMoneyInput
+                    inputmode="decimal"
+                    [ngModel]="boxValues()[box.id] ?? ''"
+                    (ngModelChange)="updateBox(box.id, $event)"
+                    [disabled]="busy()"
+                  />
+                </mat-form-field>
+              }
+              @if (boxes().length && !visibleBoxes().length) {
+                <p>No hay cajas para esa búsqueda.</p>
+              }
+              @if (boxCount().rows.length) {
+                <dl class="day-amounts">
+                  <div>
+                    <dt>Total desglosado</dt>
+                    <dd>{{ money(boxCount().total) }}</dd>
+                  </div>
+                  @if (boxCount().remainder !== null && !boxCount().error) {
+                    <div>
+                      <dt>Sin asignar en el desglose</dt>
+                      <dd>{{ money(boxCount().remainder) }}</dd>
+                    </div>
+                  }
+                </dl>
+              }
+              @if (boxCount().error; as problem) {
+                <p role="alert">{{ problem }}</p>
+              }
+              @if (boxCount().rows.length || boxCount().error) {
+                <button
+                  mat-button
+                  type="button"
+                  [disabled]="busy()"
+                  (click)="boxValues.set({})"
+                >
+                  Quitar desglose
+                </button>
+              }
+            </details>
+            <details class="day-section">
+              <summary>
+                Protección de la jornada ·
+                {{ record.protected ? "activada" : "opcional" }}
+              </summary>
+              <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                <mat-label>Protección al cerrar</mat-label>
+                <mat-select
+                  [ngModel]="protection()"
+                  (ngModelChange)="selectProtection($event)"
+                  [disabled]="busy()"
+                >
+                  <mat-option value="keep">{{
+                    record.protected ? "Conservar la clave" : "Cerrar sin clave"
+                  }}</mat-option>
+                  <mat-option value="set">{{
+                    record.protected ? "Cambiar la clave" : "Proteger con clave"
+                  }}</mat-option>
+                  @if (record.protected) {
+                    <mat-option value="remove">Retirar la clave</mat-option>
+                  }
+                </mat-select>
+              </mat-form-field>
+              <p>
+                La clave autoriza la reapertura y la revisión del cierre. La
+                consulta permanece disponible.
+              </p>
+            </details>
+            <button
+              mat-flat-button
+              type="button"
+              [disabled]="!canReview(record)"
+              (click)="go('confirm')"
+            >
+              Revisar cierre
+            </button>
+          }
+          @if (!readOnly() && record.state !== "open") {
+            <button
+              mat-stroked-button
+              type="button"
+              [disabled]="busy() || conflict()"
+              (click)="startReopen()"
+            >
+              Reabrir jornada
+            </button>
+          }
+          @if (!readOnly() && record.protected) {
+            <button
+              mat-button
+              type="button"
+              [disabled]="busy() || conflict()"
+              (click)="startRecovery()"
+            >
+              Restablecer clave de jornada
+            </button>
+          }
+        }
+        @case ("confirm") {
+          <h3 id="day-step-title" tabindex="-1">Confirmar cierre</h3>
+          <dl class="day-amounts">
+            <div>
+              <dt>Saldo esperado</dt>
+              <dd>{{ money(record.expected_cents) }}</dd>
+            </div>
+            <div>
+              <dt>Efectivo contado</dt>
+              <dd>{{ money(countedCents()) }}</dd>
+            </div>
+            <div>
+              <dt>{{ differenceLabel() }}</dt>
+              <dd>{{ money(absoluteDifference()) }}</dd>
+            </div>
+            <div>
+              <dt>Ajuste</dt>
+              <dd>
+                {{
+                  adjust() && canAdjust() ? money(difference()) : "Sin ajuste"
+                }}
+              </dd>
+            </div>
+            <div>
+              <dt>Desglose</dt>
+              <dd>
+                {{
+                  boxCount().rows.length
+                    ? money(boxCount().total)
+                    : "Sin desglose por caja"
+                }}
+              </dd>
+            </div>
+          </dl>
+          @if (reason().trim()) {
+            <p>{{ reason() }}</p>
+          }
+          <p>
+            {{
+              protection() === "set"
+                ? "Se guardará una nueva clave."
+                : protection() === "remove"
+                  ? "Se retirará la protección."
+                  : record.protected
+                    ? "Se conservará la clave."
+                    : "El cierre quedará sin clave."
+            }}
+          </p>
+          @if (needsKey(record)) {
+            <nx-security-credential
+              label="Clave actual de la jornada"
+              fieldName="day-close-current"
+              [(value)]="currentKey"
+              [busy]="busy()"
+            />
+          }
+          @if (protection() === "set") {
+            <ng-container [ngTemplateOutlet]="newProtection" />
+          }
+          <div class="day-actions">
+            <button
+              mat-button
+              type="button"
+              [disabled]="busy()"
+              (click)="back()"
+            >
+              Volver al recuento
+            </button>
+            <button
+              mat-flat-button
+              type="button"
+              [disabled]="
+                !canReview(record) ||
+                (needsKey(record) && !currentKey) ||
+                (protection() === 'set' && !canSaveKey())
+              "
+              (click)="confirmClose(record)"
+            >
+              {{
+                protection() === "set"
+                  ? "Cerrar y proteger"
+                  : record.state === "review"
+                    ? "Confirmar cierre revisado"
+                    : "Confirmar cierre"
+              }}
+            </button>
+          </div>
+        }
+        @case ("reopen") {
+          <h3 id="day-step-title" tabindex="-1">Reabrir jornada</h3>
+          <p>
+            Podrás editar los movimientos de este día. El cierre guardado y su
+            recuento seguirán en el historial.
+          </p>
+          @if (record.protected) {
+            <nx-security-credential
+              label="Clave de esta jornada"
+              fieldName="day-reopen-key"
+              [(value)]="currentKey"
+              [busy]="busy()"
+            />
+          }
+          <mat-form-field appearance="outline">
+            <mat-label>Motivo de reapertura</mat-label>
+            <textarea
+              matInput
+              [ngModel]="reason()"
+              (ngModelChange)="reason.set($event)"
+              maxlength="500"
+              rows="3"
+              [disabled]="busy()"
+              required
+            ></textarea>
+            <mat-hint>Explica qué necesitas corregir.</mat-hint>
+          </mat-form-field>
+          <div class="day-actions">
+            <button
+              mat-button
+              type="button"
+              [disabled]="busy()"
+              (click)="back()"
+            >
+              Cancelar reapertura
+            </button>
+            <button
+              mat-flat-button
+              type="button"
+              [disabled]="
+                busy() || !validReason() || (record.protected && !currentKey)
+              "
+              (click)="reopen(record)"
+            >
+              Confirmar reapertura
+            </button>
+          </div>
+        }
+        @case ("recover") {
+          <h3 id="day-step-title" tabindex="-1">
+            Restablecer clave de jornada
+          </h3>
+          <p>
+            El código anterior se consumirá al guardar la nueva clave. Si la
+            jornada está cerrada, seguirá cerrada.
+          </p>
+          <nx-security-credential
+            label="Clave de recuperación anterior"
+            autocomplete="off"
+            fieldName="day-recovery-old"
+            [(value)]="currentKey"
+            [busy]="busy()"
+          />
+          <mat-form-field appearance="outline">
+            <mat-label>Motivo del restablecimiento</mat-label>
+            <textarea
+              matInput
+              [ngModel]="reason()"
+              (ngModelChange)="reason.set($event)"
+              maxlength="500"
+              rows="2"
+              [disabled]="busy()"
+              required
+            ></textarea>
+          </mat-form-field>
+          <ng-container [ngTemplateOutlet]="newProtection" />
+          <div class="day-actions">
+            <button
+              mat-button
+              type="button"
+              [disabled]="busy()"
+              (click)="back()"
+            >
+              Cancelar restablecimiento
+            </button>
+            <button
+              mat-flat-button
+              type="button"
+              [disabled]="
+                busy() || !validReason() || !currentKey || !canSaveKey()
+              "
+              (click)="recover(record)"
+            >
+              Guardar nueva clave
+            </button>
+          </div>
+        }
+      }
+    </div>
+    <aside class="day-history">
+      @if (step() === "history") {
+        <button
+          mat-button
+          type="button"
+          id="day-history-heading"
+          (click)="back()"
+        >
+          Volver al cierre
+        </button>
+      }
+      <nx-day-history
+        [day]="day()"
+        [revision]="historyRevision()"
+        [canReveal]="canReveal()"
+        (reveal)="reveal.emit($event)"
+      />
+      @if (record.access_log?.length) {
+        <details class="day-section">
+          <summary>Seguridad de la jornada</summary>
+          <ol class="day-access-log">
+            @for (attempt of record.access_log; track $index) {
+              <li>
+                {{
+                  attempt.outcome === "delayed"
+                    ? "Intento aplazado"
+                    : "Clave rechazada"
+                }}
+                · {{ attemptTime(attempt.occurred_at) }}
+                @if (attempt.wait_seconds) {
+                  <span> · Espera de {{ attempt.wait_seconds }} s</span>
+                }
+              </li>
+            }
+          </ol>
+        </details>
+      }
+    </aside>
+  </div>
+}
+
+<ng-template #newProtection>
+  <div class="day-secret-fields">
+    <nx-security-credential
+      label="Nueva clave de jornada"
+      autocomplete="new-password"
+      fieldName="day-key-new"
+      [(value)]="newKey"
+      [busy]="busy()"
+    />
+    <nx-security-credential
+      label="Repite la clave de jornada"
+      autocomplete="new-password"
+      fieldName="day-key-repeat"
+      [(value)]="repeatKey"
+      [busy]="busy()"
+    />
+    @if (newKey && keyIssue()) {
+      <p>{{ keyIssue() }}</p>
+    }
+    @if (!recovery) {
+      <button
+        mat-stroked-button
+        type="button"
+        [disabled]="busy() || !!keyIssue()"
+        (click)="generateRecovery()"
+      >
+        Generar clave de recuperación
+      </button>
+    } @else {
+      <p>
+        Guarda esta clave de recuperación fuera del libro. Se muestra mientras
+        completas esta operación.
+      </p>
+      <code class="day-recovery-code">{{ recovery }}</code>
+      <mat-checkbox [(ngModel)]="savedRecovery" [disabled]="busy()"
+        >He guardado la clave de recuperación</mat-checkbox
+      >
+    }
+  </div>
+</ng-template>

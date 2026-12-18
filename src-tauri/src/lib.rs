@@ -23,6 +23,8 @@ impl From<String> for CommandError {
             ("NEXORA_INVALID_DATA:", "INVALID_DATA", false),
             ("NEXORA_UPDATE_IN_PROGRESS:", "UPDATE_IN_PROGRESS", false),
             ("NEXORA_BOOK_LOCKED:", "BOOK_LOCKED", false),
+            ("NEXORA_DAY_CREDENTIAL:", "DAY_CREDENTIAL", false),
+            ("NEXORA_DAY_THROTTLED:", "DAY_THROTTLED", false),
             ("NEXORA_DAY_CLOSED:", "DAY_CLOSED", false),
             ("NEXORA_OTHER_BOOK:", "OTHER_BOOK", false),
             ("NEXORA_CATALOG_RECOVERY:", "CATALOG_RECOVERY", false),

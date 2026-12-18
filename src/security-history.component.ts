@@ -237,7 +237,8 @@ export class SecurityHistoryComponent {
     this.apply();
   }
   exactTime(value: string) {
-    return this.formatter.format(new Date(value));
+    const date = new Date(value);
+    return Number.isNaN(date.valueOf()) ? "Fecha desconocida" : this.formatter.format(date);
   }
   private apply() {
     const filter = this.filters.getRawValue();

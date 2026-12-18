@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nexora · Rediseño del cierre de jornada</title>
+<style>
+  :root { --ink:#082f49; --muted:#476074; --accent:#006f68; --line:#d3dfe4; --wash:#edf3f6; --warn:#8b4e14 }
+  * { box-sizing:border-box }
+  body { margin:0; color:var(--ink); background:#fff; font:16px/1.6 Roboto,system-ui,sans-serif }
+  main { width:min(1090px,92%); margin:auto; padding-bottom:60px }
+  header { border-top:7px solid var(--accent); padding-top:24px }
+  .meta, nav { display:flex; flex-wrap:wrap; gap:8px 18px; font-size:14px }
+  .meta { justify-content:space-between; color:var(--muted) }
+  nav { padding-top:10px }
+  a { color:var(--accent); text-underline-offset:.2em }
+  a:focus-visible, summary:focus-visible { outline:3px solid #185ba4; outline-offset:3px }
+  h1,h2,h3 { line-height:1.16 }
+  h1 { margin:32px 0 16px; font-size:clamp(36px,6vw,66px); letter-spacing:-.043em }
+  h2 { margin:0 0 16px; font-size:clamp(25px,3vw,34px); letter-spacing:-.022em }
+  h3 { margin:24px 0 8px; font-size:20px }
+  p,li { max-width:76ch }
+  li+li { margin-top:8px }
+  .lead { max-width:64ch; font-size:clamp(19px,2.2vw,24px); line-height:1.42 }
+  section { margin-top:34px; padding-top:25px; border-top:1px solid var(--line) }
+  small,.note { color:var(--muted); font-size:14px }
+  table { width:100%; border-collapse:collapse; text-align:left; font-size:15px }
+  td,th { padding:11px 13px; vertical-align:top; border-bottom:1px solid var(--line); overflow-wrap:anywhere }
+  th { background:var(--wash); font-weight:650 }
+  td:first-child { font-weight:600 }
+  figure { margin:18px 0; border:1px solid #aac2cd; border-radius:12px; overflow:hidden; font-variant-numeric:tabular-nums }
+  figcaption { display:flex; flex-wrap:wrap; justify-content:space-between; gap:5px 12px; padding:14px 18px; background:var(--ink); color:#fff }
+  .sample { display:grid; grid-template-columns:47% 53% }
+  .sample>div { padding:18px; min-width:0 }
+  .sample>div+div { border-left:1px solid var(--line) }
+  .sample h3 { margin:0 0 8px }
+  dl { margin:0 }
+  .amounts>div { display:flex; justify-content:space-between; gap:10px; padding:9px 0; border-bottom:1px solid var(--line) }
+  dd { margin:0 }
+  .amounts dd { white-space:nowrap; font-weight:650 }
+  .gap { color:var(--warn) }
+  details { margin:10px 0; padding:9px 12px; background:var(--wash); border-radius:6px }
+  summary { cursor:pointer; font-weight:650; color:var(--accent) }
+  details p { margin:8px 0 }
+  .callout { padding:10px 15px; border-left:4px solid var(--accent); background:#eff8f6 }
+  .events { list-style:none; padding:0; margin:0 }
+  .events li { display:grid; grid-template-columns:4.7rem 1fr; gap:8px; padding:9px 0; border-bottom:1px solid var(--line) }
+  .events li+li { margin:0 }
+  .events strong,.events small { display:block }
+  code { overflow-wrap:anywhere }
+  @media(max-width:720px) {
+    .sample { display:block }
+    .sample>div+div { border-left:0; border-top:1px solid var(--line) }
+  }
+  @media(max-width:540px) {
+    td,th { padding:8px 6px }
+    table { font-size:14px }
+    .sample>div { padding:14px }
+  }
+  @media print {
+    @page { size:A4; margin:14mm }
+    main { width:100%; padding:0 }
+    body { font-size:10.5pt }
+    h1 { font-size:30pt; margin-top:16px }
+    nav { display:none }
+    section { margin-top:18px; padding-top:12px }
+    h2,h3 { break-after:avoid }
+    tr,figure,.callout { break-inside:avoid }
+    figcaption { color:var(--ink); background:var(--wash) }
+    details> :not(summary) { display:block }
+  }
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div class="meta"><strong>Nexora · Diseño de producto</strong><span>18 de diciembre de 2026 · Informe previo a implementación</span></div>
+  <h1>Cierre de jornada</h1>
+  <p class="lead">Cerrar con el efectivo contado, proteger la jornada con una clave si hace falta y poder explicar después quién o qué produjo cada cambio, con el nivel de identificación que permita el libro.</p>
+  <nav aria-label="Contenido del informe">
+    <a href="#maqueta">Maqueta</a><a href="#diagnostico">Diagnóstico</a><a href="#flujos">Flujos</a><a href="#historial">Historial</a><a href="#tecnica">Diseño técnico</a><a href="#plan">Entrega y pruebas</a>
+  </nav>
+</header>
+
+<section id="maqueta">
+  <h2>Una jornada a la vista</h2>
+  <p>Un resumen con tres cifras orienta el cierre. El panel de la derecha conserva el rastro de la jornada. Abre los apartados para ver cómo quedarían el desglose por caja y la protección. Los importes y eventos son ficticios.</p>
+  <figure>
+    <figcaption><strong>Cierre de jornada</strong><span>Viernes, 18 de diciembre · Abierta</span></figcaption>
+    <div class="sample">
+      <div>
+        <h3>Revisar el efectivo</h3>
+        <dl class="amounts">
+          <div><dt>Saldo esperado</dt><dd>518,00 €</dd></div>
+          <div><dt>Efectivo contado</dt><dd>513,00 €</dd></div>
+          <div class="gap"><dt>Faltan</dt><dd>5,00 €</dd></div>
+        </dl>
+        <p class="note">Motivo del descuadre · 5,00 € pendientes de localizar.</p>
+        <details>
+          <summary>Desglose por caja · opcional</summary>
+          <dl class="amounts">
+            <div><dt>Mostrador</dt><dd>300,00 €</dd></div>
+            <div><dt>Terraza</dt><dd>Sin indicar</dd></div>
+            <div><dt>Total desglosado</dt><dd>300,00 €</dd></div>
+            <div><dt>Sin asignar en el desglose</dt><dd>213,00 €</dd></div>
+          </dl>
+          <p>El cierre se guarda con 513,00 €. El desglose registra la parte del efectivo que corresponde a las cajas indicadas.</p>
+        </details>
+        <details>
+          <summary>Proteger con clave · opcional</summary>
+          <p>Introduce y confirma una clave para esta jornada. Se pedirá para volver a abrirla o autorizar una revisión protegida.</p>
+        </details>
+        <p><strong>Revisar cierre</strong> <small>El paso siguiente muestra qué se va a guardar.</small></p>
+      </div>
+      <div>
+        <h3>Historial de esta jornada</h3>
+        <ol class="events">
+          <li><time datetime="2026-12-18T19:11:00">19:11</time><div><strong>Jornada reabierta con clave</strong><small>«Faltaba registrar un cobro del turno de tarde».</small></div></li>
+          <li><time datetime="2026-12-18T18:46:00">18:46</time><div><strong>Jornada cerrada con clave</strong><small>Esperado 500,00 €, contado 500,00 €, sin ajuste.</small></div></li>
+        </ol>
+        <details>
+          <summary>Cómo se verá la reapertura</summary>
+          <p><strong>Reabrir jornada del 18 de diciembre</strong></p>
+          <p>Clave de esta jornada</p>
+          <p>Motivo obligatorio · «Faltaba registrar un cobro del turno de tarde».</p>
+          <p>Se podrán editar los movimientos de ese día. El cierre de las 18:46 seguirá disponible en su historial.</p>
+        </details>
+      </div>
+    </div>
+  </figure>
+  <p class="note">En una ventana estrecha, el resumen y las acciones van primero. «Ver historial de la jornada» abre la cronología con un regreso explícito al borrador.</p>
+</section>
+
+<section id="diagnostico">
+  <h2>Qué hace Nexora hoy</h2>
+  <table>
+    <thead><tr><th scope="col">Comportamiento comprobado</th><th scope="col">Implicación para el rediseño</th></tr></thead>
+    <tbody>
+      <tr><td>«Cerrar jornada» ya calcula el saldo esperado y acepta un total contado o billetes y monedas. Puede generar un ajuste.</td><td>Conservar el cálculo en Rust. En la revisión se deben distinguir la diferencia del recuento y el importe del ajuste elegido. <a href="../src/book-workflows.component.ts">Flujo actual</a>.</td></tr>
+      <tr><td>El motivo de reapertura ya es obligatorio, con un máximo de 500 caracteres. Se registra con la fecha. La tabla de cierres mantiene el estado y los datos del último cierre por día.</td><td>Dar a la reapertura su propio formulario y guardar una instantánea completa por versión. <a href="../src-tauri/src/store/workflows.rs">Cierre y reapertura actuales</a>.</td></tr>
+      <tr><td>Una corrección anterior puede dejar un cierre posterior pendiente de revisión. La corrección directa de un movimiento puede reabrir su jornada como parte de la misma escritura.</td><td>El estado de revisión conserva la protección. La operación combinada de corregir y reabrir debe pasar por la misma autorización que el botón. <a href="../src-tauri/src/store/corrections.rs">Corrección contable</a>.</td></tr>
+      <tr><td>La rama del Historial del libro agrupa los cierres por tipo. Su filtro de fecha contable exige un movimiento asociado y deja fuera los eventos de jornada sin movimiento.</td><td>Indexar la fecha de jornada de esos eventos y enlazar su detalle desde el Historial del libro. <a href="../src-tauri/src/store/history.rs">Consulta del historial</a>.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="flujos">
+  <h2>Cerrar, revisar y reabrir</h2>
+  <h3>Cerrar una jornada abierta</h3>
+  <ol>
+    <li><strong>Revisar el total.</strong> Mostrar la fecha, el estado y la hora del último cierre si existe. Destacar saldo esperado, contado y diferencia. Mantener el saldo inicial, las entradas, las salidas y los ajustes en «Cómo se calcula el saldo».</li>
+    <li><strong>Contar el efectivo.</strong> Elegir «Introducir el total» o «Contar billetes y monedas». Ambos métodos alimentan el mismo total. Si se cambia el recuento o se actualiza un saldo obsoleto, volver a confirmar la elección del ajuste. El motivo del cierre es opcional aunque haya descuadre o recaudaciones pendientes. Si se registra un ajuste sin observaciones, su descripción se genera a partir del recuento.</li>
+    <li><strong>Elegir los datos opcionales.</strong> «Desglose por caja» y «Proteger con clave» se presentan como apartados separados y plegados. La clave pide confirmación al activarse y solo se crea cuando se confirma el cierre. Mostrar y ocultar la clave tiene un control explícito.</li>
+    <li><strong>Revisar y cerrar.</strong> Presentar la fecha, cifras, ajuste, motivo, estado del desglose y estado de la protección. La acción final se llama «Cerrar jornada» o «Cerrar y proteger» según la opción elegida. Tras guardar, mostrar el cierre registrado y sus accesos al historial y al ajuste, cuando exista.</li>
+  </ol>
+
+  <h3>Desglose de importes por caja opcional</h3>
+  <p>Se puede cerrar solo con el total general. Si se abre el apartado, se anota qué parte del efectivo contado corresponde a cada caja. La búsqueda de cajas facilita añadir filas sin exigir una cifra para todas.</p>
+  <ul>
+    <li><strong>Sin desglose.</strong> Guardar el cierre como «Sin desglose por caja». Omitirlo por sí solo no genera un aviso ni exige motivo.</li>
+    <li><strong>Desglose parcial.</strong> Admitir una o varias cajas. Mostrar «Total desglosado» y «Sin asignar en el desglose». Dejar claro qué cajas quedaron sin indicar.</li>
+    <li><strong>Desglose completo.</strong> Al alcanzar el total general, mostrar «Todo el efectivo contado está desglosado». Una cifra vacía significa sin indicar. Un cero escrito significa que se indicó que esa caja no tenía efectivo.</li>
+    <li><strong>Validación.</strong> Si se deciden guardar importes por caja, validar importes no negativos, cajas válidas, ausencia de duplicados y suma menor o igual que el total. Si sobra importe por caja, ofrecer «Corregir desglose» o «Quitar desglose» antes de guardar. Mantener el recuento general al quitarlo.</li>
+  </ul>
+  <p class="callout">El desglose describe el recuento guardado en un cierre. Se puede consultar el reparto contable de recaudaciones como referencia en su propio apartado. El desglose de cierre jamás debe crear movimientos, atribuir recaudaciones pendientes ni recalcular el fondo.</p>
+
+  <h3>Reabrir con un motivo</h3>
+  <p>«Reabrir jornada» presenta el cierre afectado, su fecha y el último efectivo contado. Pedir «Motivo de reapertura» en todas las jornadas, hasta 500 caracteres después de recortar los espacios. Orientar con «Explica qué necesitas corregir». Pedir además la clave si el cierre está protegido. Permitir cancelar y conservar el foco de origen.</p>
+  <p>La confirmación «Reabrir jornada» cambia el estado a abierta y registra exactamente un evento con el motivo. El sistema conserva el último cierre y su desglose para consulta. El aviso «Jornada reabierta» ofrece «Ver historial» y permite volver a editar la jornada.</p>
+  <p>Al volver a cerrar, proponer la protección anterior marcada. Confirmarla conserva la clave vigente. Cambiarla o retirarla requiere autorizarlo con la clave vigente o con su procedimiento de recuperación. Registrar la decisión, incluso si se toma durante el nuevo cierre. La clave se aplica al mismo día y nunca se solicita para consultar sus movimientos.</p>
+
+  <h3>Resolver un cierre pendiente de revisión</h3>
+  <p>Mostrar «Pendiente de revisión» junto al estado de protección. Comparar «Saldo del cierre guardado» y «Saldo recalculado», el motivo de revisión y la operación que la provocó cuando se conozca. Los movimientos del día siguen bloqueados. «Confirmar cierre revisado» guarda una nueva versión con recuento actualizado, observaciones opcionales y la clave si está protegido. «Reabrir jornada» sigue disponible cuando haya que editar o registrar un ajuste. La compensación en una jornada posterior abierta conserva el cierre original y enlaza su movimiento.</p>
+
+  <h3>Si se pierde la clave</h3>
+  <p>Propongo generar una clave de recuperación de un solo uso, propia de la jornada, al activar la protección. Mostrarla una sola vez, indicar que debe guardarse fuera del libro y pedir que se confirme su custodia antes de activar la protección. La recuperación exige motivo, autoriza únicamente el restablecimiento para esa jornada, invalida el código utilizado y permite emitir uno nuevo. El estado pasa a abierto únicamente tras una confirmación de reapertura. Si se pierden ambos secretos, ofrecer consulta del cierre y corrección por compensación en una jornada abierta cuando el libro lo permita. Esta política requiere aprobación antes de programar la interfaz definitiva.</p>
+</section>
+
+<section id="historial">
+  <h2>Qué debe quedar en el historial</h2>
+  <p>«Historial de esta jornada» muestra sus cambios por orden de registro. Cada cierre guarda la foto contable de ese momento. Desde cualquier evento de jornada en el Historial del libro se puede saltar a esa foto y regresar a la consulta original.</p>
+  <table>
+    <thead><tr><th scope="col">Evento</th><th scope="col">Información visible en el detalle</th></tr></thead>
+    <tbody>
+      <tr><td>Cierre o nuevo cierre</td><td>Saldo inicial, esperado, contado, diferencia, saldo guardado, ajuste aplicado y enlace al arqueo. Motivo u observaciones, pendientes de reparto y estado de protección. Desglose opcional con los nombres de caja vigentes en esa versión y los importes sin asignar.</td></tr>
+      <tr><td>Reapertura</td><td>Motivo literal, método de autorización si procede, estado anterior y nuevo y vínculo al cierre reabierto. Si nació de una corrección, enlazar el movimiento corregido.</td></tr>
+      <tr><td>Pendiente de revisión y cierre revisado</td><td>Saldo guardado, recalculado y diferencia, operación causante si está disponible. Conservar ambos cierres con sus fechas, observaciones y cifras. Si el descuadre cambia mientras sigue pendiente, registrar una actualización cuando cambie el saldo esperado.</td></tr>
+      <tr><td>Protección activada, cambiada, retirada o recuperada</td><td>Estado anterior y nuevo, método de autorización y el motivo obligatorio si se recuperó. La activación como parte de un cierre queda vinculada al mismo registro.</td></tr>
+      <tr><td>Intento rechazado o aplazado</td><td>Fecha, resultado y duración de la espera si procede, en Seguridad. Las operaciones contables confirmadas se muestran en la cronología de jornada. <a href="https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html">Guía de registro de OWASP</a>.</td></tr>
+    </tbody>
+  </table>
+  <p>Para cada evento, guardar el identificador de operación, la fecha contable por separado de la hora del evento, la revisión anterior y nueva y la referencia de la entidad afectada. Mostrar zona horaria en el detalle y etiquetar los cambios automáticos como «Sistema». Mostrar un autor solo si existe una identidad autenticada. En un libro local sin usuarios individuales, indicar «Sin autor identificado». La posesión de la clave autoriza una acción y no identifica por sí sola a una persona.</p>
+  <p>En cierres anteriores a la función, mostrar la información histórica disponible, incluido el motivo de reapertura existente. Marcar los campos ausentes como «No registrado en esta versión» y conservarlos sin completar retrospectivamente. Nombrar los puntos de restauración de copias para que se entienda qué cronología se está consultando.</p>
+</section>
+
+<section id="tecnica">
+  <h2>Diseño técnico</h2>
+  <h3>Reglas de escritura</h3>
+  <ul>
+    <li>Separar estado contable y protección. «Abierta», «Cerrada» y «Pendiente de revisión» son estados contables. Una jornada cerrada o pendiente puede conservar su protección. Adoptar la revisión de jornada y la revisión del libro como comprobaciones antes de guardar los cambios que dependan de un cálculo.</li>
+    <li>Comprobar la autorización en Rust en todas las transiciones protegidas. La reapertura directa y la corrección que reabre comparten la misma comprobación. Revisar también desgloses de recaudación, movimientos trasladados entre días, anexos, importaciones y reversión de lotes para que respeten el bloqueo existente. Un recálculo derivado puede poner una jornada en revisión sin abrirla.</li>
+    <li>Registrar el cierre, el arqueo, el ajuste opcional, el desglose y el evento en una transacción. Si una corrección reabre y edita en una sola acción, registrar ambas transiciones juntas. Revalidar la revisión después de verificar la clave para evitar aplicar una autorización a un cierre que acaba de cambiar.</li>
+    <li>Reutilizar el identificador de operación ante una respuesta perdida. La huella que compara reintentos debe construirse a partir de los datos de negocio permitidos y del modo de protección. El código de cierre hoy usa una huella SHA-256 de la acción completa. Las credenciales y los códigos de recuperación deben quedar fuera de esa huella, de la memoria de reintentos de la interfaz y del registro de actividad. Confirmar el resultado con una lectura si falla la recarga posterior. <a href="../src-tauri/src/store/workflows.rs">Gestión actual de reintentos</a>.</li>
+  </ul>
+  <h3>Clave y recuperación</h3>
+  <p>Tratar la clave como una frase de paso de la jornada y apoyarse en las convenciones del componente de credenciales de Nexora. Guardar un verificador Argon2id parametrizado, con sal aleatoria independiente. Aplicar una espera progresiva y limitada por jornada y libro, con persistencia entre reinicios y mensajes que indiquen cuándo se puede volver a intentar. Guardar el verificador de recuperación por separado y consumirlo en una transacción al completar el restablecimiento. La clave, el código, sus verificadores y sus valores derivados quedan excluidos de respuestas, historial, informes y registros de diagnóstico. <a href="https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html">OWASP sobre almacenamiento de contraseñas</a> · <a href="https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html#login-throttling">OWASP sobre limitación de intentos</a>.</p>
+  <p>La protección controla operaciones dentro de Nexora. El almacenamiento y las copias siguen sujetos al modo de cifrado del libro. Una copia restaurada debe recuperar la protección correspondiente a la revisión que contiene. Probar este comportamiento tanto con libros cifrados como con libros sin cifrar.</p>
+  <h3>Datos y compatibilidad</h3>
+  <ul>
+    <li>Mantener la vista actual de cierre por fecha y añadir una versión durable de cada cierre y reapertura, con vínculo al evento común. Guardar el desglose como datos opcionales de la versión, en céntimos, con identificador y nombre histórico de caja. Distinguir ausencia de desglose, filas parciales y total completo.</li>
+    <li>Usar una referencia explícita a la fecha de jornada en los eventos nuevos. Para los antiguos leer la fecha del detalle cuando sea válida y reconocer el tipo de evento. Incluirlos en el filtro de fecha contable del Historial del libro con paginación estable. Consultar intentos de clave desde su registro de Seguridad.</li>
+    <li>La migración debe abrir los libros existentes con sus cierres y motivos. Esos cierres empiezan sin clave asignada. Añadir comprobaciones de migración, copia y restauración en los lectores de versiones compatibles. Mantener consultables las versiones de caja que hoy estén renombradas o inactivas.</li>
+  </ul>
+</section>
+
+<section id="plan">
+  <h2>Entrega y criterios de aceptación</h2>
+  <ol>
+    <li><strong>Datos y transiciones.</strong> Modelar el historial por versiones, el desglose opcional y la protección. Implementar transiciones, reintentos y migración antes de conectar los nuevos botones.</li>
+    <li><strong>Interfaz.</strong> Extraer el cierre de la pantalla de varios flujos y darle un formulario con borradores explícitos. Reutilizar recuento, controles de credenciales e historial rediseñado. Usar Roboto, cifras tabulares, el azul Nexora <code>#082f49</code> y el acento <code>#006f68</code> sujeto a la preferencia del usuario. Identificar avisos también con texto. A 320 px y con zoom, apilar resumen y formulario, mantener acciones alcanzables y devolver el foco al regresar.</li>
+    <li><strong>Integración y depuración.</strong> Vincular calendario, vista por día, corrección de movimiento, historial del libro y Seguridad. Verificar los recorridos con teclado, temas claro y oscuro, Chromium, WebKit y compilaciones de escritorio para macOS y Windows.</li>
+  </ol>
+  <table>
+    <thead><tr><th scope="col">Prueba</th><th scope="col">Resultado exigido</th></tr></thead>
+    <tbody>
+      <tr><td>Cerrar solo con el total general</td><td>Guarda el recuento con observaciones y desglose opcionales. Un descuadre o un reparto pendiente no obliga a introducir motivo.</td></tr>
+      <tr><td>Cerrar con desglose parcial o completo</td><td>Una caja vacía y una caja con cero se distinguen en la lectura. Un exceso sobre el total se corrige o se retira. El saldo y el reparto contable conservan sus propios valores.</td></tr>
+      <tr><td>Reabrir con clave correcta, incorrecta o ausente</td><td>Solo la clave correcta y el motivo válido abren la jornada protegida. Los intentos fallidos no crean un evento contable. Los intentos reiterados activan la espera.</td></tr>
+      <tr><td>Revisar y corregir por distintos accesos</td><td>El bloqueo sigue vigente en revisión. Una corrección directa exige la misma autorización, mientras que la compensación enlazada conserva cerrado el día original.</td></tr>
+      <tr><td>Clave de recuperación, cambio y retirada</td><td>La recuperación queda registrada, el código usado caduca y el siguiente cierre conserva o modifica la protección según la decisión autorizada.</td></tr>
+      <tr><td>Cambio simultáneo, doble clic y lectura fallida</td><td>Una revisión obsoleta no confirma el cierre. Se conserva el borrador compatible y se pide revisar la diferencia. Una escritura confirmada produce un cierre, un arqueo y un conjunto de eventos sin duplicados.</td></tr>
+      <tr><td>Copias y datos antiguos</td><td>Tras migrar o restaurar, aparecen los cierres, motivos y cifras de la copia que corresponda. Cualquier protección nueva se restaura con ella. Los valores ausentes se explican con el texto previsto.</td></tr>
+      <tr><td>Consultar el historial</td><td>Se puede abrir el cierre original, su reapertura y un cierre posterior mediante fecha e identificador. Se diferencian hora de registro y fecha contable. Ninguna vista, descarga ni diagnóstico expone credenciales o verificadores.</td></tr>
+    </tbody>
+  </table>
+  <h3>Decisiones que propone el informe</h3>
+  <p>Clave opcional por jornada, recuperación de un solo uso, motivo siempre obligatorio al reabrir y protección conservada por defecto al volver a cerrar. Captura por caja opcional, parcial o completa, como parte del recuento guardado. Validar estos recorridos con un caso de cierre rápido y otro de corrección protegida antes de dar por definitiva la interfaz.</p>
+</section>
+</main>
+</body>
+</html>

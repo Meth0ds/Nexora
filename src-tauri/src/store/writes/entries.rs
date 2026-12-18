@@ -217,7 +217,7 @@ impl Store {
             let from = old.map_or(saved.date.as_str(), |old| {
                 old.date.as_str().min(saved.date.as_str())
             });
-            self.mark_changed_closures(from).await?;
+            self.mark_changed_closures(from, Some(&saved.id)).await?;
         }
         Ok(entry.id)
     }
@@ -284,7 +284,7 @@ impl Store {
             None,
         )
         .await?;
-        self.mark_changed_closures(&old.date).await?;
+        self.mark_changed_closures(&old.date, Some(&old.id)).await?;
         Ok(id)
     }
 

@@ -53,6 +53,7 @@ impl Store {
                 self.auto_backup().await?;
             }
         }
+        let day_protection = self.authorize_day_action(&action).await?;
         let mut transaction = StoreTransaction::begin(self).await?;
         if let Some(result) = transaction.workflow_result(&action).await? { return Ok(result); }
         let workflow = action.workflow_id().map(|id| {
@@ -71,7 +72,7 @@ impl Store {
         } else {
             None
         };
-        let id = transaction.apply(action).await?;
+        let id = transaction.apply(action, day_protection).await?;
         if let Some((operation, request)) = workflow {
             sqlx::query("INSERT INTO workflow_operations(id,request,result) VALUES(?,?,?)")
                 .bind(operation.to_string()).bind(request).bind(&id)
@@ -130,11 +131,12 @@ impl Store {
         Ok(())
     }
 
-    async fn apply(&mut self, action: Action) -> Result<String> {
+    async fn apply(&mut self, action: Action, day_protection: super::day_protection::DayProtectionChange) -> Result<String> {
         match action {
-            Action::CorrectMovement { draft, preview, .. } => self.correct_movement(draft, preview).await,
-            Action::CloseDay { draft, .. } => self.close_day(draft).await,
-            Action::ReopenDay { date, revision, reason, .. } => self.reopen_day(date, revision, reason).await,
+            Action::CorrectMovement { operation, draft, preview, .. } => self.correct_movement(operation, draft, preview).await,
+            Action::CloseDay { operation, draft, .. } => self.close_day(operation, draft, day_protection).await,
+            Action::ReopenDay { operation, date, revision, reason, .. } => self.reopen_day(operation, date, revision, reason, None).await,
+            Action::ResetDayProtection { operation, date, revision, reason, .. } => self.reset_day_protection(operation, date, revision, reason, day_protection).await,
             Action::SaveQuery { item, .. } => self.save_query(item).await,
             Action::DeleteQuery { id, revision, .. } => self.delete_query(id, revision).await,
             Action::SaveRecurrence { id, template, revision, schedule, .. } => self.save_recurrence(id, template, revision, schedule).await,

@@ -16,6 +16,7 @@ fn correction(id: &str) -> Correction {
 }
 async fn reviewed(store: &mut Store, draft: Correction) -> Action {
     Action::CorrectMovement {
+        credentials: Default::default(),
         operation: Uuid::new_v4(),
         preview: store.preview_correction(&draft).await.unwrap(),
         draft,
@@ -116,6 +117,7 @@ async fn correction_attributes_to_original_month_preserves_cash_and_restores_lin
     assert_eq!(comparison[1]["totals"]["query_adjustment_cents"], "0");
     store
         .mutate(Action::ReopenDay {
+            credentials: Default::default(),
             operation: Uuid::new_v4(),
             date: "2026-11-06".into(),
             revision: 1,

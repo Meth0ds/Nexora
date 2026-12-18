@@ -25,6 +25,8 @@ pub struct CorrectionPreview {
     pub affected_days: Vec<String>,
     pub book_revision: Option<String>,
     pub closure_revision: i64,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub protected: bool,
 }
 
 #[derive(Serialize)]
@@ -176,13 +178,10 @@ impl Store {
             .filter(|e| !e.voided && e.version == draft.version && !e.kind.is_adjustment())
             .ok_or(STALE)?;
         self.ensure_not_compensated(&original.id).await?;
-        let closure_revision =
-            sqlx::query_scalar("SELECT revision FROM day_closures WHERE date=? AND status<>'open'")
-                .bind(&original.date)
-                .fetch_optional(&mut self.conn)
-                .await
-                .map_err(err)?
-                .ok_or("En una jornada abierta puedes editar el movimiento directamente.")?;
+        let (closure_revision, protected) = sqlx::query_as::<_, (i64, bool)>(
+            "SELECT revision,password_verifier IS NOT NULL FROM day_closures WHERE date=? AND status<>'open'",
+        ).bind(&original.date).fetch_optional(&mut self.conn).await.map_err(err)?
+            .ok_or("En una jornada abierta puedes editar el movimiento directamente.")?;
         let after = amount(&draft.corrected_cents, false)?;
         let delta = (after - amount(&original.cents, false)?) * original.kind.sign();
         if delta == 0 {
@@ -227,6 +226,7 @@ impl Store {
                 delta_cents: delta.to_string(),
                 affected_days,
                 closure_revision,
+                protected: protected && draft.compensation_date.is_none(),
                 book_revision: sqlx::query_scalar(
                     "SELECT revision FROM backup_revision WHERE id=1",
                 )
@@ -240,6 +240,7 @@ impl Store {
 
     pub(super) async fn correct_movement(
         &mut self,
+        operation: uuid::Uuid,
         draft: Correction,
         preview: CorrectionPreview,
     ) -> Result<String> {
@@ -249,7 +250,7 @@ impl Store {
         }
         let reason = draft.reason.trim().to_owned();
         if draft.compensation_date.is_none() {
-            self.reopen_day(corrected.date.clone(), preview.closure_revision, reason)
+            self.reopen_day(operation, corrected.date.clone(), preview.closure_revision, reason, Some(&corrected.id))
                 .await?;
             return self.save_entry(corrected, None, None).await;
         }

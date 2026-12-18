@@ -515,6 +515,7 @@ export class SettingsComponent {
   }
   async history() {
     const { HistoryComponent } = await import("./history.component");
+    if (this.destroyRef.destroyed) return;
     this.dialogs.open(HistoryComponent, {
       data: {
         id: null,
@@ -524,7 +525,7 @@ export class SettingsComponent {
       },
       ariaLabelledBy: "history-title",
       autoFocus: "#history-title",
-      width: "980px",
+      width: "1240px",
       maxWidth: "calc(100vw - 24px)",
       height: "min(760px, calc(100dvh - 24px))",
       maxHeight: "calc(100dvh - 24px)",

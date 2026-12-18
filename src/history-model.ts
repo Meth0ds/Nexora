@@ -11,32 +11,52 @@ export function historyDateBoundary(day: string, nextDay = false) {
   return boundary.toISOString();
 }
 
+export const dayHistoryActions = [
+  "cierre de jornada", "cierre revisado", "reapertura de jornada",
+  "cierre pendiente de revisión", "clave de jornada recuperada",
+] as const;
+
 export const historyActions = [
-  { label: "Creación", actions: ["creación"] },
-  { label: "Edición", actions: ["edición"] },
+  { group: "Movimientos", label: "Creación", actions: ["creación"] },
+  { group: "Movimientos", label: "Edición", actions: ["edición"] },
+  { group: "Movimientos", label: "Anulación", actions: ["anulación"] },
+  { group: "Movimientos", label: "Reactivación", actions: ["recuperación"] },
   {
-    label: "Anulación y recuperación",
-    actions: ["anulación", "recuperación", "recuperación de valores"],
+    group: "Movimientos",
+    label: "Recuperación de valores",
+    actions: ["recuperación de valores"],
   },
-  { label: "Cierres y compensaciones", actions: ["cierre de jornada", "reapertura de jornada", "compensación vinculada", "cierre pendiente de revisión"] },
-  { label: "Orden", actions: ["orden"] },
   {
+    group: "Jornadas",
+    label: "Cierres y compensaciones",
+    actions: [...dayHistoryActions, "compensación vinculada"],
+  },
+  { group: "Organización", label: "Orden", actions: ["orden"] },
+  {
+    group: "Organización",
     label: "Apertura y ajustes",
     actions: ["apertura", "ajustes", "preferencias de informe"],
   },
-  { label: "Cajas", actions: ["caja"] },
+  { group: "Organización", label: "Cajas", actions: ["caja"] },
   {
+    group: "Copias",
     label: "Restauración de copias",
-    actions: [
-      "restauración",
-      "recuperación al iniciar",
-      "carpeta de copias restaurada",
-    ],
+    actions: ["restauración", "recuperación al iniciar"],
+  },
+  {
+    group: "Copias",
+    label: "Cambio de carpeta de copias",
+    actions: ["carpeta de copias restaurada"],
   },
 ] as const;
 
 const actionLabels: Record<string, string> = {
   "compensación vinculada": "Compensación vinculada",
+  "cierre de jornada": "Jornada cerrada",
+  "cierre revisado": "Cierre revisado",
+  "reapertura de jornada": "Jornada reabierta",
+  "cierre pendiente de revisión": "Cierre pendiente de revisión",
+  "clave de jornada recuperada": "Clave de jornada restablecida",
   creación: "Movimiento creado",
   edición: "Movimiento editado",
   anulación: "Movimiento anulado",
@@ -54,6 +74,18 @@ const actionLabels: Record<string, string> = {
 
 const labels: Record<string, string> = {
   reason: "Motivo",
+  day_state: "Estado de la jornada",
+  expected_cents: "Saldo esperado",
+  counted: "Efectivo contado",
+  difference_cents: "Diferencia",
+  unassigned_cents: "Sin asignar en el desglose",
+  protected: "Protegida con clave",
+  protection_change: "Cambio de protección",
+  authorization: "Autorización",
+  box_count: "Desglose por caja",
+  pending_count: "Recaudaciones pendientes",
+  closed_at: "Hora del cierre",
+  cash_count_id: "Identificador del arqueo",
   adjustment_id: "Identificador de la compensación",
   date: "Fecha contable",
   position: "Orden",
@@ -184,7 +216,12 @@ export function historyChanges(item: Audit, boxName: (id: string) => string) {
       if (key === "date" || key === "opening_date")
         return dateLabel(String(value));
       if (key === "copy_created_at") return timestamp(String(value));
-      if (key === "cents" || key === "opening_cents")
+      if (key === "day_state") return ({ open: "Abierta", closed: "Cerrada", review: "Pendiente de revisión" })[String(value)] ?? String(value);
+      if (key === "closed_at") return timestamp(String(value));
+      if (key === "box_count" && Array.isArray(value))
+        return value.map((row) => row && typeof row.name === "string" && /^\d+$/.test(row.cents)
+          ? `${row.name} · ${money(row.cents)}` : "Dato no disponible").join("\n");
+      if (["cents", "opening_cents", "expected_cents", "counted", "difference_cents", "unassigned_cents"].includes(key))
         return /^-?\d+$/.test(String(value))
           ? money(String(value))
           : "Importe ilegible";

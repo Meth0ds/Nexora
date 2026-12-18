@@ -50,7 +50,11 @@ Los importes del resumen superior corresponden al fondo real en el periodo. La b
 
 ## Cerrar una jornada
 
-En **Vista por día → Cerrar jornada**, revisa el saldo esperado e introduce el efectivo contado. Indica el motivo si hay un descuadre o recaudaciones pendientes. Puedes registrar un ajuste como parte del cierre. Una corrección anterior que cambie el saldo de un cierre posterior lo dejará pendiente de revisión y conservará el cierre previo en el historial.
+En **Vista por día → Cerrar jornada**, revisa el saldo esperado e introduce el efectivo contado. El motivo del cierre es opcional, incluso si hay un descuadre o recaudaciones pendientes. Puedes registrar un ajuste como parte del cierre. **Desglose por caja** es opcional. Puedes dejarlo vacío, anotar una parte del efectivo por caja o desglosar todo el recuento.
+
+En **Protección de la jornada**, puedes elegir una clave para autorizar la reapertura o la revisión de ese cierre. Guarda la clave de recuperación que muestra Nexora al activar la protección. Si se pierde la clave habitual, **Restablecer clave de jornada** usa el código de recuperación una sola vez. **Reabrir jornada** siempre pide un motivo.
+
+**Historial de esta jornada** permite consultar cada cierre o reapertura, con sus cifras, ajustes, motivos y el desglose que se guardó. Si una corrección anterior cambia el saldo de un cierre posterior, se señala como pendiente de revisión y se conserva la versión previa.
 
 ## Importar y organizar movimientos
 
