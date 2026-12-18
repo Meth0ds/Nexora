@@ -64,10 +64,18 @@ export class DateOverwriteDirective {
     if (input.disabled || input.readOnly || selectionStart === null ||
         selectionEnd === null) return false;
     // A first digit after keyboard focus overwrites the day, even when the
-    // browser automatically selected the whole value. Explicit mouse clicks
-    // or selection shortcuts keep their normal behavior.
-    const startAtDay = first && /^\d$/.test(key) && /^\d{2}\/\d{2}\/\d{4}$/.test(input.value);
-    const edit = editDate(input.value, startAtDay ? 0 : selectionStart, startAtDay ? 0 : selectionEnd, key);
+    // browser automatically selected the whole value. Preserve partial
+    // selections, including those applied programmatically after focus.
+    const partialSelection = selectionStart !== selectionEnd &&
+      (selectionStart !== 0 || selectionEnd !== input.value.length);
+    const startAtDay = first && !partialSelection &&
+      /^\d$/.test(key) && /^\d{2}\/\d{2}\/\d{4}$/.test(input.value);
+    const edit = editDate(
+      input.value,
+      startAtDay ? 0 : selectionStart,
+      startAtDay ? 0 : selectionEnd,
+      key,
+    );
     if (!edit) return false;
     const inputType = key === "Backspace" ? "deleteContentBackward"
       : key === "Delete" ? "deleteContentForward" : "insertText";

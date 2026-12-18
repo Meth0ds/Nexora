@@ -752,10 +752,14 @@ test("Nueva entrada alinea los campos y conserva el foco y las acciones en tama√
       "mat-form-field:has([data-concept]) .mat-mdc-text-field-wrapper",
     );
     expect(concept.y - amount.y - amount.height).toBeGreaterThanOrEqual(16);
-    await expect(panel.locator(".box-choices mat-checkbox").first()).toHaveCSS(
-      "outline-style",
-      "solid",
-    );
+    await page.keyboard.press("Tab");
+    await expect(panel.getByRole("button", { name: "Abrir calendario: Fecha" })).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(panel.getByRole("combobox", { name: "Clase", exact: true })).toBeFocused();
+    await page.keyboard.press("Tab");
+    const firstBox = panel.locator(".box-choices mat-checkbox").first();
+    await expect(firstBox.getByRole("checkbox")).toBeFocused();
+    await expect(firstBox).toHaveCSS("outline-style", "solid");
     await expect(
       panel.getByRole("button", { name: "Guardar", exact: true }),
     ).toBeInViewport();
