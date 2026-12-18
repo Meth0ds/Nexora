@@ -340,6 +340,8 @@ pub fn run() {
             book::mutate,
             updates::coordinator::check_release,
             updates::coordinator::restore_release,
+            updates::coordinator::confirm_update,
+            updates::coordinator::update_history,
             updates::coordinator::download_release,
             updates::coordinator::stop_download,
             updates::coordinator::discard_release,

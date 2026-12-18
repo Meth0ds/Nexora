@@ -1,0 +1,39 @@
+name: Validar instaladores firmados en Windows
+on:
+  workflow_dispatch:
+    inputs:
+      candidate:
+        description: Versión candidata del borrador privado
+        required: true
+      previous:
+        description: Versión pública de partida
+        required: true
+permissions:
+  contents: read
+jobs:
+  install:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "24"
+      - name: Descargar solo los paquetes candidatos y el libro sintético
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.candidate }}
+          PREVIOUS: ${{ inputs.previous }}
+        run: |
+          if ($env:VERSION -notmatch '^\d+\.\d+\.\d+$' -or $env:PREVIOUS -notmatch '^\d+\.\d+\.\d+$') { throw 'Versión inválida' }
+          gh release download "v$env:VERSION" --pattern '*.exe*' --pattern 'synthetic.sqlite' --dir candidate
+          if ($LASTEXITCODE) { throw 'No se pudo leer el borrador' }
+          gh release download "v$env:PREVIOUS" --repo Meth0ds/Nexora-releases --pattern '*x64-setup.exe*' --dir candidate
+          if ($LASTEXITCODE) { throw 'No se pudo leer la versión anterior' }
+      - name: Instalar, actualizar, abrir y comparar los libros
+        env:
+          PREVIOUS: ${{ inputs.previous }}
+        run: node scripts/windows-candidate.mjs

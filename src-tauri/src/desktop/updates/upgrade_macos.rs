@@ -112,7 +112,13 @@ fn run_upgrade(protected: bool) {
             }
             if (protected
                 || fs::read_to_string(&marker).is_ok_and(|s| s.contains("Primera consulta:")))
-                && !cache.join(ATTEMPT).exists()
+                && if protected {
+                    cache.join(ATTEMPT).exists()
+                        && fs::read_to_string(cache.join("history.json"))
+                            .is_ok_and(|s| s.contains("pending"))
+                } else {
+                    !cache.join(ATTEMPT).exists()
+                }
             {
                 ok = true;
                 break;
@@ -128,8 +134,12 @@ fn run_upgrade(protected: bool) {
         assert!(fs::read_to_string(data.join("updates.log"))
             .unwrap()
             .lines()
-            .any(|l| l.contains(" | installed | ")));
-        assert!(!cache.join(READY).exists());
+            .any(|l| l.contains(if protected {
+                " | pending | "
+            } else {
+                " | health_confirmed | "
+            })));
+        assert_eq!(cache.join(READY).exists(), protected);
         println!(
             "{from} → {to} cifrado={protected} aplicado y reabierto en {:?}",
             start.elapsed()

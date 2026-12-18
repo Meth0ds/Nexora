@@ -138,3 +138,37 @@ mat-expansion-panel-header {
     font: var(--mat-sys-title-medium);
   }
 }
+.release-list {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 12px;
+  max-height: 260px;
+  overflow: auto;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.release-list li {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  border-bottom: 1px solid var(--line);
+  padding-block: 12px;
+  gap: 6px;
+}
+.release-list small {
+  grid-column: 1 / -1;
+}
+summary {
+  cursor: pointer;
+  color: var(--teal);
+  padding-block: 12px;
+}
+textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 100px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--line);
+  color: var(--text);
+  padding: 8px;
+  border-radius: var(--radius-control);
+}

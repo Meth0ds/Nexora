@@ -249,3 +249,55 @@ describe("actualizaciones integradas", () => {
     expect(u.notice()).toContain("reiniciar");
   });
 });
+
+describe("primera apertura tras instalar", () => {
+  it("espera una lectura válida y conserva el intento tras fallar", async () => {
+    const u = new UpdaterService();
+    handlers.restore_release = () => ({ ...ready, phase: "pending" });
+    handlers.confirm_update = () => {
+      throw Error("Abre el libro original");
+    };
+    await u.initialize(
+      () => null,
+      () => true,
+    );
+    expect(u.completed()).toBe(false);
+    expect(calls("confirm_update")).toHaveLength(0);
+    await u.confirmBook();
+    expect(u.status().phase).toBe("recovery");
+    expect(u.completed()).toBe(false);
+    await u.check();
+    expect(calls("check_release")).toHaveLength(0);
+    handlers.confirm_update = () => null;
+    await Promise.all([u.confirmBook(), u.confirmBook()]);
+    expect(calls("confirm_update")).toHaveLength(2);
+    expect(u.completed()).toBe(true);
+    expect(u.status().phase).toBe("installed");
+  });
+  it("tras un cierre inesperado exige renovar la programación", async () => {
+    const u = await prepared();
+    await u.schedule(true);
+    handlers.restore_release = () => ready;
+    const next = new UpdaterService();
+    await next.initialize(
+      () => null,
+      () => true,
+    );
+    expect(next.resumeSchedule()).toBe(true);
+    expect(next.scheduled()).toBe(false);
+    expect(calls("install_release")).toHaveLength(0);
+  });
+  it("comprueba periódicamente y respeta la desactivación", async () => {
+    vi.useFakeTimers();
+    const u = new UpdaterService();
+    handlers.check_release = () => null;
+    u.configure(true);
+    await vi.advanceTimersByTimeAsync(12 * 3600 * 1000 + 3000);
+    expect(calls("check_release").length).toBeGreaterThanOrEqual(2);
+    const count = calls("check_release").length;
+    u.configure(false);
+    await vi.advanceTimersByTimeAsync(24 * 3600 * 1000);
+    u.checkWhenDue(true);
+    expect(calls("check_release")).toHaveLength(count);
+  });
+});

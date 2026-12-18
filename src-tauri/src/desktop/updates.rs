@@ -1,4 +1,5 @@
 mod cache;
+mod policy;
 pub(super) mod coordinator;
 mod download;
 #[cfg(target_os = "macos")]

@@ -31,6 +31,8 @@ const titles: Record<UpdatePhase, string> = {
   installing: "Instalando la actualización…",
   restart_pending: "Falta reiniciar Nexora",
   installed: "Nexora se ha actualizado",
+  pending: "Comprobando el libro",
+  recovery: "Verificación pendiente",
   superseded: "Ya tienes una versión posterior",
   interrupted: "La actualización no terminó",
   error: "No se ha completado la actualización",
@@ -61,6 +63,35 @@ export class UpdateCenterComponent {
   readonly auto = input<boolean | undefined>();
   readonly dialog = inject(MatDialogRef, { optional: true });
   readonly labels = titles;
+  readonly historyLabels: Record<string, string> = {
+    handoff: "Instalación iniciada",
+    protected: "Copia comprobada",
+    interrupted: "Instalación interrumpida",
+    pending: "Pendiente de validar",
+    recovery: "Revisar el libro",
+    installed: "Libro verificado",
+    superseded: "Sustituida por una versión posterior",
+  };
+  readonly date = (time: number) =>
+    new Date(time).toLocaleString("es-ES", {
+      dateStyle: "medium",
+      timeStyle: "short",
+    });
+  readonly diagnostic = computed(() =>
+    this.updater
+      .history()
+      .map(({ id, from, target, phase, started, updated }) =>
+        [
+          id,
+          from,
+          target,
+          phase,
+          new Date(started).toISOString(),
+          updated - started + " ms",
+        ].join(" · "),
+      )
+      .join("\n"),
+  );
   readonly blocked = computed(
     () =>
       this.pending() ||

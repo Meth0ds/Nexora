@@ -1,6 +1,6 @@
 [package]
 name = "nexora"
-version = "1.7.2"
+version = "1.7.3"
 description = "Control de cajas y tesorería"
 authors = ["Nexora"]
 edition = "2021"
@@ -38,6 +38,7 @@ macos-printing = [
 tauri-build = { version = "2", features = [], optional = true }
 
 [dependencies]
+minisign-verify = "0.3"
 semver = { version = "1", optional = true }
 tauri = { version = "2", features = [], optional = true }
 tauri-plugin-dialog = { version = "2", optional = true }
@@ -56,7 +57,7 @@ zeroize = { version = "1", features = ["serde"] }
 unicode-normalization = "0.1"
 url = "2.5.9"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
-tokio = { version = "1", features = ["sync", "rt-multi-thread", "macros", "fs", "io-util"] }
+tokio = { version = "1", features = ["sync", "rt-multi-thread", "macros", "fs", "io-util", "time"] }
 chrono = { version = "0.4", features = ["serde"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 base64 = "0.22"
@@ -86,7 +87,6 @@ objc2-foundation = { version = "0.3", optional = true, features = ["NSData"] }
 objc2-pdf-kit = { version = "0.3", optional = true, features = ["PDFDocument", "objc2-app-kit"] }
 
 [dev-dependencies]
-minisign-verify = "0.3"
 axum = "0.8"
 tower-http = { version = "0.6", features = ["cors"] }
 

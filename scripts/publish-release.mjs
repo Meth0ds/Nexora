@@ -1,3 +1,4 @@
+import { signedPolicy } from "./release-policy.mjs";
 import { execFileSync } from "node:child_process";
 import {
   readFileSync,
@@ -59,8 +60,13 @@ export function publishRelease({
       "La versión solicitada no coincide con los manifiestos del código.",
     );
   const tag = `v${version}`;
+  const githubEnv = { ...process.env };
+  for (const name of Object.keys(githubEnv)) {
+    if (name.startsWith("TAURI_SIGNING_")) delete githubEnv[name];
+  }
   run ??= (args) =>
     execFileSync(env.NEXORA_GH_PATH ?? "gh", args, {
+      env: githubEnv,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
     });
@@ -289,6 +295,10 @@ export function publishRelease({
       platforms,
     };
     validateManifest(manifest, version, distribution);
+    const [major, minor, patch] = version.split(".").map(n => parseInt(n, 10));
+    if (major > 1 || (major === 1 && (minor > 7 || (minor === 7 && patch >= 3)))) {
+      Object.assign(manifest, signedPolicy({ root, stage, manifest, key, env, temporary }));
+    }
     const notesPath = join(temporary, "notes.txt");
     writeFileSync(notesPath, notes);
     const manifestPath = join(stage, "latest.json");

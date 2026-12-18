@@ -4,7 +4,7 @@ import { readdirSync } from "node:fs";
 import { join } from "node:path";
 
 // Compare original columns only. Later migrations may add tables and fields.
-function snapshot(file, layout) {
+export function snapshot(file, layout) {
   const db = new DatabaseSync(file, { readOnly: true });
   const quote = (name) => '"' + name.replaceAll('"', '""') + '"';
   try {

@@ -13,12 +13,15 @@ import sqlite3
 import subprocess
 import tempfile
 import time
+import uuid
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--fixture", type=pathlib.Path, help="Copia SQLite ficticia para probar un libro existente")
 parser.add_argument("--catalog", action="store_true", help="Abrir la copia desde el segundo libro del catálogo")
 parser.add_argument("--bundle", type=pathlib.Path, help="Paquete aislado para validar la reapertura")
 parser.add_argument("--upgrade",action="store_true",help="Exigir copia previa y conservación de todas las tablas de la 1.6.4")
+parser.add_argument("--from-version", choices=["1.6.4","1.7.1","1.7.2"], default="1.6.4")
+parser.add_argument("--handoff", action="store_true", help="Verificar el primer arranque tras el instalador")
 options = parser.parse_args()
 fixture = options.fixture
 if options.upgrade and not fixture:
@@ -53,7 +56,8 @@ if not bundle.is_file():
     raise SystemExit("Genera primero el paquete macOS con npm run desktop:build.")
 pathlib.Path(".tools/qa/final").mkdir(parents=True, exist_ok=True)
 with (bundle.parents[1] / "Info.plist").open("rb") as info:
-    identity=plistlib.load(info)["CFBundleIdentifier"]
+    metadata = plistlib.load(info)
+    identity = metadata["CFBundleIdentifier"]
 if identity not in ("com.nexora.cashbook","com.nexora.cashbook.review.bridge"):
     raise ValueError("Identificador de prueba desconocido")
 real_data = pathlib.Path.home() / "Library/Application Support/com.nexora.cashbook"
@@ -83,9 +87,18 @@ with tempfile.TemporaryDirectory(prefix="nexora-native-smoke-") as directory:
         if options.upgrade:
             layout, before = snapshot(database)
             with sqlite3.connect(database) as original:
-                assert original.execute("PRAGMA user_version").fetchone()==(8,)
+                schema = {"1.6.4":8, "1.7.1":13, "1.7.2":14}[options.from_version]
+                assert original.execute("PRAGMA user_version").fetchone()==(schema,)
         if not expected[0] or len(expected[1]) != 1:
             raise ValueError("La copia de prueba debe contener un libro configurado con movimientos.")
+    if options.handoff:
+        assert fixture and options.upgrade
+        cache = isolated_data / "updater-v1"
+        cache.mkdir()
+        attempt = {"id":str(uuid.uuid4()), "from": options.from_version,
+                   "target":metadata["CFBundleShortVersionString"],"restart":True,
+                   "stage":"handoff","started":int(time.time()*1000)}
+        (cache / "attempt.json").write_text(json.dumps(attempt))
     # Tauri's single-instance plugin uses a per-app socket in /tmp even when
     # HOME is isolated. Deny connections and writes so this process neither
     # hands off to the installed app nor replaces its socket.
@@ -115,21 +128,27 @@ with tempfile.TemporaryDirectory(prefix="nexora-native-smoke-") as directory:
                     raise RuntimeError(f"Nexora exited before startup: {process.returncode}")
                 if marker.is_file():
                     startup_log = marker.read_text()
-                    if "Primera consulta:" in startup_log:
+                    if "Primera consulta:" in startup_log and (not options.handoff or not (cache/"attempt.json").exists()):
                         break
                 time.sleep(.2)
             else:
                 raise RuntimeError("No successful first query in the isolated app; see process log.")
+            if options.handoff:
+                latest = json.loads((cache / "history.json").read_text())[0]
+                assert latest["id"] == attempt["id"] and latest["phase"] == "installed"
+                print("Primer arranque confirmado desde",options.from_version)
             assert read_book(database) == expected
             if options.upgrade:
                 _, after = snapshot(database, layout)
                 assert before == after, [t for t in layout if before[t] != after[t]]
                 with sqlite3.connect(database) as current:
-                    assert current.execute("PRAGMA user_version").fetchone()[0] >= 13
+                    after_schema=current.execute("PRAGMA user_version").fetchone()[0]
+                    assert after_schema >= max(14,schema)
                 snapshots = list((book_dir / "recovery").glob("*"))
-                assert len(snapshots)==1
-                assert snapshot(snapshots[0],layout)[1]==before
-                print(f"Actualización verificada en {len(layout)} tablas y en la copia previa.")
+                if after_schema > schema:
+                    assert len(snapshots)==1
+                    assert snapshot(snapshots[0],layout)[1]==before
+                print(f"Verificadas {len(layout)} tablas y {len(snapshots)} copias previas.")
             if options.catalog:
                 assert not (isolated_data / "nexora.sqlite").exists()
             print(startup_log.strip())
