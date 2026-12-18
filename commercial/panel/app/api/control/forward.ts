@@ -56,6 +56,7 @@ export async function forward(
   if (
     !input || ![
       "dashboard",
+      "receipts",
       "access",
       "keys",
       "operators",
@@ -108,6 +109,9 @@ export async function forward(
     "referrer-policy": "no-referrer",
     "x-content-type-options": "nosniff",
   });
+  const delay = result.headers.get("retry-after");
+  if (result.status === 429 && delay && /^\d{1,5}$/.test(delay))
+    headers.set("retry-after", delay);
   const payload = (await result.json()) as { error?: string; token?: string };
   if (input.action === "verify" && result.ok) {
     if (

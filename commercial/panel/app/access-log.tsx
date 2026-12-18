@@ -1,6 +1,8 @@
 "use client";
+import { History } from "./symbols";
+import { Button, Field, Dialog, type DialogHandle } from "./material";
 import { useEffect, useRef, useState } from "react";
-import { X } from "lucide-react";
+import { X } from "./symbols";
 import { roleNames } from "./operators";
 import { date, rpc, type Responses } from "./client";
 const accessLabels: Record<string, string> = {
@@ -22,7 +24,7 @@ const accessLabels: Record<string, string> = {
   locked: "Bloqueo temporal",
 };
 export function AccessLog() {
-  const modal = useRef<HTMLDialogElement>(null);
+  const modal = useRef<DialogHandle>(null);
   const [open, setOpen] = useState(false);
   const [alerts, setAlerts] = useState(false);
   const [pages, setPages] = useState<string[]>([]);
@@ -31,14 +33,18 @@ export function AccessLog() {
   useEffect(() => {
     if (!open) return;
     let active = true;
-    setData(undefined);
-    setError("");
     rpc("access", { alerts, before: pages.at(-1) })
       .then((value) => {
-        if (active) setData(value);
+        if (active) {
+          setData(value);
+          setError("");
+        }
       })
       .catch((e) => {
-        if (active) setError(e.message);
+        if (active) {
+          setError(e.message);
+          setData(undefined);
+        }
       });
     return () => {
       active = false;
@@ -46,15 +52,15 @@ export function AccessLog() {
   }, [open, alerts, pages]);
   return (
     <>
-      <button
+      <Button
         onClick={() => {
           setOpen(true);
-          modal.current?.showModal();
+          modal.current?.show();
         }}
       >
-        Accesos
-      </button>
-      <dialog
+        <History size={18} /> Accesos
+      </Button>
+      <Dialog
         ref={modal}
         aria-labelledby="access-heading"
         onClose={() => {
@@ -66,15 +72,15 @@ export function AccessLog() {
       >
         <div className="line">
           <h2 id="access-heading">Registro de accesos</h2>
-          <button
+          <Button
             aria-label="Cerrar registro"
             onClick={() => modal.current?.close()}
           >
             <X size={16} />
-          </button>
+          </Button>
         </div>
         <label>
-          <input
+          <Field
             type="checkbox"
             checked={alerts}
             onChange={(e) => {
@@ -124,26 +130,26 @@ export function AccessLog() {
               {!data.events.length && <p>Sin registros para este filtro.</p>}
             </div>
             <div className="actions">
-              <button
+              <Button
                 disabled={!pages.length}
                 onClick={() => setPages(pages.slice(0, -1))}
               >
                 Anterior
-              </button>
-              <button
+              </Button>
+              <Button
                 disabled={!data.more}
                 onClick={() =>
                   setPages([...pages, data.events[data.events.length - 1].id])
                 }
               >
                 Siguiente
-              </button>
+              </Button>
             </div>
           </>
         ) : (
           <p role="status">Consultando accesos…</p>
         )}
-      </dialog>
+      </Dialog>
     </>
   );
 }

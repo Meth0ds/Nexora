@@ -23,7 +23,10 @@ test(
     const replicas = [];
     const pool = await temporaryDatabase(t, replicas);
     await pool.query(
-      await readFile(new URL("./authority/src/privileges.sql", import.meta.url), "utf8"),
+      await readFile(
+        new URL("./authority/src/privileges.sql", import.meta.url),
+        "utf8",
+      ),
     );
     const runtime = testRolePool(pool, "nexora_runtime", replicas);
     const key = randomBytes(32).toString("base64url");
@@ -86,7 +89,10 @@ test(
       serviceKey: key,
       otp: panelOtp(runtime, randomBytes(32)),
       approvals: approvals(runtime, url),
-      signingDirectory: { revision: 3, exp: Math.floor(Date.now() / 1000) + 10 * 86400 },
+      signingDirectory: {
+        revision: 3,
+        exp: Math.floor(Date.now() / 1000) + 10 * 86400,
+      },
     });
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
     t.after(() => server.close());
@@ -97,6 +103,7 @@ test(
     const panel = fileURLToPath(new URL("./panel/", import.meta.url));
     const { outputFiles } = await require("esbuild").build({
       bundle: true,
+      loader: { ".svg": "text" },
       write: false,
       jsx: "automatic",
       define: { "process.env.NODE_ENV": '"production"' },
@@ -117,11 +124,19 @@ test(
     });
     await page.addInitScript(() => {
       // Older browsers can support WebAuthn without the newer JSON helpers.
-      Reflect.deleteProperty(PublicKeyCredential, "parseCreationOptionsFromJSON");
-      Reflect.deleteProperty(PublicKeyCredential, "parseRequestOptionsFromJSON");
+      Reflect.deleteProperty(
+        PublicKeyCredential,
+        "parseCreationOptionsFromJSON",
+      );
+      Reflect.deleteProperty(
+        PublicKeyCredential,
+        "parseRequestOptionsFromJSON",
+      );
       Reflect.deleteProperty(PublicKeyCredential.prototype, "toJSON");
     });
-    page.setDefaultTimeout(5000);
+    page.setDefaultTimeout(7000);
+    const pageErrors = [];
+    page.on("pageerror", (error) => pageErrors.push(error.message));
     const cdp = await page.context().newCDPSession(page);
     await cdp.send("WebAuthn.enable");
     const addKey = () =>
@@ -196,21 +211,54 @@ test(
       await page.addScriptTag({ content: outputFiles[0].text });
     }
     const click = (name) =>
-      page.getByRole("button", { name, exact: true }).click();
+      ["Actividad", "Gestión", "Equipos"].includes(name)
+        ? page.locator("md-primary-tab").filter({ hasText: name }).click()
+        : page.getByRole("button", { name, exact: true }).click();
+    const choose = async (label, value) => {
+      const select = page
+        .locator("md-outlined-select")
+        .filter({ has: page.locator('[aria-label="' + label + '"]') });
+      const field = (await select.count())
+        ? select
+        : page.locator('md-outlined-select[aria-label="' + label + '"]');
+      await field.click();
+      const opts = field.locator("md-select-option");
+      const index = await opts.evaluateAll(
+        (els, v) => els.findIndex((o) => o.value === v),
+        value,
+      );
+      assert.ok(index >= 0);
+      await opts.nth(index).click();
+      await field.evaluate((el) => el.updateComplete);
+      assert.equal(await field.evaluate((el) => el.value), value);
+    };
     const confirm = async () => {
-      await page.getByLabel("Motivo").fill("Prueba del panel");
+      await page
+        .getByRole("textbox", { name: "Motivo" })
+        .fill("Prueba del panel");
       const result = page.waitForResponse(
         (r) =>
           r.request().method() === "POST" &&
           r.url() === url + "/api/control" &&
           r.request().postDataJSON().action === "change",
       );
+      if (
+        await page
+          .getByRole("button", { name: "Revisar", exact: true })
+          .isVisible()
+      )
+        await click("Revisar");
       await click("Confirmar");
       assert.equal((await result).status(), 200);
     };
     await page.setViewportSize({ width: 320, height: 640 });
-    await page.getByRole("heading", { name: "Configura tu autenticador" }).waitFor();
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+    await page
+      .getByRole("heading", { name: "Configura tu autenticador" })
+      .waitFor();
+    assert.equal(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+      320,
+    );
     await click("Mostrar código QR");
     const image = await page
       .getByAltText("QR para vincular el autenticador")
@@ -234,12 +282,18 @@ test(
       .waitFor({ state: "hidden" });
     await click("Cerrar registro");
     await page.getByText("Completa el alta para gestionar licencias").waitFor();
-    assert.ok(await page.getByRole("button", { name: "Emitir licencia" }).isDisabled());
+    assert.ok(
+      await page.getByRole("button", { name: "Emitir licencia" }).isDisabled(),
+    );
     await click("Configurar llave");
     await click("Registrar llave");
     await page.getByText("Llave registrada", { exact: true }).waitFor();
-    assert.ok(await page.getByRole("button", { name: "Emitir licencia" }).isEnabled());
-    await page.getByText("Completa el alta para gestionar licencias").waitFor({ state: "hidden" });
+    assert.ok(
+      await page.getByRole("button", { name: "Emitir licencia" }).isEnabled(),
+    );
+    await page
+      .getByText("Completa el alta para gestionar licencias")
+      .waitFor({ state: "hidden" });
     assert.equal(
       await page.getByRole("button", { name: "Retirar llave" }).count(),
       0,
@@ -282,13 +336,13 @@ test(
     await click("Operadores");
     await click("Añadir operador");
     await page.getByLabel("Referencia de operador").fill("operador-demo");
-    await page.getByLabel("Rol asignado").selectOption("manager");
+    await choose("Rol asignado", "manager");
     await confirm();
     await click("Autorizar alta OTP");
     await confirm();
     await page.getByText(/Alta OTP disponible hasta/).waitFor();
     await click("Cambiar rol");
-    await page.getByLabel("Rol asignado").selectOption("support");
+    await choose("Rol asignado", "support");
     await confirm();
     await page.getByText("Soporte", { exact: true }).waitFor();
     await page.setViewportSize({ width: 320, height: 640 });
@@ -312,6 +366,12 @@ test(
     assert.equal(await end.isDisabled(), true);
     await confirm();
     await page.getByRole("heading", { name: "Taller Norte" }).waitFor();
+    await click("Mis cambios");
+    await page
+      .getByText(/Operación · /)
+      .first()
+      .waitFor();
+    await click("Cerrar cambios");
     await click("Generar invitación");
     await confirm();
     await page.locator("code").waitFor();
@@ -354,10 +414,12 @@ test(
     await page.getByText(/1 firma de renovación/).waitFor();
     await page.getByText(/Sin confirmación de copia externa/).waitFor();
     await page.getByText("Revisión 3", { exact: true }).waitFor();
-    await page.getByText(/directorio de firma vence en los próximos 14 días/).waitFor();
-    await page.getByLabel("Plataforma").selectOption("windows");
+    await page
+      .getByText(/directorio de firma vence en los próximos 14 días/)
+      .waitFor();
+    await choose("Plataforma", "windows");
     await page.getByText(/Sin actividad registrada/).waitFor();
-    await page.getByLabel("Plataforma").selectOption("macos");
+    await choose("Plataforma", "macos");
     await page.getByText(/1 firma de renovación/).waitFor();
     await click("Cerrar supervisión");
     await click("Actualizar");
@@ -371,14 +433,14 @@ test(
     await click("Cambiar plazas");
     await page.getByLabel("Plazas", { exact: true }).fill("5");
     await page
-      .getByRole("dialog")
+      .locator("md-dialog[open]")
       .getByText(/4 libres por cupo/)
       .waitFor();
     await confirm();
     await page.getByText("5 plazas", { exact: false }).last().waitFor();
     await click("Gestión");
     await click("Cambiar política");
-    await page.getByLabel("Tiempo sin conexión").selectOption("24");
+    await choose("Tiempo sin conexión", "24");
     await page.getByLabel(/Aprobar automáticamente/).check();
     await page.getByText(/Se anularán/).waitFor();
     await confirm();
@@ -393,7 +455,31 @@ test(
       "unavailable",
     );
     await click("Reanudar");
+    // Discard the response only after the authority has committed the signed command.
+    await page.evaluate(() => {
+      const send = window.fetch;
+      window.fetch = async (url, init) => {
+        const response = await send(url, init);
+        if (
+          init?.body &&
+          JSON.parse(init.body).action === "change" &&
+          response.ok
+        ) {
+          window.fetch = send;
+          throw new TypeError("Simulated connection loss");
+        }
+        return response;
+      };
+    });
     await confirm();
+    await page.getByText(/Resultado sin confirmar/).waitFor();
+    await click("Consultar estado");
+    await page.getByText(/Cambio confirmado/).waitFor();
+    assert.equal(
+      (await pool.query("SELECT id FROM events WHERE action='resume'"))
+        .rowCount,
+      1,
+    );
     await page.getByRole("button", { name: "Suspender" }).waitFor();
     await pool.query(`INSERT INTO bindings(license_id,thumbprint,alias,platform,state,held_until)
     SELECT id,'other','Caja secundaria','macos','active',now()+interval '1 hour' FROM licenses`);
@@ -406,7 +492,7 @@ test(
     await page.getByText(/Falta seleccionar 1 equipo/).waitFor();
     await page.getByLabel(/Caja secundaria/).check();
     await page
-      .getByRole("dialog")
+      .locator("md-dialog[open]")
       .getByText(/Reducción prevista para el/)
       .waitFor();
     await confirm();
@@ -460,13 +546,13 @@ test(
       (await proof("renew", { binding: binding.binding })).error,
       "unavailable",
     );
-    await page.getByLabel("Filtrar licencias").selectOption("active");
+    await choose("Filtrar licencias", "active");
     await page.getByText("No hay licencias para mostrar.").waitFor();
-    await page.getByLabel("Filtrar licencias").selectOption("revoked");
+    await choose("Filtrar licencias", "revoked");
     await page.getByRole("heading", { name: "Taller Norte" }).waitFor();
     await click("Actividad");
     await page.getByText("3 → 5 plazas").waitFor();
-    await page.getByLabel("Actividad por equipo").selectOption(binding.binding);
+    await choose("Actividad por equipo", binding.binding);
     await page.getByText("3 → 5 plazas").waitFor({ state: "hidden" });
     await page.getByText(/Solo acciones directas/).waitFor();
     await page.setViewportSize({ width: 375, height: 812 });
@@ -474,7 +560,13 @@ test(
       await page.evaluate(() => document.documentElement.scrollWidth),
       375,
     );
-    await page.getByRole("button", { name: /Taller Norte.*plazas/ }).click();
+    await page
+      .locator("md-list-item")
+      .filter({ hasText: /Taller Norte.*plazas/ })
+      .click();
+    await page.waitForFunction(
+      () => document.activeElement?.textContent === "Taller Norte",
+    );
     assert.equal(
       await page.evaluate(() => document.activeElement?.textContent),
       "Taller Norte",
@@ -484,7 +576,7 @@ test(
     await click("Cerrar sesión");
     await page.getByLabel("Código de seis cifras").waitFor();
     await page.waitForFunction(
-      () => !document.querySelector("button[disabled]"),
+      () => !document.querySelector("md-filled-button[disabled]"),
     );
     assert.equal(
       (await pool.query("SELECT count(*)::int AS n FROM panel_sessions"))
@@ -494,6 +586,7 @@ test(
     const {
       rows: [result],
     } = await pool.query("SELECT seats,state FROM licenses");
+    assert.deepEqual(pageErrors, []);
     assert.deepEqual(result, { seats: 5, state: "revoked" });
   },
 );

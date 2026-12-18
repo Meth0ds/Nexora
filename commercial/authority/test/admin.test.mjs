@@ -188,3 +188,29 @@ test("device history retains earlier pages and scopes direct events", async (t) 
   assert.equal(events.length, 131);
   assert.equal(new Set(events.map((e) => e.id)).size, 131);
 });
+
+test("commercial receipts are scoped, omit invitation secrets and distinguish pending results", async (t) => {
+  const { operationHistory, dashboard } = await import("../src/dashboard.mjs");
+  const pool = await temporaryDatabase(t);
+  const admin = administration(pool,randomBytes(32));
+  const license = await admin("admin", {
+    kind:"issue", op:randomUUID(), reason:"Alta de prueba", customer:"Prueba",
+    seats:2, hours:72, end:null, manual:true
+  });
+  const op=randomUUID();
+  const result=await admin("admin",{...license,kind:"invite",reason:"Invitar",op});
+  const {items}=await operationHistory(pool,"admin",{op});
+  assert.equal(items.length,1);
+  assert.equal(items[0].id,license.id);
+  assert.equal(items[0].revision,result.revision);
+  assert.ok(!JSON.stringify(items).includes(result.invitation));
+  assert.deepEqual((await operationHistory(pool,"admin",{op:randomUUID()})).items,[]);
+  await pool.query("INSERT INTO operators(subject,role) VALUES ('other','manager')");
+  assert.deepEqual((await operationHistory(pool,"other",{op})).items,[]);
+  await assert.rejects(operationHistory(pool,"read",{op}),/forbidden/);
+  assert.throws(()=>operationHistory(pool,"admin",{op,actor:"other"}),/invalid/);
+  const filtered=await dashboard(pool,"admin",{id:license.id,event:"invite"});
+  assert.deepEqual(filtered.detail.events.map(e=>e.action),["invite"]);
+  const future=await dashboard(pool,"admin",{id:license.id,since:"2099-01-01T00:00:00.000Z"});
+  assert.deepEqual(future.detail.events,[]);
+});

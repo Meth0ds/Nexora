@@ -1,6 +1,8 @@
 "use client";
+import { KeyRound } from "./symbols";
+import { Button, Dialog, type DialogHandle } from "./material";
 import { useRef, useState, type Ref } from "react";
-import { X } from "lucide-react";
+import { X } from "./symbols";
 import { approve, date, rpc, signCommand, type Responses } from "./client";
 
 export function Keys({
@@ -12,7 +14,7 @@ export function Keys({
   windowOpen?: boolean;
   onRegistered?: () => void;
 }) {
-  const modal = useRef<HTMLDialogElement>(null);
+  const modal = useRef<DialogHandle>(null);
   const [keys, setKeys] = useState<Responses["keys"]>();
   const [pending, setPending] = useState<Responses["prepare"]>();
   const [busy, setBusy] = useState(false);
@@ -59,16 +61,16 @@ export function Keys({
   }
   return (
     <>
-      <button
+      <Button
         ref={buttonRef}
         onClick={() => {
-          modal.current?.showModal();
+          modal.current?.show();
           void run("list");
         }}
       >
-        Mis llaves
-      </button>
-      <dialog
+        <KeyRound size={18} /> Mis llaves
+      </Button>
+      <Dialog
         aria-labelledby="keys-title"
         ref={modal}
         onCancel={(e) => {
@@ -84,13 +86,13 @@ export function Keys({
       >
         <div className="line">
           <h2 id="keys-title">Mis llaves</h2>
-          <button
+          <Button
             disabled={busy}
             aria-label="Cerrar llaves"
             onClick={() => modal.current?.close()}
           >
             <X size={16} />
-          </button>
+          </Button>
         </div>
         {error && <p role="alert">{error}</p>}
         {message && <p role="status">{message}</p>}
@@ -102,9 +104,9 @@ export function Keys({
               Usa un segundo autenticador independiente. Guarda la reserva en un
               lugar seguro. La autorización vence en dos minutos.
             </p>
-            <button className="primary" onClick={() => run("enrollBackup")}>
+            <Button className="primary" onClick={() => run("enrollBackup")}>
               Registrar otra llave
-            </button>
+            </Button>
           </>
         ) : target ? (
           <>
@@ -113,22 +115,24 @@ export function Keys({
               llave de tu cuenta.
             </p>
             <div className="actions">
-              <button onClick={() => setTarget(undefined)}>Cancelar</button>
-              <button className="danger" onClick={() => run("removeKey")}>
+              <Button onClick={() => setTarget(undefined)}>Cancelar</Button>
+              <Button className="danger" onClick={() => run("removeKey")}>
                 Confirmar retirada
-              </button>
+              </Button>
             </div>
           </>
         ) : keys ? (
           keys.length === 0 ? (
             <>
-              <p>{windowOpen === false
-                ? "La ventana de alta está cerrada. Solicita que la abran y actualiza el panel."
-                : "El navegador te pedirá verificarte con Touch ID o con una llave de seguridad compatible."}</p>
+              <p>
+                {windowOpen === false
+                  ? "La ventana de alta está cerrada. Solicita que la abran y actualiza el panel."
+                  : "El navegador te pedirá verificarte con Touch ID o con una llave de seguridad compatible."}
+              </p>
               {windowOpen !== false && (
-                <button className="primary" onClick={() => run("enroll")}>
+                <Button className="primary" onClick={() => run("enroll")}>
                   Registrar llave
-                </button>
+                </Button>
               )}
             </>
           ) : (
@@ -146,28 +150,28 @@ export function Keys({
                     <small>{date(k.created_at)}</small>
                   </div>
                   {keys.length > 1 && (
-                    <button
+                    <Button
                       onClick={() => {
                         setTarget(k.ref);
                         setMessage("");
                       }}
                     >
                       Retirar llave
-                    </button>
+                    </Button>
                   )}
                 </article>
               ))}
               {keys.length < 5 && (
-                <button onClick={() => run("backup")}>
+                <Button onClick={() => run("backup")}>
                   Autorizar llave adicional
-                </button>
+                </Button>
               )}
             </>
           )
         ) : (
-          <button onClick={() => run("list")}>Reintentar</button>
+          <Button onClick={() => run("list")}>Reintentar</Button>
         )}
-      </dialog>
+      </Dialog>
     </>
   );
 }

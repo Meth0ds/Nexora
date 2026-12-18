@@ -1,3 +1,4 @@
+import { control } from "./transport";
 import {
   browserSupportsWebAuthn,
   startAuthentication,
@@ -28,6 +29,7 @@ export type Device = {
   platform: string;
   state: string;
   last_seen: string;
+  pending_until?: string;
   held_until: string | null;
   reserved: boolean;
 };
@@ -91,12 +93,23 @@ export type Operator = {
   key_until: string | null;
   last_login: string | null;
 };
+export type Receipt = {
+  op: string;
+  created_at: string;
+  id: string | null;
+  revision: number;
+};
 export type Responses = {
+  receipts: { items: Receipt[] };
   monitoring: {
     service: {
       checked_at: string;
       backup_at: string | null;
-      local_backup?: { completed_at: string | null; unavailable: boolean };
+      local_backup?: {
+        started_at?: string | null;
+        completed_at: string | null;
+        unavailable: boolean;
+      };
       queued: number;
       oldest: string | null;
       stalled: number;
@@ -155,21 +168,9 @@ export type Responses = {
 export async function rpc<A extends keyof Responses>(
   action: A,
   body: unknown,
+  signal?: AbortSignal,
 ): Promise<Responses[A]> {
-  const response = await fetch("/api/control", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ action, body }),
-  });
-  const result = (await response.json()) as Responses[A] & { error?: string };
-  if (result.error === "otp_required")
-    window.dispatchEvent(new Event("nexora-lock"));
-  if (!response.ok)
-    throw Error(
-      errors[result.error ?? ""] ??
-        "Servicio no disponible. Actualiza la ficha para comprobar el resultado.",
-    );
-  return result;
+  return control<Responses[A]>(action, body, errors, signal);
 }
 export async function approve(command: Record<string, unknown>) {
   checkWebAuthn();
@@ -177,7 +178,9 @@ export async function approve(command: Record<string, unknown>) {
 }
 function checkWebAuthn() {
   if (!browserSupportsWebAuthn())
-    throw Error("Abre el panel en Safari, Chrome, Edge o Firefox actualizado para usar tu llave.");
+    throw Error(
+      "Abre el panel en Safari, Chrome, Edge o Firefox actualizado para usar tu llave.",
+    );
 }
 export async function signCommand(
   command: Record<string, unknown>,
@@ -188,11 +191,21 @@ export async function signCommand(
   let credential;
   try {
     credential = enroll
-      ? await startRegistration({ optionsJSON: options as PublicKeyCredentialCreationOptionsJSON })
-      : await startAuthentication({ optionsJSON: options as PublicKeyCredentialRequestOptionsJSON });
+      ? await startRegistration({
+          optionsJSON: options as PublicKeyCredentialCreationOptionsJSON,
+        })
+      : await startAuthentication({
+          optionsJSON: options as PublicKeyCredentialRequestOptionsJSON,
+        });
   } catch (error) {
+    if (error instanceof DOMException && error.name === "NotAllowedError")
+      throw Error(
+        "La confirmación se canceló o caducó. Vuelve a usar tu llave cuando estés listo.",
+      );
     if (error instanceof WebAuthnError || error instanceof DOMException)
-      throw Error("No se completó la verificación. Comprueba tu llave o Touch ID. Si estás en el navegador integrado, prueba en un navegador de escritorio.");
+      throw Error(
+        "No se completó la verificación. Comprueba tu llave o Touch ID. Si estás en el navegador integrado, prueba en un navegador de escritorio.",
+      );
     throw error;
   }
   return rpc("change", {

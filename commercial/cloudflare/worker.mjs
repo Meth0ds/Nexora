@@ -71,7 +71,8 @@ async function route(request, env, getKeys, send) {
     return Response.json(user);
   if (
     request.method === "GET" &&
-    ["/", "/panel.js", "/panel.css"].includes(url.pathname)
+    (["/", "/panel.js", "/panel.css"].includes(url.pathname) ||
+      /^\/chunks\/[A-Z0-9]{8}\.js$/.test(url.pathname))
   ) {
     return env.ASSETS.fetch(new Request(url.toString()));
   }

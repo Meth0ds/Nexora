@@ -1,6 +1,14 @@
 "use client";
+import {
+  Button,
+  Select,
+  Option,
+  Field,
+  Dialog,
+  type DialogHandle,
+} from "./material";
 import { useEffect, useRef, useState } from "react";
-import { Activity, X } from "lucide-react";
+import { X } from "./symbols";
 import { date, rpc, type Responses } from "./client";
 
 const alertText: Record<string, string> = {
@@ -9,8 +17,14 @@ const alertText: Record<string, string> = {
   archive:
     "La auditoría lleva más de cinco minutos sin completar el archivo de algún evento.",
   backup: "Sin confirmación de copia externa en las últimas 24 horas.",
-  directory_soon: "El directorio de firma vence en los próximos 14 días. Prepara una revisión nueva para mantener la emisión de licencias.",
-  directory_expired: "El directorio de firma ha caducado. Publica una nueva revisión para reanudar la emisión de licencias.",
+  local_backup_missing:
+    "No se pudo confirmar una copia local de las últimas 24 horas. Revisa la tarea de copias del Mac.",
+  local_backup_behind:
+    "Hay eventos registrados desde el inicio de la última copia local. Genera otra copia y verifica la restauración antes de usarla.",
+  directory_soon:
+    "El directorio de firma vence en los próximos 14 días. Prepara una revisión nueva para mantener la emisión de licencias.",
+  directory_expired:
+    "El directorio de firma ha caducado. Publica una nueva revisión para reanudar la emisión de licencias.",
 };
 const causes: Record<string, string> = {
   pending: "Pendiente",
@@ -19,15 +33,19 @@ const causes: Record<string, string> = {
 };
 const os = (platform: string) => (platform === "macos" ? "macOS" : "Windows");
 
-export function Monitoring({
+export default function MonitoringDialog({
+  close,
   inspect,
   expiring,
 }: {
+  close: () => void;
   inspect: (license: string, binding: string) => void;
   expiring: () => void;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const [open, setOpen] = useState(false);
+  const ref = useRef<DialogHandle>(null);
+  useEffect(() => {
+    void ref.current?.show();
+  }, []);
   const [minutes, setMinutes] = useState(60);
   const [platform, setPlatform] = useState("");
   const [version, setVersion] = useState("");
@@ -37,74 +55,58 @@ export function Monitoring({
   const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
   useEffect(() => {
-    if (!open) return;
     let active = true;
-    setData(undefined);
-    setError("");
-    const timer = setTimeout(
-      () =>
-        rpc("monitoring", {
-          minutes,
-          platform: platform || undefined,
-          version: version || undefined,
-          cause: cause || undefined,
-          before: pages.at(-1),
+    const timer = setTimeout(() => {
+      setData(undefined);
+      setError("");
+      void rpc("monitoring", {
+        minutes,
+        platform: platform || undefined,
+        version: version || undefined,
+        cause: cause || undefined,
+        before: pages.at(-1),
+      })
+        .then((v) => {
+          if (active) setData(v);
         })
-          .then((v) => {
-            if (active) setData(v);
-          })
-          .catch((e) => {
-            if (active) setError(e.message);
-          }),
-      120,
-    );
+        .catch((e) => {
+          if (active) setError(e.message);
+        });
+    }, 120);
     return () => {
       active = false;
       clearTimeout(timer);
     };
-  }, [open, minutes, platform, version, cause, pages, refresh]);
+  }, [minutes, platform, version, cause, pages, refresh]);
   return (
     <>
-      <button
-        onClick={() => {
-          setOpen(true);
-          ref.current?.showModal();
-        }}
-      >
-        <Activity size={17} />
-        Supervisión
-      </button>
-      <dialog
+      <Dialog
         className="monitor"
         ref={ref}
         aria-labelledby="monitor-title"
-        onClose={() => {
-          setOpen(false);
-          setData(undefined);
-          setPages([]);
-        }}
+        onClose={close}
       >
         <div className="line">
           <h2 id="monitor-title">Supervisión</h2>
-          <button
+          <Button
             aria-label="Cerrar supervisión"
             onClick={() => ref.current?.close()}
           >
             <X size={16} />
-          </button>
+          </Button>
         </div>
         <div className="line">
           <small>
             Servicio completo · {date(data?.service.checked_at ?? null)}
           </small>
-          <button
+          <Button
             onClick={() => {
               setPages([]);
               setRefresh((r) => r + 1);
             }}
           >
             Actualizar datos
-          </button>
+          </Button>
         </div>
         {error && <p role="alert">{error}</p>}
         {data && (
@@ -112,7 +114,10 @@ export function Monitoring({
             {data.alerts.length ? (
               <div className="watch" role="status">
                 {data.alerts.map((a) => (
-                  <p key={a}>{alertText[a]}</p>
+                  <p key={a}>
+                    {alertText[a] ??
+                      "Hay una alerta de servicio. Actualiza el panel para ver los detalles."}
+                  </p>
                 ))}
               </div>
             ) : (
@@ -146,37 +151,48 @@ export function Monitoring({
               </div>
               {data.service.local_backup && (
                 <div>
-                  <dt>Última copia cifrada en el Mac</dt>
-                  <dd>{data.service.local_backup.unavailable
-                    ? "Carpeta no disponible"
-                    : data.service.local_backup.completed_at
-                      ? date(data.service.local_backup.completed_at)
-                      : "Sin copias locales"}</dd>
+                  <dt>
+                    {data.service.local_backup.started_at
+                      ? "Inicio de la última copia cifrada en el Mac"
+                      : "Última copia cifrada en el Mac"}
+                  </dt>
+                  <dd>
+                    {data.service.local_backup.unavailable
+                      ? "Carpeta no disponible"
+                      : data.service.local_backup.completed_at
+                        ? date(
+                            data.service.local_backup.started_at ??
+                              data.service.local_backup.completed_at,
+                          )
+                        : "Sin copias locales"}
+                  </dd>
                 </div>
               )}
               {data.service.signing_directory && (
                 <div>
                   <dt>Directorio de firma</dt>
                   <dd>Revisión {data.service.signing_directory.revision}</dd>
-                  <small>Vence el {date(data.service.signing_directory.expires_at)}</small>
+                  <small>
+                    Vence el {date(data.service.signing_directory.expires_at)}
+                  </small>
                 </div>
               )}
             </dl>
-            <button
+            <Button
               onClick={() => {
                 ref.current?.close();
                 expiring();
               }}
             >
               Permisos que vencen en 24 h · {data.service.expiring}
-            </button>
+            </Button>
           </>
         )}
         <h3>Actividad del firmante</h3>
         <div className="monitor-filters">
           <label>
             Periodo
-            <select
+            <Select
               value={minutes}
               onChange={(e) => {
                 setMinutes(Number(e.target.value));
@@ -189,25 +205,25 @@ export function Monitoring({
                 [1440, "24 horas"],
                 [10080, "7 días"],
               ].map(([value, label]) => (
-                <option key={value} value={value}>
+                <Option key={value} value={value}>
                   {label}
-                </option>
+                </Option>
               ))}
-            </select>
+            </Select>
           </label>
           <label>
             Plataforma
-            <select
+            <Select
               value={platform}
               onChange={(e) => {
                 setPlatform(e.target.value);
                 setPages([]);
               }}
             >
-              <option value="">Todas</option>
-              <option value="macos">macOS</option>
-              <option value="windows">Windows</option>
-            </select>
+              <Option value="">Todas</Option>
+              <Option value="macos">macOS</Option>
+              <Option value="windows">Windows</Option>
+            </Select>
           </label>
           <form
             onSubmit={(e) => {
@@ -220,7 +236,7 @@ export function Monitoring({
           >
             <label>
               Versión de Nexora
-              <input
+              <Field
                 name="version"
                 placeholder="Todas"
                 maxLength={48}
@@ -229,7 +245,7 @@ export function Monitoring({
                 title="Indica la versión completa, por ejemplo 1.7.1"
               />
             </label>
-            <button>Aplicar</button>
+            <Button>Aplicar</Button>
           </form>
         </div>
         {!data && !error && <p role="status">Consultando actividad…</p>}
@@ -257,7 +273,7 @@ export function Monitoring({
             </small>
             <div className="line">
               <h3>Incidencias por equipo</h3>
-              <select
+              <Select
                 value={cause}
                 aria-label="Resultado de la firma"
                 onChange={(e) => {
@@ -265,13 +281,13 @@ export function Monitoring({
                   setPages([]);
                 }}
               >
-                <option value="">Todas</option>
+                <Option value="">Todas</Option>
                 {Object.entries(causes).map(([v, label]) => (
-                  <option key={v} value={v}>
+                  <Option key={v} value={v}>
                     {label}
-                  </option>
+                  </Option>
                 ))}
-              </select>
+              </Select>
             </div>
             {data.incidents.map((item) => (
               <article className="line" key={item.id}>
@@ -284,14 +300,14 @@ export function Monitoring({
                     {causes[item.result]}
                   </small>
                 </div>
-                <button
+                <Button
                   onClick={() => {
                     ref.current?.close();
                     inspect(item.license_id, item.binding);
                   }}
                 >
                   Ver equipo
-                </button>
+                </Button>
               </article>
             ))}
             {!data.incidents.length && (
@@ -299,13 +315,13 @@ export function Monitoring({
             )}
             {(data.more || pages.length > 0) && (
               <div className="actions">
-                <button
+                <Button
                   disabled={!pages.length}
                   onClick={() => setPages(pages.slice(0, -1))}
                 >
                   Anterior
-                </button>
-                <button
+                </Button>
+                <Button
                   disabled={!data.more}
                   onClick={() =>
                     setPages([
@@ -315,12 +331,12 @@ export function Monitoring({
                   }
                 >
                   Siguiente
-                </button>
+                </Button>
               </div>
             )}
           </>
         )}
-      </dialog>
+      </Dialog>
     </>
   );
 }

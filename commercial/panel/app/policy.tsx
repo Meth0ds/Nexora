@@ -1,4 +1,5 @@
 "use client";
+import { Select, Option, Field } from "./material";
 import { useState } from "react";
 import type { License } from "./client";
 export function PolicyFields({
@@ -13,14 +14,14 @@ export function PolicyFields({
     <>
       <label>
         Tiempo sin conexión
-        <select name="hours" defaultValue={current?.offline_hours ?? 72}>
-          <option value="24">24 horas</option>
-          <option value="72">72 horas</option>
-          {owner && <option value="168">7 días</option>}
-        </select>
+        <Select name="hours" defaultValue={current?.offline_hours ?? 72}>
+          <Option value="24">24 horas</Option>
+          <Option value="72">72 horas</Option>
+          {owner && <Option value="168">7 días</Option>}
+        </Select>
       </label>
       <label>
-        <input
+        <Field
           type="checkbox"
           name="automatic"
           checked={automatic}
@@ -44,7 +45,7 @@ export function Expiry({ owner }: { owner: boolean }) {
     <>
       <label>
         Fin de vigencia en hora local
-        <input
+        <Field
           type="datetime-local"
           name="end"
           disabled={permanent}
@@ -53,7 +54,7 @@ export function Expiry({ owner }: { owner: boolean }) {
       </label>
       {owner && (
         <label>
-          <input
+          <Field
             type="checkbox"
             checked={permanent}
             onChange={(e) => setPermanent(e.target.checked)}

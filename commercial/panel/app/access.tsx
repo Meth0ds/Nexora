@@ -1,7 +1,12 @@
 "use client";
+import { Card } from "./material";
+import { Button, Field } from "./material";
+import { control } from "./transport";
+import { Action, Appearance, Progress } from "./material";
 import { useCallback, useEffect, useRef, useState, FormEvent } from "react";
-import { KeyRound, ShieldCheck, ArrowRight } from "lucide-react";
-import Console from "./console";
+import { KeyRound, ShieldCheck, ArrowRight } from "./symbols";
+import { lazy, Suspense } from "react";
+const Console = lazy(() => import("./console"));
 
 type AccessState = {
   authenticated: boolean;
@@ -22,19 +27,7 @@ const messages: Record<string, string> = {
   forbidden: "Esta cuenta no está autorizada para acceder al panel.",
 };
 async function request(action: string, body: Record<string, string> = {}) {
-  const response = await fetch("/api/control", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    cache: "no-store",
-    body: JSON.stringify({ action, body }),
-  });
-  const result = (await response.json()) as AccessState;
-  if (!response.ok)
-    throw Error(
-      messages[result.error ?? ""] ??
-        "No se ha podido verificar el acceso. Vuelve a intentarlo.",
-    );
-  return result;
+  return control<AccessState>(action, body, messages);
 }
 export default function Access({
   name,
@@ -46,6 +39,7 @@ export default function Access({
   const [state, setState] = useState<AccessState>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [reference, setReference] = useState(false);
   const [image, setImage] = useState("");
   const epoch = useRef(0);
   const run = useCallback(
@@ -73,38 +67,60 @@ export default function Access({
     },
     [],
   );
+  useEffect(() => {
+    if (!image) return;
+    const timer = setTimeout(() => {
+      setImage("");
+      void run("state");
+    }, 300000);
+    return () => clearTimeout(timer);
+  }, [image, run]);
   const lock = useCallback(() => {
     setState({ authenticated: false, enrolled: true });
     setImage("");
+    window.history.replaceState(null, "", location.pathname);
     void run("logout");
   }, [run]);
   useEffect(() => {
-    void run("state");
-    return () => {
-      epoch.current++;
-    };
+    const timer = setTimeout(() => void run("state"), 0);
+    return () => clearTimeout(timer);
   }, [run]);
   useEffect(() => {
     const show = () => {
       if (!document.hidden) void run("state");
+      else {
+        epoch.current++;
+        setImage("");
+        setState(undefined);
+      }
     };
     if (!state?.authenticated) {
       document.addEventListener("visibilitychange", show);
       return () => document.removeEventListener("visibilitychange", show);
     }
+    let cancelled = false;
     const timer = setInterval(async () => {
       try {
         const check = await request("state");
-        if (!check.authenticated) setState(check);
-      } catch {
-        setState({ authenticated: false, enrolled: true });
+        if (!cancelled && !check.authenticated) setState(check);
+      } catch (e) {
+        if (cancelled) return;
+        setState(undefined);
+        setError((e as Error).message);
       }
     }, 30000);
     const hide = () => {
-      if (document.hidden) setState(undefined);
-      else void run("state");
+      if (document.hidden) {
+        epoch.current++;
+        setState(undefined);
+        setImage("");
+      } else void run("state");
     };
-    const leave = () => setState(undefined);
+    const leave = () => {
+      epoch.current++;
+      setState(undefined);
+      setImage("");
+    };
     const restore = (event: PageTransitionEvent) => {
       if (event.persisted) void run("state");
     };
@@ -113,6 +129,7 @@ export default function Access({
     window.addEventListener("pageshow", restore);
     document.addEventListener("visibilitychange", hide);
     return () => {
+      cancelled = true;
       clearInterval(timer);
       window.removeEventListener("nexora-lock", lock);
       window.removeEventListener("pagehide", leave);
@@ -127,39 +144,72 @@ export default function Access({
     form.reset();
     void run("verify", { code });
   }
-  if (state?.authenticated) return <Console name={name} onLock={lock} />;
+  if (state?.authenticated)
+    return (
+      <Suspense fallback={<Progress />}>
+        <Console name={name} onLock={lock} />
+      </Suspense>
+    );
   const first = state && !state.enrolled && state.canEnroll;
   return (
     <>
       <header className="masthead">
         <div className="brand">
-          <span className="brand-mark"><KeyRound size={20} aria-hidden="true" /></span>
+          <span className="brand-mark">
+            <KeyRound size={20} aria-hidden="true" />
+          </span>
           Nexora <span>Licencias</span>
         </div>
+        <Appearance />
       </header>
       <main className="gate">
-        <section className="sheet" aria-label="Acceso al panel">
-          <div className="access-mark"><ShieldCheck size={29} aria-hidden="true" /></div>
+        <Card className="sheet" aria-label="Acceso al panel">
+          <div className="access-mark">
+            <ShieldCheck size={29} aria-hidden="true" />
+          </div>
           <h1>
             {first ? "Configura tu autenticador" : "Verifica tu identidad"}
           </h1>
           <p className="account-address">{name}</p>
           {subject && !busy && !state?.enrolled && (
-            <details>
-              <summary>Mi referencia de operador</summary>
-              <p>
-                Comunica esta referencia al propietario por el canal acordado.
-                No compartas tu código de verificación.
-              </p>
-              <code>{subject}</code>
-            </details>
+            <div className="reference">
+              <Button
+                aria-expanded={reference}
+                onClick={() => setReference(!reference)}
+              >
+                Mi referencia de operador
+              </Button>
+              {reference && (
+                <>
+                  <p>
+                    Comunica esta referencia al propietario por el canal
+                    acordado. No compartas tu código de verificación.
+                  </p>
+                  <code>{subject}</code>
+                  <Button
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(subject);
+                        setError("");
+                      } catch {
+                        setError(
+                          "Selecciona la referencia y cópiala manualmente.",
+                        );
+                      }
+                    }}
+                  >
+                    Copiar referencia
+                  </Button>
+                </>
+              )}
+            </div>
           )}
           {!state && (
             <div className="gate-retry">
               {busy ? (
-                "Comprobando acceso…"
+                <Progress />
               ) : (
-                <button onClick={() => run("state")}>Reintentar</button>
+                <Button onClick={() => run("state")}>Reintentar</Button>
               )}
             </div>
           )}
@@ -170,6 +220,8 @@ export default function Access({
                 en tu autenticador. La vinculación caduca en cinco minutos.
               </p>
               {image ? (
+                // QR generado por la autoridad, solo en memoria del navegador.
+                // eslint-disable-next-line @next/next/no-img-element
                 <img
                   width="260"
                   height="260"
@@ -177,9 +229,9 @@ export default function Access({
                   alt="QR para vincular el autenticador"
                 />
               ) : (
-                <button disabled={busy} onClick={() => run("setup")}>
+                <Button disabled={busy} onClick={() => run("setup")}>
                   Mostrar código QR
-                </button>
+                </Button>
               )}
             </>
           )}
@@ -187,7 +239,7 @@ export default function Access({
             <form onSubmit={submit}>
               <label>
                 Código de seis cifras
-                <input
+                <Field
                   name="otp"
                   type="text"
                   autoComplete="one-time-code"
@@ -198,10 +250,10 @@ export default function Access({
                   placeholder="000000"
                 />
               </label>
-              <button className="primary" disabled={busy}>
+              <Action submit disabled={busy}>
                 {busy ? "Verificando…" : "Verificar acceso"}
                 <ArrowRight size={17} />
-              </button>
+              </Action>
               <small>
                 La sesión se bloquea tras 10 minutos sin consultar el servicio y
                 dura como máximo 30 minutos.
@@ -215,8 +267,12 @@ export default function Access({
               </p>
             )
           )}
-          {error && <p className="inline-alert" role="alert">{error}</p>}
-        </section>
+          {error && (
+            <p className="inline-alert" role="alert">
+              {error}
+            </p>
+          )}
+        </Card>
       </main>
     </>
   );

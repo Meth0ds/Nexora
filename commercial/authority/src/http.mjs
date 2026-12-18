@@ -5,7 +5,7 @@ import { z } from "zod";
 import { Rejection, requireThat } from "./db.mjs";
 import { listOperators, changeOperator } from "./operators.mjs";
 import { monitoring } from "./monitoring.mjs";
-import { dashboard, accessHistory } from "./dashboard.mjs";
+import { dashboard, accessHistory, operationHistory } from "./dashboard.mjs";
 import { budget } from "./limits.mjs";
 import { requirePanelSession } from "./otp.mjs";
 
@@ -97,6 +97,7 @@ export function adminServer({ pool, admin, serviceKey, approvals, otp, signingDi
         "/v1/verify",
         "/v1/logout",
         "/v1/dashboard",
+        "/v1/receipts",
         "/v1/access",
         "/v1/keys",
         "/v1/operators",
@@ -134,8 +135,10 @@ export function adminServer({ pool, admin, serviceKey, approvals, otp, signingDi
     if (req.url === "/v1/setup") return otp.start(subject);
     if (req.url === "/v1/verify") return otp.verify(subject, body.code);
     if (req.url === "/v1/logout") return otp.logout(subject, session);
-    requireThat(await otp.session(subject, session), "otp_required");
+    const background = req.url === "/v1/dashboard" && body.background === true;
+    requireThat(await otp.session(subject, session, !background), "otp_required");
     if (req.url === "/v1/access") return accessHistory(pool, subject, body);
+    if (req.url === "/v1/receipts") return operationHistory(pool, subject, body);
     if (req.url === "/v1/dashboard") return dashboard(pool, subject, body);
     if (req.url === "/v1/operators") return listOperators(pool, subject, body);
     if (req.url === "/v1/monitoring")

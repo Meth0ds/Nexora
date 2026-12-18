@@ -32,11 +32,13 @@ test("service separates renewal failures, pending work, status errors and backup
   assert.deepEqual(baseline.alerts, ["backup"]);
   const local = await mkdtemp(join(tmpdir(), "nexora-backup-monitor-"));
   t.after(() => rm(local, { recursive: true, force: true }));
-  const file = join(local, "2026-12-17T050000.000Z.dump.age");
+  const stamp = (ms) => new Date(ms).toISOString().replaceAll(":", "") + ".dump.age";
+  const start = Date.now() - 60000;
+  const file = join(local, stamp(start));
   await writeFile(file, "fixture");
-  await writeFile(join(local, "2026-12-17T060000.000Z.dump.age"), "");
+  await writeFile(join(local, stamp(Date.now())), "");
   const monitored = await monitoring(pool, "admin", {}, undefined, local);
-  assert.deepEqual(monitored.service.local_backup, { completed_at: (await stat(file)).mtime, unavailable: false });
+  assert.deepEqual(monitored.service.local_backup, { started_at: new Date(start), completed_at: (await stat(file)).mtime, unavailable: false });
   assert.equal(monitored.service.backup_at, null);
   assert.deepEqual(monitored.alerts, ["backup"]);
   const now = Math.floor(Date.now() / 1000);
@@ -87,4 +89,28 @@ test("service separates renewal failures, pending work, status errors and backup
     (await pool.query("SELECT id FROM signing_attempts")).rowCount,
     0,
   );
+});
+
+test("local backup warnings use dump start even if an old file was copied today", async (t) => {
+  const pool = await temporaryDatabase(t);
+  const local = await mkdtemp(join(tmpdir(), "nexora-coverage-"));
+  t.after(() => rm(local, { recursive: true, force: true }));
+  const alerts = async () => (await monitoring(pool, "read", {}, undefined, local)).alerts;
+  assert.deepEqual(await alerts(), ["backup", "local_backup_missing"]);
+  const save = async (hours) => {
+    const stamp = new Date(Date.now() - hours * 3600000).toISOString().replaceAll(":", "");
+    await writeFile(join(local, stamp + ".dump.age"), "fixture");
+  };
+  await save(26);
+  assert.deepEqual(await alerts(), ["backup", "local_backup_missing"]);
+  await save(2);
+  await pool.query(`WITH l AS (INSERT INTO licenses(customer,seats,offline_hours)
+    VALUES('Demo',1,72) RETURNING id)
+    INSERT INTO events(license_id,actor,action,details,occurred_at)
+    SELECT id,'admin','issue','{}',now()-interval '1 hour' FROM l`);
+  assert.deepEqual(await alerts(), ["backup", "local_backup_behind"]);
+  await save(0.5);
+  assert.deepEqual(await alerts(), ["backup"]);
+  await save(-2);
+  assert.deepEqual(await alerts(), ["backup", "local_backup_missing"]);
 });

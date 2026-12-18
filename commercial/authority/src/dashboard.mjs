@@ -21,6 +21,10 @@ export function dashboard(pool, subject, filter = {}) {
       id: z.uuid().optional(),
       before: cursor,
       binding: z.uuid().optional(),
+      background: z.boolean().optional(),
+      event: z.string().regex(/^[A-Za-z_]{1,48}$/).optional(),
+      since: z.iso.datetime().optional(),
+      until: z.iso.datetime().optional(),
     })
     .safeParse(filter);
   requireThat(parsed.success);
@@ -70,7 +74,7 @@ export function dashboard(pool, subject, filter = {}) {
       );
       requireThat(license, "unavailable");
       const devices = await db.rows(
-        `SELECT id,alias,platform,last_seen,held_until,coalesce(held_until>now(),false) AS reserved,
+        `SELECT id,alias,platform,last_seen,created_at,created_at+interval '24 hours' AS pending_until,held_until,coalesce(held_until>now(),false) AS reserved,
  CASE WHEN (state='retiring' AND held_until<=now()) OR (state='pending' AND created_at<=now()-interval '24 hours') THEN 'retired' ELSE state END AS state
  FROM bindings WHERE license_id=$1 ORDER BY created_at DESC`,
         current,
@@ -88,11 +92,17 @@ export function dashboard(pool, subject, filter = {}) {
           AND ($3::text IS NULL OR details->>'binding'=$3
             OR (action IN ('register','release') AND details->>'id'=$3)
             OR details->'bindings' ? $3 OR details->'retire' ? $3)
+          AND ($5::text IS NULL OR action=$5)
+          AND ($6::timestamptz IS NULL OR occurred_at >= $6)
+          AND ($7::timestamptz IS NULL OR occurred_at < $7)
           ORDER BY id DESC LIMIT 26`,
         current,
         before ?? null,
         binding ?? null,
         role === "support",
+        parsed.data.event ?? null,
+        parsed.data.since ?? null,
+        parsed.data.until ?? null,
       );
       detail = {
         license,
@@ -140,5 +150,26 @@ export function accessHistory(pool, subject, filter = {}) {
       parsed.data.alerts,
     );
     return { all, events: events.slice(0, 25), more: events.length > 25 };
+  });
+}
+
+// Receipts contain only the actor's current, permitted view of committed work.
+// A missing row can still be in flight. Never infer that the command failed.
+export function operationHistory(pool, subject, input) {
+  const request = z.strictObject({ op: z.uuid().optional() }).safeParse(input);
+  requireThat(request.success);
+  return transaction(pool, async (db) => {
+    const role = await operator(db, subject);
+    requireThat(["owner", "manager"].includes(role), "forbidden");
+    const items = await db.rows(
+      `SELECT id AS op, created_at, result->>'id' AS id,
+              (result->>'revision')::int AS revision
+       FROM operations
+       WHERE actor=$1 AND ($2::uuid IS NULL OR id=$2)
+         AND result ? 'revision' AND ($3 OR result ? 'id')
+       ORDER BY created_at DESC, id DESC LIMIT 20`,
+      "operator:" + subject, request.data.op ?? null, role === "owner",
+    );
+    return { items };
   });
 }

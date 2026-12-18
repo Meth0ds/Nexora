@@ -9,6 +9,7 @@
     "build": "node build.mjs",
     "test": "node --test test/*.test.mjs",
     "integration": "npm run build && NEXORA_TEST_WORKER=1 node --test ../panel.integration.mjs",
-    "check": "npm run build && npm test && ../panel/node_modules/.bin/wrangler deploy --dry-run --outdir .build"
+    "check": "npm run build && npm test && ../panel/node_modules/.bin/wrangler deploy --dry-run --outdir .build",
+    "layout": "npm run build && node ../panel.layout.mjs"
   }
 }

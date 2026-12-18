@@ -111,12 +111,21 @@ export function monitoring(pool, subject, input = {}, directory, localBackupDire
       if (remaining <= 0) alerts.push("directory_expired");
       else if (remaining <= 14 * 86400000) alerts.push("directory_soon");
     }
-    const local_backup = localBackupDirectory
-      ? await newestLocalBackup(localBackupDirectory).then(
-          (completed_at) => ({ completed_at, unavailable: false }),
-          () => ({ completed_at: null, unavailable: true }),
-        )
-      : undefined;
+    let local_backup;
+    if (localBackupDirectory) {
+      const file = await newestLocalBackup(localBackupDirectory).catch(() => undefined);
+      local_backup = {
+        started_at: file?.startedAt ?? null,
+        completed_at: file?.completedAt ?? null,
+        unavailable: file === undefined,
+      };
+      if (!file || age(file.startedAt) < 0 || age(file.startedAt) > 86400000)
+        alerts.push("local_backup_missing");
+      if (file && await db.one(
+        "SELECT 1 FROM events WHERE occurred_at >= $1 LIMIT 1",
+        file.startedAt,
+      )) alerts.push("local_backup_behind");
+    }
     return {
       service: { ...service, signing_directory: signingDirectory, local_backup },
       recent,

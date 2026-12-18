@@ -26,11 +26,13 @@ export async function connectFixture(page, origin, local, key) {
     ASSETS: {
       async fetch(request) {
         const path = new URL(request.url).pathname;
-        const type = {
-          "/": "text/html; charset=utf-8",
-          "/panel.js": "application/javascript",
-          "/panel.css": "text/css",
-        }[path];
+        const type = /^\/chunks\/[A-Z0-9]{8}\.js$/.test(path)
+          ? "application/javascript"
+          : {
+              "/": "text/html; charset=utf-8",
+              "/panel.js": "application/javascript",
+              "/panel.css": "text/css",
+            }[path];
         assert.ok(type);
         return new Response(
           await readFile(

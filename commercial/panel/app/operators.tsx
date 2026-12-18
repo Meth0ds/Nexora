@@ -1,6 +1,16 @@
 "use client";
+import { PanelError } from "./transport";
+import { Users } from "./symbols";
+import {
+  Button,
+  Select,
+  Option,
+  Field,
+  Dialog,
+  type DialogHandle,
+} from "./material";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { X } from "lucide-react";
+import { X } from "./symbols";
 import { rpc, approve, date, type Operator, type Responses } from "./client";
 
 export const roleNames = {
@@ -33,18 +43,19 @@ const effects = {
     "Tras comprobar la identidad, permite registrar la primera llave durante cinco minutos. El gestor debe entrar antes con OTP.",
 };
 export function Operators() {
-  const modal = useRef<HTMLDialogElement>(null);
+  const modal = useRef<DialogHandle>(null);
   const [open, setOpen] = useState(false);
   const [data, setData] = useState<Responses["operators"]>();
   const [q, setQ] = useState("");
   const [page, setPage] = useState(0);
   const [refresh, setRefresh] = useState(0);
   const [edit, setEdit] = useState<Edit>();
+  const [uncertain, setUncertain] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [role, setRole] = useState<Operator["role"]>("support");
-  const reason = useRef<HTMLInputElement>(null);
+
   useEffect(() => {
     if (!open || edit) return;
     let active = true;
@@ -67,7 +78,9 @@ export function Operators() {
   useEffect(() => {
     if (edit)
       modal.current
-        ?.querySelector<HTMLElement>("form input,form select")
+        ?.querySelector<HTMLElement>(
+          "form md-outlined-text-field,form md-outlined-select",
+        )
         ?.focus();
   }, [edit]);
   function start(action: Action, account?: Operator) {
@@ -84,7 +97,7 @@ export function Operators() {
   }
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!edit || busy) return;
+    if (!edit || busy || uncertain) return;
     const { action, op, account } = edit;
     const fields = new FormData(e.currentTarget);
     const target = account?.subject ?? String(fields.get("target")).trim();
@@ -95,7 +108,7 @@ export function Operators() {
       target,
       revision: account?.revision,
       role: ["create", "role"].includes(action) ? role : undefined,
-      reason: reason.current?.value,
+      reason: fields.get("reason"),
     };
     setError("");
     setBusy(true);
@@ -106,6 +119,7 @@ export function Operators() {
       setPage(0);
       reload();
     } catch (err) {
+      if (err instanceof PanelError && err.uncertain) setUncertain(op);
       setError(
         err instanceof DOMException
           ? "Confirmación cancelada. Revisa los datos antes de continuar."
@@ -117,15 +131,15 @@ export function Operators() {
   }
   return (
     <>
-      <button
+      <Button
         onClick={() => {
           setOpen(true);
-          modal.current?.showModal();
+          modal.current?.show();
         }}
       >
-        Operadores
-      </button>
-      <dialog
+        <Users size={18} /> Operadores
+      </Button>
+      <Dialog
         ref={modal}
         className="operators"
         aria-labelledby="operators-title"
@@ -146,17 +160,48 @@ export function Operators() {
           <h2 id="operators-title">
             {edit ? actions[edit.action] : "Operadores"}
           </h2>
-          <button
+          <Button
             aria-label="Cerrar operadores"
             disabled={busy}
             onClick={() => modal.current?.close()}
           >
             <X size={16} />
-          </button>
+          </Button>
         </div>
         {error && <p role="alert">{error}</p>}
         {message && <p role="status">{message}</p>}
-        {edit ? (
+        {uncertain ? (
+          <section>
+            <small>Operación · {uncertain}</small>
+            <Button
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true);
+                try {
+                  const receipt = (await rpc("receipts", { op: uncertain }))
+                    .items[0];
+                  if (!receipt) {
+                    setError(
+                      "Aún no se ha confirmado el cambio. Vuelve a consultar.",
+                    );
+                    return;
+                  }
+                  setUncertain(undefined);
+                  setMessage(
+                    "Cambio confirmado · Revisión " + receipt.revision,
+                  );
+                  reload();
+                } catch (e) {
+                  setError((e as Error).message);
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              Consultar estado
+            </Button>
+          </section>
+        ) : edit ? (
           <form onSubmit={submit} aria-busy={busy}>
             {edit.account ? (
               <div>
@@ -166,7 +211,7 @@ export function Operators() {
             ) : (
               <label>
                 Referencia de operador
-                <input
+                <Field
                   name="target"
                   readOnly={busy}
                   required
@@ -179,15 +224,15 @@ export function Operators() {
             {["create", "role"].includes(edit.action) && (
               <label>
                 Rol asignado
-                <select
+                <Select
                   disabled={busy}
                   value={role}
                   onChange={(e) => setRole(e.target.value as Operator["role"])}
                 >
-                  <option value="support">Soporte</option>
-                  <option value="auditor">Auditor</option>
-                  <option value="manager">Gestor</option>
-                </select>
+                  <Option value="support">Soporte</Option>
+                  <Option value="auditor">Auditor</Option>
+                  <Option value="manager">Gestor</Option>
+                </Select>
                 <small>
                   {role === "manager"
                     ? "Emite licencias limitadas y gestiona equipos con llave."
@@ -200,8 +245,8 @@ export function Operators() {
             <div className="capacity">{effects[edit.action]}</div>
             <label>
               Motivo
-              <input
-                ref={reason}
+              <Field
+                name="reason"
                 readOnly={busy}
                 required
                 minLength={3}
@@ -210,10 +255,10 @@ export function Operators() {
               />
             </label>
             <div className="actions">
-              <button type="button" disabled={busy} onClick={reload}>
+              <Button type="button" disabled={busy} onClick={reload}>
                 Volver
-              </button>
-              <button
+              </Button>
+              <Button
                 className={edit.action === "disable" ? "danger" : "primary"}
                 disabled={
                   busy ||
@@ -221,13 +266,13 @@ export function Operators() {
                 }
               >
                 {busy ? "Verificando…" : "Confirmar"}
-              </button>
+              </Button>
             </div>
           </form>
         ) : (
           <>
             <div className="line">
-              <input
+              <Field
                 type="search"
                 aria-label="Buscar operador"
                 placeholder="Buscar por referencia"
@@ -241,13 +286,13 @@ export function Operators() {
                   setQ(e.target.value);
                 }}
               />
-              <button className="primary" onClick={() => start("create")}>
+              <Button className="primary" onClick={() => start("create")}>
                 Añadir operador
-              </button>
+              </Button>
             </div>
             {!data ? (
               error ? (
-                <button onClick={reload}>Reintentar</button>
+                <Button onClick={reload}>Reintentar</Button>
               ) : (
                 <p role="status">Consultando operadores…</p>
               )
@@ -285,30 +330,30 @@ export function Operators() {
                       {o.role !== "owner" && (
                         <div className="actions">
                           {o.enabled && !o.enrolled && !o.otp_until && (
-                            <button onClick={() => start("openOtp", o)}>
+                            <Button onClick={() => start("openOtp", o)}>
                               {actions.openOtp}
-                            </button>
+                            </Button>
                           )}
                           {o.enabled &&
                             o.role === "manager" &&
                             o.enrolled &&
                             !o.keys &&
                             !o.key_until && (
-                              <button onClick={() => start("openKey", o)}>
+                              <Button onClick={() => start("openKey", o)}>
                                 {actions.openKey}
-                              </button>
+                              </Button>
                             )}
-                          <button onClick={() => start("role", o)}>
+                          <Button onClick={() => start("role", o)}>
                             {actions.role}
-                          </button>
-                          <button
+                          </Button>
+                          <Button
                             className={o.enabled ? "danger" : ""}
                             onClick={() =>
                               start(o.enabled ? "disable" : "enable", o)
                             }
                           >
                             {o.enabled ? actions.disable : actions.enable}
-                          </button>
+                          </Button>
                         </div>
                       )}
                     </article>
@@ -316,7 +361,7 @@ export function Operators() {
                   {!data.items.length && <p>No se encontraron operadores.</p>}
                 </div>
                 <div className="actions">
-                  <button
+                  <Button
                     disabled={!page}
                     onClick={() => {
                       setPage(page - 1);
@@ -324,8 +369,8 @@ export function Operators() {
                     }}
                   >
                     Anterior
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     disabled={!data.more}
                     onClick={() => {
                       setPage(page + 1);
@@ -333,14 +378,14 @@ export function Operators() {
                     }}
                   >
                     Siguiente
-                  </button>
-                  <button onClick={reload}>Actualizar lista</button>
+                  </Button>
+                  <Button onClick={reload}>Actualizar lista</Button>
                 </div>
               </>
             )}
           </>
         )}
-      </dialog>
+      </Dialog>
     </>
   );
 }

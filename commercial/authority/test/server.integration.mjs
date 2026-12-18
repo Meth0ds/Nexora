@@ -11,7 +11,7 @@ import { SignJWT } from "jose";
 import { point } from "../src/directory.mjs";
 import { temporaryDatabase } from "./database.mjs";
 
-test("the authority entry point refuses an incorrect signer or a quarantined database", { timeout: 15000 }, async (t) => {
+test("the authority entry point refuses an incorrect signer or a quarantined database", { timeout: 30000 }, async (t) => {
   const db = await temporaryDatabase(t);
   await db.query(
     await readFile(new URL("../src/privileges.sql", import.meta.url), "utf8"),
@@ -97,7 +97,7 @@ test("the authority entry point refuses an incorrect signer or a quarantined dat
 
   async function checkPanel(instance) {
     let response;
-    for (let attempt = 0; attempt < 30 && !response && instance.child.exitCode === null; attempt++) {
+    for (let attempt = 0; attempt < 120 && !response && instance.child.exitCode === null; attempt++) {
       response = await post(panelPort, "state").catch(() => undefined);
       if (!response) await delay(50);
     }

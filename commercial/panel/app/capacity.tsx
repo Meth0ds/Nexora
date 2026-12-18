@@ -1,5 +1,6 @@
 "use client";
-import { useState } from "react";
+import { ChipSet, Field } from "./material";
+import { useState, createElement } from "react";
 import { date, type License, type Device } from "./client";
 
 function projection(devices: Device[], limit: number, retire: string[] = []) {
@@ -67,16 +68,69 @@ export function Consequences({
 export function Capacity({
   license,
   devices,
+  filter,
+  onFilter,
 }: {
   license: License;
   devices: Device[];
+  filter: string;
+  onFilter: (value: string) => void;
 }) {
   const plan = projection(devices, license.target_seats ?? license.seats);
   return (
     <div className="capacity">
+      <div className="line">
+        <strong>Plazas</strong>
+        <strong>
+          {plan.available} de {license.target_seats ?? license.seats} libres
+        </strong>
+      </div>
+      <div className="segments" aria-hidden="true">
+        {[
+          plan.active,
+          plan.reserved,
+          Math.max(0, license.seats - plan.active - plan.reserved),
+        ].map(
+          (count, index) =>
+            count > 0 && (
+              <span
+                key={index}
+                className={["occupied", "reserved", "available"][index]}
+                style={{ flex: count }}
+              >
+                {Array.from(
+                  { length: license.seats <= 12 ? count : 1 },
+                  (_, n) => (
+                    <i key={n} />
+                  ),
+                )}
+              </span>
+            ),
+        )}
+      </div>
       <div>
         <b>{plan.active}</b> en uso · <b>{plan.reserved}</b> en reserva ·{" "}
         <b>{plan.available}</b> libres por cupo
+      </div>
+      <div className="seat-filter">
+        <ChipSet label="Filtrar equipos">
+          {["Todos", "En uso", "Reservados", "Pendientes"].map((label, i) =>
+            createElement("md-filter-chip", {
+              key: label,
+              label,
+              selected: filter === label,
+              onClick: (event: Event) => {
+                if (label === "Todos" && filter === label)
+                  event.preventDefault();
+                onFilter(filter === label ? "Todos" : label);
+              },
+              disabled:
+                (i === 1 && !plan.active) ||
+                (i === 2 && !plan.reserved) ||
+                (i === 3 && !license.pending),
+            }),
+          )}
+        </ChipSet>
       </div>
       {license.target_seats && (
         <small>
@@ -110,7 +164,7 @@ export function Resize({
     <>
       <label>
         Plazas
-        <input
+        <Field
           type="number"
           name="seats"
           min={owner ? 1 : license.seats}
@@ -133,7 +187,7 @@ export function Resize({
             const checked = selected.includes(d.id);
             return (
               <label key={d.id}>
-                <input
+                <Field
                   name="retire"
                   type="checkbox"
                   value={d.id}
