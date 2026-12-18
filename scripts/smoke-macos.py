@@ -20,7 +20,7 @@ parser.add_argument("--fixture", type=pathlib.Path, help="Copia SQLite ficticia 
 parser.add_argument("--catalog", action="store_true", help="Abrir la copia desde el segundo libro del catálogo")
 parser.add_argument("--bundle", type=pathlib.Path, help="Paquete aislado para validar la reapertura")
 parser.add_argument("--upgrade",action="store_true",help="Exigir copia previa y conservación de todas las tablas de la 1.6.4")
-parser.add_argument("--from-version", choices=["1.6.4","1.7.1","1.7.2"], default="1.6.4")
+parser.add_argument("--from-version", choices=["1.6.4","1.7.1","1.7.2","1.7.3"], default="1.6.4")
 parser.add_argument("--handoff", action="store_true", help="Verificar el primer arranque tras el instalador")
 options = parser.parse_args()
 fixture = options.fixture
@@ -87,7 +87,7 @@ with tempfile.TemporaryDirectory(prefix="nexora-native-smoke-") as directory:
         if options.upgrade:
             layout, before = snapshot(database)
             with sqlite3.connect(database) as original:
-                schema = {"1.6.4":8, "1.7.1":13, "1.7.2":14}[options.from_version]
+                schema = {"1.6.4":8, "1.7.1":13, "1.7.2":14,"1.7.3":14}[options.from_version]
                 assert original.execute("PRAGMA user_version").fetchone()==(schema,)
         if not expected[0] or len(expected[1]) != 1:
             raise ValueError("La copia de prueba debe contener un libro configurado con movimientos.")

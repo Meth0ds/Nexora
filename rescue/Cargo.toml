@@ -1,0 +1,22 @@
+[package]
+name = "nexora-rescue"
+version = "1.0.0"
+description = "Rescate independiente de copias de Nexora"
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "~2.8.4"
+serde = {version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = {version = "0.44", features = ["bundled"] }
+sha2 = "0.10"
+tempfile = "3"
+url = "2"
+
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]

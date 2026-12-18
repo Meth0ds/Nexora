@@ -52,6 +52,17 @@ function install(version, kind) {
   });
   assert.equal(result.status, 0, String(result.error));
   assert(existsSync(join(dir, "resources", "pdfium.dll")));
+  if (version === current) {
+    const installed = join(dir, "rescue", "Nexora-Rescate-Windows-x64.exe");
+    const portable = resolve("candidate/Nexora-Rescate-Windows-x64.exe");
+    verifyReleasePackage(
+      portable,
+      readFileSync(portable + ".sig", "utf8").trim(),
+      config.plugins.updater.pubkey,
+      version,
+    );
+    assert.equal(sha256File(installed), sha256File(portable));
+  }
   const v = spawnSync(
     "powershell.exe",
     [
@@ -131,4 +142,38 @@ renameSync(home, home + ".empty");
 mkdirSync(home);
 copyFileSync(fixture, book);
 await launch();
+checkUpgrade(fixture, home);
+
+// Run the independent executable with the main app stopped.
+const rescue = spawn(resolve("candidate/Nexora-Rescate-Windows-x64.exe"), [], {
+  stdio: "inherit",
+});
+const done = once(rescue, "exit");
+try {
+  assert(Number.isInteger(rescue.pid));
+  const result = spawnSync(
+    "powershell.exe",
+    [
+      "-NoProfile",
+      "-Command",
+      `$app = Get-Process -Id ${rescue.pid}; for ($i=0; $i -lt 60; $i++) {
+      $app.Refresh()
+      if ($app.HasExited) { exit 1 }
+      if ($app.MainWindowTitle -eq "Nexora Rescate" -and $app.Responding) {
+        Write-Output $app.MainWindowTitle
+        exit 0
+      }
+      Start-Sleep -Milliseconds 500
+    }; exit 2`,
+    ],
+    { encoding: "utf8", timeout: 45000 },
+  );
+  assert.equal(result.status, 0, String(result.stderr));
+  await sleep(2500);
+  assert.equal(rescue.exitCode, null);
+  console.log("Ventana de Rescate abierta en Windows");
+} finally {
+  if (rescue.exitCode === null) rescue.kill();
+  await done;
+}
 checkUpgrade(fixture, home);

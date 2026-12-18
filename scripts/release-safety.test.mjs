@@ -621,3 +621,23 @@ test("la política autenticada vincula canal, notas y bytes del paquete", async 
     assert.throws(()=>signedPolicy({...args,env:{NEXORA_ROLLOUT:"101"}}));
   } finally { rmSync(temporary,{recursive:true,force:true}); }
 });
+
+test("una herramienta de rescate sin firma o alterada no llega al borrador", () => {
+  const f = fixture();
+  try {
+    const file = join(f.root, "input", "Nexora-Rescate-Windows-x64.exe");
+    const actions = [];
+    const publish = () => publishRelease({
+      root: f.root, argv: ["--from-dir", "input"],
+      run(args) {
+        if (args[0] === "api") throw Object.assign(new Error(), { stderr: "(HTTP 404)" });
+        actions.push(args);
+      },
+    });
+    writeFileSync(file, "alterado");
+    assert.throws(publish, /rescate firmada/);
+    writeFileSync(file + ".sig", f.signature);
+    assert.throws(publish, /firma/i);
+    assert.deepEqual(actions, []);
+  } finally { f.cleanup(); }
+});

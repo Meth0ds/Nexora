@@ -80,6 +80,21 @@
             ]
           },
           "configurations": {
+            "rescue": {
+              "browser": "rescue/ui/main.ts",
+              "index": "rescue/ui/index.html",
+              "tsConfig": "rescue/tsconfig.json",
+              "outputPath": "rescue/dist",
+              "outputHashing": "all",
+              "optimization": { "scripts": true, "styles": { "minify": true, "inlineCritical": false }, "fonts": false },
+              "assets": [
+                { "glob": "app-icon.png", "input": "public" },
+                { "glob": "theme-init.js", "input": "public" },
+                { "glob": "**/*", "input": "public/licenses", "output": "licenses" },
+                { "glob": "roboto-latin-wght-normal.woff2", "input": "node_modules/@fontsource-variable/roboto/files", "output": "fonts" },
+                { "glob": "LICENSE", "input": "node_modules/@fontsource-variable/roboto", "output": "licenses/roboto" }
+              ]
+            },
             "production": {
               "outputHashing": "all",
               "budgets": [

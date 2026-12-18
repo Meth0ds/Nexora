@@ -1,0 +1,193 @@
+<header class="app-header">
+  <div class="brand">
+    <span class="brand-symbol"
+      ><img src="/app-icon.png" alt="" width="30" height="30" /></span
+    ><span class="brand-name">Nexora</span>
+  </div>
+  <div class="header-divider"></div>
+  <strong>Rescate de libros</strong>
+  <span class="privacy"
+    ><nx-icon name="shield" /> Solo lectura del original</span
+  >
+</header>
+<main>
+  <section class="sidebar" aria-label="Copias disponibles">
+    <div class="line">
+      <h1>Copias <small>{{visible().length}}</small></h1>
+      <button id="refresh" mat-button [disabled]="busy()" (click)="refresh()">
+        Actualizar
+      </button>
+    </div>
+    <button id="pick" mat-stroked-button [disabled]="busy()" (click)="pick()">
+      <nx-icon name="folder" /> Abrir archivo de copia
+    </button>
+    <mat-form-field appearance="outline" subscriptSizing="dynamic">
+      <mat-label>Buscar libro, archivo o fecha</mat-label>
+      <nx-icon matPrefix name="search" />
+      <input
+        id="search"
+        matInput
+        type="search"
+        [disabled]="busy()"
+        [value]="query()"
+        (input)="query.set($any($event.target).value)"
+      />
+    </mat-form-field>
+    @if(skipped()){
+    <p class="notice warn">
+      Algunas carpetas no se pudieron leer. Abre el archivo manualmente.
+    </p>
+    }
+    <div id="list">
+      @for(item of visible();track item.path){
+      <button
+        matRipple
+        [disabled]="busy()"
+        [attr.aria-pressed]="current()===item"
+        [title]="item.path"
+        (click)="select(item)"
+      >
+        <nx-icon [name]="current()===item?'check':'book'" />
+        <span
+          ><strong>{{item.label}}</strong
+          ><small>{{when(item)}} · {{size(item)}}</small
+          ><small>{{item.origin}} · {{file(item)}}</small></span
+        >
+      </button>
+      }@empty{ @if(!busy()){
+      <p>
+        {{query()?"No hay coincidencias.":"No hay copias en las carpetas
+        habituales."}}
+      </p>
+      } }
+    </div>
+  </section>
+  <section class="content" aria-label="Rescate de una copia">
+    <div id="detail">
+      @if(current(); as e){ @if(saved();as target){
+      <h2>Copia guardada</h2>
+      <div class="notice">
+        <nx-icon name="check" />
+        <div>
+          <strong>Los archivos coinciden</strong>El contenido guardado coincide
+          con el original, que sigue en su ubicación.
+        </div>
+      </div>
+      <code>{{target}}</code>
+      <p>
+        En Nexora, abre Libros, elige «Importar copia» y confirma «Importar como
+        libro nuevo». Comprueba los movimientos antes de seguir trabajando.
+      </p>
+      @if(report()?.encrypted){
+      <p class="notice warn">
+        Necesitarás la clave o el código de recuperación para validar el
+        contenido.
+      </p>
+      } }@else{
+      <div>
+        <p class="eyebrow">{{e.origin}} · {{when(e)}}</p>
+        <h2>{{e.label}}</h2>
+        <p>{{file(e)}}</p>
+      </div>
+      @if(report();as r){ @if(r.encrypted){
+      <div class="notice warn">
+        <nx-icon name="lock" />
+        <div>
+          <strong>Copia cifrada</strong>Se reconoce la cabecera. El contenido
+          sigue pendiente de validación con la clave en Nexora.
+        </div>
+      </div>
+      }@else{
+      <div class="notice">
+        <nx-icon name="check" />
+        <div>
+          <strong>Integridad comprobada</strong>SQLite ha superado las
+          comprobaciones de integridad, estructura y relaciones entre tablas.
+        </div>
+      </div>
+      } }@else{
+      <p>
+        Comprueba el estado del archivo antes de elegir dónde guardar el
+        rescate.
+      </p>
+      }
+      <dl>
+        <dt>Tamaño</dt>
+        <dd>{{size(e)}}</dd>
+        @if(report();as r){ @if(!r.encrypted){
+        <dt>Movimientos</dt>
+        <dd>{{count(r.movements)}}</dd>
+        <dt>Último movimiento</dt>
+        <dd>{{last(r.last)}}</dd>
+        <dt>Esquema</dt>
+        <dd>{{r.schema}}</dd>
+        }}
+      </dl>
+      <mat-expansion-panel flat>
+        <mat-expansion-panel-header
+          ><mat-panel-title
+            >{{report()?"Origen y huella SHA-256":"Ubicación del
+            archivo"}}</mat-panel-title
+          ></mat-expansion-panel-header
+        >
+        <code>{{e.path}}</code>@if(report();as r){<code>{{r.hash}}</code>}
+      </mat-expansion-panel>
+      <p>
+        {{report()?"Elige una ubicación segura fuera de Nexora. Se creará una
+        carpeta nueva sin sustituir archivos.":"El archivo original se abre solo
+        para lectura."}}
+      </p>
+      } }@else if(!busy()){
+      <h2>Recupera una copia de tu libro</h2>
+      <p>
+        Elige «Abrir archivo de copia» para buscar un archivo .sqlite o .nexora
+        en tu equipo, una memoria USB o un disco de respaldo.
+      </p>
+      <div class="notice">
+        <nx-icon name="shield" />
+        <div>
+          <strong>Tu libro se conserva</strong>Comprobaremos el archivo antes de
+          crear una copia independiente en la ubicación que elijas.
+        </div>
+      </div>
+      }
+      <div role="status">
+        @if(status()){
+        <p>{{status()}}</p>
+        <mat-progress-bar mode="indeterminate" aria-label="Rescate en curso" />}
+      </div>
+      @if(error()){
+      <p class="notice error" role="alert">{{error()}}</p>
+      } @if(current();as e){
+      <div class="actions">
+        @if(report();as r){ @if(saved()){<button
+          id="show"
+          mat-flat-button
+          [disabled]="busy()"
+          (click)="reveal()"
+        >
+          Abrir carpeta</button
+        >} @else{<button
+          id="save"
+          mat-flat-button
+          [disabled]="busy()"
+          (click)="save(e,r)"
+        >
+          <nx-icon name="folder" /> Guardar copia en…</button
+        >}
+        <button id="again" mat-button [disabled]="busy()" (click)="review(e)">
+          Volver a comprobar
+        </button>
+        }@else{<button
+          id="review"
+          mat-flat-button
+          [disabled]="busy()"
+          (click)="review(e)"
+        >
+          <nx-icon name="shield" /> Comprobar copia</button
+        >}
+      </div>
+      }
+    </div>
+  </section>
+</main>

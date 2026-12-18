@@ -75,3 +75,14 @@ Los clientes anteriores a la 1.7.3 solo entienden la firma del paquete. No uses 
 ## Rescate sin iniciar Nexora
 
 Con Python 3.10 o posterior, ejecuta `python3 scripts/rescue-book.py` para localizar copias del perfil estable. Usa `--perfil` para otra carpeta de datos. Con `--copia ARCHIVO --destino CARPETA` se crea una carpeta independiente con una réplica verificada byte a byte. Selecciona solo copias terminadas. Para SQLite se comprueban integridad y referencias. Para una copia cifrada se reconoce el contenedor y la validación del contenido se hace en Nexora al desbloquearla. Reinstala una versión compatible y ensaya la recuperación en otro perfil. Conserva los archivos actuales y contrasta movimientos posteriores antes de sustituir ningún libro.
+
+## Rescate desde la versión 1.7.4
+
+Genera los dos paquetes independientes siguiendo [la guía de Rescate](../rescue/README.md). En macOS comprueba la firma del paquete con `codesign --verify --deep --strict` y crea el ZIP con `ditto -c -k --sequesterRsrc --keepParent`. Para compilaciones locales sin identidad de Apple, firma el paquete completo con `codesign --force --sign -` antes de comprimirlo.
+
+Copia los archivos a `src-tauri/rescue/` y añade a la configuración de empaquetado de Tauri los recursos de la plataforma correspondiente. Mantén esta lista tanto al compilar como al empaquetar el instalador ligero.
+
+- Windows · `"resources":["resources/*","rescue/Nexora-Rescate-Windows-x64.exe"]`
+- macOS · `"resources":["resources/*","rescue/Nexora-Rescate-macOS-arm64.zip"]`
+
+Incluye los mismos dos archivos en el directorio de distribución, firmados individualmente con el firmante de Tauri y la versión de la entrega en `--app-version`. El publicador comprueba ambas firmas y vuelve a descargar los archivos para cotejarlos. Las entradas de plataformas de `latest.json` apuntan exclusivamente a Nexora. Antes de publicar, compara cada herramienta incluida en el instalador con la descarga independiente y ejecuta la validación del borrador de Windows.
