@@ -320,6 +320,7 @@ pub fn run() {
             book_workflows::book_control,
             book_workflows::operations,
             book_workflows::recycle_list,
+            book_workflows::voided_movements,
             book_workflows::saved_queries,
             book_workflows::compare_periods,
             book_workflows::recurrences,

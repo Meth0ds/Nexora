@@ -29,7 +29,7 @@ export function parseAllocations(boxes: string[], amounts: Record<string, string
       allocations.push({ box_id: id, cents });
       sum += BigInt(cents);
     } catch (error) {
-      errors[id] = errorText(error);
+      errors[id] = amounts[id]?.trim() ? errorText(error) : "Indica el importe de esta caja.";
     }
   }
   return { allocations, errors, cents: sum.toString() };
@@ -64,7 +64,7 @@ export function validateEntryDraft(input: EntryInput): Validation {
     try {
       cents = parseMoney(input.amount);
     } catch (error) {
-      return { field: "amount", message: errorText(error) };
+      return { field: "amount", message: input.amount.trim() ? errorText(error) : "Indica el importe del movimiento." };
     }
     if (boxes.length === 1) allocations.push({ box_id: boxes[0], cents });
   }

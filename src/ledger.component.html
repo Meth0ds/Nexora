@@ -91,6 +91,7 @@
     </thead>
     @for (day of days(); track day.date) {
       @let dayEntries = entries(day.date);
+      @let dayClosed = !!store.book()?.closed_days?.[day.date];
       <tbody
         class="day-group"
         [class.day-active]="activeDate() === day.date"
@@ -220,7 +221,7 @@
               (cdkDragStarted)="lockPreviewColumns()"
               (cdkDragEnded)="endDrag()"
               [cdkDragData]="e"
-              [cdkDragDisabled]="e.voided"
+              [cdkDragDisabled]="e.voided || dayClosed"
               [class.voided]="e.voided"
               [class.selected]="store.isSelected(e.id)"
               [class.highlighted]="store.highlighted() === e.id"
@@ -240,11 +241,11 @@
                   [disabled]="
                     store.filtered() ||
                     writesBlocked() ||
-                    e.voided
+                    e.voided || dayClosed
                   "
                   [attr.aria-label]="'Reordenar ' + e.concept"
                   [matTooltip]="
-                    store.filtered()
+                    dayClosed ? 'Jornada cerrada' : store.filtered()
                       ? 'Limpia los filtros para reordenar'
                       : 'Arrastra o usa las flechas para reordenar'
                   "
@@ -260,8 +261,8 @@
                   [title]="e.concept + ' · Alt + Intro para ver detalle'"
                   aria-keyshortcuts="ArrowDown ArrowUp Alt+Enter"
                   (keydown)="conceptKey($event,e)"
-                  [attr.aria-disabled]="writesBlocked() || e.voided ? 'true' : null"
-                  (click)="!writesBlocked() && !e.voided && edit.emit(e)"
+                  [attr.aria-disabled]="!dayClosed && !e.voided && writesBlocked() ? 'true' : null"
+                  (click)="dayClosed || e.voided ? showDetails(e) : !writesBlocked() && edit.emit(e)"
                 >
                   <span>{{ e.concept }}</span>
                 </button>
@@ -277,7 +278,14 @@
                   <small>{{ e.category }}</small>
                 }
                 @if (e.voided) {
-                  <small>Anulado</small>
+                  <div class="voided-actions">
+                    <small>Anulado</small>
+                    @if (!dayClosed && !writesBlocked()) {
+                      <button mat-button [attr.aria-label]="'Recuperar ' + e.concept" (click)="voidEntry.emit(e)">
+                        <nx-icon name="restore" /> Recuperar
+                      </button>
+                    }
+                  </div>
                 }
                 @if (e.kind.startsWith("adjustment")) {
                   <small>Ajuste del fondo</small>
@@ -319,81 +327,16 @@
               <td>
                 <button
                   #rowMenuButton
+                  #rowTrigger="matMenuTrigger"
                   mat-icon-button
                   class="row-menu"
                   [matMenuTriggerFor]="rowMenu"
+                  [matMenuTriggerData]="{ entry: e, trigger: rowMenuButton, origin: rowTrigger }"
                   matTooltip="Acciones del movimiento"
                   [attr.aria-label]="'Acciones ' + e.concept"
                 >
-                  <nx-icon name="more" /></button
-                ><mat-menu #rowMenu="matMenu"
-                  ><button mat-menu-item (click)="showDetails(e)">
-                    Ver detalle
-                  </button>
-                  @if (store.book()?.closed_days?.[e.date] && !previewOnly && !e.kind.startsWith('adjustment')) {
-                    <button mat-menu-item [disabled]="writesBlocked() || e.voided" (click)="showDetails(e)">Revisar corrección</button>
-                  } @else {
-                    <button mat-menu-item [disabled]="writesBlocked() || e.voided" (click)="edit.emit(e)">Editar movimiento</button>
-                  }
-                  <button mat-menu-item [disabled]="writesBlocked() || e.voided" (click)="duplicate.emit(e)">
-                    Duplicar movimiento
-                  </button>
-                  @if (!previewOnly && isTemplateKind(e.kind)) {
-                    <button mat-menu-item [disabled]="writesBlocked() || e.voided" (click)="saveTemplate.emit(e)">
-                      Guardar como plantilla
-                    </button>
-                  }
-                  <button mat-menu-item (click)="history.emit({ id: e.id, trigger: rowMenuButton })">
-                    Consultar historial
-                  </button>
-                  <mat-divider />
-                  <button
-                    mat-menu-item
-                    [disabled]="writesBlocked()"
-                    (click)="insert.emit({ date: e.date, beforeId: e.id })"
-                  >
-                    Insertar antes</button
-                  ><button
-                    mat-menu-item
-                    [disabled]="writesBlocked()"
-                    (click)="insert.emit({ date: e.date, afterId: e.id })"
-                  >
-                    Insertar después
-                  </button>
-                  <button
-                    mat-menu-item
-                    [disabled]="
-                      store.filtered() ||
-                      writesBlocked() ||
-                      rowStart(day.date) + i === 0 ||
-                      e.voided
-                    "
-                    (click)="move(e, -1)"
-                  >
-                    Subir</button
-                  ><button
-                    mat-menu-item
-                    [disabled]="
-                      store.filtered() ||
-                      writesBlocked() ||
-                      rowStart(day.date) + i === entries(day.date).length - 1 ||
-                      e.voided
-                    "
-                    (click)="move(e, 1)"
-                  >
-                    Bajar
-                  </button>
-                  <mat-divider />
-                  <button
-                    mat-menu-item
-                    [disabled]="writesBlocked()"
-                    (click)="voidEntry.emit(e)"
-                  >
-                    {{
-                      e.voided ? "Recuperar movimiento" : "Anular movimiento"
-                    }}
-                  </button></mat-menu
-                >
+                  <nx-icon name="more" />
+                </button>
               </td>
             </tr>
           }
@@ -410,3 +353,107 @@
     }
   </table>
 </div>
+
+<mat-menu #rowMenu="matMenu" class="movement-menu" xPosition="before" aria-label="Acciones del movimiento">
+  <ng-template matMenuContent let-e="entry" let-trigger="trigger" let-origin="origin">
+    @let closed = isClosed(e);
+    @let blocked = writesBlocked();
+    <div class="movement-caption">
+      <nx-movement-summary class="compact" [entry]="e" />
+      @if (e.voided) {
+        <span>Movimiento anulado</span>
+      }
+      @if (closed) {
+        <span><nx-icon name="lock" /> Jornada cerrada{{ store.book()?.closed_days?.[e.date] === 'review' ? ' · Por revisar' : '' }}</span>
+      } @else if (blocked) {
+        <span><nx-icon name="lock" /> Solo consulta en este momento</span>
+      }
+    </div>
+    @if (e.voided && !closed) {
+      <button mat-menu-item class="recover-movement" [disabled]="blocked" (click)="voidEntry.emit(e)">
+        <nx-icon matMenuItemIcon name="restore" />Recuperar movimiento
+      </button>
+      <mat-divider />
+    }
+    <button mat-menu-item (click)="showDetails(e)">
+      <nx-icon matMenuItemIcon name="file" />Ver detalle
+    </button>
+    @if (!e.voided) {
+      @if (!closed) {
+        <button mat-menu-item [disabled]="blocked" (click)="edit.emit(e)">
+          <nx-icon matMenuItemIcon name="edit" />Editar movimiento
+        </button>
+      } @else if (!previewOnly && !e.kind.startsWith('adjustment')) {
+        <button mat-menu-item [disabled]="blocked" (click)="showDetails(e, true)">
+          <nx-icon matMenuItemIcon name="edit" />Revisar corrección
+        </button>
+      }
+    }
+    <button mat-menu-item (click)="history.emit({ id: e.id, trigger })">
+      <nx-icon matMenuItemIcon name="history" />Consultar historial
+    </button>
+    @if (!e.voided) {
+      <mat-divider />
+      <button mat-menu-item [disabled]="blocked" (click)="duplicate.emit(e)">
+        <nx-icon matMenuItemIcon name="copy" />Duplicar movimiento
+      </button>
+      @if (!previewOnly && isTemplateKind(e.kind)) {
+        <button mat-menu-item [disabled]="blocked" (click)="saveTemplate.emit(e)">
+          <nx-icon matMenuItemIcon name="bookmark" />Guardar como plantilla
+        </button>
+      }
+    }
+    @if (!closed) {
+      @if (inlinePositions() || e.voided) {
+        <mat-divider />
+        @for (option of positionOptions; track option.action) {
+          @if (!e.voided || option.action === "before" || option.action === "after") {
+            <button mat-menu-item [disabled]="positionDisabled(e, option.action)" (click)="applyPosition(e, option.action)">
+              <nx-icon matMenuItemIcon [name]="option.icon" [class.insert-below]="option.action === 'after'" />
+              {{ option.label }}
+            </button>
+          }
+        }
+        @if (!e.voided && positionHint(e); as hint) {
+          <p class="movement-guidance">{{ hint }}</p>
+        }
+      } @else {
+        <!-- While the submenu animates out, Escape already belongs to the parent. -->
+        <button mat-menu-item [disabled]="blocked" [matMenuTriggerFor]="positionMenu"
+          #positionTrigger="matMenuTrigger"
+          (keydown.escape)="!positionTrigger.menuOpen && origin.closeMenu()"
+          [matMenuTriggerData]="{ entry: e }">
+          <nx-icon matMenuItemIcon name="reorder" />Insertar o mover
+        </button>
+      }
+      @if (!e.voided) {
+        <mat-divider />
+        <button mat-menu-item class="cancel-movement" [disabled]="blocked" (click)="voidEntry.emit(e)">
+          <nx-icon matMenuItemIcon name="block" />Anular movimiento
+        </button>
+      }
+    } @else {
+      <p class="movement-guidance">Reabre la jornada para cambiar el orden o {{ e.voided ? 'recuperar' : 'anular' }} este movimiento.</p>
+    }
+  </ng-template>
+</mat-menu>
+
+<mat-menu #positionMenu="matMenu" class="movement-menu position-menu" xPosition="before" aria-label="Insertar o mover">
+  <ng-template matMenuContent let-e="entry">
+    @for (option of positionOptions; track option.action) {
+      @if (option.action === 'before') {
+        <div class="movement-group">Nuevo movimiento</div>
+      } @else if (option.action === 'up') {
+        <mat-divider />
+        <div class="movement-group">Este movimiento</div>
+      }
+      <button mat-menu-item [disabled]="positionDisabled(e, option.action)" (click)="applyPosition(e, option.action)">
+        <nx-icon matMenuItemIcon [name]="option.icon" [class.insert-below]="option.action === 'after'" />
+        {{ option.label }}
+      </button>
+    }
+    @if (positionHint(e); as hint) {
+      <p class="movement-guidance">{{ hint }}</p>
+    }
+  </ng-template>
+</mat-menu>

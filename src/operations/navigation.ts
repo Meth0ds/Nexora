@@ -3,7 +3,7 @@ import { sections } from "./model";
 export const bookGroups = [
   { title: "Operaciones", ids: ["adjust", "import"] },
   { title: "Organización", ids: ["templates", "recurrence"] },
-  { title: "Consultas", ids: ["counts", "history"] },
+  { title: "Consultas", ids: ["counts", "history", "voided"] },
 ];
 export const rail = [
   "overview",
@@ -37,6 +37,7 @@ const icons: Record<string, string> = {
   recurrence: "calendar",
   counts: "history",
   history: "book",
+  voided: "restore",
   cash: "check",
   differences: "chart",
   compare: "chart",

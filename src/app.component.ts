@@ -60,6 +60,7 @@ import { CatalogRecoveryComponent } from "./catalog-recovery.component";
 import { SecurityLockComponent } from "./security-lock.component";
 import { movementShortcut, entryKeys, isMacPlatform } from "./platform";
 import { BookDialogs } from "./book-dialogs";
+import type { VoidedData } from "./voided-movements.component";
 import { MovementActions } from "./movement-actions";
 import { BookSession } from "./book-session";
 import { pendingRecurrences } from "./pending-recurrences";
@@ -176,6 +177,10 @@ export class AppComponent {
       this.workflows.openWorkflow({mode:"day",date:this.dayTarget()});
   }
   days = this.store.days;
+  readonly hasLedgerRows = computed(() =>
+    this.dayMode() ? this.store.movementCount() > 0 : this.days().length > 0
+  );
+
   chips = computed(() => this.filterChips(this.store.query()));
   private filterChips(q: Query) {
     return [
@@ -483,6 +488,7 @@ export class AppComponent {
       {id:"differences",title:"Control de descuadres",enabled:()=>this.desktop && ready(),run:()=>this.control(true)},
       {id:"review",title:"Centro de revisión",enabled:()=>!this.previewOnly && ready(),run:()=>this.openReview()},
       {id:"report",title:"Informe de la vista actual",enabled:()=>ready() && !this.store.selectionPending(),run:()=>this.reportDialogs.reports()},
+      {id:"voided",title:"Movimientos anulados",enabled:()=>!this.previewOnly && ready(),run:()=>this.openVoided()},
       {id:"history",title:"Historial del libro",enabled:ready,run:()=>this.panels.history(null,this.menuFocus)},
       {id:"queries",title:"Consultas guardadas",enabled:()=>this.desktop && ready(),run:()=>this.workflows.openWorkflow({mode:"queries"})},
       {id:"settings",title:"Ajustes",enabled:()=>true,run:()=>this.panels.settings()},
@@ -491,11 +497,33 @@ export class AppComponent {
   execute(id: string) {
     const item = this.commands().find(c=>c.id===id);
     if(!item?.enabled() || this.dialogs.openDialogs.length || this.protectedScreen()) return;
-    if(this.page()!=="ledger" && ["review","collection","expense","adjust","close","cash","import","recurrence","queries","history"].includes(id)){
+    if(this.page()!=="ledger" && ["review","collection","expense","adjust","close","cash","import","recurrence","queries","history","voided"].includes(id)){
       void this.openDestination(id);
       return;
     }
     void item.run();
+  }
+  private async openVoided() {
+    const current = this.currentBookGuard();
+    try {
+      const { VoidedMovementsComponent } = await import("./voided-movements.component");
+      if (!current() || this.dialogs.openDialogs.length || this.queryUnconfirmed()) return;
+      this.dialogs.open(VoidedMovementsComponent, {
+        width: "720px", height: "684px",
+        maxWidth: "calc(100vw - 24px)", maxHeight: "calc(100dvh - 24px)",
+        ariaLabelledBy: "voided-title", autoFocus: "#voided-search", delayFocusTrap: false,
+        data: {
+          blocked: this.writesBlocked, current,
+          onRecovered: id => this.movements.recovered(id),
+        } satisfies VoidedData,
+      }).afterClosed().subscribe(entry => {
+        if (!current()) return;
+        if (entry) void this.views.revealFromHistory(entry);
+        else if (document.activeElement === document.body) this.menuFocus.focus();
+      });
+    } catch (e) {
+      if (current()) this.snack.open(errorText(e), "Cerrar");
+    }
   }
   async openCommands() {
     const current = this.currentBookGuard();
@@ -535,8 +563,8 @@ export class AppComponent {
   }
   clearFilters() {
     if (this.viewPending()) return;
-    if (document.activeElement?.closest(".active-filters, .day-empty"))
-      this.queryControls()?.focusFilters();
+    // The trigger disappears. WebKit does not always focus it on a pointer click.
+    this.queryControls()?.focusFilters();
     void this.store.clearFilters();
   }
   choosePeriod() {
@@ -563,15 +591,13 @@ export class AppComponent {
 
   removeChip(key: string, index: number) {
     if (this.viewPending()) return;
-    if (document.activeElement?.closest(".active-filters")) {
-      const requested = new Set(this.filterChips(this.store.requestedQuery()).map(({ key }) => key));
-      const available = this.chips().map((chip, position) => position !== index && requested.has(chip.key));
-      const next = available.indexOf(true, index + 1);
-      const adjacent = next >= 0 ? next : available.lastIndexOf(true);
-      const button = this.removeFilterButtons()[adjacent]?.nativeElement;
-      if (button) button.focus();
-      else this.queryControls()?.focusFilters();
-    }
+    const requested = new Set(this.filterChips(this.store.requestedQuery()).map(({ key }) => key));
+    const available = this.chips().map((chip, position) => position !== index && requested.has(chip.key));
+    const next = available.indexOf(true, index + 1);
+    const adjacent = next >= 0 ? next : available.lastIndexOf(true);
+    const button = this.removeFilterButtons()[adjacent]?.nativeElement;
+    if (button) button.focus();
+    else this.queryControls()?.focusFilters();
     void this.store.navigate(
       key.startsWith("box:")
         ? {

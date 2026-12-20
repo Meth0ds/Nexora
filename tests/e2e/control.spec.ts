@@ -57,7 +57,7 @@ async function fixture(page: Page) {
               case "update_configured":
                 return false;
               case "plugin:app|version":
-                return "1.7.5";
+                return "1.7.6";
               case "get_book":
                 return { ...book, query: args.query };
               case "recurrences":

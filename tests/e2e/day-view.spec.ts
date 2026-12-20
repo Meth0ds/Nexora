@@ -145,6 +145,8 @@ test("el libro paginado invierte jornadas sin perder selección, saldo ni orden 
   await order.click();
   await expect(dates.first()).toHaveAttribute("data-day",leapDay);
   await expect(page.getByRole("button",{name:"Quitar selección"})).toBeVisible();
+  // The new page must finish reconciling its selection before the bridge closes.
+  await expect(page.getByRole("button", { name: "Revisar selección", exact: true })).toBeEnabled();
 });
 
 test("la jornada lee SQLite, separa saldos y filtros y vuelve a la consulta aplicada", async ({

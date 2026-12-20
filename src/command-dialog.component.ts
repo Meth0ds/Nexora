@@ -40,7 +40,7 @@ const groups = [
   },
   {
     title: "Revisión",
-    ids: ["review", "differences", "history", "counts", "health"],
+    ids: ["review", "differences", "history", "voided", "counts", "health"],
   },
   {
     title: "Preferencias",
@@ -57,6 +57,7 @@ const synonyms: Record<string, string> = {
   analysis: "excel csv pdf",
   report: "imprimir pdf seleccion",
   review: "duplicados",
+  voided: "recuperar devolver restaurar reactivar papelera anulacion deshacer",
   queries: "filtros",
   settings: "configuracion preferencias copias seguridad apariencia",
   automation: "recordatorios",

@@ -1,6 +1,6 @@
 [package]
 name = "nexora"
-version = "1.7.5"
+version = "1.7.6"
 description = "Control de cajas y tesorería"
 authors = ["Nexora"]
 edition = "2021"

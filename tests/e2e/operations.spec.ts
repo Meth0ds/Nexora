@@ -110,7 +110,7 @@ async function fixture(page: Page, count = 0) {
             case "plugin:event|listen":
               return 1;
             case "plugin:app|version":
-              return "1.7.5";
+              return "1.7.6";
             case "recurrences":
               return [];
             case "update_configured":
@@ -200,7 +200,7 @@ test("navegación, consulta de cifras y panel accesible", async ({
 }, info) => {
   await fixture(page);
   await page.getByRole("button", { name: "Más acciones del libro" }).click();
-  await expect(page.getByRole("menuitem")).toHaveCount(7);
+  await expect(page.getByRole("menuitem")).toHaveCount(8);
   await page.screenshot({
     path: info.outputPath("menu.png"),
     animations: "disabled",

@@ -2,11 +2,7 @@ import { expect } from "@playwright/test";
 import { test } from "./isolated-book";
 import { today } from "../../src/money";
 
-test("cierra con clave y desglose parcial y reabre con motivo en el libro real", async ({
-  page,
-  request,
-  isolatedBridge,
-}) => {
+test.beforeEach(async ({ page, request, isolatedBridge }) => {
   const post = (name: string, data: unknown = {}) =>
     request.post(`${isolatedBridge}/${name}`, { data });
   const dir = await (await post("default_backup_dir")).json();
@@ -70,9 +66,71 @@ test("cierra con clave y desglose parcial y reabre con motivo en el libro real",
       },
     });
   });
+});
+
+test("el cierre comparte cabecera con la fecha y plegar los filtros conserva la consulta", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.goto("http://127.0.0.1:1422");
+  await page.getByRole("radio", { name: "Vista por día" }).click();
+  const header = page.locator("nx-day-view header");
+  const close = header.getByRole("button", { name: "Cerrar jornada" });
+  await expect(close).toBeEnabled();
+  const calendar = header.getByRole("button", { name: "Elegir fecha" });
+  // Measure both buttons in the same frame while the day header slides in.
+  const buttons = close.or(calendar);
+  await expect(buttons).toHaveCount(2);
+  const offset = await buttons.evaluateAll(([first, second]) =>
+    Math.abs(
+      first.getBoundingClientRect().top - second.getBoundingClientRect().top,
+    ),
+  );
+  expect(offset).toBeLessThan(3);
+
+  const filters = page.getByRole("button", { name: "Filtros", exact: true });
+  await filters.click();
+  const panel = page.getByRole("region", { name: "Filtros de movimientos" });
+  await expect(
+    panel.getByRole("button", { name: "Rango de fechas" }),
+  ).toHaveCount(0);
+  const box = panel.getByRole("checkbox", { name: "Caja 1", exact: true });
+  await box.check();
+  await expect(
+    page.getByText("Limpiar filtros", { exact: true }),
+  ).toBeVisible();
+  await expect(filters).toHaveAccessibleDescription("1 filtro aplicado");
+  await panel.getByRole("button", { name: "Ocultar filtros" }).press("Enter");
+  await expect(filters).toBeFocused();
+  await expect(filters).toHaveAttribute("aria-expanded", "false");
+  await filters.press("Enter");
+  await expect(box).toBeChecked();
+  for (const width of [1024, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: 760 });
+    for (const area of [
+      header,
+      panel,
+      page.locator(".query-toolbar"),
+      page.locator(".view-switch"),
+    ]) {
+      await expect
+        .poll(() => area.evaluate((el) => el.scrollWidth - el.clientWidth))
+        .toBeLessThanOrEqual(1);
+    }
+    await expect(close).toBeVisible();
+  }
+  await close.click();
+  await expect(
+    page.getByRole("dialog", { name: "Cierre de jornada" }),
+  ).toBeVisible();
+});
+
+test("cierra con clave y desglose parcial y reabre con motivo en el libro real", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 390, height: 760 });
   await page.goto("http://127.0.0.1:1422");
-  await page.getByRole("button", { name: "Navegación",exact:true }).click();
+  await page.getByRole("button", { name: "Navegación", exact: true }).click();
   await page.getByRole("tab", { name: "Herramientas" }).click();
   await page
     .getByRole("button", { name: "Cierre de jornada", exact: true })

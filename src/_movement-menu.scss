@@ -1,0 +1,104 @@
+@use "@angular/material" as mat;
+
+// MatMenu renders in the CDK overlay, outside the ledger host.
+.movement-menu.mat-mdc-menu-panel {
+  @include mat.menu-overrides(
+    (
+      container-shape: 18px,
+      container-color: var(--surface),
+      container-elevation-shadow: 0 6px 24px var(--elevation-shadow),
+      item-label-text-color: var(--text),
+      item-icon-color: var(--muted),
+      item-hover-state-layer-color: var(--nav-selected),
+      item-focus-state-layer-color: var(--nav-selected),
+    )
+  );
+  width: min(292px, calc(100vw - 24px));
+  max-width: none;
+  border: 1px solid var(--panel-edge);
+  overscroll-behavior: contain;
+  &.position-menu {
+    width: min(240px, calc(100vw - 24px));
+  }
+  button[mat-menu-item] {
+    width: calc(100% - 16px);
+    margin-inline: 8px;
+    min-height: 44px;
+    border-radius: 10px;
+    line-height: 1.4;
+    white-space: normal;
+    &:focus-visible {
+      outline: 2px solid var(--teal);
+      outline-offset: -2px;
+    }
+    &:disabled {
+      opacity: 0.56;
+    }
+    nx-icon {
+      width: 20px;
+      height: 20px;
+      margin-inline-end: 14px;
+      color: var(--muted);
+    }
+    &:enabled:is(:hover, :focus-visible, [aria-expanded="true"]) {
+      color: var(--teal);
+      nx-icon {
+        color: currentColor;
+      }
+    }
+    &.cancel-movement,
+    &.recover-movement {
+      color: var(--negative);
+      nx-icon {
+        color: currentColor;
+      }
+      &:enabled:is(:hover, :focus-visible) {
+        color: var(--negative);
+        background: color-mix(in srgb, currentColor 9%, var(--surface));
+      }
+    }
+    &.recover-movement,
+    &.recover-movement:enabled:is(:hover, :focus-visible) {
+      color: var(--positive);
+    }
+  }
+  .insert-below {
+    transform: rotate(180deg);
+  }
+  mat-divider {
+    margin: 6px 18px;
+  }
+  .movement-caption {
+    padding: 8px 18px 12px;
+    margin-bottom: 6px;
+    border-bottom: 1px solid var(--line);
+    & > span {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 6px;
+      font: var(--mat-sys-label-medium);
+      color: var(--muted);
+    }
+    nx-icon {
+      width: 16px;
+      height: 16px;
+    }
+  }
+  .movement-group,
+  .movement-guidance {
+    margin: 0;
+    padding: 8px 20px 4px;
+    color: var(--muted);
+    font: var(--mat-sys-label-medium);
+    line-height: 1.45;
+  }
+  .movement-guidance {
+    font: var(--mat-sys-body-small);
+  }
+  @media (pointer: coarse) {
+    button[mat-menu-item] {
+      min-height: 48px;
+    }
+  }
+}

@@ -1,413 +1,545 @@
 <header class="panel-header">
-      <div>
-        <h2 id="entry-title" tabindex="-1">
-          {{
-            data.allocationOnly
-              ? "Completar desglose"
-              : data.duplicate
-                ? "Duplicar movimiento"
-                : data.initial
-                  ? "Editar movimiento"
-                  : adjustment()
-                    ? "Ajustar el fondo"
-                    : outgoing()
-                      ? "Nueva salida"
-                      : "Nueva entrada"
-          }}
-        </h2>
-        @if (!data.allocationOnly) {
-          <div class="direction-note" [class.out]="outgoing()">
-            <nx-icon [name]="outgoing() ? 'up' : 'down'" /><span>{{
-              outgoing()
-                ? "Sale efectivo del fondo general"
-                : "Entra efectivo al fondo general"
-            }}</span>
-          </div>
+  <div class="entry-heading">
+    <h2 id="entry-title" tabindex="-1">
+      {{
+        data.allocationOnly
+          ? "Completar desglose"
+          : data.duplicate
+            ? "Duplicar movimiento"
+            : data.initial
+              ? "Editar movimiento"
+              : adjustment()
+                ? "Ajustar el fondo"
+                : outgoing()
+                  ? "Nueva salida"
+                  : "Nueva entrada"
+      }}
+    </h2>
+    @if (!data.allocationOnly) {
+      <div class="direction-note" [class.out]="outgoing()">
+        <nx-icon [name]="outgoing() ? 'up' : 'down'" />
+        <span>{{
+          outgoing()
+            ? "Sale efectivo del fondo general"
+            : "Entra efectivo al fondo general"
+        }}</span>
+      </div>
+    }
+  </div>
+  @if (canUseTemplate()) {
+    <button
+      mat-button
+      class="use-template"
+      type="button"
+      disabledInteractive
+      aria-label="Usar plantilla"
+      matTooltip="Usar plantilla"
+      [disabled]="
+        busy() ||
+        updaterLocked() ||
+        choosingAttachment() ||
+        openingTemplatePicker()
+      "
+      (click)="pickTemplate()"
+    >
+      <nx-icon name="folder" /><span>Usar plantilla</span>
+    </button>
+  }
+  <button
+    mat-icon-button
+    type="button"
+    aria-label="Cerrar ventana"
+    [disabled]="busy()"
+    (click)="close()"
+  >
+    <nx-icon name="close" />
+  </button>
+  @if (
+    busy() || choosingAttachment() || openingTemplatePicker() || refreshing()
+  ) {
+    <mat-progress-bar
+      mode="indeterminate"
+      [attr.aria-label]="
+        busy()
+          ? 'Guardando movimiento'
+          : refreshing()
+            ? 'Actualizando libro'
+            : 'Abriendo selector'
+      "
+    />
+  }
+</header>
+<ng-template #conceptField>
+  <mat-form-field appearance="outline" subscriptSizing="dynamic"
+    ><mat-label>Concepto</mat-label
+    ><input
+      matInput
+      data-concept
+      [formControl]="form.controls.concept"
+      [required]="!collection()"
+      [errorStateMatcher]="conceptErrorState"
+      maxlength="500"
+      #conceptTrigger="matAutocompleteTrigger"
+      (keydown.escape)="onSuggestionEscape($event, conceptTrigger)"
+      [matAutocomplete]="conceptSuggestions"
+      [placeholder]="suggested() || '¿A qué corresponde?'"
+    /><mat-hint>{{
+      suggested()
+        ? "Si lo dejas vacío, se utilizará «" + suggested() + "»."
+        : collection()
+          ? "Puedes dejarlo vacío para usar el nombre de las cajas."
+          : "Indica el motivo del movimiento."
+    }}</mat-hint>
+    @if (
+      form.controls.concept.hasError("required") ||
+      form.controls.concept.hasError("missingConcept")
+    ) {
+      <mat-error>Escribe un concepto para este movimiento.</mat-error>
+    }</mat-form-field
+  ><mat-autocomplete #conceptSuggestions="matAutocomplete">
+    @for (c of matchingConcepts(); track c) {
+      <mat-option [value]="c">{{ c }}</mat-option>
+    }
+  </mat-autocomplete>
+</ng-template>
+<form [formGroup]="form" (ngSubmit)="save(false)" class="entry-form">
+  <div class="panel-scroll">
+    @if (data.allocationOnly && data.initial) {
+      <p class="editing-reference">
+        {{ data.initial.concept }} · {{ dateLabel(data.initial.date) }}
+      </p>
+      <p class="help">
+        Reparte el total de
+        <strong>{{ money(data.initial.cents) }}</strong> entre estas cajas.
+      </p>
+    } @else if (data.initial || data.duplicate; as original) {
+      <div class="entry-source">
+        <nx-movement-summary class="compact" [entry]="original" />
+        @if (data.duplicate) {
+          <p>Se creará otro movimiento. Revisa la fecha y el importe antes de guardar.</p>
         }
       </div>
-      <button
-        mat-icon-button
-        aria-label="Cerrar ventana"
-        [disabled]="busy()"
-        (click)="close()"
-      >
-        <nx-icon name="close" />
-      </button>
-    </header>
-    @if (busy()) {
-      <mat-progress-bar mode="indeterminate" />
+    } @else if (positionReference(); as reference) {
+      <p class="entry-insert">
+        <nx-icon name="insertAbove" [class.below]="reference.after" />
+        <span>{{ reference.after ? "Después de" : "Antes de" }} <strong>{{ reference.concept }}</strong></span>
+      </p>
     }
-    <ng-template #conceptField>
-      <mat-form-field appearance="outline" subscriptSizing="dynamic"
-        ><mat-label>Concepto</mat-label
-        ><input
-          matInput
-          data-concept
-          [formControl]="form.controls.concept"
-          [required]="!collection()"
-          [errorStateMatcher]="conceptErrorState"
-          maxlength="500"
-          [matAutocomplete]="conceptSuggestions"
-          [placeholder]="suggested() || '¿A qué corresponde?'"
-        /><mat-hint>{{
-          suggested()
-            ? "Si lo dejas vacío, se utilizará «" + suggested() + "»."
-            : collection()
-              ? "Puedes dejarlo vacío para usar el nombre de las cajas."
-              : "Indica el motivo del movimiento."
-        }}</mat-hint>
-        @if (form.controls.concept.hasError("required") || form.controls.concept.hasError("missingConcept")) {
-          <mat-error>Escribe un concepto para este movimiento.</mat-error>
-        }</mat-form-field
-      ><mat-autocomplete #conceptSuggestions="matAutocomplete">
-        @for (c of matchingConcepts(); track c) {
-          <mat-option [value]="c">{{ c }}</mat-option>
+    @if (lastSaved(); as summary) {
+      <div class="series-summary" role="status">
+        Último registro · {{ summary }}
+      </div>
+    }
+    @if (inactiveBoxesAmount() !== null) {
+      <p class="pending-note">
+        {{
+          appliedTemplate()
+            ? "La plantilla usa cajas inactivas."
+            : "El original usa cajas inactivas."
+        }}
+        Selecciona las cajas actuales y revisa cómo repartir el importe.
+        @if (inactiveBoxesAmount(); as reference) {
+          Importe de referencia: {{ reference }} €.
         }
-      </mat-autocomplete>
-    </ng-template>
-    <form [formGroup]="form" (ngSubmit)="save(false)" class="entry-form">
-      <div class="panel-scroll">
-        @if (data.allocationOnly && data.initial) {
-          <p class="editing-reference">
-            {{ data.initial.concept }} · {{ dateLabel(data.initial.date) }}
-          </p>
-          <p class="help">
-            Reparte el total de
-            <strong>{{ money(data.initial.cents) }}</strong> entre estas cajas.
-          </p>
-        } @else if (data.initial) {
-          <p class="editing-reference">
-            Corrigiendo: {{ data.initial.concept }}
-          </p>
-        }
-        @if (lastSaved(); as summary) {
-          <div class="series-summary" role="status">Último registro · {{ summary }}</div>
-        }
-        @if (inactiveBoxesAmount() !== null) {
-          <p class="pending-note">
-            {{ appliedTemplate() ? "La plantilla usa cajas inactivas." : "El original usa cajas inactivas." }}
-            Selecciona las cajas actuales y revisa cómo repartir el importe.
-            @if (inactiveBoxesAmount(); as reference) {
-              Importe de referencia: {{ reference }} €.
-            }
-          </p>
-        }
-        @if (
-          !data.allocationOnly &&
-          form.controls.date.valid &&
-          form.controls.date.value !== today()
-        ) {
-          <p class="past-date-note">
-            {{ data.initial ? "Fecha del movimiento" : "Fecha de registro" }}
-            <strong>{{ dateLabel(form.controls.date.value) }}</strong>
-          </p>
-        }
-        @if (error()) {
-          <nx-error
-            data-save-error
-            tabindex="-1"
-            [message]="error()"
-            [heading]="
-              committed()
-                ? 'El movimiento ya está guardado'
-                : 'No se ha guardado el movimiento'
-            "
-          />
-        }
+      </p>
+    }
+    @if (
+      !data.allocationOnly &&
+      form.controls.date.valid &&
+      form.controls.date.value !== today()
+    ) {
+      <p class="past-date-note">
+        {{ data.initial ? "Fecha del movimiento" : "Fecha de registro" }}
+        <strong>{{ dateLabel(form.controls.date.value) }}</strong>
+      </p>
+    }
+    @if (error()) {
+      <nx-error
+        data-save-error
+        tabindex="-1"
+        [message]="error()"
+        [heading]="
+          committed()
+            ? 'El movimiento ya está guardado'
+            : 'No se ha guardado el movimiento'
+        "
+      >
         @if (committed() || allocationConflict()) {
           <button
+            error-actions
             data-refresh-action
             mat-stroked-button
             type="button"
             disabledInteractive
-            [disabled]="store.loading()"
+            [disabled]="store.loading() || refreshing()"
             (click)="refreshSaved()"
           >
             {{ committed() ? "Actualizar libro" : "Actualizar pendientes" }}
           </button>
         }
-        <div
-          class="entry-fields"
-          [attr.inert]="busy() || committed() || allocationConflict() ? '' : null"
-        >
-          @if (canUseTemplate()) {
-            <div class="template-tools">
-              <button mat-stroked-button type="button" disabledInteractive [disabled]="busy() || updaterLocked() || openingTemplatePicker()" (click)="pickTemplate()">
-                Usar plantilla
-              </button>
-              @if (appliedTemplate(); as name) {
-                <span role="status">{{ name }}</span>
-              }
-            </div>
-          }
-          @if (!data.allocationOnly) {
-            <div class="form-grid">
-              <nx-date-field
-                label="Fecha"
-                formControlName="date"
-                [min]="store.book()!.settings!.opening_date"
-                required
-              /><mat-form-field appearance="outline" subscriptSizing="dynamic"
-                ><mat-label>Clase</mat-label
-                ><mat-select formControlName="kind" (selectionChange)="$event.value !== 'collection' && useCombinedAmount()">
-                  @for (k of kinds(); track k) {
-                    <mat-option [value]="k">{{ labels[k] }}</mat-option>
-                  }
-                </mat-select></mat-form-field
-              >
-            </div>
-            @if (collection()) {
-              <fieldset>
-                <legend>¿De qué cajas viene?</legend>
-                <div class="box-choices">
-                  @for (b of availableBoxes(); track b.id) {
-                    <mat-checkbox
-                      [checked]="boxes().includes(b.id)"
-                      (change)="toggleBox(b.id)"
-                      >{{ b.name
-                      }}{{ b.active ? "" : " · inactiva" }}</mat-checkbox
-                    >
-                  }
-                </div>
-                @if (boxError()) {
-                  <p class="field-error">Selecciona al menos una caja.</p>
-                }
-              </fieldset>
-            }
-
-            @if (grouped()) {
-              <mat-button-toggle-group
-                aria-label="Distribución de la recaudación"
-                [value]="split()"
-                (change)="changeSplit($event.value)"
-                ><mat-button-toggle [value]="true">Por caja</mat-button-toggle
-                ><mat-button-toggle [value]="false"
-                  >Sin desglose</mat-button-toggle
-                ></mat-button-toggle-group
-              >
-            }
-          }
-          @if (grouped() && split()) {
-            <div
-              class="allocation-fields"
-              role="group"
-              aria-label="Importes por caja"
-            >
-              @for (id of boxes(); track id) {
-                <div class="allocation-field">
-                  <label class="field-caption" [for]="'allocation-' + id">
-                    Importe {{ boxName(id) }}
-                  </label>
-                  <mat-form-field appearance="outline" subscriptSizing="dynamic"
-                    ><input
-                      matInput
-                      [id]="'allocation-' + id"
-                      inputmode="decimal" nxMoneyInput
-                      [value]="amounts()[id] || ''"
-                      [attr.aria-invalid]="allocationErrors()[id] ? true : null"
-                      [aria-describedby]="
-                        allocationErrors()[id] ? 'allocation-error-' + id : ''
-                      "
-                      (input)="setAmount(id, $any($event.target).value)"
-                      (blur)="formatAllocation(id)"
-                    /><span matTextSuffix>€</span></mat-form-field
-                  >
-                  @if (allocationErrors()[id]) {
-                    <p
-                      class="field-error"
-                      role="status"
-                      [id]="'allocation-error-' + id"
-                    >
-                      {{ boxName(id) }}: {{ allocationErrors()[id] }}
-                    </p>
-                  }
-                </div>
-              }
-              <div class="allocation-total">
-                <span>{{
-                  data.allocationOnly ? "Total repartido" : "Entrada total"
-                }}</span
-                ><strong>{{ total() }}</strong>
-              </div>
-              @if (allocationTotalError()) {
-                <p class="field-error" role="status">
-                  {{ allocationTotalError() }}
-                </p>
-              }
-            </div>
-          } @else {
-            <mat-form-field
-              appearance="outline"
-              subscriptSizing="dynamic"
-              class="amount-field"
-              ><mat-label>Importe</mat-label
-              ><input
-                matInput
-                formControlName="amount"
-                aria-label="Importe"
-                inputmode="decimal" nxMoneyInput
-                placeholder="0,00"
-                autocomplete="off"
-                (blur)="formatAmount()"
-              /><span matTextSuffix>€</span>
-              @if (form.controls.amount.hasError("invalid")) {
-                <mat-error>{{
-                  form.controls.amount.getError("invalid")
-                }}</mat-error>
-              }
-            </mat-form-field>
-          }
-          @if (!data.allocationOnly) {
-            <ng-container [ngTemplateOutlet]="conceptField" />
-            @if (grouped() && !split()) {
-              <p class="pending-note">
-                Se suma una sola vez al fondo. La distribución entre cajas quedará
-                pendiente.
-              </p>
-            }
-            @if (adjustment()) {
-              <p class="help">
-                Explica el motivo en el concepto. Los ajustes se muestran
-                separados de recaudaciones y gastos.
-              </p>
-            }
-            @if (categorySuggestion(); as suggestion) {
-              <button type="button" mat-button (click)="useSuggestion(suggestion)">Usar categoría «{{ suggestion }}»</button>
-            }
-            <mat-expansion-panel
-              #additionalOptions
-              class="additional-options nx-disclosure"
-              (opened)="positions.positionsExpanded = true; positions.loadPositions()"
-              (closed)="positions.positionsExpanded = false"
-              [expanded]="
-                !!seed.notes ||
-                !!seed.category ||
-                !!data.beforeId ||
-                !!data.afterId
-              "
-              ><mat-expansion-panel-header
-                ><mat-panel-title
-                  >Categoría, notas y posición</mat-panel-title
-                ></mat-expansion-panel-header
-              ><mat-form-field appearance="outline" subscriptSizing="dynamic"
-                ><mat-label>Categoría</mat-label
-                ><input
-                  matInput
-                  formControlName="category"
-                  maxlength="100"
-                  [matAutocomplete]="categorySuggestions" /></mat-form-field
-              ><mat-autocomplete #categorySuggestions="matAutocomplete">
-                @for (c of matchingCategories(); track c) {
-                  <mat-option [value]="c">{{ c }}</mat-option>
-                }</mat-autocomplete
-              ><mat-form-field appearance="outline" subscriptSizing="dynamic"
-                ><mat-label>Observaciones</mat-label
-                ><textarea
-                  matInput
-                  formControlName="notes"
-                  rows="3"
-                  maxlength="5000"
-                ></textarea>
-              </mat-form-field>
-              @if (positions.positionsLoading()) {
-                <p class="help" role="status">Cargando movimientos del día…</p>
-              }
-              @if (positions.positionError()) {
-                <p class="field-error" role="alert">{{ positions.positionError() }}</p>
-                <button mat-button type="button" (click)="positions.loadPositions()">
-                  Reintentar
-                </button>
-              }
-              @if (positions.sameDay().length > 200) {
-                <mat-form-field appearance="outline" subscriptSizing="dynamic"
-                  ><mat-label>Buscar posición por concepto u orden</mat-label
-                  ><input matInput [formControl]="positions.positionSearch"
-                /></mat-form-field>
-                <p class="help">
-                  Busca un movimiento para colocarlo antes o después.
-                </p>
-              }
-              <mat-form-field appearance="outline" subscriptSizing="dynamic"
-                ><mat-label>Posición</mat-label
-                ><mat-select formControlName="position"
-                  ><mat-option value="">{{
-                    data.initial && data.initial.date === form.controls.date.value
-                      ? "Mantener posición"
-                      : "Al final del día"
-                  }}</mat-option>
-                  @for (e of positions.positionOptions(); track e.id) {
-                    <mat-option [value]="'before:' + e.id"
-                      >Antes de {{ e.concept }}</mat-option
-                    ><mat-option [value]="'after:' + e.id"
-                      >Después de {{ e.concept }}</mat-option
-                    >
-                  }
-                </mat-select></mat-form-field
-              ></mat-expansion-panel
-            >
-          }
+      </nx-error>
+    }
+    <div
+      class="entry-fields"
+      [attr.inert]="busy() || committed() || allocationConflict() ? '' : null"
+    >
+      @if (appliedTemplate(); as name) {
+        <div class="template-reference" role="status">
+          <nx-icon name="folder" /> Plantilla · {{ name }}
         </div>
-      @if (desktop && !data.initial && !committed()) {
-        <section class="draft-receipts" aria-label="Comprobantes del movimiento">
-          @for (path of attachmentPaths(); track path) {
-            <div class="draft-receipt">
-              <span>{{ attachmentName(path) }}</span>
-              <button mat-button type="button" [disabled]="busy()" (click)="removeDraftAttachment(path)"
-                [attr.aria-label]="'Quitar ' + attachmentName(path)">Quitar</button>
-            </div>
-          }
-          <button mat-button type="button" [disabled]="busy() || choosingAttachment() || updaterLocked() || attachmentPaths().length >= 5"
-            (click)="chooseAttachment()">Adjuntar PDF o imagen</button>
-        </section>
       }
-      @if (data.initial && !data.allocationOnly && !committed()) {
-        @defer (on interaction) {
-          <nx-deferred-load #attachmentsLoad feature="attachments" />
-          @defer (when attachmentsLoad.ready()) {
-            <nx-movement-attachments [entry]="data.initial.id" [blocked]="busy() || licensing.readOnly() || updaterLocked()" />
-          }
-        } @placeholder {
-          <button mat-button type="button">Comprobantes del movimiento</button>
+      @if (!data.allocationOnly) {
+        <div class="form-grid">
+          <nx-date-field
+            label="Fecha"
+            formControlName="date"
+            [min]="store.book()!.settings!.opening_date"
+            required
+          /><mat-form-field appearance="outline" subscriptSizing="dynamic"
+            ><mat-label>Clase</mat-label
+            ><mat-select
+              formControlName="kind"
+              (selectionChange)="
+                $event.value !== 'collection' && useCombinedAmount()
+              "
+            >
+              @for (k of kinds(); track k) {
+                <mat-option [value]="k">{{ labels[k] }}</mat-option>
+              }
+            </mat-select></mat-form-field
+          >
+        </div>
+        @if (collection()) {
+          <fieldset
+            class="box-picker"
+            [class.invalid]="boxError()"
+            [attr.aria-describedby]="boxError() ? 'entry-box-error' : null"
+          >
+            <legend>¿De qué cajas viene?</legend>
+            <div class="box-choices">
+              @for (b of availableBoxes(); track b.id) {
+                <mat-checkbox
+                  [checked]="boxes().includes(b.id)"
+                  (change)="toggleBox(b.id)"
+                  >{{ b.name }}{{ b.active ? "" : " · inactiva" }}</mat-checkbox
+                >
+              }
+            </div>
+            @if (boxError()) {
+              <p class="field-error" id="entry-box-error" role="alert">
+                Selecciona al menos una caja.
+              </p>
+            }
+          </fieldset>
+        }
+
+        @if (grouped()) {
+          <mat-button-toggle-group
+            aria-label="Distribución de la recaudación"
+            [value]="split()"
+            (change)="changeSplit($event.value)"
+            ><mat-button-toggle [value]="true">Por caja</mat-button-toggle
+            ><mat-button-toggle [value]="false"
+              >Sin desglose</mat-button-toggle
+            ></mat-button-toggle-group
+          >
         }
       }
-      @if (!data.initial && !data.duplicate && !data.allocationOnly) {
-        <mat-expansion-panel class="series-options nx-disclosure">
-          <mat-expansion-panel-header>
-            <mat-panel-title>Qué conservar al añadir otra</mat-panel-title>
-          </mat-expansion-panel-header>
-          <ng-template matExpansionPanelContent>
-            <p>Se mantienen la fecha y la clase durante esta serie. Los importes se borran siempre.</p>
-            <mat-checkbox [checked]="retainConcept()" (change)="retainConcept.set($event.checked)">Conservar concepto</mat-checkbox>
-            @if (collection()) {
-              <mat-checkbox [checked]="retainBoxes()" (change)="retainBoxes.set($event.checked)">Conservar cajas</mat-checkbox>
-            }
-          </ng-template>
-        </mat-expansion-panel>
+      @if (grouped() && split()) {
+        <div
+          class="allocation-fields"
+          role="group"
+          aria-label="Importes por caja"
+        >
+          @for (id of boxes(); track id) {
+            <div class="allocation-field">
+              <label class="field-caption" [for]="'allocation-' + id">
+                Importe {{ boxName(id) }}
+              </label>
+              <mat-form-field
+                appearance="outline"
+                subscriptSizing="dynamic"
+                [class.allocation-invalid]="allocationErrors()[id]"
+                ><input
+                  matInput
+                  [id]="'allocation-' + id"
+                  inputmode="decimal"
+                  nxMoneyInput
+                  [value]="amounts()[id] || ''"
+                  [attr.aria-invalid]="allocationErrors()[id] ? true : null"
+                  [aria-describedby]="
+                    allocationErrors()[id] ? 'allocation-error-' + id : ''
+                  "
+                  (input)="setAmount(id, $any($event.target).value)"
+                  (blur)="formatAllocation(id)"
+                /><span matTextSuffix>€</span></mat-form-field
+              >
+              @if (allocationErrors()[id]) {
+                <p
+                  class="field-error"
+                  role="status"
+                  [id]="'allocation-error-' + id"
+                >
+                  {{ boxName(id) }}: {{ allocationErrors()[id] }}
+                </p>
+              }
+            </div>
+          }
+          <div
+            class="allocation-total"
+            [class.incomplete]="total() === '—' || allocationTotalError()"
+          >
+            <span>{{
+              data.allocationOnly ? "Total repartido" : "Entrada total"
+            }}</span
+            ><strong aria-live="polite">{{ total() }}</strong>
+          </div>
+          @if (allocationTotalError()) {
+            <p class="field-error" role="status">
+              {{ allocationTotalError() }}
+            </p>
+          }
+        </div>
+      } @else {
+        <mat-form-field
+          appearance="outline"
+          subscriptSizing="dynamic"
+          class="amount-field"
+          ><mat-label>Importe</mat-label
+          ><input
+            matInput
+            formControlName="amount"
+            aria-label="Importe"
+            inputmode="decimal"
+            nxMoneyInput
+            placeholder="0,00"
+            autocomplete="off"
+            (blur)="formatAmount()"
+          /><span matTextSuffix>€</span>
+          @if (form.controls.amount.hasError("invalid")) {
+            <mat-error>{{
+              form.controls.amount.getError("invalid")
+            }}</mat-error>
+          }
+        </mat-form-field>
       }
-      </div>
-      <footer class="panel-footer" [class.allocation-footer]="data.allocationOnly">
-        <button mat-button type="button" [disabled]="busy()" (click)="close()">
-          {{ committed() ? "Cerrar" : "Cancelar" }}
-        </button>
-        <div>
-          @if (data.allocationOnly || (!data.initial && !data.duplicate)) {
+      @if (!data.allocationOnly) {
+        <ng-container [ngTemplateOutlet]="conceptField" />
+        @if (grouped() && !split()) {
+          <p class="pending-note">
+            Se suma una sola vez al fondo. La distribución entre cajas quedará
+            pendiente.
+          </p>
+        }
+        @if (adjustment()) {
+          <p class="help">
+            Explica el motivo en el concepto. Los ajustes se muestran separados
+            de recaudaciones y gastos.
+          </p>
+        }
+        @if (categorySuggestion(); as suggestion) {
+          <button type="button" mat-button (click)="useSuggestion(suggestion)">
+            Usar categoría «{{ suggestion }}»
+          </button>
+        }
+        <mat-expansion-panel
+          #additionalOptions
+          class="additional-options nx-disclosure"
+          (opened)="
+            positions.positionsExpanded = true; positions.loadPositions()
+          "
+          (closed)="positions.positionsExpanded = false"
+          [expanded]="
+            !!seed.notes || !!seed.category || !!data.beforeId || !!data.afterId
+          "
+          ><mat-expansion-panel-header
+            ><mat-panel-title
+              >Categoría, notas y posición</mat-panel-title
+            ></mat-expansion-panel-header
+          ><mat-form-field appearance="outline" subscriptSizing="dynamic"
+            ><mat-label>Categoría</mat-label
+            ><input
+              matInput
+              formControlName="category"
+              maxlength="100"
+              #categoryTrigger="matAutocompleteTrigger"
+              (keydown.escape)="onSuggestionEscape($event, categoryTrigger)"
+              [matAutocomplete]="categorySuggestions" /></mat-form-field
+          ><mat-autocomplete #categorySuggestions="matAutocomplete">
+            @for (c of matchingCategories(); track c) {
+              <mat-option [value]="c">{{ c }}</mat-option>
+            }</mat-autocomplete
+          ><mat-form-field appearance="outline" subscriptSizing="dynamic"
+            ><mat-label>Observaciones</mat-label
+            ><textarea
+              matInput
+              formControlName="notes"
+              rows="3"
+              maxlength="5000"
+            ></textarea>
+          </mat-form-field>
+          @if (positions.positionsLoading()) {
+            <p class="help" role="status">Cargando movimientos del día…</p>
+          }
+          @if (positions.positionError()) {
+            <p class="field-error" role="alert">
+              {{ positions.positionError() }}
+            </p>
             <button
-              mat-stroked-button
+              mat-button
               type="button"
-              [disabled]="busy() || updaterLocked()"
-              [title]="keys.again"
-              (click)="save(true)"
+              (click)="positions.loadPositions()"
             >
-              {{
-                data.allocationOnly
-                  ? "Guardar y pasar al siguiente"
-                  : "Guardar y añadir otra"
-              }}
+              Reintentar
             </button>
           }
-          <button mat-flat-button [title]="keys.save" [disabled]="busy() || updaterLocked()">
-            {{ busy() ? "Guardando…" : "Guardar" }}
+          @if (positions.sameDay().length > 200) {
+            <mat-form-field appearance="outline" subscriptSizing="dynamic"
+              ><mat-label>Buscar posición por concepto u orden</mat-label
+              ><input matInput [formControl]="positions.positionSearch"
+            /></mat-form-field>
+            <p class="help">
+              Busca un movimiento para colocarlo antes o después.
+            </p>
+          }
+          <mat-form-field appearance="outline" subscriptSizing="dynamic"
+            ><mat-label>Posición</mat-label
+            ><mat-select formControlName="position"
+              ><mat-option value="">{{
+                data.initial && data.initial.date === form.controls.date.value
+                  ? "Mantener posición"
+                  : "Al final del día"
+              }}</mat-option>
+              @for (e of positions.positionOptions(); track e.id) {
+                <mat-option [value]="'before:' + e.id"
+                  >Antes de {{ e.concept }}</mat-option
+                ><mat-option [value]="'after:' + e.id"
+                  >Después de {{ e.concept }}</mat-option
+                >
+              }
+            </mat-select></mat-form-field
+          ></mat-expansion-panel
+        >
+      }
+    </div>
+    @if (desktop && !data.initial && !committed()) {
+      <section class="draft-receipts" aria-label="Comprobantes del movimiento">
+        <div class="receipt-tools">
+          <button
+            mat-button
+            type="button"
+            disabledInteractive
+            [disabled]="
+              busy() ||
+              choosingAttachment() ||
+              openingTemplatePicker() ||
+              updaterLocked() ||
+              attachmentPaths().length >= 5
+            "
+            (click)="chooseAttachment()"
+          >
+            <nx-icon name="file" /> Adjuntar PDF o imagen
           </button>
+          @if (attachmentPaths().length) {
+            <span role="status">{{ attachmentPaths().length }} de 5</span>
+          }
         </div>
-      </footer>
-    </form>
+        @if (attachmentError()) {
+          <p class="field-error" role="alert">{{ attachmentError() }}</p>
+        }
+        @for (path of attachmentPaths(); track path) {
+          <div class="draft-receipt">
+            <span>{{ attachmentName(path) }}</span>
+            <button
+              mat-button
+              type="button"
+              [disabled]="busy() || choosingAttachment()"
+              (click)="removeDraftAttachment(path)"
+              [attr.aria-label]="'Quitar ' + attachmentName(path)"
+            >
+              Quitar
+            </button>
+          </div>
+        }
+      </section>
+    }
+    @if (data.initial && !data.allocationOnly && !committed()) {
+      @defer (on interaction) {
+        <nx-deferred-load #attachmentsLoad feature="attachments" />
+        @defer (when attachmentsLoad.ready()) {
+          <nx-movement-attachments
+            [entry]="data.initial.id"
+            [blocked]="busy() || licensing.readOnly() || updaterLocked()"
+          />
+        }
+      } @placeholder {
+        <button mat-button type="button">Comprobantes del movimiento</button>
+      }
+    }
+    @if (!data.initial && !data.duplicate && !data.allocationOnly) {
+      <mat-expansion-panel class="series-options nx-disclosure">
+        <mat-expansion-panel-header>
+          <mat-panel-title>Qué conservar al añadir otra</mat-panel-title>
+        </mat-expansion-panel-header>
+        <ng-template matExpansionPanelContent>
+          <p>
+            Se mantienen la fecha y la clase durante esta serie. Los importes se
+            borran siempre.
+          </p>
+          <mat-checkbox
+            [checked]="retainConcept()"
+            (change)="retainConcept.set($event.checked)"
+            >Conservar concepto</mat-checkbox
+          >
+          @if (collection()) {
+            <mat-checkbox
+              [checked]="retainBoxes()"
+              (change)="retainBoxes.set($event.checked)"
+              >Conservar cajas</mat-checkbox
+            >
+          }
+        </ng-template>
+      </mat-expansion-panel>
+    }
+  </div>
+  <footer class="panel-footer" [class.allocation-footer]="data.allocationOnly">
+    <button mat-button type="button" [disabled]="busy()" (click)="close()">
+      {{ committed() ? "Cerrar" : "Cancelar" }}
+    </button>
+    <div>
+      @if (data.allocationOnly || (!data.initial && !data.duplicate)) {
+        <button
+          mat-stroked-button
+          type="button"
+          [disabled]="
+            busy() ||
+            updaterLocked() ||
+            choosingAttachment() ||
+            openingTemplatePicker()
+          "
+          [matTooltip]="keys.again"
+          (click)="save(true)"
+        >
+          {{
+            data.allocationOnly
+              ? "Guardar y pasar al siguiente"
+              : "Guardar y añadir otra"
+          }}
+        </button>
+      }
+      <button
+        mat-flat-button
+        type="submit"
+        [matTooltip]="keys.save"
+        [disabled]="
+          busy() ||
+          updaterLocked() ||
+          choosingAttachment() ||
+          openingTemplatePicker()
+        "
+      >
+        {{ busy() ? "Guardando…" : "Guardar" }}
+      </button>
+    </div>
+  </footer>
+</form>

@@ -1,3 +1,4 @@
+import { MovementSummaryComponent } from "./movement-summary.component";
 import { MatCardModule } from "@angular/material/card";
 import { MatAutocompleteModule } from "@angular/material/autocomplete";
 import { TemplateSummaryComponent } from "./template-summary.component";
@@ -30,7 +31,7 @@ import {
   MatDialogRef,
   MatDialogState,
 } from "@angular/material/dialog";
-import { MatSnackBar } from "@angular/material/snack-bar";
+import { MovementFeedback } from "./movement-feedback";
 import { firstValueFrom } from "rxjs";
 import { api } from "./api";
 import { BookService, errorText, SavedRefreshError } from "./book.service";
@@ -74,6 +75,7 @@ export const movementTemplatesDialog = {
 @Component({
   standalone: true,
   imports: [
+    MovementSummaryComponent,
     MoneyInputDirective,
     MatCardModule,
     MatAutocompleteModule,
@@ -98,7 +100,7 @@ export class MovementTemplatesComponent {
     MatDialogRef<MovementTemplatesComponent, MovementTemplate>,
   );
   private readonly dialogs = inject(MatDialog);
-  private readonly snacks = inject(MatSnackBar);
+  private readonly feedback = inject(MovementFeedback);
   private readonly destroy = inject(DestroyRef);
   private readonly injector = inject(Injector);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
@@ -362,7 +364,7 @@ export class MovementTemplatesComponent {
         draft,
       });
       if (this.destroy.destroyed) return;
-      this.snacks.open("Plantilla guardada.", "", { duration: 3000 });
+      this.feedback.success("Plantilla guardada.");
       if (this.data.source || this.data.createOnly) this.ref.close();
       else {
         this.editing.set(false);
@@ -396,7 +398,7 @@ export class MovementTemplatesComponent {
         version: template.version,
       });
       if (this.destroy.destroyed) return;
-      this.snacks.open("Plantilla eliminada.", "", { duration: 3000 });
+      this.feedback.success("Plantilla eliminada.");
       this.committed.set(true);
       await this.load(
         adjacent ? this.editControl(adjacent) : "[data-template-search]",

@@ -22,6 +22,8 @@ test("configuración, recaudación agrupada, gasto, informe y recuperación", as
   await page.getByLabel("Fecha de apertura", { exact: true }).fill(today().slice(0, 7) + "-01");
   await page.getByLabel("Efectivo inicial (€)").fill("450,00");
   await page.getByRole("button", { name: "Continuar", exact: true }).click();
+  // The bridge resolves the default directory independently of the wizard steps.
+  await expect(page.getByRole("textbox", { name: "Carpeta de copias" })).toHaveValue(/\S/);
   await page.getByRole("button", { name: "Abrir mi libro" }).click();
   await expect(
     page.getByRole("heading", { name: "Libro de caja", exact: true }),
@@ -144,6 +146,22 @@ test("configuración, recaudación agrupada, gasto, informe y recuperación", as
     .click();
   await expect(page.getByTestId("closing-balance")).toHaveText("750,00 €");
   await page.getByRole("button", { name: "Deshacer", exact: true }).click();
+  await expect(page.getByTestId("closing-balance")).toHaveText("726,00 €");
+  // Recover through the independent list with the real SQLite bridge.
+  await page.getByRole("button", { name: "Acciones Material de limpieza" }).click();
+  await page.getByRole("menuitem", { name: "Anular movimiento" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Anular movimiento" }).click();
+  await expect(page.getByTestId("closing-balance")).toHaveText("750,00 €");
+  await page.getByRole("button", { name: "Más acciones del libro" }).click();
+  await page.getByRole("menuitem", { name: "Movimientos anulados" }).click();
+  const voided = page.getByRole("dialog", { name: "Movimientos anulados" });
+  await voided.getByRole("textbox").fill("limpieza");
+  await voided.getByRole("button", { name: "Recuperar Material de limpieza" }).click();
+  await expect(voided).toContainText("El saldo disminuirá");
+  await voided.getByRole("button", { name: "Recuperar movimiento" }).click();
+  await expect(voided).toContainText("Sin coincidencias");
+  await voided.getByRole("button", { name: "Ver en el libro" }).click();
+  await expect(page.getByRole("button", { name: "Deshacer", exact: true })).toHaveCount(0);
   await expect(page.getByTestId("closing-balance")).toHaveText("726,00 €");
   await page.reload();
   await expect(page.getByTestId("closing-balance")).toHaveText("726,00 €");
@@ -310,6 +328,7 @@ test("Ver movimiento enfoca la inserción exacta y Ajustes recupera una lectura 
   await page
     .getByRole("button", { name: "Acciones Fila de referencia", exact: true })
     .click();
+  await page.getByRole("menuitem", { name: "Insertar o mover" }).click();
   await page.getByRole("menuitem", { name: "Insertar antes" }).click();
   const entry = page.getByRole("dialog", { name: "Nueva entrada" });
   await entry.getByRole("checkbox", { name: "Caja 1", exact: true }).check();

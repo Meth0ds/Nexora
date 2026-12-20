@@ -261,6 +261,7 @@ export class RecurrencesComponent {
             title: "¿Descartar los cambios?",
             message,
             action: "Descartar",
+            destructive: true,
           },
         })
         .afterClosed(),

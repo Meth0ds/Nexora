@@ -33,7 +33,7 @@ import { ErrorMessage, Icon } from "./ui";
           <mat-progress-bar mode="indeterminate" aria-label="Procesando comprobantes" />
         }
         @if (error(); as message) {
-          <nx-error [heading]="loaded() ? 'No se ha completado la operación' : 'No se pudieron cargar los comprobantes'"
+          <nx-error [heading]="refreshPending() ? 'Falta actualizar la lista' : loaded() ? 'No se completó la operación' : 'No se pudieron cargar los comprobantes'"
             [message]="message">
             @if (refreshPending() || !loaded()) {
               <button error-actions type="button" mat-button (click)="load()">
@@ -163,10 +163,12 @@ export class MovementAttachmentsComponent {
     if (this.blocked() || this.refreshPending()) return;
     return this.run(async (entry) => {
       const confirmed = await firstValueFrom(this.dialogs.open(ConfirmComponent, {
-        width: "440px",
+        width: "440px", maxWidth: "calc(100vw - 24px)",
         data: {
           title: "Quitar comprobante",
-          message: `Se quitará «${item.name}» del movimiento.`,
+          message: "El movimiento y su importe se conservarán.",
+          details: [{ label: "Archivo que se quitará", value: item.name }],
+          destructive: true,
           action: "Quitar comprobante",
         },
       }).afterClosed());

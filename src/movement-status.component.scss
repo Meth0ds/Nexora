@@ -1,0 +1,40 @@
+@use "@angular/material" as mat;
+:host {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: inherit;
+}
+mat-dialog-content.mat-mdc-dialog-content {
+  padding-bottom: 20px;
+  outline-offset: -3px;
+}
+mat-dialog-actions {
+  gap: 8px;
+  border-top: 1px solid var(--line);
+  padding: 16px 24px;
+}
+.destructive {
+  @include mat.button-overrides(
+    (
+      filled-container-color: var(--mat-sys-error),
+      filled-label-text-color: var(--mat-sys-on-error),
+    )
+  );
+}
+@media (max-width: 420px) {
+  mat-dialog-content,
+  mat-dialog-actions {
+    padding-inline: 16px;
+  }
+  mat-dialog-actions {
+    padding-block: 12px;
+  }
+  mat-dialog-actions button {
+    flex: 1 1 100%;
+    margin: 0;
+    min-height: 40px;
+    height: auto;
+    white-space: normal;
+  }
+}

@@ -389,18 +389,6 @@
       </nx-error>
       <section #ledgerSurface class="ledger-surface" [class.day-surface]="dayMode()"
         [attr.aria-labelledby]="dayMode() ? 'book-day-title' : null" cdkScrollable>
-        @if (desktop && dayMode()) {
-          <div class="day-workflow">
-            @switch (store.book()?.closed_days?.[store.query().from]) {
-              @case ("closed") { <span role="status">Jornada cerrada</span> }
-              @case ("review") { <span role="status">Cierre pendiente de revisión</span> }
-            }
-            <button mat-stroked-button [disabled]="queryUnconfirmed()"
-              (click)="workflows.openWorkflow({mode: 'day', date: store.query().from})">
-              {{ store.book()?.closed_days?.[store.query().from] ? "Revisar cierre" : "Cerrar jornada" }}
-            </button>
-          </div>
-        }
         @defer (when dayMode(); on idle) {
           <nx-deferred-load #dayLoad feature="day" [active]="dayMode()" />
           @if (dayMode()) {
@@ -412,13 +400,16 @@
                 [count]="store.movementCount()"
                 [totals]="store.book()!.totals"
                 [blocked]="store.saving() || store.refreshRequired()"
+                [closure]="desktop ? (store.book()?.closed_days?.[store.query().from] ?? 'open') : null"
+                [closureDisabled]="queryUnconfirmed()"
+                (manageClosure)="workflows.openWorkflow({mode: 'day', date: $event})"
                 (chooseDay)="views.openDay($event)"
                 (stepDay)="views.stepDay($event)"
               />
             }
           }
         }
-        <nx-query-controls [localDay]="localDay()" [dayMode]="dayMode()" [blocked]="!!viewPending()" [attr.inert]="viewPending() ? '' : null">
+        <nx-query-controls (recoverVoided)="execute('voided')" [localDay]="localDay()" [dayMode]="dayMode()" [blocked]="!!viewPending()" [attr.inert]="viewPending() ? '' : null">
           @if (!dayMode()) {
             <nx-financial-summary [book]="store.book()!" />
           }
@@ -476,30 +467,34 @@
                   </mat-chip>
                 }
               </mat-chip-set>
-              <button mat-button [disabled]="!!viewPending()" (click)="clearFilters()">Limpiar filtros</button>
+              @if (hasLedgerRows()) {
+                <button mat-button [disabled]="!!viewPending()" (click)="clearFilters()">Limpiar filtros</button>
+              }
             </div>
           }
-          <div class="query-summary">
-            <strong>{{
-              store.query().boxes.length
-                ? "Recaudación de las cajas seleccionadas"
-                : "Totales de la consulta"
-            }}</strong
-            ><span
-              >Entradas: {{ money(store.book()!.totals.query_income_cents) }} ·
-              Salidas:
-              {{ money(store.book()!.totals.query_outgoing_cents) }}</span
-            >
-            @if (store.book()!.totals.query_adjustment_cents !== "0") {
-              <span
-                >Ajustes:
-                {{ money(store.book()!.totals.query_adjustment_cents) }}</span
+          @if (store.movementCount()) {
+            <div class="query-summary">
+              <strong>{{
+                store.query().boxes.length
+                  ? "Recaudación de las cajas seleccionadas"
+                  : "Totales de la consulta"
+              }}</strong
+              ><span
+                >Entradas: {{ money(store.book()!.totals.query_income_cents) }} ·
+                Salidas:
+                {{ money(store.book()!.totals.query_outgoing_cents) }}</span
               >
-            }
-            <span class="help"
-              >Los saldos del libro conservan su valor real.</span
-            >
-          </div>
+              @if (store.book()!.totals.query_adjustment_cents !== "0") {
+                <span
+                  >Ajustes:
+                  {{ money(store.book()!.totals.query_adjustment_cents) }}</span
+                >
+              }
+              <span class="help"
+                >Los saldos del libro conservan su valor real.</span
+              >
+            </div>
+          }
         }
         <div
           class="ledger-toolbar"
@@ -517,8 +512,12 @@
               (change)="views.chooseView($event.value); viewSwitch.writeValue(viewMode())"
             >
               <mat-button-toggle value="movements">Movimientos</mat-button-toggle>
-              <mat-button-toggle value="summary">Resumen diario</mat-button-toggle>
-              <mat-button-toggle value="day">Vista por día</mat-button-toggle>
+              <mat-button-toggle value="summary" aria-label="Resumen diario">
+                Resumen<span class="full-label"> diario</span>
+              </mat-button-toggle>
+              <mat-button-toggle value="day" aria-label="Vista por día">
+                <span class="full-label">Vista por día</span><span class="short-label">Día</span>
+              </mat-button-toggle>
             </mat-button-toggle-group>
             @if (viewPending(); as pending) {
               <span class="view-navigation-status" role="status">
@@ -542,7 +541,7 @@
               store.movementCount() === 1 ? "movimiento" : "movimientos"
             }}</span
           >
-          @if (!dayMode()) {
+          @if (!dayMode() && days().length) {
             <button type="button" class="day-order" mat-button
               [disabled]="ordering() || store.loading() || queryUnconfirmed() || store.saving() || store.ledgerPageLoading() || store.selectionPending() || store.refreshRequired()"
               [matTooltip]="store.newest() ? 'Mostrar primero los días más antiguos' : 'Mostrar primero los días más recientes'"
@@ -609,29 +608,30 @@
           }
         </div>
         @if (store.loading() || store.saving()) {
-          <mat-progress-bar mode="indeterminate" />
+          <mat-progress-bar mode="indeterminate"
+            [attr.aria-label]="store.saving() ? 'Guardando cambios' : 'Actualizando consulta'" />
         }
         @if (store.filtered() && !summary() && store.movementCount()) {
           <p class="drag-note">
             {{ dayMode() ? "Limpia los filtros para reordenar los movimientos." : "Para reordenar, limpia los filtros y muestra el día completo." }}
           </p>
         }
-        @if (dayMode() && !store.movementCount()) {
+        @if (dayMode() && !hasLedgerRows()) {
           <div class="empty-state day-empty">
-            <nx-icon name="book" />
+            <nx-icon [name]="store.filtered() ? 'search' : 'calendar'" />
             @if (store.filtered()) {
               <h3>No hay movimientos que coincidan</h3>
+              <p>Quita los filtros para ver la jornada completa o elige otro día.</p>
               <button mat-stroked-button [disabled]="!!viewPending()" (click)="clearFilters()">
                 Limpiar filtros
               </button>
             } @else {
               <h3>No hay movimientos este día</h3>
-              <button mat-stroked-button [disabled]="writesBlocked()" (click)="editor.openEntry('collection')">
-                Registrar entrada
-              </button>
+              <p>Registra la primera operación o elige otra fecha en el calendario.</p>
+              <ng-container [ngTemplateOutlet]="firstMovement" />
             }
           </div>
-        } @else if (!dayMode() && !days().length) {
+        } @else if (!hasLedgerRows()) {
           <div class="empty-state">
             <nx-icon [name]="store.filtered()?'search':store.book()!.concepts.length?'calendar':'book'" />
             <h2>
@@ -653,20 +653,31 @@
               }}
             </p>
             @if (store.filtered() || store.book()!.concepts.length) {
-              <button mat-stroked-button (click)="choosePeriod()">
-                Cambiar periodo
-              </button>
+              <div class="empty-actions">
+                @if (store.filtered()) {
+                  <button mat-stroked-button [disabled]="!!viewPending()" (click)="clearFilters()">
+                    Limpiar filtros
+                  </button>
+                }
+                <button mat-button [disabled]="!!viewPending()" (click)="choosePeriod()">
+                  <nx-icon name="calendar" /> Cambiar periodo
+                </button>
+              </div>
             } @else {
-              <button
-                mat-flat-button
-                [disabled]="writesBlocked()"
-                (click)="editor.openEntry('collection')"
-              >
-                Registrar entrada
-              </button>
+              <ng-container [ngTemplateOutlet]="firstMovement" />
             }
           </div>
         }
+        <ng-template #firstMovement>
+          <div class="empty-actions">
+            <button mat-flat-button [disabled]="writesBlocked()" (click)="editor.openEntry('collection', { trigger: $event.currentTarget })">
+              <nx-icon name="plus" /> Registrar entrada
+            </button>
+            <button mat-stroked-button [disabled]="writesBlocked()" (click)="editor.openEntry('expense', { trigger: $event.currentTarget })">
+              <nx-icon name="minus" /> Registrar salida
+            </button>
+          </div>
+        </ng-template>
         @if (movements.operationError()) {
           <div class="persistent-error">
             <nx-error [message]="movements.operationError()" /><button
@@ -678,7 +689,7 @@
             </button>
           </div>
         }
-        @if (dayMode() ? store.movementCount() : days().length) {
+        @if (hasLedgerRows()) {
           <nx-ledger
             [summary]="summary()"
             [singleDay]="dayMode()"

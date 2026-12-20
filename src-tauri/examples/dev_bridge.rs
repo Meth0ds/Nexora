@@ -158,6 +158,11 @@ async fn handle(
             "named_reports" => Ok(json!(store.named_reports().await?)),
             "monthly_budget" => Ok(json!(store.monthly_budget(args["month"].as_str().ok_or("Mes no válido.")?).await?)),
             "review_items" => Ok(json!(store.review_items(serde_json::from_value(parse("query")?).map_err(|e| e.to_string())?).await?)),
+            "voided_movements" => Ok(json!(store.voided_movements(
+                args["text"].as_str().ok_or("Búsqueda no válida.")?,
+                args["offset"].as_i64().ok_or("Página no válida.")?,
+                args["size"].as_i64().ok_or("Tamaño no válido.")?,
+            ).await?)),
             "recycle_list" => Ok(json!(store.recycle_list().await?)),
             "saved_queries" => Ok(json!(store.saved_queries().await?)),
             "report_preferences" => Ok(json!(store.report_preferences().await?)),

@@ -1,0 +1,208 @@
+<header>
+  <h2 mat-dialog-title id="voided-title">Movimientos anulados</h2>
+  <button
+    mat-icon-button
+    mat-dialog-close
+    [disabled]="saving()"
+    aria-label="Cerrar movimientos anulados"
+  >
+    <nx-icon name="close" />
+  </button>
+</header>
+<div class="tools">
+  <mat-form-field subscriptSizing="dynamic" appearance="outline">
+    <nx-icon matPrefix name="search" />
+    <mat-label>Buscar en todo el libro</mat-label>
+    <input
+      matInput
+      #search
+      id="voided-search"
+      maxlength="200"
+      autocomplete="off"
+      placeholder="Concepto, categoría o fecha"
+      [readonly]="saving()"
+      [value]="text()"
+      (input)="filter(search.value)"
+    />
+    @if (text()) {
+      <button
+        mat-icon-button
+        matSuffix
+        [disabled]="saving()"
+        aria-label="Borrar búsqueda"
+        (click)="filter('')"
+      >
+        <nx-icon name="close" />
+      </button>
+    }
+  </mat-form-field>
+  @if (recovered(); as item) {
+    <div #notice class="notice-row" tabindex="-1" role="status">
+      <nx-icon name="check" /><span
+        >Movimiento recuperado<span class="sr-only">
+          {{ item.concept }}</span
+        ></span
+      >
+      <button mat-button [mat-dialog-close]="item">Ver en el libro</button>
+    </div>
+  } @else if (failure()) {
+    <div #notice class="notice-row error" tabindex="-1" role="alert">
+      <nx-icon name="error" /><span>{{ failure() }}</span>
+    </div>
+  } @else if (blocked() && !saving()) {
+    <div class="notice-row">
+      <nx-icon name="lock" />Solo consulta en este momento
+    </div>
+  }
+</div>
+<div class="count">
+  <span role="status">{{
+    loading()
+      ? "Buscando…"
+      : error()
+        ? "Búsqueda interrumpida"
+        : page().total === 1
+          ? "1 movimiento"
+          : page().total + " movimientos"
+  }}</span>
+  @if (page().total > 1 && !error()) {
+    <span>Anulaciones más recientes primero</span>
+  }
+  @if (loading() || saving()) {
+    <mat-progress-bar
+      mode="indeterminate"
+      [attr.aria-label]="saving() ? 'Recuperando' : 'Buscando'"
+    />
+  }
+</div>
+<mat-dialog-content
+  #results
+  role="region"
+  aria-label="Resultados de movimientos anulados"
+  tabindex="0"
+  [attr.aria-busy]="loading()"
+>
+  @if (error()) {
+    <div class="empty">
+      <nx-icon name="error" />
+      <h3>No se pudo cargar la lista</h3>
+      <p role="alert">{{ error() }}</p>
+      <button mat-stroked-button (click)="load(page().offset)">
+        Reintentar
+      </button>
+    </div>
+  } @else if (!loading() && !page().total) {
+    <div class="empty">
+      <nx-icon [name]="text().trim() ? 'search' : 'check'" />
+      @if (text().trim()) {
+        <h3>Sin coincidencias</h3>
+        <p>Prueba con otra palabra o una fecha en formato día/mes/año.</p>
+        <button mat-stroked-button (click)="filter('')">
+          Ver todos los anulados
+        </button>
+      } @else {
+        <h3>No hay movimientos anulados</h3>
+        <p>
+          Cuando anules un movimiento, podrás recuperarlo aquí con su fecha
+          original.
+        </p>
+      }
+    </div>
+  } @else {
+    <ul [attr.inert]="loading() ? '' : null">
+      @for (row of page().entries; track row.id) {
+        @let debit = sign(row.kind) < 0;
+        <li [class.confirming]="selected() === row">
+          @if (selected() === row) {
+            <section
+              aria-labelledby="recover-question"
+              aria-describedby="status-effect"
+            >
+              <h3 id="recover-question">¿Recuperar este movimiento?</h3>
+              <nx-movement-impact [movement]="row" />
+              <div class="buttons">
+                <button
+                  mat-button
+                  #cancelButton
+                  [disabled]="saving()"
+                  (click)="cancel()"
+                >
+                  Cancelar
+                </button>
+                <button
+                  mat-flat-button
+                  [disabled]="blocked() || saving()"
+                  (click)="recover(row)"
+                >
+                  {{ saving() ? "Recuperando…" : "Recuperar movimiento" }}
+                </button>
+              </div>
+            </section>
+          } @else {
+            <div class="row">
+              <div class="info">
+                <strong [title]="row.concept">{{
+                  row.concept || labels[row.kind]
+                }}</strong>
+                <div>
+                  {{ dateLabel(row.date) }} · {{ labels[row.kind] }}
+                  @if (row.category) {
+                    · {{ row.category }}
+                  }
+                </div>
+                @if (row.closed) {
+                  <span class="locked"
+                    ><nx-icon name="lock" />Reabre la jornada para
+                    recuperar</span
+                  >
+                }
+              </div>
+              <b [class.debit]="debit">
+                <span class="sr-only">{{ debit ? "Salida" : "Entrada" }}</span>
+                {{
+                  device.value().privacy
+                    ? "••••"
+                    : debit
+                      ? debitMoney(row.cents)
+                      : money(row.cents)
+                }}
+              </b>
+              @if (row.closed || (blocked() && !saving())) {
+                <button
+                  mat-stroked-button
+                  [mat-dialog-close]="row"
+                  [disabled]="saving()"
+                  [aria-label]="'Ver en el libro ' + row.concept"
+                >
+                  Ver en el libro
+                </button>
+              } @else {
+                <button
+                  matButton="tonal"
+                  #recoverButton
+                  [attr.data-id]="row.id"
+                  [disabled]="saving()"
+                  [attr.aria-label]="'Recuperar ' + row.concept"
+                  (click)="choose(row)"
+                >
+                  <nx-icon name="restore" /> Recuperar
+                </button>
+              }
+            </div>
+          }
+        </li>
+      }
+    </ul>
+  }
+</mat-dialog-content>
+@if (page().total > size && !error()) {
+  <mat-paginator
+    aria-label="Páginas de anulados"
+    hidePageSize
+    [disabled]="saving() || loading()"
+    [length]="page().total"
+    [pageIndex]="page().offset / size"
+    [pageSize]="size"
+    (page)="load($event.pageIndex * size)"
+  />
+}

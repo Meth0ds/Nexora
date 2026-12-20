@@ -191,16 +191,11 @@
       @if (page().current; as current) {
         <section class="audit-context" aria-label="Movimiento actual">
           <div>
-            <strong>{{ current.concept || labels[current.kind] }}</strong>
-            <div class="audit-description">
-              Fecha contable {{ dateLabel(current.date) }} ·
-              {{ labels[current.kind] }}
-              @if (current.voided) {
-                · Anulado
-              }
-            </div>
+            <nx-movement-summary [entry]="current" />
+            <span class="audit-description">
+              {{ labels[current.kind] }}{{ current.voided ? " · Anulado" : "" }}
+            </span>
           </div>
-          <span class="audit-amount">{{ money(current.cents) }}</span>
           @if (data.reveal) {
             <button mat-stroked-button type="button" (click)="revealCurrent()">
               Ver en el libro
@@ -717,7 +712,7 @@
             <p class="audit-description">
               {{
                 page().current?.voided
-                  ? "El movimiento está anulado. Reactívalo en el libro para recuperar valores."
+                  ? "El movimiento está anulado. Usa «Recuperar» en la fila del libro antes de restaurar una versión anterior."
                   : "Este cambio no contiene una versión recuperable."
               }}
             </p>

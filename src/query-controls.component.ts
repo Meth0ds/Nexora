@@ -1,6 +1,6 @@
+import { previewOnly } from "./api";
 import { normalizeSearch } from "./search-text";
 import { MatAutocompleteModule } from "@angular/material/autocomplete";
-import { MatBadgeModule } from "@angular/material/badge";
 import { DeferredLoad } from "./deferred-load";
 import { DateRangeComponent } from "./date-range.component";
 import { dateRangeForm, dateRangeValue } from "./date-range-form";
@@ -16,9 +16,11 @@ import {
   afterRenderEffect,
   computed,
   Component,
+  ElementRef,
   effect,
   inject,
   input,
+  output,
   signal,
   untracked,
   viewChild,
@@ -56,7 +58,8 @@ import type { Query } from "./types";
     MoneyInputDirective,
     DateRangeComponent,
     MonthFieldComponent,
-    MatButtonModule, MatBadgeModule, MatAutocompleteModule,
+    MatButtonModule,
+    MatAutocompleteModule,
     MatCheckboxModule,
     MatFormFieldModule,
     MatInputModule,
@@ -138,7 +141,9 @@ import type { Query } from "./types";
           ><mat-label>Buscar</mat-label
           ><nx-icon matPrefix name="search" /><input
             matInput
+            #searchBox
             aria-label="Buscar movimientos"
+            (keydown.escape)="clearSearch($event)"
             [formControl]="form.controls.text"
             placeholder="Concepto u observaciones"
           />
@@ -150,7 +155,7 @@ import type { Query } from "./types";
               mat-icon-button
               matSuffix
               type="button"
-              (click)="form.controls.text.setValue('')"
+              (click)="clearSearch()"
               aria-label="Borrar búsqueda"
               matTooltip="Borrar búsqueda"
             >
@@ -161,7 +166,8 @@ import type { Query } from "./types";
       </form>
       <button
         #filterButton
-        [matBadge]="filterCount()" matBadgeSize="small" [matBadgeHidden]="!store.filtered()"
+        class="filter-toggle"
+        matTooltip="Filtros"
         mat-stroked-button
         aria-label="Filtros"
         (click)="toggleFilters()"
@@ -169,9 +175,9 @@ import type { Query } from "./types";
         [attr.aria-controls]="expanded() ? 'book-filters' : null"
         [attr.aria-describedby]="store.filtered() ? 'applied-filter-count' : null"
       >
-        <nx-icon name="filter" /> Filtros
+        <nx-icon name="filter" /><span class="filter-label"> Filtros</span>
         @if (store.filtered()) {
-
+          <span class="filter-count" aria-hidden="true">{{ filterCount() }}</span>
           <span class="sr-only" id="applied-filter-count">
             {{ filterCount() }} {{ filterCount() === 1 ? "filtro aplicado" : "filtros aplicados" }}
           </span>
@@ -179,54 +185,59 @@ import type { Query } from "./types";
       ><ng-content />
     </div>
     @if (expanded()) {
-      <div class="filters-panel" id="book-filters">
-        @if (!dayMode()) {
-          <div class="filter-date-range">
-            <div class="filter-date-actions">
-              <button
-                #rangeButton
-                mat-stroked-button
-                type="button"
-                aria-describedby="applied-period"
-                [attr.aria-expanded]="rangeOpen()"
-                [attr.aria-controls]="rangeOpen() ? 'book-date-range' : null"
-                (click)="toggleRange()"
-              >Rango de fechas</button>
-              <button
-                #todayButton
-                mat-button
-                disabledInteractive
-                type="button"
-                aria-describedby="applied-period"
-                [disabled]="blocked() || todaySelected(localDay())"
-                (click)="goToday(todayButton)"
-              >Hoy</button>
-            </div>
-            @if (rangeOpen()) {
-              <div id="book-date-range" (keydown.escape)="closeRange($event)">
-                <nx-deferred-load #rangeLoad feature="range" />
-                @defer (when rangeLoad.ready()) {
-                  <nx-date-range #rangeEditor
-                    [form]="rangeForm"
-                    label="Rango de fechas"
-                    hint="Completa ambas fechas para aplicar el rango."
-                    (calendarClosed)="range()"
-                  />
-                }
+      <section class="filters-panel" id="book-filters" aria-label="Filtros de movimientos"
+        (keydown.escape)="dismissFilters($event)">
+        <div class="filter-scope">
+          @if (!dayMode()) {
+            <div class="filter-date-range">
+              <div class="filter-date-actions">
+                <button
+                  #rangeButton
+                  mat-stroked-button
+                  type="button"
+                  aria-describedby="applied-period"
+                  [attr.aria-expanded]="rangeOpen()"
+                  [attr.aria-controls]="rangeOpen() ? 'book-date-range' : null"
+                  (click)="toggleRange()"
+                ><nx-icon name="calendar" /> Rango de fechas</button>
+                <button
+                  #todayButton
+                  mat-button
+                  disabledInteractive
+                  type="button"
+                  aria-describedby="applied-period"
+                  [disabled]="blocked() || todaySelected(localDay())"
+                  (click)="goToday(todayButton)"
+                >Hoy</button>
               </div>
-            }
-          </div>
-        }
-        <fieldset class="filter-boxes">
-          <legend>Procedencia</legend>
-          @for (b of store.book()!.boxes; track b.id) {
-            <mat-checkbox
-              [checked]="store.requestedQuery().boxes.includes(b.id)"
-              (change)="box(b.id)"
-              >{{ b.name }}</mat-checkbox
-            >
+              @if (rangeOpen()) {
+                <div id="book-date-range" (keydown.escape)="closeRange($event)">
+                  <nx-deferred-load #rangeLoad feature="range" />
+                  @defer (when rangeLoad.ready()) {
+                    <nx-date-range #rangeEditor
+                      [form]="rangeForm"
+                      label="Rango de fechas"
+                      hint="Completa ambas fechas para aplicar el rango."
+                      (calendarClosed)="range()"
+                    />
+                  }
+                </div>
+              }
+            </div>
           }
-        </fieldset>
+          @if (store.book()!.boxes.length) {
+            <div class="filter-boxes" role="group" aria-labelledby="box-filter-label">
+              <span id="box-filter-label">Procedencia</span>
+              @for (b of store.book()!.boxes; track b.id) {
+                <mat-checkbox
+                  [checked]="store.requestedQuery().boxes.includes(b.id)"
+                  (change)="box(b.id)"
+                  >{{ b.name }}</mat-checkbox
+                >
+              }
+            </div>
+          }
+        </div>
         <form
           class="filter-fields"
           [formGroup]="form"
@@ -264,34 +275,52 @@ import type { Query } from "./types";
           }
           <mat-form-field subscriptSizing="dynamic" appearance="outline"
             ><mat-label>Importe mínimo</mat-label
-            ><input matInput inputmode="decimal" nxMoneyInput formControlName="min" />
+            ><input matInput inputmode="decimal" nxMoneyInput #minimum formControlName="min" />
             @if (form.controls.min.errors) {
               <mat-error>{{ form.controls.min.getError("amount") }}</mat-error>
             }</mat-form-field
           ><mat-form-field subscriptSizing="dynamic" appearance="outline"
             ><mat-label>Importe máximo</mat-label
-            ><input matInput inputmode="decimal" nxMoneyInput formControlName="max" />
+            ><input matInput inputmode="decimal" nxMoneyInput #maximum formControlName="max" />
             @if (form.controls.max.errors) {
               <mat-error>{{ form.controls.max.getError("amount") }}</mat-error>
             }
           </mat-form-field>
         </form>
-        <mat-checkbox
-          [checked]="store.requestedQuery().include_voided"
-          (change)="store.load({ include_voided: $event.checked })"
-          >Mostrar anulados</mat-checkbox
-        ><span class="automatic-hint"
-          >Los filtros se aplican automáticamente.</span
-        >
-      </div>
+        <div class="filter-footer">
+          <mat-checkbox
+            [checked]="store.requestedQuery().include_voided"
+            (change)="store.load({ include_voided: $event.checked })"
+          >Mostrar anulados</mat-checkbox>
+          @if (!previewOnly) {
+            <button type="button" mat-button [disabled]="blocked()" (click)="recoverVoided.emit()">
+              <nx-icon name="restore" /> Recuperar anulados
+            </button>
+          }
+          @if (form.invalid) {
+            <button type="button" mat-button (click)="restoreAmounts()">Restaurar importes</button>
+          } @else {
+            <span class="automatic-hint">Los filtros se aplican automáticamente.</span>
+          }
+          <button mat-button type="button" (click)="toggleFilters()">
+            Ocultar filtros <nx-icon name="chevron" />
+          </button>
+        </div>
+      </section>
     }`,
 })
 export class QueryControlsComponent {
   store = inject(BookService);
+  readonly previewOnly = previewOnly;
+  readonly recoverVoided = output<void>();
   readonly localDay = input.required<string>();
   readonly dayMode = input(false);
   readonly blocked = input(false);
   private readonly periodSelect = viewChild<MatSelect>("periodSelect");
+  private readonly searchBox = viewChild.required<ElementRef<HTMLInputElement>>("searchBox");
+  private readonly minimum = viewChild<ElementRef<HTMLInputElement>>("minimum");
+  private readonly maximum = viewChild<ElementRef<HTMLInputElement>>("maximum");
+  private filterRevision = 0;
   private readonly filterButton = viewChild.required("filterButton", { read: MatButton });
   dateLabel = dateLabel;
   private readonly rangeButton = viewChild<MatButton>("rangeButton");
@@ -403,6 +432,7 @@ export class QueryControlsComponent {
       const p = this.store.periodNavigation();
       if (n === navigation) return;
       navigation = n;
+      this.filterRevision++;
       untracked(() => {
         const q = this.store.requestedQuery();
         this.syncFields(q);
@@ -415,8 +445,10 @@ export class QueryControlsComponent {
       });
     });
     this.form.valueChanges
-      .pipe(debounceTime(300), takeUntilDestroyed())
-      .subscribe(() => this.applyFilters());
+      .pipe(map(() => this.filterRevision), debounceTime(300), takeUntilDestroyed())
+      .subscribe(revision => {
+        if (revision === this.filterRevision) this.applyFilters();
+      });
     this.rangeForm.valueChanges
       .pipe(
         map(() => this.periodEditRevision),
@@ -427,12 +459,51 @@ export class QueryControlsComponent {
         if (revision === this.periodEditRevision) this.range();
       });
   }
+  clearSearch(event?: Event) {
+    if (this.blocked() || !this.form.controls.text.value ||
+        event?.defaultPrevented || (event instanceof KeyboardEvent && (event.isComposing || event.repeat))) return;
+    event?.preventDefault();
+    this.form.controls.text.setValue("", { emitEvent: false });
+    this.form.markAsDirty();
+    this.searchBox().nativeElement.focus();
+    this.applyFilters();
+  }
+
+  restoreAmounts() {
+    const query = this.store.query();
+    this.form.patchValue({
+      min: query.min_cents ? inputMoney(query.min_cents) : "",
+      max: query.max_cents ? inputMoney(query.max_cents) : "",
+    }, { emitEvent: false });
+    this.minimum()?.nativeElement.focus();
+    this.applyFilters();
+  }
+
+  dismissFilters(event: Event) {
+    if (event.defaultPrevented || (event instanceof KeyboardEvent && (event.isComposing || event.repeat))) return;
+    event.preventDefault();
+    this.toggleFilters();
+  }
+
   toggleFilters() {
-    if (this.expanded() && this.rangeOpen()) {
+    if (this.blocked()) return;
+    if (!this.expanded()) {
+      this.expanded.set(true);
+      return;
+    }
+    // Never hide an invalid amount that would block later searches.
+    if (this.form.dirty) this.applyFilters();
+    if (this.form.invalid) {
+      const field = this.form.controls.min.invalid ? this.minimum() : this.maximum();
+      field?.nativeElement.focus();
+      return;
+    }
+    if (this.rangeOpen()) {
       this.range();
       this.closeRange();
     }
-    this.expanded.update((expanded) => !expanded);
+    this.focusFilters();
+    this.expanded.set(false);
   }
 
   toggleRange() {
@@ -533,6 +604,7 @@ export class QueryControlsComponent {
   }
   applyFilters() {
     if (this.blocked()) return;
+    this.filterRevision++;
     const filters = this.readFilterDraft();
     if (!filters) return;
     this.form.markAsPristine();

@@ -1,135 +1,187 @@
 <h2
+  #detailTitle
   class="dialog-heading"
   id="movement-detail-title"
   mat-dialog-title
   tabindex="-1"
 >
-  Detalle del movimiento
+  {{ correcting() ? "Corregir importe" : "Detalle del movimiento" }}
 </h2>
-<mat-dialog-content class="detail-content">
-  <section class="detail-summary" aria-labelledby="detail-concept">
-    <h3 id="detail-concept">{{ entry.concept }}</h3>
-    @if (boxes.length) {
-      <p class="detail-kind">{{ kindLabel }}</p>
-    }
-    @if (entry.voided) {
-      <p class="detail-status">Movimiento anulado</p>
-    }
-    <dl class="detail-amounts">
-      <div>
-        <dt>Importe total</dt>
-        <dd
-          class="detail-total"
-          [class.debit]="sign(entry.kind) < 0"
-          [class.credit]="sign(entry.kind) > 0"
-        >
-          {{
-            sign(entry.kind) < 0 ? debitMoney(entry.cents) : money(entry.cents)
-          }}
-        </dd>
-      </div>
-      <div>
-        <dt>Saldo tras el movimiento</dt>
-        <dd [class.debit]="isNegative(entry.balance_cents)">
-          {{ money(entry.balance_cents) }}
-        </dd>
-      </div>
-      @if (entry.query_cents !== entry.cents) {
-        <div class="detail-query-amount">
-          <dt>Importe en la consulta</dt>
-          <dd>
-            {{
-              sign(entry.kind) < 0
-                ? debitMoney(entry.query_cents)
-                : money(entry.query_cents)
-            }}
+@if (correcting()) {
+  <nx-movement-correction
+    (cancelled)="returnToDetail()"
+    (saved)="finishCorrection($event)"
+  />
+} @else {
+  <mat-dialog-content
+    class="detail-content"
+    role="region"
+    aria-label="Datos del movimiento"
+    tabindex="0"
+  >
+    <section class="detail-summary" aria-label="Resumen del movimiento">
+      <nx-movement-summary [entry]="entry" />
+      <dl class="detail-amounts">
+        @if (entry.query_cents !== entry.cents) {
+          <div class="detail-query-amount">
+            <dt>Importe en la consulta</dt>
+            <dd>
+              {{
+                sign(entry.kind) < 0
+                  ? debitMoney(entry.query_cents)
+                  : money(entry.query_cents)
+              }}
+            </dd>
+          </div>
+        }
+        <div>
+          <dt>Saldo tras el movimiento</dt>
+          <dd [class.debit]="isNegative(entry.balance_cents)">
+            {{ money(entry.balance_cents) }}
           </dd>
+        </div>
+      </dl>
+    </section>
+    @if (entry.voided) {
+      <p class="detail-notice">
+        <nx-icon name="block" /><strong>Movimiento anulado</strong>
+      </p>
+    }
+    @if (closed()) {
+      <p class="detail-notice">
+        <nx-icon name="lock" />
+        @if (entry.voided) {
+          Reabre la jornada para recuperar este movimiento.
+        } @else if (activeLink()) {
+          Jornada cerrada. Ya hay una compensación activa.
+        } @else if (canCorrect && !writesBlocked()) {
+          Jornada cerrada. Puedes compensar la diferencia o reabrir la jornada
+          para corregir el importe.
+        } @else {
+          Jornada cerrada. Reábrela para modificar los datos.
+        }
+      </p>
+    }
+    <dl class="detail-facts">
+      <div>
+        <dt>{{ boxes.length ? "Tipo" : "Procedencia" }}</dt>
+        <dd>{{ kindLabel }}</dd>
+      </div>
+      <div>
+        <dt>Posición en la jornada</dt>
+        <dd>{{ entry.position }}</dd>
+      </div>
+      @if (entry.category) {
+        <div>
+          <dt>Categoría</dt>
+          <dd>{{ entry.category }}</dd>
         </div>
       }
     </dl>
-  </section>
-  <dl class="detail-facts">
-    <div>
-      <dt>Fecha contable</dt>
-      <dd>{{ dateLabel(entry.date) }}</dd>
-    </div>
-    <div>
-      <dt>Posición en la jornada</dt>
-      <dd>{{ entry.position }}</dd>
-    </div>
-    @if (entry.category) {
-      <div>
-        <dt>Categoría</dt>
-        <dd>{{ entry.category }}</dd>
-      </div>
-    }
-    @if (!boxes.length) {
-      <div>
-        <dt>Procedencia</dt>
-        <dd>{{ kindLabel }}</dd>
-      </div>
-    }
-  </dl>
-  @if (links().length) {
-    <section class="detail-section" aria-labelledby="detail-corrections">
-      <h3 id="detail-corrections">Compensaciones vinculadas</h3>
-      @for (link of links(); track link.adjustment_id) {
-        @let original = link.original_id === entry.id;
-        <div class="detail-summary">
-          <strong>{{ link.active ? "Activa" : "Anulada" }} · {{ money(link.before_cents) }} → {{ money(link.after_cents) }}</strong>
-          <p class="detail-notes">{{ link.reason }}</p>
-          <button mat-button [mat-dialog-close]="{history: original ? link.adjustment_id : link.original_id}">
-            Ver historial {{ original ? "de la compensación" : "del original" }} del {{ dateLabel(original ? link.adjustment_date : link.original_date) }}
-          </button>
-        </div>
-      }
-    </section>
-  } @else if (failed() && (closed() || entry.kind.startsWith("adjustment"))) {
-    <p role="status">No se han podido comprobar las compensaciones.
-      <button mat-button (click)="loadLinks()">Reintentar</button></p>
-  }
-  <nx-movement-attachments [entry]="entry.id" [blocked]="writesBlocked() || entry.voided" />
-  @if (boxes.length) {
-    <section class="detail-section" aria-labelledby="detail-source">
-      <h3 id="detail-source">Procedencia</h3>
-      @if (!entry.allocated) {
-        <p class="detail-pending">Recaudación sin desglose</p>
-      }
-      <ul class="detail-boxes" role="list">
-        @for (box of boxes; track box.id) {
-          <li>
-            <span>{{ box.name }}</span>
-            @if (box.cents != null) {
-              <strong>{{ money(box.cents) }}</strong>
-            }
-          </li>
+    @if (loading() && (closed() || entry.kind.startsWith("adjustment"))) {
+      <p class="detail-notice" role="status">Comprobando compensaciones…</p>
+    } @else if (links().length) {
+      <section class="detail-section" aria-labelledby="detail-corrections">
+        <h3 id="detail-corrections">Compensaciones vinculadas</h3>
+        @for (link of links(); track link.adjustment_id) {
+          @let original = link.original_id === entry.id;
+          <div class="detail-summary">
+            <strong
+              >{{ link.active ? "Activa" : "Anulada" }} ·
+              {{ money(link.before_cents) }} →
+              {{ money(link.after_cents) }}</strong
+            >
+            <p class="detail-notes">{{ link.reason }}</p>
+            <button
+              mat-button
+              [mat-dialog-close]="{
+                history: original ? link.adjustment_id : link.original_id,
+              }"
+            >
+              Ver historial
+              {{ original ? "de la compensación" : "del original" }} del
+              {{
+                dateLabel(original ? link.adjustment_date : link.original_date)
+              }}
+            </button>
+          </div>
         }
-      </ul>
-    </section>
-  }
-  <section class="detail-section" aria-labelledby="detail-notes">
-    <h3 id="detail-notes">Observaciones</h3>
-    <p class="detail-notes" [class.muted]="!entry.notes">
-      {{ entry.notes || "Sin observaciones" }}
-    </p>
-  </section>
-</mat-dialog-content>
-<mat-dialog-actions class="detail-actions" align="end">
-  <button mat-button mat-dialog-close>Volver al libro</button>
-  @if (!entry.voided) {
-    <button
-      matButton="tonal"
-      mat-dialog-close="duplicate"
-      [disabled]="writesBlocked()"
-    >
-      Duplicar movimiento
-    </button>
-    @if (closed() && canCorrect) {
-      <button mat-flat-button [disabled]="writesBlocked() || activeLink()" (click)="correct()">Corregir importe</button>
-    } @else {
-      <button mat-flat-button mat-dialog-close="edit" [disabled]="writesBlocked() || closed() || (entry.kind.startsWith('adjustment') && links().length > 0)">
-        Editar movimiento
-      </button>
+      </section>
+    } @else if (failed() && (closed() || entry.kind.startsWith("adjustment"))) {
+      <nx-error
+        heading="No se pudieron comprobar las compensaciones"
+        message="Vuelve a consultar los vínculos antes de modificar el movimiento."
+      >
+        <button error-actions mat-button (click)="loadLinks()">
+          Reintentar
+        </button>
+      </nx-error>
     }
-  }
-</mat-dialog-actions>
+    @if (boxes.length) {
+      <section class="detail-section" aria-labelledby="detail-source">
+        <h3 id="detail-source">Procedencia</h3>
+        @if (!entry.allocated) {
+          <p class="detail-pending">Recaudación sin desglose</p>
+        }
+        <ul class="detail-boxes" role="list">
+          @for (box of boxes; track box.id) {
+            <li>
+              <span>{{ box.name }}</span>
+              @if (box.cents != null) {
+                <strong>{{ money(box.cents) }}</strong>
+              }
+            </li>
+          }
+        </ul>
+      </section>
+    }
+    <nx-movement-attachments
+      [entry]="entry.id"
+      [blocked]="closed() || writesBlocked() || entry.voided"
+    />
+    <section class="detail-section" aria-labelledby="detail-notes">
+      <h3 id="detail-notes">Observaciones</h3>
+      <p class="detail-notes" [class.muted]="!entry.notes">
+        {{ entry.notes || "Sin observaciones" }}
+      </p>
+    </section>
+  </mat-dialog-content>
+  <mat-dialog-actions class="detail-actions" align="end">
+    <button mat-button mat-dialog-close>Volver al libro</button>
+    @if (entry.voided && !closed() && !writesBlocked()) {
+      <button mat-flat-button mat-dialog-close="recover">
+        <nx-icon name="restore" /> Recuperar movimiento
+      </button>
+    } @else if (!entry.voided) {
+      <button
+        matButton="tonal"
+        mat-dialog-close="duplicate"
+        [disabled]="writesBlocked()"
+      >
+        <nx-icon name="copy" /> Duplicar movimiento
+      </button>
+      @if (closed() && canCorrect) {
+        <button
+          mat-flat-button
+          [disabled]="writesBlocked() || activeLink() || loading() || failed()"
+          #correctButton
+          (click)="correct()"
+        >
+          Corregir importe
+        </button>
+      } @else if (!closed()) {
+        <button
+          mat-flat-button
+          mat-dialog-close="edit"
+          [disabled]="
+            writesBlocked() ||
+            (entry.kind.startsWith('adjustment') &&
+              (loading() || failed() || links().length > 0))
+          "
+        >
+          <nx-icon name="edit" /> Editar movimiento
+        </button>
+      }
+    }
+  </mat-dialog-actions>
+}

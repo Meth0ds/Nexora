@@ -28,6 +28,7 @@ import {
 import { MatProgressBarModule } from "@angular/material/progress-bar";
 import { MatSlideToggleModule } from "@angular/material/slide-toggle";
 import { DeviceSettings } from "../device-preferences";
+import { pagination } from "../pagination";
 import { dateLabel, money } from "../money";
 import { attachmentSize } from "../movement-attachment";
 import { normalizeSearch } from "../search-text";
@@ -40,22 +41,6 @@ import {
   type Summary,
 } from "./model";
 import { issues, summary } from "./reports";
-
-function pagination() {
-  const intl = new MatPaginatorIntl();
-  intl.nextPageLabel = "Página siguiente";
-  intl.previousPageLabel = "Página anterior";
-  intl.getRangeLabel = (page, size, total) =>
-    total
-      ? page * size +
-        1 +
-        "–" +
-        Math.min((page + 1) * size, total) +
-        " de " +
-        total
-      : "0 de 0";
-  return intl;
-}
 
 @Component({
   selector: "nx-advisor-package",

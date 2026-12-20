@@ -1,0 +1,37 @@
+:host {
+  display: block;
+  min-width: 0;
+}
+strong {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  line-height: 20px;
+}
+.error-description {
+  font: var(--mat-sys-body-small);
+  font-size: 13px;
+  margin: 0;
+  line-height: 1.5;
+}
+.technical-error {
+  margin-top: 6px;
+  min-width: 0;
+}
+mat-panel-title {
+  color: var(--danger-text);
+}
+pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: min(160px, 30dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  font: 12px/1.6 ui-monospace, monospace;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--danger-border);
+  padding: 12px;
+  border-radius: 6px;
+  user-select: text;
+}

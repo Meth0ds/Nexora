@@ -147,7 +147,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
-  padding: 8px 16px;
+  padding: 4px 16px;
 }
 .active-filters mat-chip-set {
   min-inline-size: 0;
@@ -161,7 +161,7 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 4px 16px;
-  padding: 12px 16px;
+  padding: 8px 12px;
   margin: 0 16px 8px;
   background: var(--surface-subtle);
   border: 1px solid var(--line);
@@ -172,7 +172,8 @@
   font-size: 13px;
 }
 .query-summary .help {
-  flex-basis: 100%;
+  margin-inline-start: auto;
+  color: var(--muted);
 }
 .ledger-toolbar {
   display: flex;
@@ -221,6 +222,20 @@
     --mat-button-toggle-horizontal-padding: 7px;
     --mat-button-toggle-label-text-size: 12px;
     --mat-button-toggle-height: 36px;
+  }
+}
+.view-switch .short-label {
+  display: none;
+}
+@media (max-width: 390px) {
+  .view-switch .short-label {
+    display: inline;
+  }
+  .view-switch .full-label {
+    display: none;
+  }
+  .view-bar .view-switch {
+    --mat-button-toggle-horizontal-padding: 6px;
   }
 }
 .entry-date-context {
@@ -541,14 +556,6 @@ nx-ledger {
   inset-inline-end: 12px;
   background: var(--surface);
 }
-.day-workflow {
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-.day-workflow { padding: var(--space-2) var(--space-3); }
 .saved-queries nx-icon { margin-inline-end: 6px; }
 .day-order {
   margin-inline-start: auto;
@@ -640,6 +647,17 @@ button[mat-menu-item] nx-icon{margin-right:12px;color:var(--muted)}
   ));
 }
 .primary-actions .report-action {color:var(--navy)}
+.empty-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.empty-actions nx-icon {
+  margin-inline-end: 4px;
+  width: 18px;
+}
 .empty-state > nx-icon {
   width:56px;
   height:56px;

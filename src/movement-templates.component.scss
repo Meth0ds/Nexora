@@ -183,3 +183,14 @@ button {
     padding-inline: var(--space-4);
   }
 }
+
+.template-source {
+  padding: 12px 16px;
+  background: var(--surface-subtle);
+  border-radius: 12px;
+}
+.template-source p {
+  margin: 6px 0 0;
+  font: var(--mat-sys-body-medium);
+  color: var(--muted);
+}

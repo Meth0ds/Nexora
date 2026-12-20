@@ -1,0 +1,88 @@
+:host {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: inherit;
+}
+mat-dialog-content.correction-body {
+  padding-block: 18px;
+  outline-offset: -3px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 18px;
+  min-height: 0;
+  max-height: none;
+  overscroll-behavior: contain;
+  scroll-padding: 16px;
+}
+nx-movement-summary,
+.workflow-totals {
+  background: var(--surface-subtle);
+  padding: 12px 16px;
+  border-radius: 12px;
+}
+mat-form-field {
+  width: 100%;
+}
+.hint,
+.method-hint,
+ul {
+  margin: 0;
+  color: var(--muted);
+  font: var(--mat-sys-body-medium);
+  overflow-wrap: anywhere;
+}
+.method-hint {
+  margin-top: -10px;
+}
+.impact {
+  margin: 0;
+  font: var(--mat-sys-title-medium);
+  color: var(--teal);
+}
+.workflow-totals {
+  margin: 0;
+}
+.workflow-totals div {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding-block: 6px;
+  font: var(--mat-sys-body-medium);
+}
+.workflow-totals dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  font-weight: 550;
+}
+.workflow-totals .workflow-total {
+  padding-top: 12px;
+  margin-top: 6px;
+  border-top: 1px solid var(--line);
+  font: var(--mat-sys-title-medium);
+  color: var(--navy);
+}
+mat-dialog-actions {
+  gap: 8px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--line);
+}
+mat-dialog-actions button {
+  min-height: 40px;
+  margin: 0;
+  height: auto;
+  white-space: normal;
+}
+@media (max-width: 470px) {
+  mat-dialog-content,
+  mat-dialog-actions {
+    padding-inline: 16px;
+  }
+  button[mat-flat-button] {
+    flex: 1 1 100%;
+  }
+}

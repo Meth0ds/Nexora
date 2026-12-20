@@ -38,9 +38,16 @@ import { Icon } from "./ui";
   providers: [...calendarProviders],
   template: `
     <header class="day-heading">
-      <h2 id="book-day-title">
-        <time [attr.datetime]="date()">{{ label(date()) }}</time>
-      </h2>
+      <div class="day-identity">
+        <h2 id="book-day-title">
+          <time [attr.datetime]="date()">{{ label(date()) }}</time>
+        </h2>
+        @if (closure() === "closed" || closure() === "review") {
+          <span role="status" class="day-status" [class.review]="closure() === 'review'">
+            {{ closure() === "review" ? "Cierre pendiente de revisión" : "Jornada cerrada" }}
+          </span>
+        }
+      </div>
       <div class="day-navigation" role="group" aria-label="Cambiar de día">
         <button
           mat-icon-button
@@ -66,7 +73,7 @@ import { Icon } from "./ui";
             [attr.aria-controls]="calendar.opened ? calendar.id : null"
             (click)="openCalendar(calendar, calendarButton)"
           >
-            Elegir fecha
+            <nx-icon name="calendar" /> Elegir fecha
           </button>
           <mat-datepicker
             #calendar
@@ -100,6 +107,18 @@ import { Icon } from "./ui";
           }}
         </button>
       </div>
+      @if (closure()) {
+        <button
+          class="day-closure"
+          mat-stroked-button
+          type="button"
+          [disabled]="closureDisabled()"
+          (click)="manageClosure.emit(date())"
+        >
+          <nx-icon name="lock" />
+          {{ closure() === "open" ? "Cerrar jornada" : "Revisar cierre" }}
+        </button>
+      }
     </header>
     <p class="sr-only" role="status" aria-atomic="true">
       {{ label(date()) }} · {{ count() }}
@@ -111,12 +130,12 @@ import { Icon } from "./ui";
         <dd>{{ money(totals().opening_cents) }}</dd>
       </div>
       <div>
-        <dt>Entradas</dt>
-        <dd>{{ money(totals().income_cents) }}</dd>
+        <dt><nx-icon name="down" /> Entradas</dt>
+        <dd class="income">{{ money(totals().income_cents) }}</dd>
       </div>
       <div>
-        <dt>Salidas</dt>
-        <dd>{{ debitMoney(totals().outgoing_cents) }}</dd>
+        <dt><nx-icon name="up" /> Salidas</dt>
+        <dd class="negative">{{ debitMoney(totals().outgoing_cents) }}</dd>
       </div>
       @if (totals().adjustment_cents !== "0") {
         <div>
@@ -143,6 +162,9 @@ export class DayViewComponent {
   readonly totals = input.required<Book["totals"]>();
   readonly count = input.required<number>();
   readonly blocked = input(false);
+  readonly closure = input<"open" | "closed" | "review" | null>(null);
+  readonly closureDisabled = input(false);
+  readonly manageClosure = output<string>();
   readonly chooseDay = output<string>();
   readonly stepDay = output<-1 | 1>();
   protected readonly layout = inject(CalendarLayout);

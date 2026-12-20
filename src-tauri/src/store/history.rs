@@ -27,7 +27,7 @@ impl Audit {
 
 // SQLite's lower() only handles ASCII. Include the Spanish letters used in
 // concepts and treat the query as literal text rather than a LIKE pattern.
-fn spanish_search_sql(expression: &str) -> String {
+pub(super) fn spanish_search_sql(expression: &str) -> String {
     // Match the composed and decomposed forms of Spanish text from any keyboard.
     // Preserve ñ as its own letter while treating accents on vowels as optional.
     let mut result = format!(

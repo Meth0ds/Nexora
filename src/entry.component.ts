@@ -1,3 +1,4 @@
+import { MovementSummaryComponent } from "./movement-summary.component";
 import { entryKeys, saveKey } from "./platform";
 import { DeviceSettings, rememberChoice } from "./device-preferences";
 import { activeCategoryNames, categoryName, suggestedCategory } from "./category-model";
@@ -13,6 +14,7 @@ import { MatInputModule } from "@angular/material/input";
 import { MatFormFieldModule } from "@angular/material/form-field";
 import { MatCheckboxModule } from "@angular/material/checkbox";
 import { MatButtonToggleModule } from "@angular/material/button-toggle";
+import { MatTooltip, MatTooltipModule } from "@angular/material/tooltip";
 import { MatButtonModule } from "@angular/material/button";
 import {
   Component,
@@ -37,7 +39,7 @@ import {
   MatDialogRef,
   MatDialogState,
 } from "@angular/material/dialog";
-import { MatSnackBar } from "@angular/material/snack-bar";
+import { MovementFeedback } from "./movement-feedback";
 import type { ErrorStateMatcher } from "@angular/material/core";
 import { MatAutocompleteModule, MatAutocompleteTrigger } from "@angular/material/autocomplete";
 import { MatExpansionModule, MatExpansionPanel } from "@angular/material/expansion";
@@ -78,10 +80,12 @@ export interface EntryData {
   standalone: true,
   host: { class: "entry-panel", "(keydown)": "onSaveKey($event)" },
   imports: [
+    MovementSummaryComponent,
     DeferredLoad,
     DateFieldComponent,
     MoneyInputDirective,
     MatButtonModule,
+    MatTooltipModule,
     MatButtonToggleModule,
     MatCheckboxModule,
     MatFormFieldModule,
@@ -107,6 +111,7 @@ export class EntryComponent implements OnDestroy {
   private formDirective = viewChild.required(FormGroupDirective);
   private additionalOptions = viewChild<MatExpansionPanel>("additionalOptions");
   suggestions = viewChildren(MatAutocompleteTrigger);
+  private readonly tooltips = viewChildren(MatTooltip);
   store = inject(BookService);
   private readonly injector = inject(Injector);
   private readonly destroy = inject(DestroyRef);
@@ -125,7 +130,7 @@ export class EntryComponent implements OnDestroy {
   readonly inactiveBoxesAmount = signal(this.seed.reassign ? this.seed.amount : null);
   readonly appliedTemplate = signal(this.data.template?.name ?? "");
   readonly openingTemplatePicker = signal(false);
-  snack = inject(MatSnackBar);
+  private readonly feedback = inject(MovementFeedback);
   updater = inject(UpdaterService);
   labels = kindLabels;
   money = money;
@@ -139,6 +144,8 @@ export class EntryComponent implements OnDestroy {
   readonly desktop = desktop;
   readonly attachmentPaths = signal<string[]>([]);
   readonly choosingAttachment = signal(false);
+  readonly attachmentError = signal("");
+  readonly refreshing = signal(false);
   private attachmentOperation?: { key: string; id: string };
   private readonly device = inject(DeviceSettings);
   readonly lastSaved = signal("");
@@ -205,22 +212,38 @@ export class EntryComponent implements OnDestroy {
       attachments: this.attachmentPaths(),
     });
   }
+  positionReference() {
+    const [where, id] = this.form.controls.position.value.split(":");
+    if (!id) return;
+    const source = this.store.visibleMovement(id) ?? this.positions.sameDay().find(row => row.id === id);
+    return source && { concept: source.concept, after: where === "after" };
+  }
   attachmentName(path: string) {
     return path.split(/[\\/]/).at(-1) ?? path;
   }
   removeDraftAttachment(path: string) {
+    if (this.busy() || this.choosingAttachment()) return;
+    this.attachmentError.set("");
     this.attachmentPaths.update((items) => items.filter((item) => item !== path));
   }
   async chooseAttachment() {
-    if (this.busy() || this.choosingAttachment() || this.attachmentPaths().length >= 5) return;
+    if (this.busy() || this.choosingAttachment() || this.openingTemplatePicker() ||
+        this.updaterLocked() || this.attachmentPaths().length >= 5) return;
+    this.attachmentError.set("");
     this.choosingAttachment.set(true);
     try {
       const { open } = await import("@tauri-apps/plugin-dialog");
       const path = await open({ multiple: false, filters: [{ name: "PDF, PNG o JPEG", extensions: ["pdf", "png", "jpg", "jpeg"] }] });
-      if (typeof path === "string" && !this.destroy.destroyed && !this.attachmentPaths().includes(path))
-        this.attachmentPaths.update((items) => [...items, path]);
+      if (typeof path !== "string" || this.destroy.destroyed || this.updaterLocked() ||
+          this.ref.getState() !== MatDialogState.OPEN) return;
+      if (this.attachmentPaths().includes(path)) {
+        this.attachmentError.set("Este archivo ya está adjunto al movimiento.");
+        return;
+      }
+      this.attachmentPaths.update((items) => [...items, path]);
     } catch (error) {
-      if (!this.destroy.destroyed) this.error.set(errorText(error));
+      if (!this.destroy.destroyed)
+        this.attachmentError.set("No se pudo adjuntar el archivo. " + errorText(error));
     } finally { this.choosingAttachment.set(false); }
   }
   constructor() {
@@ -262,7 +285,7 @@ export class EntryComponent implements OnDestroy {
     return !previewOnly && !this.data.initial && !this.data.duplicate && !this.adjustment();
   }
   async pickTemplate() {
-    if (!this.canUseTemplate() || this.busy() || this.updaterLocked() || this.openingTemplatePicker()) return;
+    if (!this.canUseTemplate() || this.choosingAttachment() || this.busy() || this.updaterLocked() || this.openingTemplatePicker()) return;
     this.openingTemplatePicker.set(true);
     try {
       const { MovementTemplatesComponent, movementTemplatesDialog } =
@@ -308,7 +331,7 @@ export class EntryComponent implements OnDestroy {
       afterNextRender(() => this.focusEntry(true), { injector: this.injector });
     } catch (error) {
       if (!this.destroy.destroyed)
-        this.snack.open(errorText(error), "Cerrar", { duration: 6000 });
+        this.feedback.failure("No se pudieron abrir las plantillas.", errorText(error));
     } finally {
       this.openingTemplatePicker.set(false);
     }
@@ -427,12 +450,20 @@ export class EntryComponent implements OnDestroy {
     if (this.split() && previous.length === 2 && next.length === 1) {
       this.form.controls.amount.setValue(this.amounts()[next[0]] ?? "");
     }
+    if (previous.includes(id)) this.clearAllocationError(id);
     this.boxes.set(next);
     this.dirty = true;
     this.boxError.set(false);
     this.allocationTotalError.set("");
   }
+  private clearAllocationError(id: string) {
+    if (!this.allocationErrors()[id]) return;
+    const remaining = { ...this.allocationErrors() };
+    delete remaining[id];
+    this.allocationErrors.set(remaining);
+  }
   setAmount(id: string, value: string) {
+    this.clearAllocationError(id);
     this.amounts.update((a) => ({ ...a, [id]: value }));
     this.dirty = true;
     this.allocationTotalError.set("");
@@ -451,11 +482,7 @@ export class EntryComponent implements OnDestroy {
     try {
       const value = inputMoney(parseMoney(this.amounts()[id] ?? ""));
       this.amounts.update((amounts) => ({ ...amounts, [id]: value }));
-      this.allocationErrors.update((errors) => {
-        const remaining = { ...errors };
-        delete remaining[id];
-        return remaining;
-      });
+      this.clearAllocationError(id);
     } catch {
       /* Validation identifies the affected box when saving. */
     }
@@ -465,11 +492,11 @@ export class EntryComponent implements OnDestroy {
     return Object.keys(errors).length ? "—" : money(cents);
   });
 
-  async confirm(title: string, message: string, action = "Continuar") {
+  private async confirm(title: string, message: string, action: string, destructive = false) {
     return firstValueFrom(
       this.dialogs
         .open(ConfirmComponent, {
-          data: { title, message, action },
+          data: { title, message, action, destructive },
           width: "440px",
         })
         .afterClosed(),
@@ -487,24 +514,40 @@ export class EntryComponent implements OnDestroy {
         "¿Descartar los cambios?",
         "El movimiento todavía no se ha guardado.",
         "Descartar",
+        true,
       ))
     )
       return;
     this.ref.close();
   }
   async refreshSaved() {
-    if (this.store.loading()) return;
-    const refreshed = await this.store.load();
-    if (this.destroy.destroyed) return;
-    if (refreshed) this.ref.close();
-    else {
-      this.error.set(
-        this.committed()
-          ? "El movimiento ya está guardado. No se ha podido actualizar la vista; vuelve a intentarlo."
-          : "No se ha podido actualizar la lista de pendientes. Vuelve a intentarlo.",
-      );
+    if (this.refreshing() || this.store.loading() || (!this.committed() && !this.allocationConflict())) return;
+    this.refreshing.set(true);
+    try {
+      const refreshed = await this.store.load();
+      if (this.destroy.destroyed) return;
+      if (refreshed) {
+        this.ref.close();
+        return;
+      }
+      this.error.set(this.committed()
+        ? "El movimiento ya está guardado. No se ha podido actualizar la vista, vuelve a intentarlo."
+        : "No se ha podido actualizar la lista de pendientes. Vuelve a intentarlo.");
+    } finally {
+      this.refreshing.set(false);
     }
   }
+  onSuggestionEscape(event: Event, trigger: MatAutocompleteTrigger) {
+    if (!(event instanceof KeyboardEvent) || event.isComposing || event.repeat ||
+        this.dialogs.openDialogs.at(-1) !== this.ref) return;
+    // The active input owns Escape even when a tooltip is above the list.
+    event.preventDefault();
+    event.stopPropagation();
+    for (const tooltip of this.tooltips()) tooltip.hide(0);
+    if (trigger.panelOpen) trigger.closePanel();
+    else void this.close();
+  }
+
   onSaveKey(event: KeyboardEvent) {
     const intent = saveKey(event);
     if (!intent || event.defaultPrevented || event.isComposing ||
@@ -519,6 +562,9 @@ export class EntryComponent implements OnDestroy {
   async save(again: boolean) {
     if (this.choosingAttachment() || this.openingTemplatePicker() ||
         this.dialogs.openDialogs.at(-1) !== this.ref || this.busy() || this.updaterLocked() || this.ref.getState() !== MatDialogState.OPEN) return;
+    // A pointer can stay over Save while validation moves focus to a field.
+    // Close its keyboard hint so the next Escape reaches the dialog.
+    for (const tooltip of this.tooltips()) tooltip.hide(0);
     this.error.set("");
     this.boxError.set(false);
     this.allocationErrors.set({});
@@ -531,6 +577,7 @@ export class EntryComponent implements OnDestroy {
         boxes: this.boxes(), split: this.split(), amounts: this.amounts(),
         suggested: this.suggested(), allocationOnly: this.data.allocationOnly,
       });
+      if (result.field !== "valid") this.focusIssue(result.field);
       switch (result.field) {
         case "boxes": return this.boxError.set(true);
         case "allocations": return this.allocationErrors.set(result.errors);
@@ -555,7 +602,7 @@ export class EntryComponent implements OnDestroy {
           allocations: entry.allocations,
         });
         if (this.destroy.destroyed || this.ref.getState() !== MatDialogState.OPEN) return;
-        this.snack.open("Desglose guardado.", "", { duration: 3000 });
+        this.feedback.success("Desglose guardado.");
         this.ref.close(again ? "next" : undefined);
         return;
       }
@@ -591,15 +638,14 @@ export class EntryComponent implements OnDestroy {
       const postedBalance = saved?.balance_cents ?? book.saved_balance_cents;
       if (saved) this.store.highlight(saved.id);
       const reveal = !!savedId && !saved;
-      const note = this.snack.open(
+      const note = this.feedback.success(
         (location === "outside"
           ? "Guardado fuera de la consulta actual."
           : "Movimiento guardado.") +
-          (isNegative(postedBalance)
+          (!this.device.value().privacy && isNegative(postedBalance)
             ? ` Saldo tras esta operación el ${dateLabel(v.date)}: ${money(postedBalance)}.`
             : ""),
-        reveal ? "Ver movimiento" : "",
-        { duration: reveal ? 10000 : 4000 },
+        reveal ? "Ver movimiento" : undefined,
       );
       if (reveal)
         note.onAction().subscribe(() => {
@@ -629,6 +675,7 @@ export class EntryComponent implements OnDestroy {
         );
         this.amounts.set({});
         this.attachmentPaths.set([]);
+        this.attachmentError.set("");
         this.attachmentOperation = undefined;
         this.appliedTemplate.set("");
         this.inactiveBoxesAmount.set(null);
@@ -654,31 +701,21 @@ export class EntryComponent implements OnDestroy {
       }, { injector: this.injector });
     } finally {
       this.busy.set(false);
-      if (
-        !this.destroy.destroyed && !this.error() &&
-        (this.boxError() || this.form.invalid ||
-          Object.keys(this.allocationErrors()).length || this.allocationTotalError())
-      ) {
-        requestAnimationFrame(() => {
-          if (this.dialogs.openDialogs.at(-1) !== this.ref) return;
-          const panel = this.host.nativeElement;
-          // Material omits aria-invalid on an empty required input.
-          const invalid = panel.querySelector<HTMLElement>(
-            '.entry-form :is([aria-invalid="true"], [data-concept].ng-invalid.ng-touched)',
-          );
-          const boxes = panel.querySelector<HTMLElement>(
-            ".entry-form .box-choices input",
-          );
-          const allocation = panel.querySelector<HTMLElement>(
-            ".entry-form .allocation-fields input",
-          );
-          (
-            invalid ??
-            (this.boxError() ? boxes : null) ??
-            (this.allocationTotalError() ? allocation : null)
-          )?.focus();
-        });
-      }
     }
+  }
+
+  private focusIssue(field: Exclude<ReturnType<typeof validateEntryDraft>["field"], "valid">) {
+    const targets = {
+      boxes: ".box-choices input",
+      date: "nx-date-field input",
+      amount: ".amount-field input",
+      concept: "[data-concept]",
+      allocations: ".allocation-invalid input",
+      total: ".allocation-fields input",
+    };
+    afterNextRender(() => {
+      if (this.dialogs.openDialogs.at(-1) !== this.ref || this.busy()) return;
+      this.host.nativeElement.querySelector<HTMLElement>(targets[field])?.focus();
+    }, { injector: this.injector });
   }
 }

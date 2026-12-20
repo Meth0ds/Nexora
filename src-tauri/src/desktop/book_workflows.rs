@@ -205,6 +205,20 @@ pub(super) async fn review_items(
 }
 
 #[tauri::command]
+pub(super) async fn voided_movements(
+    state: State<'_, AppState>,
+    session: Option<Uuid>,
+    text: String,
+    offset: i64,
+    size: i64,
+) -> CommandResult<crate::store::VoidedPage> {
+    let mut store = state.store_for(session).await.map_err(CommandError::from)?;
+    let result = store.voided_movements(&text, offset, size).await.map_err(CommandError::from)?;
+    state.security.admit_webview(session).map_err(CommandError::from)?;
+    Ok(result)
+}
+
+#[tauri::command]
 pub(super) async fn recycle_list(
     state: State<'_, AppState>,
     session: Option<Uuid>,

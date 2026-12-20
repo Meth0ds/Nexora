@@ -10,9 +10,11 @@
   min-inline-size: 0;
   max-block-size: none;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   padding-block: var(--space-4);
   gap: var(--space-4);
   overscroll-behavior: contain;
+  outline-offset: -3px;
 }
 .detail-content h3,
 .detail-content dl,
@@ -29,69 +31,56 @@
 .detail-content dd {
   overflow-wrap: anywhere;
 }
-.detail-summary h3 {
-  font: var(--mat-sys-title-large);
+
+.detail-content h3 {
   color: var(--navy);
+  font: var(--mat-sys-title-medium);
 }
-.detail-kind,
-.detail-status,
 .detail-pending,
 .detail-content dt {
   color: var(--muted);
-  font: var(--mat-sys-label-large);
+  font: var(--mat-sys-body-medium);
 }
-.detail-content .detail-kind,
-.detail-content .detail-status {
-  margin-block-start: var(--space-1);
+.detail-content .detail-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  color: var(--muted);
+  font: var(--mat-sys-body-medium);
 }
-.detail-content .detail-status {
-  color: var(--negative);
-}
-.detail-content .detail-amounts,
-.detail-facts {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
-  gap: var(--space-3);
+.detail-notice nx-icon {
+  color: var(--teal);
 }
 .detail-content .detail-amounts {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  margin-block-start: var(--space-3);
-  padding-block-start: var(--space-3);
-  border-block-start: 1px solid var(--line);
-  align-items: start;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 6px;
+}
+.detail-amounts div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.detail-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
+  gap: 12px;
 }
 .detail-content dd {
-  margin: var(--space-1) 0 0;
-}
-.detail-boxes strong {
+  margin: 0;
+  color: var(--text);
+  font: var(--mat-sys-title-small);
   font-variant-numeric: tabular-nums;
-}
-.detail-amounts dd {
-  font: var(--mat-sys-title-medium);
-  font-variant-numeric: tabular-nums;
-}
-.detail-amounts .detail-total {
-  font: var(--mat-sys-headline-small);
-  font-variant-numeric: tabular-nums;
-}
-.detail-amounts .credit {
-  color: var(--positive);
 }
 .detail-amounts .debit {
   color: var(--negative);
 }
-.detail-query-amount {
-  grid-column: 1 / -1;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: var(--space-1) var(--space-3);
-  border-block-start: 1px solid var(--line);
-  padding-block-start: var(--space-2);
-}
-.detail-query-amount dd {
-  margin: 0;
+.detail-boxes strong {
+  font-variant-numeric: tabular-nums;
 }
 .detail-section {
   display: grid;
@@ -140,5 +129,27 @@
   }
   .detail-actions button[mat-flat-button] {
     flex-basis: 100%;
+  }
+}
+
+.detail-actions nx-icon {
+  margin-right: 4px;
+  width: 18px;
+  height: 18px;
+}
+@media (max-width: 555px) {
+  .detail-actions {
+    padding: 10px 12px;
+  }
+  .detail-actions button {
+    padding-inline: 10px;
+  }
+  .detail-actions nx-icon {
+    display: none;
+  }
+}
+@media (max-width: 385px) {
+  .detail-actions button {
+    flex: 1 1 100%;
   }
 }

@@ -53,8 +53,8 @@ interface RecycleList {
   ],
   template: `
     <p>
-      Recupera consultas y plantillas eliminadas. Los movimientos anulados se
-      conservan en el libro y puedes recuperarlos desde «Incluir anulados».
+      Recupera consultas y plantillas eliminadas. Los movimientos anulados no caducan.
+      Para recuperarlos, abre «Más acciones del libro» y elige «Movimientos anulados».
     </p>
     @if (error()) {
       <p role="alert">{{ error() }}</p>

@@ -1,0 +1,54 @@
+@use "@angular/material" as mat;
+
+h2 {
+  color: var(--navy);
+  font: var(--mat-sys-title-large);
+  overflow-wrap: anywhere;
+}
+p {
+  font: var(--mat-sys-body-medium);
+  line-height: 1.6;
+  margin: 0;
+  padding-bottom: 12px;
+  overflow-wrap: anywhere;
+}
+dl {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  margin: 0 0 12px;
+  background: var(--balance-surface);
+  border: 1px solid var(--panel-edge);
+  border-radius: var(--radius-control);
+}
+dt {
+  font: var(--mat-sys-label-medium);
+  color: var(--muted);
+}
+dd {
+  margin: 0;
+  color: var(--text);
+  font: var(--mat-sys-title-small);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+mat-dialog-actions {
+  padding: 16px 24px;
+  border-top: 1px solid var(--line);
+  gap: 8px;
+}
+button {
+  max-inline-size: 100%;
+  white-space: normal;
+  height: auto;
+  min-height: 40px;
+  padding-block: 8px;
+}
+.destructive {
+  @include mat.button-overrides(
+    (
+      filled-container-color: var(--mat-sys-error),
+      filled-label-text-color: var(--mat-sys-on-error),
+    )
+  );
+}

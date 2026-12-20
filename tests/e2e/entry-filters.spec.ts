@@ -375,7 +375,7 @@ test("una copia pendiente bloquea escribir desde el libro y permite consultar el
   await page.getByRole("button", { name: "Acciones Venta registrada" }).click();
   for (const name of [
     "Editar movimiento",
-    "Insertar antes",
+    "Insertar o mover",
     "Anular movimiento",
   ])
     await expect(

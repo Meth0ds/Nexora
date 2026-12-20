@@ -6,6 +6,8 @@ mod categories;
 pub use categories::{Category, CategoryRule, CategorySettings, DuplicateCandidate};
 mod durability;
 mod history;
+mod voided;
+pub use voided::VoidedPage;
 mod ledger;
 mod movement_templates;
 mod migrations;

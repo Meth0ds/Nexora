@@ -1,30 +1,79 @@
-<h2 mat-dialog-title id="correction-title">Corregir importe</h2>
-<mat-dialog-content>
-  <p class="hint">{{ entry.concept }} · {{ dateLabel(entry.date) }} · {{ money(entry.cents) }}</p>
-  @if (error()) { <p role="alert" tabindex="-1">{{ error() }}</p> }
+<mat-dialog-content
+  class="correction-body"
+  tabindex="0"
+  role="region"
+  aria-label="Datos de la corrección"
+>
+  <nx-movement-summary class="compact" [entry]="entry" />
+  @if (error(); as message) {
+    <nx-error
+      tabindex="-1"
+      [heading]="
+        review() ? 'No se pudo confirmar la corrección' : 'Revisa la corrección'
+      "
+      [message]="message"
+    />
+  }
   @if (review(); as item) {
-    <p class="impact" tabindex="-1">{{ item.draft.compensation_date ? "Compensación" : "Reapertura y corrección" }} · {{ dateLabel(item.preview.date) }}</p>
+    <p class="impact" tabindex="-1">
+      {{
+        item.draft.compensation_date
+          ? "Compensación"
+          : "Reapertura y corrección"
+      }}
+      · {{ dateLabel(item.preview.date) }}
+    </p>
     <dl class="workflow-totals">
-      <div><dt>Importe corregido</dt><dd>{{ money(item.draft.corrected_cents) }}</dd></div>
+      <div>
+        <dt>Importe corregido</dt>
+        <dd>{{ money(item.draft.corrected_cents) }}</dd>
+      </div>
       @if (item.draft.box_id; as boxId) {
-        <div><dt>Caja afectada</dt><dd>{{ store.boxName(boxId) }}</dd></div>
+        <div>
+          <dt>Caja afectada</dt>
+          <dd>{{ store.boxName(boxId) }}</dd>
+        </div>
       }
-      <div><dt>Saldo antes</dt><dd>{{ money(item.preview.closing_before) }}</dd></div>
-      <div><dt>Cambio en el fondo</dt><dd>{{ money(item.preview.delta_cents) }}</dd></div>
-      <div class="workflow-total"><dt>Saldo después</dt><dd>{{ money(item.preview.closing_after) }}</dd></div>
+      <div>
+        <dt>Saldo antes</dt>
+        <dd>{{ money(item.preview.closing_before) }}</dd>
+      </div>
+      <div>
+        <dt>Cambio en el fondo</dt>
+        <dd>{{ money(item.preview.delta_cents) }}</dd>
+      </div>
+      <div class="workflow-total">
+        <dt>Saldo después</dt>
+        <dd>{{ money(item.preview.closing_after) }}</dd>
+      </div>
     </dl>
-    <p class="hint">{{ item.draft.reason }}</p>
+    <p class="hint"><strong>Motivo</strong><br />{{ item.draft.reason }}</p>
     @if (item.draft.compensation_date) {
-      <p class="hint">Se mantendrá el cierre original. La diferencia se anotará en la jornada indicada.</p>
+      <p class="hint">
+        Se mantendrá el cierre original. La diferencia se anotará en la jornada
+        indicada.
+      </p>
     } @else {
-      <p class="hint">La jornada quedará abierta. Vuelve a cerrarla después de comprobar el recuento.</p>
+      <p class="hint">
+        La jornada quedará abierta. Vuelve a cerrarla después de comprobar el
+        recuento.
+      </p>
     }
     @if (item.preview.protected) {
-      <nx-security-credential label="Clave de esta jornada" fieldName="correct-day-key" [(value)]="dayKey" [busy]="busy()" />
+      <nx-security-credential
+        label="Clave de esta jornada"
+        fieldName="correct-day-key"
+        [(value)]="dayKey"
+        [busy]="busy()"
+      />
     }
     @if (item.preview.affected_days.length) {
       <strong>Cierres que deberán revisarse</strong>
-      <ul>@for (day of item.preview.affected_days; track day) { <li>{{ dateLabel(day) }}</li> }</ul>
+      <ul>
+        @for (day of item.preview.affected_days; track day) {
+          <li>{{ dateLabel(day) }}</li>
+        }
+      </ul>
     } @else {
       <p class="hint">No se añadirán cierres pendientes de revisión.</p>
     }
@@ -32,16 +81,40 @@
     <mat-form-field appearance="outline" subscriptSizing="dynamic">
       <mat-label>Método de corrección</mat-label>
       <mat-select [(ngModel)]="compensate" [disabled]="busy()">
-        <mat-option [value]="true" [disabled]="entry.date >= today()">Compensar en otra jornada</mat-option>
+        <mat-option [value]="true" [disabled]="entry.date >= today()"
+          >Compensar en otra jornada</mat-option
+        >
         <mat-option [value]="false">Reabrir y corregir el original</mat-option>
       </mat-select>
     </mat-form-field>
+    <p class="method-hint">
+      {{
+        compensate
+          ? "El cierre original se conserva. La diferencia se anotará en una jornada abierta posterior."
+          : "La jornada quedará abierta. Tendrás que revisar el recuento y volver a cerrarla."
+      }}
+    </p>
     @if (compensate && firstDate) {
-      <nx-date-field label="Fecha de la compensación" [(ngModel)]="date" [min]="firstDate" [max]="today()" [disabled]="busy()" required />
+      <nx-date-field
+        label="Fecha de la compensación"
+        [(ngModel)]="date"
+        [min]="firstDate"
+        [max]="today()"
+        [disabled]="busy()"
+        required
+      />
     }
     <mat-form-field appearance="outline" subscriptSizing="dynamic">
       <mat-label>Importe correcto (€)</mat-label>
-      <input id="corrected-amount" matInput nxMoneyInput inputmode="decimal" [(ngModel)]="amount" [disabled]="busy()" required />
+      <input
+        id="corrected-amount"
+        matInput
+        nxMoneyInput
+        inputmode="decimal"
+        [(ngModel)]="amount"
+        [disabled]="busy()"
+        required
+      />
       <mat-hint>Escribe el total correcto del movimiento.</mat-hint>
     </mat-form-field>
     @if (entry.allocated) {
@@ -49,21 +122,57 @@
         <mat-label>Caja de la diferencia</mat-label>
         <mat-select [(ngModel)]="box" [disabled]="busy()" required>
           @for (row of entry.allocations; track row.box_id) {
-            <mat-option [value]="row.box_id">{{ store.boxName(row.box_id) }} · {{ money(row.cents) }}</mat-option>
+            <mat-option [value]="row.box_id"
+              >{{ store.boxName(row.box_id) }} ·
+              {{ money(row.cents) }}</mat-option
+            >
           }
         </mat-select>
       </mat-form-field>
     }
     <mat-form-field appearance="outline" subscriptSizing="dynamic">
-      <mat-label>{{ compensate ? "Motivo de la compensación" : "Motivo de reapertura y corrección" }}</mat-label>
-      <textarea matInput [(ngModel)]="reason" maxlength="500" rows="3" [disabled]="busy()" required></textarea>
+      <mat-label>{{
+        compensate
+          ? "Motivo de la compensación"
+          : "Motivo de reapertura y corrección"
+      }}</mat-label>
+      <textarea
+        matInput
+        [(ngModel)]="reason"
+        maxlength="500"
+        rows="3"
+        [disabled]="busy()"
+        required
+      ></textarea>
     </mat-form-field>
   }
 </mat-dialog-content>
+@if (busy()) {
+  <mat-progress-bar
+    mode="indeterminate"
+    [attr.aria-label]="review() ? 'Guardando corrección' : 'Calculando impacto'"
+  />
+}
 <mat-dialog-actions align="end">
-  <button mat-button [disabled]="busy()" (click)="ref.close()">Cancelar</button>
-  @if (review()) { <button mat-button [disabled]="busy()" (click)="edit()">Modificar</button> }
-  <button mat-flat-button [disabled]="busy() || blocked() || (review()?.preview?.protected && !dayKey)" (click)="submit()">
-    {{ review() ? (compensate ? "Registrar compensación" : "Reabrir y corregir") : "Revisar impacto" }}
+  <button mat-button [disabled]="busy()" (click)="cancelled.emit()">
+    Cancelar
+  </button>
+  @if (review()) {
+    <button mat-button [disabled]="busy()" (click)="edit()">Modificar</button>
+  }
+  <button
+    mat-flat-button
+    [disabled]="
+      busy() || blocked() || (review()?.preview?.protected && !dayKey)
+    "
+    (click)="submit()"
+  >
+    {{
+      review()
+        ? compensate
+          ? "Registrar compensación"
+          : "Reabrir y corregir"
+        : "Revisar impacto"
+    }}
   </button>
 </mat-dialog-actions>

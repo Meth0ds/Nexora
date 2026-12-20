@@ -186,7 +186,7 @@ async function installBook(
               case "update_configured":
                 return false;
               case "plugin:app|version":
-                return "1.7.5";
+                return "1.7.6";
               case "plugin:window|set_theme":
                 return nativeTheme(args.value as string | null);
               default:

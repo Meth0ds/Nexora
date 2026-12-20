@@ -26,7 +26,7 @@ import { BreakpointObserver } from "@angular/cdk/layout";
 import { toSignal } from "@angular/core/rxjs-interop";
 import { map } from "rxjs";
 import { MatDialog } from "@angular/material/dialog";
-import { MatSnackBar } from "@angular/material/snack-bar";
+import { MovementFeedback } from "./movement-feedback";
 import { MatDividerModule } from "@angular/material/divider";
 import { FormControl, ReactiveFormsModule } from "@angular/forms";
 import { DateFieldComponent } from "./date-field.component";
@@ -42,6 +42,7 @@ import { BookService, errorText } from "./book.service";
 import { CdkScrollable } from "@angular/cdk/scrolling";
 import { LicensingService } from "./licensing.service";
 import { UpdaterService } from "./updater.service";
+import { MovementSummaryComponent } from "./movement-summary.component";
 import { Icon } from "./ui";
 import { dateLabel, debitMoney, isBookDate, isNegative, money } from "./money";
 import { kindLabels, sign } from "./domain";
@@ -51,6 +52,7 @@ export type { LedgerAnchor } from "./ledger-navigation";
 import { LedgerWindow } from "./ledger-window";
 import type { MovementDetailsData } from "./movement-details.component";
 
+type PositionAction = "before" | "after" | "up" | "down";
 const EMPTY_ENTRIES: EntryView[] = [];
 const EMPTY_RANGE = { start: 0, end: 0 };
 
@@ -64,6 +66,7 @@ const EMPTY_RANGE = { start: 0, end: 0 };
     MatTooltipModule,
     MatMenuModule,
     Icon,
+    MovementSummaryComponent,
     MatDividerModule,
     ReactiveFormsModule,
     DateFieldComponent,
@@ -102,6 +105,18 @@ export class LedgerComponent {
       .pipe(map((state) => state.matches)),
     { initialValue: false },
   );
+  readonly inlinePositions = toSignal(
+    inject(BreakpointObserver)
+      .observe("(max-width: 600px)")
+      .pipe(map(state => state.matches)),
+    { initialValue: false },
+  );
+  readonly positionOptions = [
+    { label: "Insertar antes", icon: "insertAbove", action: "before" },
+    { label: "Insertar después", icon: "insertAbove", action: "after" },
+    { label: "Subir", icon: "up", action: "up" },
+    { label: "Bajar", icon: "down", action: "down" },
+  ] as const;
   readingDate = signal("");
   readingLabel = computed(() => {
     const date = this.readingDate();
@@ -133,7 +148,40 @@ export class LedgerComponent {
   readonly previewOnly = previewOnly;
   readonly isTemplateKind = isTemplateKind;
 
-  private readonly snack = inject(MatSnackBar);
+  private readonly feedback = inject(MovementFeedback);
+
+  isClosed(entry: EntryView) {
+    return !!this.store.book()?.closed_days?.[entry.date];
+  }
+
+  positionDisabled(entry: EntryView, action: PositionAction) {
+    if (action === "up" || action === "down")
+      return !this.canMove(entry, action === "up" ? -1 : 1);
+    return this.writesBlocked() || this.isClosed(entry);
+  }
+
+  applyPosition(entry: EntryView, action: PositionAction) {
+    if (this.positionDisabled(entry, action)) return;
+    if (action === "up" || action === "down") {
+      this.move(entry, action === "up" ? -1 : 1);
+    } else {
+      this.insert.emit({ date: entry.date, [action === "before" ? "beforeId" : "afterId"]: entry.id });
+    }
+  }
+
+  positionHint(entry: EntryView) {
+    if (this.store.filtered()) return "Quita los filtros para cambiar el orden.";
+    if (this.entries(entry.date).length === 1)
+      return "No hay otro movimiento visible en esta jornada.";
+    return "";
+  }
+
+  private canMove(entry: EntryView, delta: number) {
+    if (this.writesBlocked() || this.store.filtered() || entry.voided || this.isClosed(entry)) return false;
+    const rows = this.entries(entry.date);
+    const index = rows.findIndex(row => row.id === entry.id);
+    return index >= 0 && !!rows[index + delta];
+  }
 
   conceptKey(event: KeyboardEvent, entry: EntryView) {
     if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey ||
@@ -148,36 +196,41 @@ export class LedgerComponent {
     this.navigation.adjacent(entry, event.key === "ArrowDown" ? 1 : -1);
   }
 
-  async showDetails(entry: EntryView) {
+  focusActions(id: string) {
+    const trigger = this.navigation.row(id)?.querySelector<HTMLButtonElement>(".row-menu");
+    trigger?.focus({ preventScroll: true });
+    if (!trigger || document.activeElement === document.body) this.navigation.focusToolbar();
+    return trigger;
+  }
+
+  async showDetails(entry: EntryView, reviewCorrection = false) {
+    const query = this.store.query();
     try {
       const [{ MovementDetailsComponent }, current] = await Promise.all([
         import("./movement-details.component"),
         this.store.completeEntry(entry),
       ]);
-      if (this.destroy.destroyed || this.dialogs.openDialogs.length) return;
+      if (this.destroy.destroyed || query !== this.store.query() || this.dialogs.openDialogs.length) return;
       const ref = this.dialogs.open<
         InstanceType<typeof MovementDetailsComponent>,
         MovementDetailsData,
-        "edit" | "duplicate" | { history: string }
+        "edit" | "duplicate" | "recover" | { history: string }
       >(
         MovementDetailsComponent,
         {
-          data: { entry: current, writesBlocked: this.writesBlocked },
-          width: "568px",
+          data: { entry: current, writesBlocked: this.writesBlocked, reviewCorrection },
+          width: "584px",
           maxWidth: "calc(100vw - 24px)",
           maxHeight: "calc(100dvh - 24px)",
           ariaLabelledBy: "movement-detail-title",
-          autoFocus: "first-heading",
+          autoFocus: false,
           delayFocusTrap: false,
           restoreFocus: false,
         },
       );
       ref.afterClosed().subscribe((result) => {
         if (this.destroy.destroyed || this.dialogs.openDialogs.length) return;
-        const trigger =
-          this.navigation.row(entry.id)?.querySelector<HTMLButtonElement>(".row-menu");
-        if (trigger) trigger.focus({ preventScroll: true });
-        if (!trigger || document.activeElement === document.body) this.navigation.focusToolbar();
+        const trigger = this.focusActions(entry.id);
         if (result && typeof result === "object") {
           this.history.emit({id: result.history, trigger: trigger ?? {focus: () => this.navigation.focusToolbar()}});
           return;
@@ -186,13 +239,17 @@ export class LedgerComponent {
         const current = this.grouped()
           .get(entry.date)
           ?.find((item) => item.id === entry.id);
+        if (result === "recover") {
+          if (current?.voided && !this.isClosed(current)) this.voidEntry.emit(current);
+          return;
+        }
         if (!current || current.voided) return;
         if (result === "edit") this.edit.emit(current);
         else this.duplicate.emit(current);
       });
     } catch (error) {
       if (!this.destroy.destroyed)
-        this.snack.open(errorText(error), "Cerrar", { duration: 6000 });
+        this.feedback.failure("No se pudo abrir el detalle.", errorText(error));
     }
   }
   create = output<{ date: string; kind: Kind }>();
@@ -496,14 +553,10 @@ export class LedgerComponent {
     return this.collectionLabels().get(e.id) ?? e.boxes.map(this.store.boxName).join(" + ");
   }
   move(entry: EntryView, delta: number) {
-    if (
-      this.writesBlocked() ||
-      entry.voided
-    )
-      return;
+    if (!this.canMove(entry, delta)) return;
     const list = this.entries(entry.date);
     const target = list[list.findIndex((e) => e.id === entry.id) + delta];
-    if (target && !this.store.filtered())
+    if (target)
       this.reorder.emit({
         entry,
         before: delta < 0 ? target.id : null,
@@ -518,6 +571,7 @@ export class LedgerComponent {
     )
       return;
     const entry = event.item.data as EntryView;
+    if (this.isClosed(entry) || entry.voided) return;
     const list = this.renderedEntries(entry.date).filter(
       (e) => e.id !== entry.id,
     );

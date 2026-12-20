@@ -5,6 +5,8 @@ use uuid::Uuid;
 
 #[path = "accounting/corrections.rs"]
 mod corrections;
+#[path = "accounting/voided.rs"]
+mod voided;
 
 #[path = "accounting/ledger.rs"]
 mod ledger;

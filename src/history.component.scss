@@ -89,15 +89,10 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.audit-amount,
 .audit-event-time,
 .audit-event-delta,
 .audit-order li > :last-child {
   font-variant-numeric: tabular-nums;
-}
-.audit-amount {
-  font-size: 1.15rem;
-  font-weight: 600;
 }
 .audit-notice {
   border-inline-start: 3px solid var(--teal);

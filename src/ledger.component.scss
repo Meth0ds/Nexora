@@ -374,6 +374,18 @@
 .movement-row.highlighted td.concept-cell {
   box-shadow: inset 3px 0 var(--row-highlight-edge);
 }
+.voided-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 6px;
+  button {
+    min-height: 32px;
+    height: auto;
+    padding-inline: 8px;
+  }
+  nx-icon { width: 16px; height: 16px; }
+}
 .movement-row.voided .concept-button {
   color: var(--muted);
   text-decoration: line-through;
@@ -633,3 +645,11 @@
 .ledger-table .day-divider > td,.day-header {background:var(--balance-heading)}
 .ledger-table .day-divider > td {border-color:var(--panel-edge)}
 .ledger-table .balance-rule {border-color:var(--panel-edge)}
+
+.ledger-table .row-menu[aria-expanded="true"] {
+  background: var(--teal);
+  color: var(--mat-sys-on-primary);
+}
+.movement-row:has(.row-menu[aria-expanded="true"]) td {
+  background: var(--row-focus);
+}

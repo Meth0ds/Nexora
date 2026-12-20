@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from "
 import { MatButtonModule } from "@angular/material/button";
 import { MAT_DIALOG_DATA, MatDialog, MatDialogModule, MatDialogRef, MatDialogState } from "@angular/material/dialog";
 import { MatProgressBarModule } from "@angular/material/progress-bar";
-import { MatSnackBar } from "@angular/material/snack-bar";
+import { MovementFeedback } from "./movement-feedback";
 import { MatTooltipModule } from "@angular/material/tooltip";
 import { firstValueFrom } from "rxjs";
 import { call, currentBookSession } from "./api";
@@ -76,7 +76,7 @@ import { ErrorMessage, Icon } from "./ui";
 export class MovementAttachmentPreviewComponent {
   private readonly ref = inject(MatDialogRef<MovementAttachmentPreviewComponent>);
   private readonly dialogs = inject(MatDialog);
-  private readonly snack = inject(MatSnackBar);
+  private readonly feedback = inject(MovementFeedback);
   private readonly destroy = inject(DestroyRef);
   private readonly session = currentBookSession();
   protected readonly item = inject<MovementAttachment>(MAT_DIALOG_DATA);
@@ -132,7 +132,7 @@ export class MovementAttachmentPreviewComponent {
     this.saveError.set("");
     try {
       const confirmed = await firstValueFrom(this.dialogs.open(ConfirmComponent, {
-        width: "440px",
+        width: "440px", maxWidth: "calc(100vw - 24px)",
         data: {
           title: "Guardar copia del comprobante",
           message: "La copia se guardará fuera del libro y se podrá abrir sin la contraseña de Nexora.",
@@ -151,7 +151,7 @@ export class MovementAttachmentPreviewComponent {
       const path = await save({ defaultPath: filename, filters: [{ name: label, extensions }] });
       if (!path || !this.current()) return;
       await call("export_attachment", { id: this.item.id, path });
-      if (this.current()) this.snack.open("Copia del comprobante guardada", "Cerrar", { duration: 4000 });
+      if (this.current()) this.feedback.success("Copia del comprobante guardada", "Cerrar", 4000);
     } catch (error) {
       if (this.current()) this.saveError.set(errorText(error));
     } finally {

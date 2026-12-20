@@ -1,6 +1,6 @@
 import { inject, type Signal } from "@angular/core";
 import { MatDialog, MatDialogState } from "@angular/material/dialog";
-import { MatSnackBar } from "@angular/material/snack-bar";
+import { MovementFeedback } from "./movement-feedback";
 import { previewOnly } from "./api";
 import type { BookViewNavigation } from "./book-view-navigation";
 import { BookService, errorText } from "./book.service";
@@ -25,7 +25,7 @@ interface MovementContext {
 export class MovementDialogs {
   private readonly store = inject(BookService);
   private readonly dialogs = inject(MatDialog);
-  private readonly snack = inject(MatSnackBar);
+  private readonly feedback = inject(MovementFeedback);
   private openingIsCurrent?: () => boolean;
 
   constructor(private readonly context: MovementContext) {}
@@ -69,7 +69,7 @@ export class MovementDialogs {
         isCurrent,
       );
     } catch (error) {
-      if (isCurrent()) this.snack.open(errorText(error), "Cerrar", { duration: 6000 });
+      if (isCurrent()) this.feedback.failure("No se pudo abrir el formulario.", errorText(error));
     } finally {
       if (this.openingIsCurrent === isCurrent) this.openingIsCurrent = undefined;
     }
@@ -142,16 +142,23 @@ export class MovementDialogs {
           });
       });
     } catch (error) {
-      if (isCurrent()) this.snack.open(errorText(error), "Cerrar", { duration: 6000 });
+      if (isCurrent()) this.feedback.failure("No se pudieron abrir las plantillas.", errorText(error));
     }
   }
+  private showLoadFailure(panel: string) {
+    this.feedback.failure(`No se pudo abrir ${panel}.`, "Vuelve a intentarlo.");
+  }
+
   async reviewPending() {
     if (this.context.views.queryUnconfirmed()) return;
     const isCurrent = this.context.currentBookGuard();
-    const { PendingAllocationsComponent } = await import("./pending-allocations.component");
+    const pending = await import("./pending-allocations.component").catch(() => {
+      if (isCurrent()) this.showLoadFailure("los desgloses pendientes");
+    });
+    if (!pending) return;
     if (!isCurrent() || this.dialogs.openDialogs.length || this.context.views.queryUnconfirmed())
       return;
-    const ref = this.dialogs.open(PendingAllocationsComponent, {
+    const ref = this.dialogs.open(pending.PendingAllocationsComponent, {
       ariaLabelledBy: "pending-title",
       autoFocus: "first-heading",
       delayFocusTrap: false,
@@ -170,14 +177,17 @@ export class MovementDialogs {
   async cashCount(history = false) {
     if (!history && this.context.views.queryUnconfirmed()) return;
     const isCurrent = this.context.currentBookGuard();
-    const { CashCountComponent } = await import("./cash-count.component");
+    const count = await import("./cash-count.component").catch(() => {
+      if (isCurrent()) this.showLoadFailure("el arqueo de efectivo");
+    });
+    if (!count) return;
     if (
       !isCurrent() ||
       this.dialogs.openDialogs.length ||
       (!history && this.context.views.queryUnconfirmed())
     )
       return;
-    const ref = this.dialogs.open(CashCountComponent, {
+    const ref = this.dialogs.open(count.CashCountComponent, {
       ariaLabelledBy: "cash-count-title",
       autoFocus: "first-heading",
       delayFocusTrap: false,

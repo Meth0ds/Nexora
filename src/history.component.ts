@@ -1,3 +1,4 @@
+import { MovementSummaryComponent } from "./movement-summary.component";
 import { firstValueFrom } from "rxjs";
 import { FormsModule } from "@angular/forms";
 import { DateFieldComponent } from "./date-field.component";
@@ -89,6 +90,7 @@ const emptyPage = (): HistoryPage => ({
 @Component({
   standalone: true,
   imports: [
+    MovementSummaryComponent,
     DateFieldComponent,
     FormsModule,
     MatButtonModule,
