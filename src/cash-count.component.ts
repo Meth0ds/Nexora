@@ -32,7 +32,8 @@ import type {
   CashCountSnapshot,
   CashDenomination,
 } from "./types";
-import { ErrorMessage } from "./ui";
+import { MatExpansionModule } from "@angular/material/expansion";
+import { ErrorMessage, Icon } from "./ui";
 import { LicensingService } from "./licensing.service";
 import { UpdaterService } from "./updater.service";
 
@@ -50,6 +51,8 @@ import { denominationCount } from "./denomination-count";
     MatInputModule,
     MatProgressBarModule,
     ErrorMessage,
+    Icon,
+    MatExpansionModule,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: "./cash-count.component.html",
@@ -83,6 +86,10 @@ export class CashCountComponent {
   readonly busy = signal(false);
   readonly committed = signal(false);
   readonly money = money;
+  readonly zero = 0n;
+  subtotal(count: CashDenomination) {
+    return money(BigInt(count.cents) * BigInt(count.quantity));
+  }
   readonly dateLabel = dateLabel;
   readonly time = (stamp: string) =>
     new Date(stamp).toLocaleTimeString("es-ES");
@@ -169,7 +176,6 @@ export class CashCountComponent {
 
   async loadSnapshot() {
     if (this.busy()) return;
-    const retry = !!this.error();
     this.busy.set(true);
     try {
       const snapshot = await api.cashCountSnapshot();
@@ -177,7 +183,7 @@ export class CashCountComponent {
       this.snapshot.set(snapshot);
       this.error.set("");
       if (this.conflictNotice()) this.focus("#cash-count-review");
-      else if (retry) this.focus("[data-count-input]");
+      else if (!this.history()) this.focus("[data-count-input]");
     } catch (error) {
       if (this.destroy.destroyed) return;
       this.error.set(errorText(error));
@@ -193,13 +199,21 @@ export class CashCountComponent {
     try {
       const page = await api.cashCountHistory(before);
       if (this.destroy.destroyed) return;
-      this.page.set(before === null ? page : { ...page, items: [...this.page().items, ...page.items] });
+      this.page.set(
+        before === null
+          ? page
+          : { ...page, items: [...this.page().items, ...page.items] },
+      );
       this.failedHistory.set(false);
       this.error.set("");
       if (interactive) {
         const firstNew = page.items[0];
-        this.focus(firstNew ? `[data-cash-history-row="${firstNew.seq}"]` : "[data-cash-history-next]",
-          "#cash-count-title");
+        this.focus(
+          firstNew
+            ? `[data-cash-history-row="${firstNew.seq}"]`
+            : "[data-cash-history-next]",
+          "#cash-count-title",
+        );
       }
     } catch (error) {
       if (!this.destroy.destroyed) {
@@ -226,7 +240,9 @@ export class CashCountComponent {
       this.focus("#cash-count-title");
       void this.loadSnapshot();
     } else {
-      this.focus(this.conflictNotice() ? "#cash-count-review" : "[data-count-input]");
+      this.focus(
+        this.conflictNotice() ? "#cash-count-review" : "[data-count-input]",
+      );
     }
   }
 
@@ -305,7 +321,10 @@ export class CashCountComponent {
     this.busy.set(false);
     if (this.destroy.destroyed) return;
     if (refreshed) this.finish();
-    else this.error.set("No se ha podido actualizar la vista. Vuelve a intentarlo.");
+    else
+      this.error.set(
+        "No se ha podido actualizar la vista. Vuelve a intentarlo.",
+      );
   }
 
   private finish() {

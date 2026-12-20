@@ -119,7 +119,7 @@ async function open(
     { book, scenario },
   );
   await page.goto("http://127.0.0.1:1422");
-  await page.getByRole("button", { name: "Más acciones del libro" }).click();
+  await page.getByRole("button", { name: "Herramientas",exact:true }).click();
   await page
     .getByRole("menuitem", { name: "Actualizaciones", exact: true })
     .click();

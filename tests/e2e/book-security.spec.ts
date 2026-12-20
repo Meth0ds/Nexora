@@ -1,3 +1,4 @@
+import {currentReport} from "./report-navigation";
 import { expect, test } from "@playwright/test";
 import { preview } from "../../src/preview";
 import { monthRange } from "../../src/money";
@@ -445,7 +446,7 @@ test("guarda el bloqueo del equipo y cierra los ajustes cuando vence la sesión"
       },
     });
   });
-  await page.getByRole("button", { name: "Preparar informe", exact: true }).click();
+  await currentReport(page);
   await expect.poll(() => page.evaluate(() => (window as any).reportWorkerCounts())).toEqual({
     started: 1,
     terminated: 0,

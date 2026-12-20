@@ -152,7 +152,7 @@ test("permite exportar la instantánea aunque falle el motor PDF", async ({
   await context.route("**/fonts/*", (route) => route.abort());
   await page.goto("/");
   await page
-    .getByRole("button", { name: "Preparar informe", exact: true })
+    .getByRole("button", { name: "Informes de la vista actual", exact: true })
     .click();
   const dialog = page.getByRole("dialog");
   await expect(
@@ -189,7 +189,7 @@ test("una consulta reabre con el último tipo de informe guardado", async ({
   await page.goto("/");
   const request = page.waitForRequest("**/bridge/report_snapshot");
   await page
-    .getByRole("button", { name: "Preparar informe", exact: true })
+    .getByRole("button", { name: "Informes de la vista actual", exact: true })
     .click();
   const report = page.getByRole("dialog", { name: "Preparar informe" });
   expect((await request).postDataJSON().reportKind).toBe("monthly");
@@ -248,7 +248,7 @@ test("una exportación por caja solo desglosa las cajas filtradas", async ({
     page.getByRole("button", { name: "Quitar filtro Caja 1" }),
   ).toBeVisible();
   await page
-    .getByRole("button", { name: "Preparar informe", exact: true })
+    .getByRole("button", { name: "Informes de la vista actual", exact: true })
     .click();
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "Exportar CSV", exact: true }).click();
@@ -270,7 +270,7 @@ test("un perfil de informe cambia la perspectiva y las columnas sin alterar la c
   await page.route("**/bridge/report_snapshot", route =>
     route.fulfill({ json: preview(route.request().postDataJSON().query) }));
   await page.goto("/");
-  await page.getByRole("button",{name:"Preparar informe",exact:true}).click();
+  await page.getByRole("button",{name:"Informes de la vista actual",exact:true}).click();
   const report = page.getByRole("dialog",{name:"Preparar informe"});
   await report.getByRole("button",{name:"Perfiles de informe"}).click();
   await report.getByRole("combobox",{name:"Aplicar perfil"}).click();

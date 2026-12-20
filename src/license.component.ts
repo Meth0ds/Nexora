@@ -1,3 +1,4 @@
+import { MatExpansionModule } from "@angular/material/expansion";
 import { MatButtonModule } from "@angular/material/button";
 import { MatFormFieldModule } from "@angular/material/form-field";
 import { MatInputModule } from "@angular/material/input";
@@ -45,6 +46,7 @@ const titles = {
   selector: "nx-license",
   standalone: true,
   imports: [
+    MatExpansionModule,
     MatButtonModule,
     MatFormFieldModule,
     MatInputModule,
@@ -264,8 +266,10 @@ const titles = {
       <span class="sr-only" role="status">{{ announcement() }}</span>
 
       @if (info.device) {
-        <details class="device" [open]="approvalRequired() || info.state === 'pending_approval'">
-          <summary>Datos para soporte</summary>
+        <mat-expansion-panel class="nx-disclosure device" [expanded]="approvalRequired() || info.state === 'pending_approval'">
+          <mat-expansion-panel-header>
+            <mat-panel-title>Datos para soporte</mat-panel-title>
+          </mat-expansion-panel-header>
           <dl>
             <dt>Identificador de equipo</dt>
             <dd>
@@ -285,7 +289,7 @@ const titles = {
           <button type="button" mat-button (click)="copy(info.device)">
             Copiar identificador
           </button>
-        </details>
+        </mat-expansion-panel>
       }
     }
   `,
@@ -358,14 +362,8 @@ const titles = {
       gap: var(--space-2);
     }
     .device {
-      padding: var(--space-3) var(--space-4);
-      border: 1px solid var(--line);
-      border-radius: var(--radius-control);
-      background: var(--surface-subtle);
-    }
-    summary {
-      cursor: pointer;
-      font-weight: 500;
+      margin-block: 12px;
+      min-width: 0;
     }
     dl {
       margin: var(--space-3) 0 4px;

@@ -1,3 +1,4 @@
+import {currentReport} from "./report-navigation";
 import { expect, test, type Page } from "@playwright/test";
 import { preview } from "../../src/preview";
 import { monthRange, shiftBookDay, today } from "../../src/money";
@@ -47,6 +48,8 @@ async function desktop(
   protectedBook = false,
   templates: MovementTemplate[] = [],
   io: {
+    recurrences?: () => unknown[];
+    recurrenceWrite?: (action: unknown) => unknown;
     paged?: boolean;
     beforeEntryRead?: (id: string) => Promise<void>;
     beforePendingRead?: () => Promise<void>;
@@ -127,6 +130,8 @@ async function desktop(
             entries: ids ? latest.entries.filter(({ id }) => ids.includes(id)) : latest.entries,
           };
         }
+        case "recurrences": return io.recurrences?.() ?? [];
+        case "possible_duplicate": return false;
         case "movement_templates": {
           const message = io.templateListError?.();
           return message ? { code: "READ_FAILED", message } : templates;
@@ -144,6 +149,7 @@ async function desktop(
         case "cash_count_history":
           return await io.readCashHistory?.(args.before as number | null) ?? { items: history, next_before: null };
         case "mutate": {
+          if (io.recurrenceWrite) return io.recurrenceWrite(args.action) ?? "ok";
           const action = args.action as Action;
           if (action.type === "save_settings") {
             writes.push(action);
@@ -700,7 +706,7 @@ test("el bloqueo automático cierra un arqueo sin guardar datos", async ({
   page,
 }) => {
   const writes = await desktop(page, preview(query), false, true);
-  await page.getByRole("button", { name: "Más acciones del libro" }).click();
+  await page.getByRole("button", { name: "Herramientas", exact: true }).click();
   await page.getByRole("menuitem", { name: "Cuadrar efectivo" }).click();
   const count = page.getByRole("dialog", { name: "Cuadrar efectivo" });
   await count.getByLabel("Efectivo contado", { exact: true }).fill("450");
@@ -844,9 +850,10 @@ test("el arqueo vuelve a confirmar si cambia el saldo y conserva el recuento en 
   await page.setViewportSize({ width: 390, height: 660 });
   const writes = await desktop(page, preview(query), true, false, [], { failSnapshotAfterConflict: true });
   await page
-    .getByRole("button", { name: "Más acciones del libro" })
+    .getByRole("button", { name: "Navegación", exact: true })
     .press("Enter");
-  await page.getByRole("menuitem", { name: "Cuadrar efectivo" }).press("Enter");
+  await page.getByRole("tab", { name:"Herramientas" }).press("Enter");
+  await page.getByRole("button", { name: "Cuadrar efectivo" }).press("Enter");
   const count = page.getByRole("dialog", { name: "Cuadrar efectivo" });
   await count.getByRole("radio", { name: "Billetes y monedas" }).click();
   await count.getByLabel("Cantidad de 200,00 €", { exact: true }).fill("2");
@@ -902,7 +909,7 @@ test("el arqueo vuelve a confirmar si cambia el saldo y conserva el recuento en 
 test("el arqueo retoma el recuento y recupera una escritura confirmada sin repetir el ajuste", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 640 });
   const writes = await desktop(page, preview(query), false, false, [], { failCashCountRead: true });
-  await page.getByRole("button", { name: "Más acciones del libro" }).press("Enter");
+  await page.getByRole("button", { name: "Herramientas", exact: true }).press("Enter");
   await page.getByRole("menuitem", { name: "Cuadrar efectivo" }).press("Enter");
   const count = page.getByRole("dialog", { name: "Cuadrar efectivo" });
   const history = page.getByRole("dialog", { name: "Historial de arqueos" });
@@ -1246,8 +1253,9 @@ test("el arqueo mantiene visibles las acciones y ambos modos caben en una ventan
   await page.setViewportSize({ width: 320, height: 420 });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await desktop(page, preview(query));
-  await page.getByRole("button", { name: "Más acciones del libro" }).click();
-  await page.getByRole("menuitem", { name: "Cuadrar efectivo" }).click();
+  await page.getByRole("button", { name: "Navegación", exact: true }).click();
+  await page.getByRole("tab", { name: "Herramientas" }).click();
+  await page.getByRole("button", { name: "Cuadrar efectivo" }).click();
   const dialog = page.getByRole("dialog", { name: "Cuadrar efectivo" });
   await dialog.getByLabel("Efectivo contado", { exact: true }).fill("100");
   const save = dialog.getByRole("button", { name: "Guardar arqueo", exact: true });
@@ -1504,7 +1512,7 @@ test("las preferencias tardías completan el informe y solo se guarda la opción
       return { kind: "monthly", paper: "A3", landscape: true };
     },
   });
-  await page.getByRole("button", { name: "Preparar informe", exact: true }).click();
+  await currentReport(page);
   const report = page.getByRole("dialog", { name: "Preparar informe" });
   const kind = report.getByRole("combobox", { name: "Tipo de informe" });
   await kind.click();
@@ -1534,7 +1542,7 @@ test("guardar preferencias puede terminar antes de la lectura del perfil anterio
     beforeBookWrite: () => pendingWrite,
   });
   try {
-    await page.getByRole("button", { name: "Preparar informe", exact: true }).click();
+    await currentReport(page);
     const report = page.getByRole("dialog", { name: "Preparar informe" });
     await report.getByRole("button", { name: "Presentación y detalle" }).click();
     await report.getByRole("combobox", { name: "Papel" }).click();
@@ -1652,4 +1660,335 @@ test("añadir y editar cajas funciona con teclado sin cerrar Ajustes ni sobrescr
     { type: "save_box", cash_box: { id: "", name: "Caja externa", active: true } },
     { type: "save_box", cash_box: { id: "1", name: "Caja principal", active: true } },
   ]);
+});
+
+test("el arqueo separa subtotales, marca cantidades inválidas y conserva el modo total", async ({ page }, info) => {
+  await desktop(page, preview(query));
+  await page.getByRole("button", { name: "Herramientas", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Cuadrar efectivo" }).click();
+  const dialog = page.getByRole("dialog", { name: "Cuadrar efectivo" });
+  const total = dialog.getByLabel("Efectivo contado", { exact: true });
+  await total.fill("420,00");
+  const bounds = await dialog.boundingBox();
+  await dialog.getByRole("radio", {name: "Billetes y monedas"}).click();
+  const note = dialog.getByLabel("Cantidad de 50,00 €", {exact:true});
+  await note.fill("3,5");
+  await expect(dialog.getByText("Cantidad no válida")).toBeVisible();
+  await expect(dialog.getByRole("button",{name:"Guardar arqueo",exact:true})).toBeDisabled();
+  await note.fill("8");
+  await dialog.getByLabel("Cantidad de 20,00 €", {exact:true}).fill("2");
+  await dialog.getByLabel("Cantidad de 2,00 €", {exact:true}).fill("3");
+  await expect(dialog.getByText("440,00 €",{exact:true})).toBeVisible();
+  await expect(dialog.getByText("6,00 €",{exact:true})).toBeVisible();
+  await expect(dialog.getByText("Falta 4,00 €")).toBeInViewport();
+  expect(await dialog.boundingBox()).toEqual(bounds);
+  await dialog.screenshot({path:info.outputPath("arqueo.png"),animations:"disabled"});
+  await dialog.getByRole("radio",{name:"Importe total"}).click();
+  await expect(total).toHaveValue("420,00");
+  await expect(dialog.getByText("Falta 30,00 €")).toBeVisible();
+  await dialog.getByRole("button",{name:"Guardar y ajustar el fondo"}).click();
+  await expect(dialog.getByText(/El saldo pasará/)).toContainText("420,00 €");
+  await dialog.screenshot({path:info.outputPath("ajuste.png"),animations:"disabled"});
+});
+
+test("una regla nueva parte de la primera plantilla y protege la edición", async ({
+  page,
+}, info) => {
+  const changes: unknown[] = [];
+  const writes = await desktop(page, preview(query), false, false, [], {
+    recurrenceWrite: (action) => changes.push(action),
+  });
+  await page.getByRole("button", { name: "Más acciones del libro" }).click();
+  await page.getByRole("menuitem", { name: "Movimientos recurrentes" }).click();
+  const panel = page.getByRole("dialog", { name: "Movimientos recurrentes" });
+  await panel.getByRole("button", { name: "Crear plantilla" }).click();
+  const editor = page.getByRole("dialog", { name: "Nueva plantilla" });
+  await editor.getByLabel("Nombre de la plantilla").fill("Mensajería");
+  await editor.getByLabel("Concepto").fill("Envíos de pedidos");
+  await editor.getByRole("combobox", { name: "Tipo de importe" }).click();
+  await page.getByRole("option", { name: "Fijo" }).click();
+  await editor.getByLabel("Importe", { exact: true }).fill("45,70");
+  await editor.getByLabel("Categoría").fill("Transporte");
+  await editor.screenshot({
+    path: info.outputPath("plantilla-editar.png"),
+    animations: "disabled",
+  });
+  await editor.getByRole("button", { name: "Guardar plantilla" }).click();
+  await expect(
+    panel.getByRole("combobox", { name: "Plantilla" }),
+  ).toContainText("Mensajería");
+  await panel.getByRole("radio", { name: "Semanal" }).click();
+  await panel.screenshot({
+    path: info.outputPath("regla.png"),
+    animations: "disabled",
+  });
+  await page.keyboard.press("Escape");
+  const confirm = page.getByRole("dialog", { name: "¿Descartar los cambios?" });
+  await confirm.getByRole("button", { name: "Cancelar" }).click();
+  await expect(panel.getByRole("radio", { name: "Semanal" })).toBeChecked();
+  await panel.getByRole("button", { name: "Guardar regla" }).click();
+  await expect(
+    panel.getByRole("button", { name: "Nueva recurrencia" }),
+  ).toBeVisible();
+  expect(writes).toMatchObject([
+    { type: "save_movement_template", draft: { fixed_cents: "4570" } },
+  ]);
+  expect(changes).toMatchObject([
+    {
+      type: "save_recurrence",
+      template: "template-1",
+      schedule: { frequency: "weekly" },
+    },
+  ]);
+});
+
+test("vencimientos por fecha, búsqueda, reprogramación y revisión del desglose", async ({
+  page,
+}, info) => {
+  const templates: MovementTemplate[] = [
+    "Alquiler del local",
+    "Envíos y mensajería",
+    "Recaudación de cajas",
+    "Servicio de limpieza",
+  ].map((name, i) => ({
+    id: String(i),
+    name,
+    kind: i === 2 ? "collection" : "expense",
+    version: 1,
+    category: ["Alquiler", "Logística", "Ventas", "Servicios"][i],
+    concept: name,
+    notes: "",
+    fixed_cents: ["92000", null, "12570", "8120"][i],
+    split: i === 2,
+    boxes: i === 2 ? ["1", "2"] : [],
+    allocations:
+      i === 2
+        ? [
+            { box_id: "1", cents: "10070" },
+            { box_id: "2", cents: "2500" },
+          ]
+        : [],
+  }));
+  const rules = templates.map(({ id }, i) => ({
+    id,
+    template_id: id,
+    revision: 1,
+    schedule: { start: date, end: null, paused: i === 3, frequency: "monthly" },
+    due: [shiftBookDay(date, 1), date, shiftBookDay(date, -1), null][i],
+  }));
+  const changes: unknown[] = [];
+  await desktop(page, preview(query), false, false, templates, {
+    recurrences: () => rules,
+    recurrenceWrite: (action) => changes.push(action),
+  });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const menu = page.getByRole("button", { name: "Más acciones del libro" });
+  await menu.click();
+  await page
+    .getByRole("menuitem", { name: "Plantillas de movimientos" })
+    .click();
+  const manager = page.getByRole("dialog", {
+    name: "Plantillas de movimientos",
+  });
+  await expect(
+    manager.getByRole("button", { name: "Usar Alquiler del local" }),
+  ).toBeVisible();
+  await page.mouse.move(0, 0);
+  await manager.screenshot({
+    path: info.outputPath("plantillas.png"),
+    animations: "disabled",
+  });
+  await manager.getByLabel("Buscar plantillas").fill("envios");
+  await expect(manager.getByRole("listitem")).toHaveCount(1);
+  await manager.getByRole("button", { name: "Limpiar búsqueda" }).click();
+  await manager.getByRole("button", { name: "Cerrar", exact: true }).click();
+  await menu.click();
+  await page.getByRole("menuitem", { name: "Movimientos recurrentes" }).click();
+  const panel = page.getByRole("dialog", { name: "Movimientos recurrentes" });
+  const rows = panel.getByRole("listitem");
+  await expect(rows.first()).toContainText("Recaudación");
+  await expect(panel.getByText("2 vencimientos pendientes")).toBeVisible();
+  await page.mouse.move(0, 0);
+  await panel.screenshot({
+    path: info.outputPath("recurrentes.png"),
+    animations: "disabled",
+  });
+  const size = await panel.boundingBox();
+  await panel.getByLabel("Buscar recurrencias").fill("envios");
+  await expect(rows).toHaveCount(1);
+  await rows.first().getByRole("button", { name: "Revisar" }).click();
+  await panel.getByRole("radio", { name: "Reprogramar" }).click();
+  await expect(
+    panel.getByLabel("Nuevo vencimiento", { exact: true }),
+  ).toHaveValue(shiftBookDay(date, 1)!.split("-").reverse().join("/"));
+  await panel.getByRole("button", { name: "Reprogramar", exact: true }).click();
+  await expect(panel.getByLabel("Buscar recurrencias")).toHaveValue("envios");
+  expect(changes).toMatchObject([
+    {
+      type: "handle_occurrence",
+      action: { type: "postpone", date: shiftBookDay(date, 1) },
+    },
+  ]);
+  await panel.getByRole("button", { name: "Limpiar búsqueda" }).click();
+  await expect(rows.first()).toContainText("Recaudación");
+  await rows.first().getByRole("button", { name: "Revisar" }).click();
+  await expect(panel.getByRole("status")).toContainText("125,70");
+  await expect(
+    panel.getByRole("heading", { name: "Revisar vencimiento" }),
+  ).toBeFocused();
+  expect((await panel.boundingBox())!.height).toBe(size!.height);
+  await panel.screenshot({
+    path: info.outputPath("vencimiento.png"),
+    animations: "disabled",
+  });
+  await panel.getByLabel(/Caja 1 .*€/).fill("12,10");
+  await panel.getByRole("radio", { name: "Omitir" }).click();
+  await panel.getByRole("radio", { name: "Registrar" }).click();
+  await expect(panel.getByRole("status")).toContainText("37,10");
+  await page.setViewportSize({ width: 320, height: 540 });
+  await expect(
+    panel.getByRole("button", { name: "Registrar movimiento" }),
+  ).toBeInViewport();
+  expect(
+    await panel
+      .locator("mat-dialog-content")
+      .evaluate((el) => el.scrollWidth - el.clientWidth),
+  ).toBeLessThanOrEqual(1);
+  await panel.getByRole("button", { name: "Registrar movimiento" }).click();
+  await expect(rows).toHaveCount(4);
+  expect(changes[1]).toMatchObject({
+    type: "handle_occurrence",
+    action: { type: "reviewed_record", cents: "3710" },
+  });
+});
+
+test("una regla modificada en otra sesión se actualiza sin sobrescribirla", async ({
+  page,
+}) => {
+  const rule = {
+    id: "regla",
+    template_id: "1",
+    revision: 1,
+    schedule: { start: date, end: null, paused: false, frequency: "monthly" },
+    due: date,
+  };
+  let attempts = 0;
+  await desktop(
+    page,
+    preview(query),
+    false,
+    false,
+    [
+      {
+        id: "1",
+        name: "Renta",
+        kind: "expense",
+        concept: "Renta",
+        version: 1,
+        category: "Local",
+        notes: "",
+        fixed_cents: "92000",
+        boxes: [],
+        split: false,
+        allocations: [],
+      },
+    ],
+    {
+      recurrences: () => [rule],
+      recurrenceWrite: () => {
+        attempts++;
+        rule.revision++;
+        rule.schedule.paused = true;
+        return { code: "CONFLICT", message: "La recurrencia ha cambiado." };
+      },
+    },
+  );
+  await page.getByRole("button", { name: "Más acciones del libro" }).click();
+  await page.getByRole("menuitem", { name: "Movimientos recurrentes" }).click();
+  const panel = page.getByRole("dialog", { name: "Movimientos recurrentes" });
+  await panel.getByRole("button", { name: "Configurar", exact: true }).click();
+  await panel.getByRole("checkbox", { name: "Pausar recurrencia" }).check();
+  const save = panel.getByRole("button", { name: "Guardar regla" });
+  await save.click();
+  await expect(panel.getByRole("alert")).toContainText(
+    "La recurrencia ha cambiado.",
+  );
+  await expect(save).toBeDisabled({ timeout: 2000 });
+  const refresh = panel.getByRole("button", {
+    name: "Actualizar vencimientos",
+  });
+  await refresh.click();
+  await page
+    .getByRole("button", { name: "Cancelar", exact: true })
+    .last()
+    .click();
+  await expect(
+    panel.getByRole("checkbox", { name: "Pausar recurrencia" }),
+  ).toBeChecked();
+  await refresh.click();
+  await page.getByRole("button", { name: "Descartar", exact: true }).click();
+  await expect(panel.getByText(/Mensual · Pausada/)).toBeVisible();
+  expect(attempts).toBe(1);
+});
+
+test("revisar un cierre protege el importe escrito en un vencimiento", async ({
+  page,
+}) => {
+  const writes: unknown[] = [];
+  await desktop(
+    page,
+    preview(query),
+    false,
+    false,
+    [
+      {
+        id: "1",
+        name: "Renta",
+        kind: "expense",
+        concept: "Renta",
+        version: 1,
+        category: "Local",
+        notes: "",
+        fixed_cents: "92000",
+        boxes: [],
+        split: false,
+        allocations: [],
+      },
+    ],
+    {
+      recurrences: () => [
+        {
+          id: "regla",
+          template_id: "1",
+          revision: 1,
+          schedule: {
+            start: date,
+            end: null,
+            paused: false,
+            frequency: "monthly",
+          },
+          due: date,
+        },
+      ],
+      recurrenceWrite: (action) => {
+        writes.push(action);
+        return { code: "DAY_CLOSED", message: "La jornada está cerrada." };
+      },
+    },
+  );
+  await page.getByRole("button", { name: "Más acciones del libro" }).click();
+  await page.getByRole("menuitem", { name: "Movimientos recurrentes" }).click();
+  const panel = page.getByRole("dialog", { name: "Movimientos recurrentes" });
+  await panel.getByRole("button", { name: "Revisar", exact: true }).click();
+  const amount = panel.getByRole("textbox", { name: /Importe/ });
+  await amount.fill("845,37");
+  await panel.getByRole("button", { name: "Registrar movimiento" }).click();
+  await panel.getByRole("button", { name: /Revisar cierre de/ }).click();
+  const warning = page
+    .getByRole("dialog")
+    .filter({ hasText: "¿Descartar los cambios?" });
+  await warning.getByRole("button", { name: "Cancelar" }).click();
+  await expect(amount).toHaveValue("845,37");
+  expect(writes).toHaveLength(1);
+  expect(writes[0]).toMatchObject({ action: { cents: "84537" } });
 });

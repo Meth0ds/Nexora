@@ -38,6 +38,13 @@
     <form [formGroup]="form" (ngSubmit)="next()">
       @switch (step()) {
         @case (1) {
+          @if (desktop) {
+            <div class="opening-choices">
+              <strong>¿Ya tienes un libro?</strong>
+              <button type="button" mat-button [disabled]="busy()" (click)="chooseBook.emit()">Cambiar libro</button>
+              <button type="button" mat-button [disabled]="busy()" (click)="recoverCopy.emit()">Recuperar copia</button>
+            </div>
+          }
           <mat-form-field appearance="outline" subscriptSizing="dynamic"
             ><mat-label>Nombre del negocio o del libro</mat-label
             ><input

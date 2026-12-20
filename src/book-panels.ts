@@ -25,7 +25,7 @@ export class BookPanels {
       !this.protectedScreen() && session === currentBookSession();
   }
 
-  async settings(section?: "general" | "backups" | "app" | "license") {
+  async settings(section?: "categories" | "alerts" | "workspace" | "general" | "backups" | "app" | "license") {
     if (!this.store.book()?.settings || this.dialogs.openDialogs.length) return;
     const session = currentBookSession();
     try {

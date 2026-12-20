@@ -1,18 +1,129 @@
-:host { color:var(--text); }
-fieldset { min-inline-size:0; border:0; padding:0; margin:0; display:grid; gap:14px; }
-h4 { color:var(--navy); font-size:16px; margin:8px 0 0; }
-small,p { color:var(--muted); line-height:1.55; margin:0; overflow-wrap:anywhere; }
-small { display:block; font-size:12px; }
-.intro { margin-block: 0 18px; }
-.actions,.color,li { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
-.actions { justify-content:flex-end; }
-.actions mat-form-field { flex:1 1 190px; }
-mat-form-field { min-inline-size:0; inline-size:100%; }
-.fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr)); gap:12px; }
-ul { padding:0; margin:0; }
-.items { max-block-size:304px; overflow:auto; }
-li { padding:8px 2px; border-bottom:1px solid var(--row-divider); }
-.text { flex:1 1 100px; overflow-wrap:anywhere; }
-.symbol { display:grid; place-items:center; border:2px solid; border-radius:var(--radius-control); inline-size:32px; block-size:32px; }
-.footer { margin-block-start:18px; border-top:1px solid var(--line); padding-block-start:12px; }
-.error { color:var(--negative); margin-block-start:12px; }
+:host {
+  display: block;
+  color: var(--text);
+}
+fieldset {
+  min-inline-size: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 14px;
+}
+h4 {
+  color: var(--navy);
+  font-size: 16px;
+  margin: 8px 0 0;
+}
+small,
+p {
+  color: var(--muted);
+  line-height: 1.55;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+small {
+  display: block;
+  font-size: 12px;
+}
+.intro {
+  margin-block: 0 18px;
+}
+.actions,
+.color,
+li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.actions {
+  justify-content: flex-end;
+}
+.actions mat-form-field {
+  flex: 1 1 190px;
+}
+mat-form-field {
+  min-inline-size: 0;
+  inline-size: 100%;
+}
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  gap: 12px;
+}
+ul {
+  padding: 0;
+  margin: 0;
+}
+.items {
+  max-block-size: 304px;
+  overflow: auto;
+}
+li {
+  padding: 8px 2px;
+  border-bottom: 1px solid var(--row-divider);
+}
+.text {
+  flex: 1 1 100px;
+  overflow-wrap: anywhere;
+}
+.symbol {
+  display: grid;
+  place-items: center;
+  border: 2px solid;
+  border-radius: var(--radius-control);
+  inline-size: 32px;
+  block-size: 32px;
+}
+fieldset :is(input, button, mat-select) {
+  scroll-margin-block-end: 128px;
+}
+.footer {
+  position: sticky;
+  box-shadow: 0 var(--space-8) var(--surface);
+  bottom: 0;
+  background: var(--surface);
+  z-index: 1;
+  padding-block-end: 12px;
+  margin-block-start: 18px;
+  border-top: 1px solid var(--line);
+  padding-block-start: 12px;
+}
+.error {
+  color: var(--negative);
+  margin-block-start: 12px;
+}
+.empty {
+  padding: clamp(16px, 4vw, 36px);
+  align-items: center;
+  gap: 14px;
+  text-align: center;
+  background: var(--surface-subtle);
+}
+.empty h4 {
+  margin: 0;
+}
+.empty p {
+  max-width: 48ch;
+}
+.empty > nx-icon {
+  color: var(--teal);
+  width: 32px;
+  height: 32px;
+}
+.up {
+  transform: rotate(-90deg);
+}
+.down {
+  transform: rotate(90deg);
+}
+button nx-icon[name="plus"] {
+  margin-inline-end: 6px;
+}
+nx-icon[matPrefix] {
+  margin-inline: 12px 0;
+}
+mat-expansion-panel mat-form-field {
+  margin-block: 10px;
+}

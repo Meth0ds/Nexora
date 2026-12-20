@@ -247,3 +247,14 @@
     outline-color: Highlight;
   }
 }
+
+.opening-choices {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--surface-subtle);
+  strong { margin-inline-end: auto; font: var(--mat-sys-title-small); }
+}

@@ -41,19 +41,19 @@
     <p class="report-summary">{{ scopeText() }}</p>
   }
   @if (activeFilters.length) {
-    <details class="report-filters">
-      <summary>
+    <mat-expansion-panel class="report-filters nx-disclosure">
+      <mat-expansion-panel-header><mat-panel-title>
         {{ activeFilters.length }}
         {{
           activeFilters.length === 1 ? "filtro activo" : "filtros activos"
         }}
-      </summary>
+      </mat-panel-title></mat-expansion-panel-header>
       <ul>
         @for (filter of activeFilters; track $index) {
           <li>{{ filter }}</li>
         }
       </ul>
-    </details>
+    </mat-expansion-panel>
   }
   @if (openingCash(); as opening) {
     <p class="report-opening-note">{{ opening.description }}</p>
@@ -97,6 +97,13 @@
   <aside class="report-options">
     <form [formGroup]="form" (ngSubmit)="generation.generate()" [attr.inert]="session.closing() ? '' : null">
       <h3>¿Qué quieres incluir?</h3>
+      <div class="report-quick" role="group" aria-label="Formatos rápidos">
+        <button type="button" mat-button (click)="quickReport('detailed')">Detalle</button>
+        <button type="button" mat-button (click)="quickReport('daily')">Por día</button>
+        @if (selectedCount) {
+          <button type="button" mat-button (click)="quickReport('detailed', 'selection')">Selección · {{ selectedCount }}</button>
+        }
+      </div>
       <mat-form-field appearance="outline" subscriptSizing="dynamic"
         ><mat-label>Contenido</mat-label
         ><mat-select formControlName="scope"

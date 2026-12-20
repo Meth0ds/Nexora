@@ -1,3 +1,4 @@
+@use "sass:list";
 @use "@angular/material" as mat;
 @use "./theme-colors" as nexora;
 .boot-panel {
@@ -55,13 +56,64 @@ html[data-theme="dark"] {
     )
   );
 }
+// Material overlays live outside the app shell. Keep accent roles on the root
+// so menus, dialogs, calendars and form controls use the same palette.
+$accents: (
+  "teal": (
+    #006f68,
+    #86decb,
+  ),
+  "blue": (
+    #185ba4,
+    #adcfff,
+  ),
+  "violet": (
+    #6740a2,
+    #d7bcff,
+  ),
+  "clay": (
+    #94412c,
+    #ffb59c,
+  ),
+);
+@each $key, $pair in $accents {
+  :root [data-tone="#{$key}"] {
+    --accent-sample: #{list.nth($pair, 1)};
+  }
+  :root[data-theme="dark"] [data-tone="#{$key}"] {
+    --accent-sample: #{list.nth($pair, 2)};
+  }
+  :root[data-accent="#{$key}"] {
+    --teal: #{list.nth($pair, 1)};
+  }
+  :root[data-theme="dark"][data-accent="#{$key}"] {
+    --teal: #{list.nth($pair, 2)};
+  }
+}
+:root[data-accent] {
+  --action-text: #fff;
+  --selected: var(--nav-selected);
+  --selected-text: var(--teal);
+  @include mat.theme-overrides(
+    (
+      primary: var(--teal),
+      on-primary: var(--action-text),
+      primary-container: color-mix(in srgb, var(--teal) 14%, var(--surface)),
+      on-primary-container: var(--navy),
+      surface-tint: var(--teal),
+    )
+  );
+}
+:root[data-theme="dark"][data-accent] {
+  --action-text: #102733;
+}
 .view-switch {
   @include mat.button-toggle-overrides(
     (
       height: 36px,
       divider-color: var(--line),
       text-color: var(--muted),
-      selected-state-background-color: var(--selected),
+      selected-state-background-color: var(--nav-selected),
       selected-state-text-color: var(--teal),
     )
   );
@@ -106,21 +158,147 @@ html[data-theme="dark"] {
 }
 
 .entry-overlay {
-  @include mat.button-toggle-overrides((height: 44px));
+  @include mat.button-toggle-overrides(
+    (
+      height: 44px,
+    )
+  );
 
   .box-choices {
-    @include mat.checkbox-overrides((
-      selected-focus-state-layer-opacity: 0,
-      unselected-focus-state-layer-opacity: 0,
-    ));
+    @include mat.checkbox-overrides(
+      (
+        selected-focus-state-layer-opacity: 0,
+        unselected-focus-state-layer-opacity: 0,
+      )
+    );
     input:focus-visible {
       outline: none;
     }
   }
   .additional-options {
-    @include mat.expansion-overrides((
+    @include mat.expansion-overrides(
+      (
+        container-elevation-shadow: none,
+        container-background-color: var(--surface),
+      )
+    );
+  }
+}
+
+// Shared surfaces and controls for the book and its routed workspaces.
+:root {
+  --nav-selected: color-mix(in srgb, var(--teal) 10%, var(--surface));
+  --panel-edge: color-mix(in srgb, var(--line) 64%, var(--surface));
+  --panel-shadow: 0 2px 5px -4px var(--elevation-shadow);
+}
+.workspace-menu,
+.book-tools {
+  @include mat.menu-overrides(
+    (
+      container-color: var(--surface),
+      container-shape: 14px,
+      container-elevation-shadow: 0 6px 26px var(--elevation-shadow),
+    )
+  );
+  border: 1px solid var(--panel-edge);
+}
+.workspace-menu.mat-mdc-menu-panel {
+  width: min(272px, calc(100vw - 24px));
+}
+.app-shell,
+mat-dialog-container {
+  @include mat.form-field-overrides(
+    (
+      outlined-container-shape: 10px,
+      outlined-outline-color: color-mix(
+          in srgb,
+          var(--mat-sys-outline) 70%,
+          var(--surface)
+        ),
+    )
+  );
+  @include mat.button-overrides(
+    (
+      filled-container-shape: 10px,
+      tonal-container-shape: 10px,
+      outlined-container-shape: 10px,
+      text-container-shape: 10px,
+    )
+  );
+}
+nx-operations {
+  @include mat.form-field-overrides(
+    (
+      container-height: 48px,
+      container-vertical-padding: 12px,
+    )
+  );
+  @include mat.expansion-overrides(
+    (
       container-elevation-shadow: none,
       container-background-color: var(--surface),
-    ));
+    )
+  );
+  @include mat.progress-bar-overrides(
+    (
+      active-indicator-color: var(--teal),
+      track-color: var(--row-divider),
+    )
+  );
+}
+
+mat-dialog-container {
+  @include mat.button-toggle-overrides(
+    (
+      selected-state-background-color: var(--nav-selected),
+      selected-state-text-color: var(--teal),
+    )
+  );
+  @include mat.dialog-overrides(
+    (
+      container-color: var(--surface),
+      container-shape: 18px,
+      subhead-color: var(--navy),
+      subhead-weight: 550,
+    )
+  );
+}
+.mat-mdc-menu-panel {
+  @include mat.menu-overrides(
+    (
+      container-shape: 12px,
+      container-color: var(--surface),
+    )
+  );
+}
+.nx-disclosure {
+  @include mat.expansion-overrides(
+    (
+      container-background-color: var(--surface),
+      container-elevation-shadow: none,
+      container-shape: 10px,
+      header-text-weight: 500,
+      header-text-size: 14px,
+      header-indicator-color: var(--muted),
+    )
+  );
+  border: 1px solid var(--panel-edge);
+  > mat-expansion-panel-header.mat-expansion-panel-header {
+    height: auto;
+    min-height: 46px;
+    padding: 10px 16px;
+  }
+  mat-panel-title {
+    min-width: 0;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+  }
+  @media (max-width: 480px) {
+    .mat-expansion-panel-body {
+      padding-inline: 12px;
+    }
+    > mat-expansion-panel-header.mat-expansion-panel-header {
+      padding-inline: 12px;
+    }
   }
 }

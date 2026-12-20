@@ -1,3 +1,8 @@
+import { MatCardModule } from "@angular/material/card";
+import { MatAutocompleteModule } from "@angular/material/autocomplete";
+import { TemplateSummaryComponent } from "./template-summary.component";
+import { normalizeSearch } from "./search-text";
+import { activeCategoryNames } from "./category-model";
 import { MoneyInputDirective } from "./money-input.directive";
 import { MatButtonModule } from "@angular/material/button";
 import { MatCheckboxModule } from "@angular/material/checkbox";
@@ -52,11 +57,13 @@ import { UpdaterService } from "./updater.service";
 export interface MovementTemplatesData {
   direction?: "in" | "out";
   source?: Entry;
+  createOnly?: boolean;
 }
 
 export const movementTemplatesDialog = {
   ariaLabelledBy: "movement-templates-title",
-  width: "640px",
+  width: "736px",
+  height: "714px",
   maxWidth: "calc(100vw - 24px)",
   maxHeight: "calc(100dvh - 24px)",
   autoFocus: "first-heading",
@@ -68,6 +75,9 @@ export const movementTemplatesDialog = {
   standalone: true,
   imports: [
     MoneyInputDirective,
+    MatCardModule,
+    MatAutocompleteModule,
+    TemplateSummaryComponent,
     MatButtonModule,
     MatCheckboxModule,
     MatDialogModule,
@@ -99,7 +109,6 @@ export class MovementTemplatesComponent {
     inTemplateDirection(kind, this.data.direction),
   );
   readonly labels = kindLabels;
-  readonly money = money;
   readonly templates = signal<MovementTemplate[]>([]);
   readonly loading = signal(false);
   readonly busy = signal(false);
@@ -124,18 +133,28 @@ export class MovementTemplatesComponent {
       this.updater.locked(),
   );
   readonly visible = computed(() => {
-    const query = this.search().trim().normalize("NFC").toLocaleLowerCase("es");
+    const query = normalizeSearch(this.search());
     const kind = this.filterKind();
     return this.templates().filter(
       (template) =>
         this.kinds.includes(template.kind) &&
         (!kind || template.kind === kind) &&
         [template.name, template.concept, template.category].some((value) =>
-          value.normalize("NFC").toLocaleLowerCase("es").includes(query),
+          normalizeSearch(value ?? "").includes(query),
         ),
     );
   });
   readonly draft = signal(templateFromEntry(this.data.source));
+  private readonly categories = computed(() => {
+    const book = this.store.book();
+    return book ? activeCategoryNames(book) : [];
+  });
+  readonly suggestions = computed(() => {
+    const term = normalizeSearch(this.draft().category);
+    return this.categories().filter((name) =>
+      normalizeSearch(name).includes(term),
+    );
+  });
   readonly fixed = signal(false);
   readonly amount = signal("");
   readonly amounts = signal<Record<string, string>>({});
@@ -179,7 +198,7 @@ export class MovementTemplatesComponent {
           void this.close();
         }
       });
-    if (this.data.source) this.edit();
+    if (this.data.source || this.data.createOnly) this.edit();
     else void this.load();
   }
 
@@ -187,7 +206,11 @@ export class MovementTemplatesComponent {
     if (this.loading()) return;
     this.loading.set(true);
     try {
-      if (this.committed() && this.store.refreshRequired() && !(await this.store.load()))
+      if (
+        this.committed() &&
+        this.store.refreshRequired() &&
+        !(await this.store.load())
+      )
         throw new Error(
           "No se ha podido actualizar el libro. Vuelve a intentarlo.",
         );
@@ -214,6 +237,12 @@ export class MovementTemplatesComponent {
     if (!this.busy()) void this.load("[data-template-search]");
   }
 
+  clearFilters() {
+    this.filterKind.set("");
+    this.search.set("");
+    this.focusAfterRender("[data-template-search]");
+  }
+
   edit(template?: MovementTemplate) {
     if (this.writesBlocked()) return;
     this.original = template;
@@ -234,8 +263,13 @@ export class MovementTemplatesComponent {
   }
 
   update(patch: Partial<MovementTemplateDraft>) {
-    if (this.perBox() && (patch.split === false || (patch.kind && patch.kind !== "collection"))) {
-      this.amount.set(amountAfterSplit(this.draft().boxes, this.amounts(), this.amount()));
+    if (
+      this.perBox() &&
+      (patch.split === false || (patch.kind && patch.kind !== "collection"))
+    ) {
+      this.amount.set(
+        amountAfterSplit(this.draft().boxes, this.amounts(), this.amount()),
+      );
     }
     this.draft.update((draft) => ({ ...draft, ...patch }));
   }
@@ -249,8 +283,10 @@ export class MovementTemplatesComponent {
       .filter((b) => selected.has(b.id))
       .map((b) => b.id);
     if (this.draft().split) {
-      if (previous.length === 1 && boxes.length === 2) this.setAmount(previous[0], this.amount());
-      if (previous.length === 2 && boxes.length === 1) this.amount.set(this.amounts()[boxes[0]] ?? "");
+      if (previous.length === 1 && boxes.length === 2)
+        this.setAmount(previous[0], this.amount());
+      if (previous.length === 2 && boxes.length === 1)
+        this.amount.set(this.amounts()[boxes[0]] ?? "");
     }
     this.update({ boxes });
   }
@@ -271,7 +307,10 @@ export class MovementTemplatesComponent {
   }
 
   private readAllocations() {
-    const { allocations, errors, cents } = parseAllocations(this.draft().boxes, this.amounts());
+    const { allocations, errors, cents } = parseAllocations(
+      this.draft().boxes,
+      this.amounts(),
+    );
     const error = Object.values(errors)[0];
     if (error) throw new Error(error);
     if (BigInt(cents) > MAX_AMOUNT_CENTS)
@@ -280,7 +319,8 @@ export class MovementTemplatesComponent {
   }
 
   async save() {
-    if (this.writesBlocked() || this.ref.getState() !== MatDialogState.OPEN) return;
+    if (this.writesBlocked() || this.ref.getState() !== MatDialogState.OPEN)
+      return;
     this.error.set("");
     try {
       const current = this.draft();
@@ -323,7 +363,7 @@ export class MovementTemplatesComponent {
       });
       if (this.destroy.destroyed) return;
       this.snacks.open("Plantilla guardada.", "", { duration: 3000 });
-      if (this.data.source) this.ref.close();
+      if (this.data.source || this.data.createOnly) this.ref.close();
       else {
         this.editing.set(false);
         this.committed.set(true);
@@ -358,7 +398,9 @@ export class MovementTemplatesComponent {
       if (this.destroy.destroyed) return;
       this.snacks.open("Plantilla eliminada.", "", { duration: 3000 });
       this.committed.set(true);
-      await this.load(adjacent ? this.editControl(adjacent) : "[data-template-search]");
+      await this.load(
+        adjacent ? this.editControl(adjacent) : "[data-template-search]",
+      );
     } catch (error) {
       this.handleWriteError(error);
     } finally {
@@ -374,7 +416,11 @@ export class MovementTemplatesComponent {
     );
     if (this.committed()) this.editing.set(false);
     this.error.set(errorText(error));
-    this.focusAfterRender(this.reloadRequired() ? "[data-template-reload]" : "[data-template-error]");
+    this.focusAfterRender(
+      this.reloadRequired()
+        ? "[data-template-reload]"
+        : "[data-template-error]",
+    );
   }
 
   async close() {
@@ -390,7 +436,8 @@ export class MovementTemplatesComponent {
     )
       return;
     if (this.destroy.destroyed) return;
-    if (!this.editing() || this.data.source) this.ref.close();
+    if (!this.editing() || this.data.source || this.data.createOnly)
+      this.ref.close();
     else {
       this.editing.set(false);
       if (this.reloadRequired() || this.loadFailed()) {
@@ -409,13 +456,21 @@ export class MovementTemplatesComponent {
   }
 
   private focusAfterRender(selector: string) {
-    afterNextRender(() => {
-      if (this.dialogs.openDialogs.at(-1) !== this.ref || this.ref.getState() !== MatDialogState.OPEN) return;
-      const panel = this.host.nativeElement;
-      const target = panel.querySelector<HTMLElement>(selector);
-      if (target && !target.matches(":disabled")) target.focus();
-      else panel.querySelector<HTMLElement>("[data-template-search]")?.focus();
-    }, { injector: this.injector });
+    afterNextRender(
+      () => {
+        if (
+          this.dialogs.openDialogs.at(-1) !== this.ref ||
+          this.ref.getState() !== MatDialogState.OPEN
+        )
+          return;
+        const panel = this.host.nativeElement;
+        const target = panel.querySelector<HTMLElement>(selector);
+        if (target && !target.matches(":disabled")) target.focus();
+        else
+          panel.querySelector<HTMLElement>("[data-template-search]")?.focus();
+      },
+      { injector: this.injector },
+    );
   }
 
   private snapshot() {

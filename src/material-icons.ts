@@ -1,5 +1,9 @@
 // Material Symbols Outlined, Google. Apache-2.0. Bundled locally for offline use.
 export const iconPaths: Record<string, string> = {
+  dashboard:"M100-860h330v400H100zM530-860h330v260H530zM100-360h330v260H100zM530-500h330v400H530z",
+  chart:"M100-110v-340h150v340zm300 0v-740h150v740zm300 0v-540h150v540z",
+  calendar:"M180-790h110v-90h70v90h240v-90h70v90h110q70 0 70 70v550q0 70-70 70H180q-70 0-70-70v-550q0-70 70-70zm0 210v410h600v-410H180zm100 100h130v130H280z",
+  menu:"M100-760h760v70H100zm0 245h760v70H100zm0 245h760v70H100z",
   plus: "M440-440H200v-80h240v-240h80v240h240v80H520v240h-80v-240Z",
   minus: "M200-440v-80h560v80H200Z",
   close:

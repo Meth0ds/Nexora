@@ -190,6 +190,21 @@ export class LedgerNavigation {
       });
     }
   }
+  adjacent(entry: EntryView, direction: 1 | -1) {
+    const entries = this.store.displayEntries();
+    const i = entries.findIndex(e=>e.id===entry.id);
+    if (i < 0 || this.summary()) return;
+    for(let n=i+direction; n>=0 && n<entries.length; n+=direction) {
+      const next = entries[n];
+      if (!this.expanded(next.date)) continue;
+      this.focusMovement(next.id, {date:next.date});
+      return;
+    }
+    const page = this.store.ledgerPage();
+    if (page && (direction===1 ? page.has_next : page.has_previous))
+      void this.navigatePage({type:direction===1 ? "next" : "previous",cursor:page.cursor});
+  }
+
   rowKeydown(event: KeyboardEvent, entry: EntryView) {
     if (event.key !== "Tab") return;
     const row = this.row(entry.id);

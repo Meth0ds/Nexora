@@ -25,6 +25,7 @@ export interface DayReview {
   adjustment_cents: string;
   pending_count: number;
   saved_cents: string | null;
+  original_expected?: string | null;
   saved_counted_cents: string | null;
   closed_at: string | null;
   reason: string | null;

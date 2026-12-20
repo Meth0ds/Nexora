@@ -1,0 +1,109 @@
+:host {
+  display: flex;
+  flex: none;
+  min-height: 0;
+}
+.nav-compact {
+  color: var(--on-header);
+}
+.rail {
+  width: 68px;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px;
+  background: var(--surface);
+  border-inline-end: 1px solid var(--row-divider);
+}
+.rail.expanded {
+  width: 216px;
+}
+.rail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 40px;
+  color: var(--muted);
+  font: var(--mat-sys-label-medium);
+  margin-bottom: 6px;
+  span {
+    padding-left: 12px;
+  }
+  button {
+    color: inherit;
+  }
+}
+.rail-item {
+  display: grid;
+  min-height: 44px;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  padding-inline: 12px;
+  border-radius: 10px;
+  color: var(--muted);
+}
+.rail-label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+}
+.next {
+  width: 16px;
+  height: 16px;
+  margin-inline-start: auto;
+}
+.rail-item[aria-current],
+.current-tool {
+  color: var(--teal);
+  background: var(--nav-selected);
+  font-weight: 600;
+}
+.rail-item[aria-current]::before,
+.current-tool::before {
+  content: "";
+  position: absolute;
+  inset: 11px auto 11px 0;
+  border-left: 3px solid currentColor;
+  border-radius: 4px;
+}
+.rail-item:disabled {
+  opacity: 0.55;
+}
+.rail mat-divider {
+  margin: 10px 6px;
+  border-color: var(--row-divider);
+}
+.more-tools {
+  margin-top: auto;
+}
+.scope-hint {
+  display: block;
+  font: var(--mat-sys-body-small);
+  color: var(--muted);
+  margin: 2px 0 0 32px;
+}
+.tool-section {
+  display: block;
+  color: var(--muted);
+  font: var(--mat-sys-label-medium);
+  padding: 10px 18px 2px;
+}
+button[mat-menu-item] {
+  margin-inline: 6px;
+  width: calc(100% - 12px);
+  border-radius: 8px;
+  min-height: 42px;
+  nx-icon {
+    margin-right: 12px;
+    color: var(--muted);
+  }
+}
+button[mat-menu-item]:has(.scope-hint) {
+  min-height: 60px;
+}
+button[aria-current][mat-menu-item] {
+  background: var(--nav-selected);
+  color: var(--teal);
+}

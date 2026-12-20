@@ -1,0 +1,263 @@
+@use "@angular/material" as mat;
+:host {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  font-variant-numeric: tabular-nums;
+}
+mat-dialog-content.mat-mdc-dialog-content {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+  scrollbar-gutter: stable;
+  gap: 14px;
+}
+mat-dialog-content > * {
+  flex: none;
+  min-width: 0;
+}
+mat-dialog-actions {
+  border-top: 1px solid var(--panel-edge);
+  gap: 8px;
+}
+.scope,
+.toolbar,
+.form-actions,
+.net {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+.form-actions {
+  justify-content: end;
+  margin-top: 12px;
+}
+h3,
+h4 {
+  font: var(--mat-sys-title-medium);
+  color: var(--navy);
+  margin: 0;
+}
+h4 {
+  font: var(--mat-sys-label-large);
+}
+.hint,
+.dates,
+small,
+.net,
+.bar,
+.change span {
+  font: var(--mat-sys-body-medium);
+  color: var(--muted);
+}
+.summary,
+.chart,
+.period-fields,
+.presets {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.summary {
+  grid-template-columns: repeat(2, minmax(0, 1.2fr)) minmax(0, 1fr);
+  border-radius: 12px;
+  outline-offset: 3px;
+}
+.summary mat-card,
+.chart > div {
+  padding: 14px 16px;
+  min-width: 0;
+  border: 1px solid var(--panel-edge);
+  border-radius: 14px;
+  box-shadow: var(--panel-shadow);
+  background: var(--surface);
+  gap: 5px;
+  overflow-wrap: anywhere;
+}
+.summary strong {
+  font: var(--mat-sys-title-large);
+  font-weight: 600;
+  letter-spacing: -0.4px;
+  color: var(--navy);
+}
+.summary .change {
+  background: var(--header);
+  justify-content: space-between;
+}
+.change h3,
+.change strong,
+.change span {
+  color: var(--on-header);
+}
+.change strong {
+  font: var(--mat-sys-headline-small);
+  font-weight: 600;
+}
+.change span {
+  color: var(--header-muted);
+}
+.chart > div {
+  background: var(--surface-subtle);
+  border: none;
+  box-shadow: none;
+}
+.bar {
+  display: grid;
+  grid-template-columns: 16px minmax(20px, 1fr) minmax(76px, auto);
+  align-items: center;
+  gap: 8px;
+  margin-top: 5px;
+  font: var(--mat-sys-label-medium);
+}
+.bar span:last-child {
+  text-align: end;
+}
+.bar mat-progress-bar {
+  @include mat.progress-bar-overrides(
+    (
+      active-indicator-color: var(--muted),
+      track-color: var(--row-divider),
+    )
+  );
+}
+.second mat-progress-bar {
+  @include mat.progress-bar-overrides(
+    (
+      active-indicator-color: var(--teal),
+    )
+  );
+}
+.compare-label {
+  display: none;
+}
+table.compare-table {
+  table-layout: fixed;
+  width: 100%;
+  background: var(--surface);
+}
+.compare-table .mat-mdc-header-row {
+  background: var(--surface-subtle);
+  color: var(--navy);
+  height: 44px;
+}
+.compare-table :is(td, th) {
+  text-align: end;
+  overflow-wrap: anywhere;
+  padding: 6px 10px;
+  border-color: var(--panel-edge);
+}
+.compare-table .mat-column-label {
+  width: 30%;
+  text-align: start;
+  font-weight: 500;
+}
+.compare-table td button {
+  min-width: 0;
+  max-width: 100%;
+  height: auto;
+  min-height: 36px;
+  text-align: right;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding: 5px 0;
+  color: var(--teal);
+}
+.balance {
+  background: var(--nav-selected);
+  font-weight: 600;
+}
+form {
+  padding: 16px 0;
+  gap: 14px;
+}
+.period-fields {
+  margin: 8px 0 16px;
+}
+.presets button {
+  height: auto;
+  min-height: 44px;
+  white-space: normal;
+  padding: 8px 12px;
+}
+@media (max-width: 810px) {
+  .summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .summary .change {
+    grid-column: 1/-1;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px 14px;
+    flex-wrap: wrap;
+  }
+}
+@media (max-width: 700px) {
+  .period-fields,
+  .presets {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .compare-table,
+  .compare-table tbody,
+  .compare-table tr {
+    display: block;
+  }
+  .compare-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .compare-table .mat-mdc-row {
+    height: auto;
+    border-block-start: 1px solid var(--line);
+    padding: 10px 0;
+  }
+  .compare-table .mat-column-label {
+    display: block;
+    width: auto;
+    border: none;
+    color: var(--navy);
+  }
+  .compare-table td {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    justify-content: space-between;
+    border: none;
+    padding-block: 2px;
+  }
+  .compare-label {
+    display: block;
+    color: var(--muted);
+  }
+}
+@media (max-width: 560px) {
+  .summary,
+  .chart {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .summary mat-card {
+    padding: 10px 12px;
+  }
+  .summary strong {
+    font-size: 18px;
+  }
+  .dates,
+  .net,
+  .hint {
+    font-size: 13px;
+  }
+  .scope {
+    gap: 10px;
+  }
+  mat-dialog-content.mat-mdc-dialog-content {
+    padding-inline: 14px;
+  }
+}

@@ -1,4 +1,3 @@
-import { DeviceSettings, lastChoice } from "./device-preferences";
 import { inject, type Signal } from "@angular/core";
 import { MatDialog, MatDialogState } from "@angular/material/dialog";
 import { MatSnackBar } from "@angular/material/snack-bar";
@@ -7,7 +6,6 @@ import type { BookViewNavigation } from "./book-view-navigation";
 import { BookService, errorText } from "./book.service";
 import type { EntryData } from "./entry.component";
 import type { LedgerComponent } from "./ledger.component";
-import { today, isBookDate } from "./money";
 import { isTemplateKind } from "./movement-templates";
 import type { Entry, EntryView, Kind } from "./types";
 
@@ -18,14 +16,13 @@ type EntryOptions = Omit<EntryData, "kind" | "restoreReading" | "reveal"> & {
 interface MovementContext {
   ledger: Signal<LedgerComponent | undefined>;
   views: BookViewNavigation;
-  activeDate: Signal<string>;
+  recordingDate: Signal<string>;
   writesBlocked: Signal<boolean>;
   currentBookGuard(): () => boolean;
   reveal(entry: Pick<Entry, "id" | "date" | "voided">): Promise<void>;
 }
 
 export class MovementDialogs {
-  private readonly device = inject(DeviceSettings);
   private readonly store = inject(BookService);
   private readonly dialogs = inject(MatDialog);
   private readonly snack = inject(MatSnackBar);
@@ -46,13 +43,7 @@ export class MovementDialogs {
     const parent = this.dialogs.openDialogs.at(-1);
     if (parent && !options.allocationOnly) return;
     const query = this.store.query();
-    const preference = this.device.value().entryDate;
-    const previous = preference === "last" ? lastChoice(this.store.book()?.book_id, "date") : "";
-    const date =
-      options.initial?.date ??
-      options.date ??
-      (preference === "today" ? today() : isBookDate(previous) && previous >= (this.store.book()?.settings?.opening_date || "") ? previous :
-      this.context.views.dayMode() ? query.from : this.context.activeDate() || today());
+    const date = options.initial?.date ?? options.date ?? this.context.recordingDate();
     // A previous session may still have an unresolved IPC read.
     this.openingIsCurrent = isCurrent;
     try {
@@ -148,7 +139,6 @@ export class MovementDialogs {
         if (template && isCurrent())
           void this.openEntry(template.kind, {
             template,
-            date: this.context.views.dayMode() ? undefined : today(),
           });
       });
     } catch (error) {
@@ -191,7 +181,8 @@ export class MovementDialogs {
       ariaLabelledBy: "cash-count-title",
       autoFocus: "first-heading",
       delayFocusTrap: false,
-      width: "640px",
+      width: "740px",
+      height: "720px",
       maxWidth: "calc(100vw - 24px)",
       maxHeight: "calc(100dvh - 24px)",
       data: { history },

@@ -123,6 +123,13 @@ export class ReportsComponent implements OnDestroy {
       return report?.snapshot.entries.filter(({ id }) => this.selectedOutside.has(id)).length ?? 0;
     },
   );
+  quickReport(kind: ReportKind, scope: ReportScope = this.form.controls.scope.value) {
+    if (this.session.closing() || this.session.exporting()) return;
+    this.form.controls.scope.markAsDirty();
+    this.form.controls.kind.markAsDirty();
+    this.form.patchValue({scope, kind});
+  }
+
   scopeText() {
     const q = this.query;
     if (this.form.controls.scope.value === "selection")

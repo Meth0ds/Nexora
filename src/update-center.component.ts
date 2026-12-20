@@ -8,6 +8,7 @@ import {
 import { MatButtonModule } from "@angular/material/button";
 import { MatDialogRef } from "@angular/material/dialog";
 import { MatProgressBarModule } from "@angular/material/progress-bar";
+import { MatInputModule } from "@angular/material/input";
 import { MatExpansionModule } from "@angular/material/expansion";
 import { MatSlideToggleModule } from "@angular/material/slide-toggle";
 import { MatSelectModule } from "@angular/material/select";
@@ -44,7 +45,7 @@ const number = new Intl.NumberFormat("es-ES", { maximumFractionDigits: 1 });
   imports: [
     MatButtonModule,
     MatProgressBarModule,
-    MatExpansionModule,
+    MatExpansionModule, MatInputModule,
     MatSlideToggleModule,
     MatSelectModule,
     MatFormFieldModule,

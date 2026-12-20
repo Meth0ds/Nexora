@@ -1,0 +1,457 @@
+<header class="panel-header">
+  <h2 tabindex="-1" id="workflow-title">Movimientos recurrentes</h2>
+  @if (!configuring() && !selection()) {
+    <button
+      mat-icon-button
+      type="button"
+      aria-label="Cerrar ventana"
+      [disabled]="busy()"
+      (click)="back()"
+    >
+      <nx-icon name="close" />
+    </button>
+  }
+</header>
+@if (busy()) {
+  <mat-progress-bar mode="indeterminate" aria-label="Procesando recurrencias" />
+}
+<form #workflow="ngForm" (ngSubmit)="workflow.valid && submit()">
+  <mat-dialog-content>
+    @if (error()) {
+      <nx-error
+        data-error
+        tabindex="-1"
+        [message]="error()"
+        [heading]="
+          refreshPending()
+            ? 'No se pudo actualizar la lista'
+            : 'No se ha completado la operación'
+        "
+      />
+      @if (refreshPending() || stale() || !loaded()) {
+        <button
+          type="button"
+          mat-stroked-button
+          [disabled]="busy()"
+          (click)="refresh()"
+        >
+          Actualizar vencimientos
+        </button>
+      }
+      @if (closedDate(); as date) {
+        <button
+          type="button"
+          mat-stroked-button
+          [disabled]="busy()"
+          (click)="openClosure(date)"
+        >
+          Revisar cierre de {{ dateLabel(date) }}
+        </button>
+        <p>También puedes indicar una fecha abierta.</p>
+      }
+    }
+    @if (selection(); as rule) {
+      <h3 data-review-title tabindex="-1">Revisar vencimiento</h3>
+      <mat-card appearance="outlined" class="selected-rule">
+        @if (templateFor(rule); as template) {
+          <nx-template-summary
+            [template]="template"
+            [showAmount]="false"
+            [showCategory]="false"
+          />
+          <p>
+            Categoría ·
+            @if (
+              template.category && template.category !== preferred(template)
+            ) {
+              {{ template.category }} →
+            }
+            {{ preferred(template) || "Sin categoría" }}
+          </p>
+        } @else {
+          <p>
+            Se ha retirado la plantilla. Puedes reprogramar u omitir este
+            vencimiento.
+          </p>
+        }
+        <strong
+          >{{ frequencies[rule.schedule.frequency] }} · Vencimiento
+          {{ dateLabel(rule.due!) }}</strong
+        >
+      </mat-card>
+      <mat-button-toggle-group
+        aria-label="Acción del vencimiento"
+        hideSingleSelectionIndicator
+        [vertical]="!!compact()?.matches"
+        [attr.aria-orientation]="compact()?.matches ? 'vertical' : 'horizontal'"
+        [disabled]="unavailable()"
+        [value]="choice"
+        (change)="changeChoice($event.value)"
+      >
+        @if (templateFor(rule)) {
+          <mat-button-toggle value="record">Registrar</mat-button-toggle>
+        }
+        <mat-button-toggle value="postpone">Reprogramar</mat-button-toggle>
+        <mat-button-toggle value="skip">Omitir</mat-button-toggle>
+      </mat-button-toggle-group>
+      @if (choice === "skip") {
+        <p class="notice">
+          Se omitirá solo este vencimiento. La regla seguirá vigente y el saldo
+          quedará igual.
+        </p>
+      } @else {
+        <div class="fields">
+          <nx-date-field
+            [label]="
+              choice === 'record' ? 'Fecha del movimiento' : 'Nuevo vencimiento'
+            "
+            [(ngModel)]="activityDate"
+            name="activityDate"
+            required
+            [disabled]="unavailable()"
+            [min]="choice === 'postpone' ? tomorrow() : minDate"
+          />
+          @if (choice === "record") {
+            @if (splitBoxes(rule); as boxes) {
+              <fieldset class="wide">
+                <legend>Desglose de la recaudación</legend>
+                <div class="fields">
+                  @for (id of boxes; track id) {
+                    <mat-form-field
+                      appearance="outline"
+                      subscriptSizing="dynamic"
+                    >
+                      <mat-label>{{ boxName(id) }} (€)</mat-label>
+                      <input
+                        matInput
+                        nxMoneyInput
+                        inputmode="decimal"
+                        [(ngModel)]="splitAmounts[id]"
+                        [name]="'box-' + id"
+                        required
+                        maxlength="24"
+                        [disabled]="unavailable()"
+                      />
+                    </mat-form-field>
+                  }
+                </div>
+              </fieldset>
+            } @else {
+              <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                <mat-label>Importe (€)</mat-label>
+                <input
+                  matInput
+                  nxMoneyInput
+                  inputmode="decimal"
+                  [(ngModel)]="amount"
+                  name="amount"
+                  required
+                  maxlength="24"
+                  [disabled]="unavailable()"
+                />
+              </mat-form-field>
+            }
+          } @else {
+            <p>
+              Elige una fecha posterior a hoy. Solo se moverá este vencimiento.
+            </p>
+          }
+        </div>
+        @if (choice === "record") {
+          <div class="total" role="status">
+            @if (total(rule); as value) {
+              <span>{{ direction(rule) }}</span
+              ><strong>{{ value }}</strong>
+            } @else {
+              <span
+                >Introduce importes positivos con un máximo de dos
+                decimales.</span
+              >
+            }
+          </div>
+        }
+      }
+      @if (configuring()) {
+        <p>
+          Al terminar volverás a la configuración con tus cambios pendientes.
+        </p>
+      }
+    } @else if (configuring()) {
+      <h3 data-editor tabindex="-1">
+        {{ editing() ? "Configurar recurrencia" : "Nueva recurrencia" }}
+      </h3>
+      @if (editing(); as current) {
+        @let rule = currentRule(current);
+        <mat-card appearance="outlined" class="selected-rule">
+          @if (templateFor(rule); as item) {
+            <nx-template-summary [template]="item" />
+          } @else {
+            <strong>Plantilla retirada</strong>
+          }
+          <div class="rule-state">
+            <strong
+              >{{ frequencies[rule.schedule.frequency] }} ·
+              {{ status(rule) }}</strong
+            >
+            @if (pending(rule)) {
+              <button
+                type="button"
+                data-review-edit
+                mat-stroked-button
+                [disabled]="unavailable()"
+                (click)="select(rule)"
+              >
+                Revisar
+              </button>
+            }
+          </div>
+          <p>Primer vencimiento · {{ dateLabel(rule.schedule.start) }}</p>
+        </mat-card>
+        <p>
+          Para cambiar la plantilla, el primer vencimiento o la frecuencia,
+          pausa esta regla y crea otra.
+        </p>
+      } @else {
+        <p>
+          Elige una plantilla y cuándo quieres recibir el aviso. Cada movimiento
+          requiere tu confirmación.
+        </p>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Plantilla</mat-label>
+          <mat-select
+            [(ngModel)]="template"
+            name="template"
+            required
+            [disabled]="unavailable()"
+          >
+            @for (item of templates(); track item.id) {
+              <mat-option [value]="item.id">{{ item.name }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+        @if (selectedTemplate(); as item) {
+          <mat-card appearance="outlined" class="selected-rule"
+            ><nx-template-summary [template]="item"
+          /></mat-card>
+        }
+        <mat-button-toggle-group
+          aria-label="Frecuencia"
+          [value]="frequency"
+          [disabled]="unavailable()"
+          (change)="frequency = $event.value"
+          hideSingleSelectionIndicator
+          [vertical]="!!compact()?.matches"
+          [attr.aria-orientation]="
+            compact()?.matches ? 'vertical' : 'horizontal'
+          "
+        >
+          @for (option of frequencyOptions; track option) {
+            <mat-button-toggle [value]="option">{{
+              frequencies[option]
+            }}</mat-button-toggle>
+          }
+        </mat-button-toggle-group>
+      }
+      <div class="fields">
+        @if (!editing()) {
+          <nx-date-field
+            label="Primer vencimiento"
+            [(ngModel)]="start"
+            name="start"
+            required
+            [disabled]="unavailable()"
+          />
+        }
+        <nx-date-field
+          label="Último día (opcional)"
+          [(ngModel)]="end"
+          name="end"
+          [min]="start || minDate"
+          [disabled]="unavailable()"
+        />
+      </div>
+      <mat-checkbox
+        [(ngModel)]="paused"
+        name="paused"
+        [disabled]="unavailable()"
+        >Pausar recurrencia</mat-checkbox
+      >
+      @if (paused) {
+        <p>Al guardar, los avisos se pausarán hasta que reactives la regla.</p>
+      }
+    } @else if (loaded()) {
+      @if (rows().length) {
+        <div class="overview">
+          <div>
+            <h3>
+              {{
+                counts().pending
+                  ? counts().pending === 1
+                    ? "1 vencimiento pendiente"
+                    : counts().pending + " vencimientos pendientes"
+                  : "Sin vencimientos pendientes"
+              }}
+            </h3>
+            <p>Revisa cada cobro o pago antes de registrarlo en el libro.</p>
+          </div>
+          <nx-icon name="calendar" />
+        </div>
+        <div class="filters">
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <nx-icon matPrefix name="search" />
+            <mat-label>Buscar recurrencias</mat-label>
+            <input
+              matInput
+              data-search
+              [value]="search()"
+              (input)="search.set($any($event.target).value)"
+              autocomplete="off"
+            />
+            @if (search()) {
+              <button
+                mat-icon-button
+                matSuffix
+                type="button"
+                aria-label="Limpiar búsqueda"
+                (click)="clearSearch()"
+              >
+                <nx-icon name="close" />
+              </button>
+            }
+          </mat-form-field>
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>Estado</mat-label>
+            <mat-select
+              [value]="filter()"
+              (selectionChange)="filter.set($event.value)"
+            >
+              <mat-option value="all">Todas ({{ rows().length }})</mat-option>
+              @for (s of filters; track s) {
+                <mat-option [value]="s"
+                  >{{ statusLabels[s] }} ({{ counts()[s] }})</mat-option
+                >
+              }
+            </mat-select>
+          </mat-form-field>
+        </div>
+        <ul class="rules">
+          @for (row of visible(); track row.rule.id) {
+            <li>
+              <mat-card
+                appearance="outlined"
+                [class.pending]="row.status === 'pending'"
+              >
+                @if (row.template) {
+                  <nx-template-summary [template]="row.template" />
+                } @else {
+                  <strong>{{ row.name }}</strong>
+                }
+                <div class="rule-state">
+                  <span
+                    >{{ frequencies[row.rule.schedule.frequency] }} ·
+                    {{ status(row.rule) }}</span
+                  >
+                  @if (!readOnly()) {
+                    <div class="row-actions">
+                      <button
+                        mat-button
+                        type="button"
+                        [attr.data-configure]="row.rule.id"
+                        [disabled]="unavailable()"
+                        (click)="edit(row.rule)"
+                      >
+                        Configurar
+                      </button>
+                      @if (row.status === "pending") {
+                        <button
+                          matButton="tonal"
+                          type="button"
+                          [attr.data-review]="row.rule.id"
+                          [disabled]="unavailable()"
+                          (click)="select(row.rule)"
+                        >
+                          Revisar
+                        </button>
+                      }
+                    </div>
+                  }
+                </div>
+              </mat-card>
+            </li>
+          } @empty {
+            <li class="empty">
+              <h3>No hay coincidencias</h3>
+              <button type="button" mat-button (click)="clearFilters()">
+                Limpiar filtros
+              </button>
+            </li>
+          }
+        </ul>
+      } @else {
+        <section class="empty">
+          <nx-icon name="calendar" />
+          <h3>Aún no hay movimientos recurrentes</h3>
+          <p>
+            Programa un cobro o un pago habitual, como el alquiler. Al vencer,
+            podrás registrarlo, moverlo a otro día u omitirlo.
+          </p>
+          @if (!templates().length && !readOnly()) {
+            <p>
+              Para empezar, crea una plantilla con el concepto y el importe.
+            </p>
+          }
+        </section>
+      }
+    }
+  </mat-dialog-content>
+  <mat-dialog-actions align="end">
+    <button type="button" mat-button [disabled]="busy()" (click)="back()">
+      {{ selection() || configuring() ? "Cancelar" : "Cerrar" }}
+    </button>
+    @if (selection()) {
+      <button
+        mat-flat-button
+        type="submit"
+        [disabled]="unavailable() || workflow.invalid"
+      >
+        {{
+          choice === "skip"
+            ? "Omitir esta vez"
+            : choice === "postpone"
+              ? "Reprogramar"
+              : "Registrar movimiento"
+        }}
+      </button>
+    } @else if (configuring()) {
+      <button
+        mat-flat-button
+        type="submit"
+        [disabled]="unavailable() || workflow.invalid"
+      >
+        Guardar regla
+      </button>
+    } @else if (loaded() && !readOnly()) {
+      @if (templates().length) {
+        <button
+          type="button"
+          data-new
+          mat-flat-button
+          [disabled]="unavailable()"
+          (click)="edit(null)"
+        >
+          <nx-icon name="plus" />Nueva recurrencia
+        </button>
+      } @else {
+        <button
+          type="button"
+          data-new
+          mat-flat-button
+          [disabled]="unavailable()"
+          (click)="newTemplate()"
+        >
+          <nx-icon name="plus" />Crear plantilla
+        </button>
+      }
+    }
+  </mat-dialog-actions>
+</form>

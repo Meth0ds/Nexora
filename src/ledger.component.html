@@ -257,7 +257,9 @@
               <td class="concept-cell">
                 <button
                   class="concept-button"
-                  [title]="e.concept"
+                  [title]="e.concept + ' · Alt + Intro para ver detalle'"
+                  aria-keyshortcuts="ArrowDown ArrowUp Alt+Enter"
+                  (keydown)="conceptKey($event,e)"
                   [attr.aria-disabled]="writesBlocked() || e.voided ? 'true' : null"
                   (click)="!writesBlocked() && !e.voided && edit.emit(e)"
                 >

@@ -1,0 +1,414 @@
+:host {
+  container-type: inline-size;
+}
+.indicators,
+.filters,
+.documents,
+.sheet-fields,
+.editor {
+  display: grid;
+  gap: 14px;
+}
+.indicators {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-bottom: 20px;
+}
+.indicators button {
+  justify-content: flex-start;
+  text-align: start;
+  min-width: 0;
+  padding: 15px 16px;
+  height: 100%;
+  border: 1px solid var(--panel-edge);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--muted);
+}
+.indicators button[aria-pressed="true"] {
+  border-color: var(--teal);
+  color: var(--teal);
+  background: var(--selected);
+}
+.metric {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 4px 12px;
+  font: var(--mat-sys-label-large);
+}
+.metric nx-icon:first-child {
+  margin: 0;
+  width: 22px;
+  height: 22px;
+  grid-row: 1/3;
+}
+.metric strong {
+  font: var(--mat-sys-headline-small);
+  font-weight: 600;
+  color: var(--navy);
+}
+.filters {
+  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr) minmax(0, 1fr);
+}
+.filters mat-form-field {
+  background: var(--surface);
+  border-radius: 10px;
+}
+.filters nx-icon[matPrefix] {
+  margin-inline: 14px 10px;
+  color: var(--muted);
+}
+.results,
+.selection,
+.actions,
+.price,
+.file-actions,
+.badges,
+.expense,
+dl div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.results {
+  margin: 14px 0;
+}
+.results mat-checkbox {
+  margin-inline: -6px;
+}
+.results h2 {
+  margin-right: auto;
+}
+.selection {
+  background: var(--selected);
+  color: var(--teal);
+  border-radius: 12px;
+  padding: 12px 16px;
+  margin-top: 16px;
+}
+.selection > div {
+  margin-right: auto;
+}
+.selection p {
+  margin: 2px 0 0;
+}
+.documents {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.documents.cards {
+  grid-template-columns: repeat(auto-fill, minmax(min(325px, 100%), 1fr));
+  margin: 0;
+  gap: 16px;
+}
+.doc {
+  padding: 18px;
+  gap: 14px;
+  overflow-wrap: anywhere;
+}
+.doc.selected {
+  border-color: var(--teal);
+  box-shadow: inset 0 0 0 1px var(--teal);
+  background: color-mix(in srgb, var(--selected) 48%, var(--surface));
+}
+.identity,
+.sheet-title {
+  display: grid;
+  align-items: center;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 12px;
+}
+.identity mat-checkbox {
+  margin-right: -8px;
+}
+.identity h3,
+.sheet-title h2 {
+  margin: 2px 0;
+  line-height: 1.35;
+}
+.identity h3 {
+  color: var(--navy);
+}
+.details p {
+  margin: 3px 0 10px;
+  font: var(--mat-sys-body-large);
+  font-weight: 500;
+}
+.state {
+  gap: 4px;
+}
+.state nx-icon {
+  width: 15px;
+  height: 15px;
+}
+.price {
+  margin-top: auto;
+  justify-content: space-between;
+}
+.price strong {
+  font: var(--mat-sys-title-large);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.file-actions {
+  border-top: 1px solid var(--row-divider);
+  padding-top: 12px;
+  gap: 4px;
+}
+.file-actions button {
+  min-width: 0;
+  padding-inline: 12px;
+}
+.file-actions button:last-child {
+  margin-left: auto;
+}
+.doc.linear .identity {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+.linear mat-checkbox {
+  grid-column: 1;
+  grid-row: 1;
+  margin: 0 0 0 -8px;
+}
+.absent {
+  padding-block: 0;
+}
+.expense,
+.actions {
+  padding-block: 16px;
+}
+.expense + .expense,
+.actions {
+  border-top: 1px solid var(--line);
+}
+.expense > div {
+  flex: 1 1 200px;
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+}
+.expense button[mat-button] {
+  padding: 0;
+  text-align: start;
+  min-height: 32px;
+}
+.expense strong {
+  font: var(--mat-sys-title-medium);
+  font-weight: 600;
+  margin-right: 14px;
+}
+.blank {
+  align-items: center;
+}
+.edit-sheet {
+  max-width: 1080px;
+  margin: 0 auto;
+  gap: 22px;
+}
+.sheet-title h2 {
+  font: var(--mat-sys-title-large);
+  font-weight: 600;
+}
+.editor {
+  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 26px;
+}
+.editor h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 18px;
+  color: var(--navy);
+}
+.editor p {
+  color: var(--muted);
+}
+.sheet-fields {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px 14px;
+  margin-bottom: 12px;
+}
+.sheet-fields .wide {
+  grid-column: 1/-1;
+}
+aside {
+  padding: 20px;
+  background: var(--surface-subtle);
+  border-radius: 12px;
+}
+aside .difference {
+  color: var(--warning-text);
+  padding: 10px;
+  border-radius: 10px;
+  background: var(--warning-surface);
+  margin: 12px 0;
+}
+dl div {
+  justify-content: space-between;
+  padding-block: 6px;
+  border-bottom: 1px solid var(--line);
+}
+dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-weight: 550;
+}
+dt {
+  color: var(--muted);
+}
+.actions {
+  justify-content: flex-end;
+  padding-bottom: 0;
+}
+.actions small {
+  margin-right: auto;
+  color: var(--warning-text);
+}
+mat-hint[role="alert"] {
+  display: block;
+  padding: 4px 8px;
+}
+@container (min-width:950px) {
+  .doc.linear {
+    display: grid;
+    grid-template-columns:
+      minmax(0, 1fr) minmax(0, 1fr) minmax(110px, 0.5fr)
+      auto;
+    align-items: center;
+    gap: 16px;
+    padding: 14px 18px;
+  }
+  .linear .file-actions {
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .linear .details p {
+    margin: 2px 0 6px;
+    font-size: 14px;
+  }
+  .linear .price {
+    display: grid;
+    justify-content: end;
+    justify-items: end;
+    margin: 0;
+    gap: 2px;
+  }
+  .linear .price strong {
+    font-size: 17px;
+  }
+}
+@container (max-width:850px) {
+  .indicators {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .indicators button {
+    padding: 10px 12px;
+  }
+  .metric strong {
+    font-size: 20px;
+  }
+  .filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .filters mat-form-field:first-child {
+    grid-column: 1/-1;
+  }
+  .editor {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+}
+@container (max-width:500px) {
+  .filters,
+  .sheet-fields {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .sheet-title {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .sheet-title button {
+    grid-column: 1/-1;
+  }
+  .metric {
+    display: flex;
+    flex-direction: column-reverse;
+    align-items: start;
+    gap: 2px;
+    line-height: 1.3;
+  }
+  .metric nx-icon {
+    display: none;
+  }
+  .metric strong {
+    line-height: 1.2;
+  }
+  .doc {
+    padding: 14px;
+  }
+  .identity {
+    gap: 8px;
+  }
+  .file-actions button {
+    padding-inline: 7px;
+  }
+  .actions {
+    gap: 4px;
+  }
+  .actions small {
+    width: 100%;
+  }
+  .actions button {
+    padding-inline: 10px;
+  }
+  .actions {
+    position: sticky;
+    bottom: 0;
+    background: var(--surface);
+    padding-bottom: 10px;
+    box-shadow: 0 38px var(--surface);
+  }
+  .editor :is(input, mat-select) {
+    scroll-margin-bottom: 120px;
+  }
+}
+.more {
+  display: none;
+}
+.results h2:focus {
+  outline: none;
+}
+@container (max-width:500px) {
+  .filters {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+  }
+  .filters mat-form-field:first-child {
+    grid-column: 1;
+  }
+  .filters mat-form-field:not(:first-child) {
+    grid-column: 1/-1;
+  }
+  .filters:not(.expanded) mat-form-field:not(:first-child) {
+    display: none;
+  }
+  .more {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .more nx-icon:first-child {
+    width: 22px;
+    height: 22px;
+    margin: 0;
+  }
+  .more[aria-expanded="true"] {
+    background: var(--selected);
+    color: var(--teal);
+  }
+}

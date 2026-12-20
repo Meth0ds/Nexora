@@ -20,6 +20,9 @@ mod review;
 mod recycle;
 pub use recycle::RecycleList;
 pub use review::ReviewItem;
+mod oversight;
+mod operations;
+pub use operations::{Scope,DocumentNote};
 mod reads;
 mod reports;
 mod report_collections;
@@ -43,7 +46,7 @@ mod imports;
 #[cfg(test)]
 mod upgrade_tests;
 pub use imports::{
-    ImportBatch, ImportColumns, ImportDateFormat, ImportEntry, ImportMapping, ImportPreview,
+    ImportChoices, ImportBatch, ImportColumns, ImportDateFormat, ImportEntry, ImportMapping, ImportPreview,
     ImportSource, ImportTable,
 };
 pub use attachments::AttachmentInfo;
@@ -92,6 +95,9 @@ pub enum Action {
     },
     RemoveAttachment { operation: Uuid, id: Uuid },
     ImportMovements { operation: Uuid, label: String, request_hash: String, entries: Vec<ImportEntry> },
+    RecordDocument { operation: Uuid, id: Uuid, revision:String, note:DocumentNote },
+    ResolvePair { operation: Uuid, left: String, right: String, versions: [i64; 2], reason: String },
+    RecoverBatch { operation: Uuid, id: Uuid, reversed_at: String },
     ReverseImport { operation: Uuid, id: Uuid },
     SaveCategorySettings { operation: Uuid, settings: CategorySettings },
     SaveMonthlyBudget { operation: Uuid, month: String, revision: i64, items: Vec<BudgetLimit> },
@@ -163,7 +169,7 @@ impl Action {
             Self::SaveRecurrence { operation, .. } | Self::HandleOccurrence { operation, .. } |
             Self::AddAttachment { operation, .. } | Self::RemoveAttachment { operation, .. } |
             Self::SaveEntryWithAttachments { operation, .. } |
-            Self::ImportMovements { operation, .. } | Self::ReverseImport { operation, .. } => Some(*operation),
+            Self::ImportMovements { operation, .. } | Self::RecordDocument { operation, .. } | Self::ResolvePair { operation, .. } | Self::RecoverBatch { operation, .. } | Self::ReverseImport { operation, .. } => Some(*operation),
             _ => None,
         }
     }

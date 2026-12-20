@@ -1,3 +1,5 @@
+import { provideRouter, withHashLocation } from "@angular/router";
+import { workspaceRoutes } from "./operations/routes";
 import { bootstrapApplication } from "@angular/platform-browser";
 import { AppComponent } from "./app.component";
 import { environment } from "./environment";
@@ -27,8 +29,11 @@ if (environment.development && location.pathname === "/__tests/reports") {
   void bootstrapApplication(AppComponent, {
     providers: [
       ...bookCalendarProviders,
+      provideRouter(workspaceRoutes, withHashLocation()),
       { provide: CSP_NONCE, useValue: nonce },
-      provideAppInitializer(() => { inject(AppearanceService); }),
+      provideAppInitializer(() => {
+        inject(AppearanceService);
+      }),
     ],
   }).catch((error) => {
     console.error(error);

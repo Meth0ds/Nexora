@@ -1,0 +1,413 @@
+@let s = data();
+<mat-stepper
+  #wizard
+  linear
+  [orientation]="narrow()?.matches ? 'vertical' : 'horizontal'"
+  (selectionChange)="changed($event.selectedIndex)"
+  labelPosition="bottom"
+  aria-label="Preparar paquete de asesoría"
+  animationDuration="0ms"
+>
+  <ng-template matStepperIcon="edit"><nx-icon name="check" /></ng-template>
+  @for (label of titles; track label; let i = $index) {
+    <mat-step [label]="label" [completed]="i + 1 < step()">
+      @if (step() === i + 1) {
+        <div class="stage">
+          <div class="stage-heading">
+            <div>
+              <small>Paso {{ step() }} de {{ titles.length }}</small>
+              <h2 tabindex="-1" data-step-title>{{ descriptions[i] }}</h2>
+            </div>
+            @if (step() !== 1) {
+              <span class="period"
+                ><nx-icon name="calendar" />{{ date(s.from) }} –
+                {{ date(s.to) }}</span
+              >
+            }
+          </div>
+          @switch (step()) {
+            @case (1) {
+              <div class="layout">
+                <mat-card appearance="outlined" class="cover">
+                  <span
+                    ><nx-icon name="book" />
+                    {{ s.business || "Libro de caja" }}</span
+                  >
+                  <strong>{{ date(s.from) }} – {{ date(s.to) }}</strong>
+                  <p>
+                    Se incluyen todas las procedencias y los importes
+                    originales. Los movimientos anulados se identifican con
+                    efecto cero.
+                  </p>
+                  <button mat-stroked-button (click)="previousMonth.emit()">
+                    Usar el mes anterior
+                  </button>
+                </mat-card>
+                <mat-card appearance="outlined" class="panel">
+                  <h3>Actividad del periodo</h3>
+                  <dl>
+                    <div>
+                      <dt>Movimientos vigentes</dt>
+                      <dd>{{ s.total.count }}</dd>
+                    </div>
+                    <div>
+                      <dt>Entradas</dt>
+                      <dd>{{ currency(s.total.income) }}</dd>
+                    </div>
+                    <div>
+                      <dt>Salidas</dt>
+                      <dd>{{ currency(s.total.outgoing) }}</dd>
+                    </div>
+                    <div>
+                      <dt>Fondo al cierre</dt>
+                      <dd>{{ currency(closing()) }}</dd>
+                    </div>
+                  </dl>
+                </mat-card>
+              </div>
+              <div class="notice">
+                <nx-icon name="folder" /><span
+                  >Prepararás un ZIP con informes y datos del libro. En el
+                  siguiente paso podrás elegir los justificantes que quieras
+                  compartir.</span
+                >
+              </div>
+            }
+            @case (2) {
+              <div class="layout">
+                <mat-card appearance="outlined" class="panel">
+                  <h3>Incluido en el paquete</h3>
+                  @for (part of included; track part[0]) {
+                    <div class="part">
+                      <span class="format">{{ part[0] }}</span
+                      ><span>{{ part[1] }}</span>
+                    </div>
+                  }
+                </mat-card>
+                <mat-card appearance="outlined" class="panel option">
+                  <mat-slide-toggle
+                    [checked]="include()"
+                    (change)="include.set($event.checked)"
+                    [disabled]="!files().length"
+                    >Incluir justificantes</mat-slide-toggle
+                  >
+                  @if (files().length) {
+                    <p>
+                      {{ files().length }}
+                      {{
+                        files().length === 1
+                          ? "archivo disponible"
+                          : "archivos disponibles"
+                      }}
+                      de movimientos vigentes.
+                      {{
+                        include()
+                          ? "Revisa la selección antes de continuar."
+                          : "Por defecto se excluyen todos los archivos originales."
+                      }}
+                    </p>
+                  } @else {
+                    <p>
+                      Sin justificantes de movimientos vigentes en este periodo.
+                    </p>
+                  }
+                  @if (include()) {
+                    <strong
+                      >{{ authorized().length }} de
+                      {{ files().length }} seleccionados ·
+                      {{ size(bytes()) }}</strong
+                    >
+                    <mat-progress-bar
+                      [value]="usage()"
+                      aria-label="Espacio de adjuntos utilizado"
+                    />
+                    <small>Límite de adjuntos · 96 MiB</small>
+                  }
+                  <div class="warning">
+                    <nx-icon name="lock" />El ZIP se guarda sin contraseña.
+                  </div>
+                </mat-card>
+              </div>
+              @if (include()) {
+                @if (overLimit()) {
+                  <p role="alert">
+                    La selección supera 96 MiB. Quita archivos o reduce el
+                    periodo.
+                  </p>
+                }
+                <mat-card appearance="outlined" class="panel">
+                  <div class="file-tools">
+                    <mat-form-field
+                      appearance="outline"
+                      subscriptSizing="dynamic"
+                    >
+                      <mat-label>Buscar justificantes</mat-label>
+                      <input
+                        matInput
+                        type="search"
+                        [value]="query()"
+                        (input)="
+                          query.set($any($event.target).value); filePage.set(0)
+                        "
+                      />
+                    </mat-form-field>
+                    <button
+                      mat-button
+                      [disabled]="matchingSelection() === matches().length"
+                      (click)="selectMatches(true)"
+                    >
+                      {{
+                        searching()
+                          ? "Seleccionar resultados"
+                          : "Seleccionar todos"
+                      }}
+                    </button>
+                    <button
+                      mat-button
+                      [disabled]="!matchingSelection()"
+                      (click)="selectMatches(false)"
+                    >
+                      {{ searching() ? "Quitar resultados" : "Quitar todos" }}
+                    </button>
+                  </div>
+                  @if (hiddenSelection()) {
+                    <p role="status">
+                      También se incluirán los justificantes seleccionados fuera
+                      de esta búsqueda ({{ hiddenSelection() }}).
+                    </p>
+                  }
+                  @for (item of page(matches(), filePage()); track item.f.id) {
+                    <div class="attachment">
+                      <mat-checkbox
+                        [checked]="!excluded().has(item.f.id)"
+                        (change)="toggle(item.f.id)"
+                      >
+                        <strong>{{ item.f.name }}</strong>
+                        <small
+                          >{{ date(item.r.date) }} ·
+                          {{ item.f.note?.supplier || item.r.concept }}
+                          {{ item.f.note?.reference }}</small
+                        >
+                      </mat-checkbox>
+                      <small>{{ size(item.f.size) }}</small>
+                    </div>
+                  } @empty {
+                    <p>No hay archivos que coincidan con la búsqueda.</p>
+                  }
+                  @if (matches().length > pageSize) {
+                    <mat-paginator
+                      aria-label="Páginas de justificantes"
+                      hidePageSize
+                      [length]="matches().length"
+                      [pageSize]="pageSize"
+                      [pageIndex]="filePage()"
+                      (page)="filePage.set($event.pageIndex)"
+                    />
+                  }
+                </mat-card>
+              }
+            }
+            @case (3) {
+              @if (incidents().length) {
+                <p>
+                  Estas incidencias se incluirán en el PDF. Puedes continuar o
+                  volver al libro para corregirlas.
+                </p>
+                <div class="breakdown">
+                  @for (item of counts(); track item.label) {
+                    <div>
+                      <span>{{ item.label }}</span
+                      ><strong>{{ item.count }}</strong>
+                    </div>
+                  }
+                </div>
+                <mat-card appearance="outlined" class="panel">
+                  <div class="file-tools">
+                    <h3 class="grow">
+                      Incidencias · {{ filteredIssues().length }}
+                    </h3>
+                    <mat-form-field
+                      appearance="outline"
+                      subscriptSizing="dynamic"
+                    >
+                      <mat-label>Tipo de incidencia</mat-label>
+                      <mat-select
+                        [value]="group()"
+                        (selectionChange)="
+                          group.set($event.value); issuePage.set(0)
+                        "
+                      >
+                        <mat-option value="">Todas</mat-option>
+                        @for (item of counts(); track item.label) {
+                          <mat-option
+                            [value]="item.label"
+                            [disabled]="!item.count"
+                            >{{ item.label }}</mat-option
+                          >
+                        }
+                      </mat-select>
+                    </mat-form-field>
+                  </div>
+                  @for (
+                    item of page(filteredIssues(), issuePage());
+                    track $index
+                  ) {
+                    <div class="issue">
+                      <small>{{ date(item.date) }}</small
+                      ><strong>{{ item.concept }}</strong
+                      ><span class="state attention">{{ item.reason }}</span>
+                    </div>
+                  }
+                  @if (filteredIssues().length > pageSize) {
+                    <mat-paginator
+                      aria-label="Páginas de incidencias"
+                      hidePageSize
+                      [length]="filteredIssues().length"
+                      [pageSize]="pageSize"
+                      [pageIndex]="issuePage()"
+                      (page)="issuePage.set($event.pageIndex)"
+                    />
+                  }
+                </mat-card>
+              } @else {
+                <div class="blank">
+                  <nx-icon name="check" />
+                  <h3>Sin incidencias de documentación, categoría o cierre.</h3>
+                  <p>
+                    Ya puedes revisar los importes y los archivos de la entrega.
+                  </p>
+                </div>
+              }
+            }
+            @case (4) {
+              <div class="breakdown totals">
+                @for (
+                  row of [totals()[0], totals()[4], totals()[5]];
+                  track row.label
+                ) {
+                  <div>
+                    <span>{{ row.label }}</span
+                    ><strong>{{ row.value }}</strong>
+                  </div>
+                }
+              </div>
+              <div class="layout">
+                <mat-card appearance="outlined" class="panel">
+                  <h3>Movimientos de efectivo</h3>
+                  <dl>
+                    @for (row of totals().slice(1, 4); track row.label) {
+                      <div>
+                        <dt>{{ row.label }}</dt>
+                        <dd>{{ row.value }}</dd>
+                      </div>
+                    }
+                    <div>
+                      <dt>Movimientos vigentes</dt>
+                      <dd>{{ s.total.count }}</dd>
+                    </div>
+                    @if (voided()) {
+                      <div>
+                        <dt>Movimientos anulados</dt>
+                        <dd>{{ voided() }}</dd>
+                      </div>
+                    }
+                  </dl>
+                </mat-card>
+                <mat-card appearance="outlined" class="panel">
+                  <h3>Control y documentación</h3>
+                  <dl>
+                    @for (row of totals().slice(7); track row.label) {
+                      <div>
+                        <dt>{{ row.label }}</dt>
+                        <dd>{{ row.value }}</dd>
+                      </div>
+                    }
+                    <div>
+                      <dt>Justificantes adjuntos</dt>
+                      <dd>{{ authorized().length }} de {{ files().length }}</dd>
+                    </div>
+                  </dl>
+                </mat-card>
+              </div>
+              <div class="notice">
+                <nx-icon name="file" />El ZIP incluirá {{ incidents().length }}
+                {{ incidents().length === 1 ? "incidencia" : "incidencias" }} y
+                {{ authorized().length }}
+                {{
+                  authorized().length === 1
+                    ? "documento adjunto"
+                    : "documentos adjuntos"
+                }}.
+              </div>
+            }
+            @case (5) {
+              <div class="layout">
+                <mat-card appearance="outlined" class="cover">
+                  <span><nx-icon name="folder" /> Archivo ZIP</span>
+                  <strong class="archive">{{ archive() }}</strong>
+                  <p>{{ s.business }} · {{ rows().length }} registros</p>
+                  <p>
+                    {{ authorized().length }}
+                    {{
+                      authorized().length === 1
+                        ? "justificante adjunto"
+                        : "justificantes adjuntos"
+                    }}
+                    @if (bytes()) {
+                      · {{ size(bytes()) }}
+                    }
+                  </p>
+                </mat-card>
+                <mat-card appearance="outlined" class="panel finish">
+                  <h3>Antes de guardar</h3>
+                  <p>
+                    Elige una carpeta en este equipo. Nexora comprobará la
+                    revisión del libro e incluirá un manifiesto con las huellas
+                    de los archivos.
+                  </p>
+                  <p>El paquete no se envía por correo.</p>
+                </mat-card>
+              </div>
+              <div class="notice warning">
+                <nx-icon name="lock" /><span
+                  >El ZIP se guarda sin contraseña.
+                  {{
+                    privateMode()
+                      ? "Los importes ocultos en pantalla aparecerán en los archivos. "
+                      : ""
+                  }}Comparte el archivo solo con personas autorizadas.</span
+                >
+              </div>
+            }
+          }
+          <div class="step-actions">
+            <button
+              mat-button
+              [disabled]="step() === 1"
+              (click)="wizard.previous()"
+            >
+              Atrás
+            </button>
+            @if (step() < 5) {
+              <button
+                mat-flat-button
+                [disabled]="busy() || (step() > 1 && overLimit())"
+                (click)="step() === 1 ? prepare.emit() : advance()"
+              >
+                Continuar <nx-icon name="chevron" />
+              </button>
+            } @else {
+              <button
+                mat-flat-button
+                [disabled]="busy() || overLimit()"
+                (click)="save.emit(authorized())"
+              >
+                <nx-icon name="down" />Guardar ZIP
+              </button>
+            }
+          </div>
+        </div>
+      }
+    </mat-step>
+  }
+</mat-stepper>

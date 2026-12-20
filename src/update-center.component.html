@@ -266,18 +266,20 @@
         }
       </ol>
       @if (updater.history().length) {
-        <details>
-          <summary>Diagnóstico para soporte</summary>
+        <mat-expansion-panel class="nx-disclosure">
+          <mat-expansion-panel-header>
+            <mat-panel-title>Diagnóstico para soporte</mat-panel-title>
+          </mat-expansion-panel-header>
           <p>
             Solo incluye versiones, referencias, tiempos y estado. Selecciona el
             texto que quieras compartir.
           </p>
-          <textarea
-            readonly
-            aria-label="Diagnóstico local"
-            [value]="diagnostic()"
-          ></textarea>
-        </details>
+          <mat-form-field class="diagnostic" appearance="outline" subscriptSizing="dynamic">
+            <mat-label>Diagnóstico local</mat-label>
+            <textarea matInput readonly rows="5" [value]="diagnostic()" #info></textarea>
+          </mat-form-field>
+          <button mat-button type="button" (click)="info.focus(); info.select()">Seleccionar todo</button>
+        </mat-expansion-panel>
       }
     }
     <p>
@@ -285,7 +287,7 @@
       recientes puedes filtrar las copias anteriores a actualizaciones.
     </p>
   </mat-expansion-panel>
-  <mat-expansion-panel [hideToggle]="false">
+  <mat-expansion-panel class="nx-disclosure">
     <mat-expansion-panel-header
       >Preferencias de este equipo</mat-expansion-panel-header
     >

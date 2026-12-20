@@ -241,6 +241,18 @@ impl Store {
         version: i64,
         voided: bool,
     ) -> Result<String> {
+        let date = self.change_void_state(id.clone(), version, voided).await?;
+        self.mark_changed_closures(&date, Some(&id)).await?;
+        Ok(id)
+    }
+
+    // A recovery checks the final batch balance, never intermediate rows.
+    pub(crate) async fn change_void_state(
+        &mut self,
+        id: String,
+        version: i64,
+        voided: bool,
+    ) -> Result<String> {
         let old = self
             .entry_by_id(&id)
             .await?
@@ -284,8 +296,7 @@ impl Store {
             None,
         )
         .await?;
-        self.mark_changed_closures(&old.date, Some(&old.id)).await?;
-        Ok(id)
+        Ok(old.date)
     }
 
     pub(super) async fn move_entry(

@@ -1,0 +1,427 @@
+@if (error()) {
+  <p role="alert">{{ error() }}</p>
+}
+@if (committed() || store.refreshRequired()) {
+  <button
+    mat-stroked-button
+    data-retry
+    (click)="retryRead()"
+    [disabled]="busy() || dirty()"
+  >
+    Actualizar documentos
+  </button>
+}
+@if (busy()) {
+  <mat-progress-bar mode="indeterminate" aria-label="Actualizando documentos" />
+}
+@if (editing(); as f) {
+  <mat-card appearance="outlined" class="edit-sheet">
+    <div class="sheet-title">
+      <nx-thumb [file]="f" />
+      <div>
+        <small
+          >Ficha del documento · {{ formats[f.mime].label }} ·
+          {{ size(f.size) }}</small
+        >
+        <h2 tabindex="-1">{{ f.name }}</h2>
+      </div>
+      <button mat-stroked-button (click)="preview(f)">
+        <nx-icon name="file" />Ver original
+      </button>
+    </div>
+    <mat-divider />
+    <div class="editor">
+      <section>
+        <h3>Datos del justificante</h3>
+        <div class="sheet-fields">
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>Tipo</mat-label>
+            <mat-select [(ngModel)]="note.class" [disabled]="disabled()">
+              @for (t of ["Factura", "Ticket", "Recibo", "Otro"]; track t) {
+                <mat-option [value]="t">{{ t }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>Referencia</mat-label
+            ><input
+              matInput
+              [(ngModel)]="note.reference"
+              maxlength="160"
+              [disabled]="disabled()"
+            />
+          </mat-form-field>
+          <mat-form-field
+            class="wide"
+            appearance="outline"
+            subscriptSizing="dynamic"
+          >
+            <mat-label>Proveedor</mat-label
+            ><input
+              matInput
+              [(ngModel)]="note.supplier"
+              maxlength="160"
+              [disabled]="disabled()"
+            />
+          </mat-form-field>
+          <nx-date-field
+            label="Fecha de emisión"
+            [(ngModel)]="note.issued"
+            #issueDate="ngModel"
+            [disabled]="disabled()"
+          />
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>Importe del documento (€)</mat-label>
+            <input
+              matInput
+              nxMoneyInput
+              inputmode="decimal"
+              maxlength="24"
+              [(ngModel)]="note.amount"
+              [disabled]="disabled()"
+              [attr.aria-invalid]="!!amountError()"
+            />
+            @if (amountError(); as problem) {
+              <mat-hint role="alert">{{ problem }}</mat-hint>
+            }
+          </mat-form-field>
+        </div>
+        <mat-checkbox [(ngModel)]="note.verified" [disabled]="disabled()"
+          >Documento verificado</mat-checkbox
+        >
+        @if (readOnly()) {
+          <p>Ficha en modo de solo lectura.</p>
+        }
+      </section>
+      @if (source(); as r) {
+        <aside>
+          <h3><nx-icon name="book" /> Movimiento asociado</h3>
+          <strong>{{ r.concept }}</strong>
+          <dl>
+            <div>
+              <dt>Fecha</dt>
+              <dd>{{ date(r.date) }}</dd>
+            </div>
+            <div>
+              <dt>Clase</dt>
+              <dd>{{ kinds[r.kind] }}</dd>
+            </div>
+            <div>
+              <dt>Categoría</dt>
+              <dd>{{ r.category || "Sin categoría" }}</dd>
+            </div>
+            <div>
+              <dt>Importe</dt>
+              <dd>{{ money(r.cents) }}</dd>
+            </div>
+          </dl>
+          @if (r.voided) {
+            <span class="state attention">Movimiento anulado</span>
+          }
+          @if (mismatch()) {
+            <p class="difference" role="status">
+              El importe del documento difiere del movimiento. Comprueba si
+              corresponde a una parte del total.
+            </p>
+          }
+          <p>Guardar la ficha conserva el importe original del movimiento.</p>
+        </aside>
+      }
+    </div>
+    <div class="actions">
+      @if (dirty()) {
+        <small>Cambios sin guardar</small>
+      }
+      <button
+        mat-button
+        [disabled]="busy() || committed()"
+        (click)="cancelEdit()"
+      >
+        Volver
+      </button>
+      <button
+        mat-flat-button
+        [disabled]="
+          disabled() || issueDate.invalid || !!amountError() || !dirty()
+        "
+        (click)="save(f)"
+      >
+        Guardar ficha
+      </button>
+    </div>
+  </mat-card>
+} @else {
+  <div class="indicators" role="group" aria-label="Revisión del periodo">
+    @for (item of indicators(); track item.mode) {
+      <button
+        mat-button
+        [attr.aria-pressed]="mode() === item.mode"
+        (click)="filter(item.mode)"
+      >
+        <span class="metric">
+          <nx-icon [name]="item.icon" />
+          <span>{{ item.label }}</span>
+          <strong>{{ item.count }}</strong>
+        </span>
+      </button>
+    }
+  </div>
+  <div class="filters" [class.expanded]="moreFilters()">
+    <mat-form-field appearance="outline" subscriptSizing="dynamic">
+      <nx-icon matPrefix name="search" /><mat-label
+        >Buscar documentos</mat-label
+      >
+      <input
+        matInput
+        type="search"
+        placeholder="Proveedor, concepto o referencia"
+        [ngModel]="query()"
+        (ngModelChange)="query.set($event); limit.set(18)"
+      />
+      @if (query()) {
+        <button
+          mat-icon-button
+          matSuffix
+          aria-label="Limpiar búsqueda de documentos"
+          (click)="clearSearch()"
+        >
+          <nx-icon name="close" />
+        </button>
+      }
+    </mat-form-field>
+    <button
+      class="more"
+      mat-icon-button
+      aria-label="Más filtros de documentos"
+      [attr.aria-expanded]="moreFilters()"
+      (click)="moreFilters.set(!moreFilters())"
+    >
+      <nx-icon name="filter" />
+    </button>
+    <mat-form-field appearance="outline" subscriptSizing="dynamic">
+      <mat-label>Mostrar</mat-label>
+      <mat-select [ngModel]="mode()" (ngModelChange)="filter($event)">
+        <mat-option value="">Todos los documentos</mat-option>
+        <mat-optgroup label="Revisión">
+          <mat-option value="missing">Gastos sin justificante</mat-option>
+          <mat-option value="duplicate">Contenido repetido</mat-option>
+          <mat-option value="pending">Sin verificar</mat-option>
+        </mat-optgroup>
+        <mat-optgroup label="Formato">
+          <mat-option value="application/pdf">PDF</mat-option>
+          <mat-option value="image/jpeg">JPEG</mat-option>
+          <mat-option value="image/png">PNG</mat-option>
+        </mat-optgroup>
+        <mat-optgroup label="Tipo">
+          @for (t of ["Factura", "Ticket", "Recibo", "Otro"]; track t) {
+            <mat-option [value]="t">{{ t }}</mat-option>
+          }
+        </mat-optgroup>
+      </mat-select>
+    </mat-form-field>
+    <mat-form-field appearance="outline" subscriptSizing="dynamic">
+      <mat-label>Categoría</mat-label>
+      <mat-select
+        [ngModel]="category()"
+        (ngModelChange)="category.set($event); limit.set(18)"
+      >
+        <mat-option value="">Todas</mat-option>
+        @for (c of categories(); track c) {
+          <mat-option [value]="c">{{ c }}</mat-option>
+        }
+      </mat-select>
+    </mat-form-field>
+  </div>
+  @if (picked().length) {
+    <div class="selection">
+      <div>
+        <strong
+          >{{ picked().length }}
+          {{ picked().length === 1 ? "seleccionado" : "seleccionados" }} ·
+          {{ size(bytes()) }}</strong
+        >
+        @if (hiddenCount()) {
+          <p role="status">
+            {{ hiddenCount() }} fuera de la vista actual. También se incluirán
+            en el ZIP.
+          </p>
+        }
+        @if (bytes() > maxBytes) {
+          <p role="alert">
+            La selección supera 96 MiB. Quita documentos para continuar.
+          </p>
+        }
+      </div>
+      <button mat-button (click)="clearSelection()">Quitar selección</button>
+      <button
+        mat-flat-button
+        [disabled]="bytes() > maxBytes"
+        (click)="export()"
+      >
+        <nx-icon name="down" />Descargar selección ({{ picked().length }})
+      </button>
+    </div>
+  }
+  <div class="results">
+    @if (mode() === "missing") {
+      <h2 tabindex="-1">
+        {{ absent().length }}
+        {{
+          absent().length === 1
+            ? "gasto sin justificante"
+            : "gastos sin justificante"
+        }}
+      </h2>
+    } @else {
+      @if (visible().length) {
+        <mat-checkbox
+          [checked]="selectedInView() === visible().length"
+          [indeterminate]="
+            selectedInView() > 0 && selectedInView() < visible().length
+          "
+          (change)="selectVisible($event.checked)"
+          aria-label="Seleccionar todos los resultados"
+          matTooltip="Seleccionar todos los resultados"
+        />
+      }
+      <h2 tabindex="-1">
+        {{ visible().length }}
+        {{ visible().length === 1 ? "documento" : "documentos" }}
+      </h2>
+    }
+    @if (filtered()) {
+      <button mat-button (click)="resetFilters()">
+        Limpiar filtros de documentos
+      </button>
+    }
+    @if (mode() !== "missing") {
+      <mat-button-toggle-group
+        aria-label="Presentación de documentos"
+        [value]="grid()"
+        (change)="grid.set($event.value)"
+        hideSingleSelectionIndicator
+      >
+        <mat-button-toggle
+          [value]="true"
+          aria-label="Ver cuadrícula"
+          matTooltip="Ver cuadrícula"
+          ><nx-icon name="dashboard"
+        /></mat-button-toggle>
+        <mat-button-toggle
+          [value]="false"
+          aria-label="Ver lista"
+          matTooltip="Ver lista"
+          ><nx-icon name="menu"
+        /></mat-button-toggle>
+      </mat-button-toggle-group>
+    }
+  </div>
+  @if (mode() === "missing") {
+    <mat-card appearance="outlined" class="absent">
+      @for (r of absent().slice(0, limit()); track r.id) {
+        <div class="expense">
+          <div>
+            <small
+              >{{ date(r.date) }} · {{ r.category || "Sin categoría" }}</small
+            >
+            <button mat-button (click)="open.emit(r)">{{ r.concept }}</button>
+          </div>
+          <strong>{{ money(r.cents) }}</strong>
+          <button mat-stroked-button [disabled]="disabled()" (click)="add(r)">
+            <nx-icon name="plus" />Adjuntar
+          </button>
+        </div>
+      } @empty {
+        <div class="blank">
+          <nx-icon name="check" />
+          <h3>Sin gastos pendientes para estos filtros.</h3>
+          <button mat-button (click)="resetFilters()">
+            Ver todos los documentos
+          </button>
+        </div>
+      }
+    </mat-card>
+  } @else {
+    <div [class.cards]="grid()" class="documents">
+      @for (item of visible().slice(0, limit()); track item.f.id) {
+        @let f = item.f; @let r = item.r;
+        <mat-card
+          appearance="outlined"
+          class="doc"
+          [class.linear]="!grid()"
+          [class.selected]="selected().has(f.id)"
+        >
+          <div class="identity">
+            @if (grid()) {
+              <nx-thumb [file]="f" />
+            }
+            <div>
+              <h3>{{ f.name }}</h3>
+              <small
+                >{{ f.note?.class || "Justificante" }} ·
+                {{ size(f.size) }}</small
+              >
+            </div>
+            <mat-checkbox
+              [checked]="selected().has(f.id)"
+              (change)="select(f)"
+              [aria-label]="'Seleccionar ' + f.name"
+            />
+          </div>
+          <div class="details">
+            <small
+              >{{ date(r.date) }} · {{ r.category || "Sin categoría" }}</small
+            >
+            <p>{{ f.note?.supplier || r.concept }} {{ f.note?.reference }}</p>
+            <div class="badges">
+              <span class="state" [class.attention]="!f.note?.verified"
+                ><nx-icon [name]="f.note?.verified ? 'check' : 'history'" />{{
+                  f.note?.verified ? "Verificado" : "Sin verificar"
+                }}</span
+              >
+              @if (repeated().has(f.digest)) {
+                <span class="state attention">Contenido repetido</span>
+              }
+              @if (r.voided) {
+                <span class="state attention">Anulado</span>
+              }
+            </div>
+          </div>
+          <div class="price">
+            <small>{{ f.note?.amount ? "Documento" : "Movimiento" }}</small>
+            <strong>{{ money(f.note?.amount || r.cents) }}</strong>
+          </div>
+          <div class="file-actions">
+            <button mat-stroked-button (click)="preview(f)">Abrir</button>
+            <button mat-button [attr.data-file]="f.id" (click)="edit(f)">
+              Ficha
+            </button>
+            <button mat-button (click)="open.emit(r)">Movimiento</button>
+          </div>
+        </mat-card>
+      } @empty {
+        <mat-card appearance="outlined" class="blank">
+          <nx-icon name="folder" />
+          @if (filtered()) {
+            <h3>No hay documentos para estos filtros.</h3>
+            <p>Prueba otra referencia o cambia la categoría.</p>
+          } @else {
+            <h3>No hay documentos en este periodo</h3>
+            <p>
+              Adjunta un justificante desde el movimiento del libro o revisa los
+              gastos pendientes de documentación.
+            </p>
+            @if (missingCount()) {
+              <button mat-button (click)="filter('missing')">
+                Revisar gastos sin justificante
+              </button>
+            }
+          }
+        </mat-card>
+      }
+    </div>
+  }
+  @if ((mode() === "missing" ? absent() : visible()).length > limit()) {
+    <button mat-button (click)="limit.set(limit() + 18)">Mostrar más</button>
+  }
+}

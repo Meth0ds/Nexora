@@ -54,8 +54,32 @@ jobs:
       - run: cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings
       - run: npx playwright install chromium
       - run: npm run test:e2e
+      - run: npx playwright install webkit
       - if: runner.os == 'macOS'
-        run: npx playwright install webkit && npm run test:webkit
+        run: npm run test:webkit
+      - name: Generar el libro sintético para verificar la actualización
+        env:
+          NEXORA_TEST_PROFILE: ${{ runner.temp }}/nexora-fixture
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked --lib create_v164_installer_profile -- --ignored
+      - run: npm run test:rescue
+      - name: Empaquetar Rescate para Windows
+        if: runner.os == 'Windows'
+        run: |
+          cargo build --manifest-path rescue/Cargo.toml --locked --release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force src-tauri/rescue
+          Copy-Item rescue/target/release/nexora-rescue.exe src-tauri/rescue/Nexora-Rescate-Windows-x64.exe
+      - name: Empaquetar Rescate para macOS
+        if: runner.os == 'macOS'
+        working-directory: rescue
+        env:
+          APPLE_SIGNING_IDENTITY: "-"
+        run: |
+          ../node_modules/.bin/tauri build --bundles app --ci
+          app="target/release/bundle/macos/Nexora Rescate.app"
+          codesign --verify --deep --strict "$app"
+          mkdir -p ../src-tauri/rescue
+          ditto -c -k --sequesterRsrc --keepParent "$app" ../src-tauri/rescue/Nexora-Rescate-macOS-arm64.zip
       - run: node scripts/configure-updater.mjs
         env:
           NEXORA_UPDATER_PUBLIC_KEY: ${{ vars.NEXORA_UPDATER_PUBLIC_KEY }}
@@ -92,3 +116,49 @@ jobs:
           $draft = gh release view "v$version" --json isDraft --jq .isDraft
           if ($LASTEXITCODE -ne 0 -or $draft -ne "true") { throw "Se requiere un borrador privado." }
           gh release upload "v$version" $path "$path.sig" --clobber
+
+      - name: Firmar y subir Rescate al borrador
+        shell: bash
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          for file in src-tauri/rescue/Nexora-Rescate-*; do
+            node node_modules/@tauri-apps/cli/tauri.js signer sign --app-version "$version" "$file"
+            gh release upload "v$version" "$file" "$file.sig" --clobber
+          done
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            cp "$NEXORA_TEST_PROFILE/nexora.sqlite" synthetic.sqlite
+            gh release upload "v$version" synthetic.sqlite --clobber
+          else
+            python3 scripts/smoke-macos.py --fixture "$NEXORA_TEST_PROFILE/nexora.sqlite" --upgrade
+          fi
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          NEXORA_TEST_PROFILE: ${{ runner.temp }}/nexora-fixture
+
+  sign-policy:
+    needs: release
+    runs-on: macos-15
+    environment: production
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - name: Firmar la política a partir de los paquetes comprobados
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          NEXORA_PREPARE_POLICY_DIR: ${{ runner.temp }}/nexora-policy
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          node scripts/publish-release.mjs "$version"
+          gh release upload "v$version" "$NEXORA_PREPARE_POLICY_DIR/policy.json" "$NEXORA_PREPARE_POLICY_DIR/policy.json.sig" --clobber

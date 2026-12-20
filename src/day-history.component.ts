@@ -1,3 +1,4 @@
+import { MatExpansionModule } from "@angular/material/expansion";
 import {
   ChangeDetectionStrategy,
   Component,
@@ -41,7 +42,7 @@ const amounts = [
 
 @Component({
   selector: "nx-day-history",
-  imports: [MatButtonModule],
+  imports: [MatExpansionModule,MatButtonModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <h3>Historial de esta jornada</h3>
@@ -57,8 +58,8 @@ const amounts = [
     <ol class="day-events">
       @for (event of events(); track event.item.id) {
         <li>
-          <details>
-            <summary>
+          <mat-expansion-panel class="nx-disclosure event-panel">
+            <mat-expansion-panel-header><mat-panel-title>
               <time [attr.datetime]="event.item.occurred_at"
                 >{{ dayLabel(event.item.occurred_at) }} ·
                 {{ timeLabel(event.item.occurred_at) }}</time
@@ -67,7 +68,7 @@ const amounts = [
               @if (event.reason) {
                 <span>{{ event.reason }}</span>
               }
-            </summary>
+            </mat-panel-title></mat-expansion-panel-header>
             @if (event.amounts.length) {
               <dl class="facts">
                 @for (row of event.amounts; track row.label) {
@@ -111,8 +112,8 @@ const amounts = [
               </p>
             }
             @if (event.cashCount) {
-              <details class="count-reference">
-                <summary>Ver recuento guardado</summary>
+              <mat-expansion-panel class="count-reference nx-disclosure">
+                <mat-expansion-panel-header><mat-panel-title>Ver recuento guardado</mat-panel-title></mat-expansion-panel-header>
                 <p class="meta">Arqueo {{ event.cashCount }}</p>
                 @if (event.denominations.length) {
                   <dl class="facts">
@@ -126,7 +127,7 @@ const amounts = [
                 } @else {
                   <p>El recuento de esta versión se muestra como un total.</p>
                 }
-              </details>
+              </mat-expansion-panel>
             }
             @if (event.authorization) {
               <p>Autorización · {{ event.authorization }}</p>
@@ -152,7 +153,7 @@ const amounts = [
             @if (event.operation) {
               <p class="meta">Operación {{ event.operation }}</p>
             }
-          </details>
+          </mat-expansion-panel>
         </li>
       }
     </ol>
@@ -190,14 +191,12 @@ const amounts = [
       padding: 0;
       list-style: none;
     }
-    .day-events li {
-      border-block-start: 1px solid var(--line);
-    }
-    summary {
-      display: grid;
-      gap: 0.2rem;
-      cursor: pointer;
-      padding: 0.7rem 0;
+    .day-events li {margin:10px 0}
+    .event-panel > mat-expansion-panel-header mat-panel-title {
+      display:grid;
+      gap:4px;
+      min-width:0;
+      overflow-wrap:anywhere;
     }
     time,
     .meta {
@@ -205,16 +204,7 @@ const amounts = [
       font-size: 0.86rem;
       font-variant-numeric: tabular-nums;
     }
-    summary strong::before {
-      content: "› ";
-      color: var(--teal);
-    }
-    details[open] summary strong::before {
-      content: "⌄ ";
-    }
-    details p {
-      margin: 0.4rem 0;
-    }
+    .event-panel p {margin:0.4rem 0}
     .facts {
       margin: 0 0 0.6rem;
     }

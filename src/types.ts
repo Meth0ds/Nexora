@@ -286,10 +286,14 @@ export interface BackupInfo {
   opening_date: string;
 }
 export interface RestorePreview extends BackupInfo {
+  rehearsal?:{active:number;closed:number;review:number;attachments:number;balance:string};
   token: string;
   encrypted?: boolean;
 }
 export type Action =
+  | {type:"add_attachment";entry:string;operation:string;path:string}
+  | { type:"record_document";operation:string;id:string;revision:string;note:import("./operations/model").DocumentNote }
+  | {type:"resolve_pair";operation:string;left:string;right:string;versions:[number,number];reason:string}
   | { type: "correct_movement"; operation: string; draft: import("./correction-model").CorrectionDraft; preview: import("./correction-model").CorrectionPreview; credentials?: { current: string } }
   | { type: "save_category_settings"; operation: string; settings: import("./category-model").CategorySettings }
   | { type: "save_monthly_budget"; operation: string; month: string; revision: number; items: { category: string; cents: string }[] }

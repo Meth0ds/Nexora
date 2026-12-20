@@ -541,7 +541,7 @@ test("al volver del historial de un movimiento se aplica la búsqueda pendiente 
   await page.route("**/bridge/get_book", (route) => route.fulfill({ json: preview(query) }));
   await page.route("**/bridge/history", async (route) => {
     const { entry_id, text } = route.request().postDataJSON().query;
-    if (text && ++filtered === 1) await pending;
+    if (text === "otra operación" && ++filtered === 1) await pending;
     await route.fulfill({ json: { items: entry_id || text ? [] : [item], next_before: null, current: null } });
   });
   await page.goto("/");
@@ -550,6 +550,12 @@ test("al volver del historial de un movimiento se aplica la búsqueda pendiente 
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: /Movimiento editado/ }).press("Enter");
   const search = dialog.getByLabel("Buscar por concepto");
+  await page.keyboard.press("Control+f");
+  await expect(search).toBeFocused();
+  await search.fill("temporal");
+  await dialog.getByRole("button", { name: "Borrar búsqueda de concepto" }).click();
+  await expect(search).toHaveValue("");
+  await expect(search).toBeFocused();
   const started = page.waitForRequest((req) => req.url().endsWith("/bridge/history") &&
     req.postDataJSON().query.text === "otra operación");
   await search.fill("otra operación");
@@ -587,7 +593,7 @@ test("Escape cierra el informe inmediatamente aunque su PDF siga preparándose",
     const started = page.waitForRequest(path);
     try {
       await page
-        .getByRole("button", { name: "Preparar informe", exact: true })
+        .getByRole("button", { name: "Informes de la vista actual", exact: true })
         .click();
       const dialog = page.getByRole("dialog", { name: "Preparar informe" });
       await expect(dialog.getByRole("heading", { name: "Preparar informe" })).toBeFocused();
@@ -735,7 +741,7 @@ test("cancelar o terminar CSV conserva las opciones capturadas y procesa la últ
     };
   });
   await page.goto("/");
-  await page.getByRole("button", { name: "Preparar informe" }).click();
+  await page.getByRole("button", { name: "Informes de la vista actual" }).click();
   const dialog = page.getByRole("dialog");
   const data = dialog.getByRole("button", { name: "Exportar CSV" });
   async function startCsv() {

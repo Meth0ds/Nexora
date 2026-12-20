@@ -1,4 +1,4 @@
-import { signedPolicy } from "./release-policy.mjs";
+import { preparedPolicy, signedPolicy } from "./release-policy.mjs";
 import { execFileSync } from "node:child_process";
 import {
   readFileSync,
@@ -70,6 +70,8 @@ export function publishRelease({
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
     });
+  const policyDirectory = env.NEXORA_PREPARE_POLICY_DIR;
+  const complete = argv.includes("--publish") || !!policyDirectory;
   let existing;
   try {
     existing = JSON.parse(
@@ -115,6 +117,8 @@ export function publishRelease({
         "*.dmg",
         "--pattern",
         "Nexora-Rescate-*.zip",
+        "--pattern",
+        "policy.json",
       ]);
     }
     const names = artifactNames(version);
@@ -245,12 +249,20 @@ export function publishRelease({
       "Nexora-Rescate-Windows-x64.exe",
       "Nexora-Rescate-macOS-arm64.zip",
     ];
-    const [majorVersion, minorVersion, patchVersion] = version.split(".").map(Number);
-    const needsRescue = majorVersion > 1 || (majorVersion === 1 &&
-      (minorVersion > 7 || (minorVersion === 7 && patchVersion >= 4)));
+    const [majorVersion, minorVersion, patchVersion] = version
+      .split(".")
+      .map(Number);
+    const needsRescue =
+      majorVersion > 1 ||
+      (majorVersion === 1 &&
+        (minorVersion > 7 || (minorVersion === 7 && patchVersion >= 4)));
     for (const name of companions) {
-      if (!files.has(name) && !files.has(name + ".sig") &&
-          !(needsRescue && argv.includes("--publish"))) continue;
+      if (
+        !files.has(name) &&
+        !files.has(name + ".sig") &&
+        !(needsRescue && complete)
+      )
+        continue;
       if (!files.has(name) || !files.has(name + ".sig"))
         throw new Error(`Falta la herramienta de rescate firmada: ${name}`);
       const signature = readFileSync(join(input, name + ".sig"), "utf8").trim();
@@ -296,10 +308,7 @@ export function publishRelease({
       throw new Error(
         "No hay paquetes soportados y firmados para esta versión.",
       );
-    if (
-      argv.includes("--publish") &&
-      supportedPlatforms.some((platform) => !platforms[platform])
-    )
+    if (complete && supportedPlatforms.some((platform) => !platforms[platform]))
       throw new Error(
         "La publicación requiere Windows x64 y macOS Apple Silicon en el mismo manifiesto.",
       );
@@ -317,9 +326,39 @@ export function publishRelease({
       platforms,
     };
     validateManifest(manifest, version, distribution);
-    const [major, minor, patch] = version.split(".").map(n => parseInt(n, 10));
-    if (major > 1 || (major === 1 && (minor > 7 || (minor === 7 && patch >= 3)))) {
-      Object.assign(manifest, signedPolicy({ root, stage, manifest, key, env, temporary }));
+    const [major, minor, patch] = version
+      .split(".")
+      .map((n) => parseInt(n, 10));
+    if (
+      major > 1 ||
+      (major === 1 && (minor > 7 || (minor === 7 && patch >= 3)))
+    ) {
+      if (policyDirectory) {
+        const { policy, policy_signature } = signedPolicy({
+          root,
+          stage,
+          manifest,
+          key,
+          env,
+          temporary,
+        });
+        mkdirSync(policyDirectory, { recursive: true });
+        writeFileSync(join(policyDirectory, "policy.json"), policy);
+        writeFileSync(
+          join(policyDirectory, "policy.json.sig"),
+          policy_signature,
+        );
+        return;
+      }
+      const prepared =
+        existsSync(join(input, "policy.json")) ||
+        existsSync(join(input, "policy.json.sig"));
+      Object.assign(
+        manifest,
+        prepared
+          ? preparedPolicy({ input, stage, manifest, key })
+          : signedPolicy({ root, stage, manifest, key, env, temporary }),
+      );
     }
     const notesPath = join(temporary, "notes.txt");
     writeFileSync(notesPath, notes);

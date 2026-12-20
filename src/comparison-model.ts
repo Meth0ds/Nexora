@@ -30,6 +30,7 @@ function priorRange([from, to]: Range): Range {
 }
 
 export interface ComparisonPeriod {
+  movements?:number;absolute_gap?:string;
   query: Query;
   totals: Book["totals"];
   categories: Record<string, string>;
@@ -80,6 +81,7 @@ export function comparisonDocument([a, b]: [ComparisonPeriod, ComparisonPeriod],
     row("Resultado neto de la consulta", sum(a), sum(b), {}),
     closing,
   ];
+  if(a.absolute_gap!==undefined && b.absolute_gap!==undefined)rows.push(row("Descuadre absoluto · cierres vigentes del periodo con recuento original",a.absolute_gap,b.absolute_gap));
   const categories = [...new Set([...Object.keys(a.categories), ...Object.keys(b.categories)])]
     .sort((left, right) => left.localeCompare(right, "es"));
   for (const category of categories) {

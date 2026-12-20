@@ -73,7 +73,9 @@
               <small>{{
                 result.delta_cents === "0"
                   ? "El saldo se mantiene"
-                  : "Variación al recuperar estos valores"
+                  : result.delta_cents.startsWith("-")
+                    ? "El fondo disminuirá al recuperar estos valores"
+                    : "El fondo aumentará al recuperar estos valores"
               }}</small>
             </span>
             <strong class="audit-amount">{{
@@ -225,7 +227,14 @@
             maxlength="200"
             [value]="filters().text"
             (input)="changeFilter('text', search.value)"
+            aria-keyshortcuts="Control+f Meta+f"
           />
+          @if (filters().text) {
+            <button mat-icon-button matSuffix type="button" aria-label="Borrar búsqueda de concepto"
+              (click)="changeFilter('text', ''); search.focus()">
+              <nx-icon name="close" />
+            </button>
+          }
         </mat-form-field>
         <mat-form-field
           appearance="outline"

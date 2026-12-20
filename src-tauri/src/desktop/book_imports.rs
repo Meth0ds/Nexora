@@ -36,7 +36,7 @@ pub(super) async fn preview_import(
     session: Option<Uuid>,
     source: ImportSource,
     mapping: ImportMapping,
-    duplicates: bool,
+    approved: Vec<usize>,
 ) -> CommandResult<ImportPreview> {
     state
         .security
@@ -45,7 +45,7 @@ pub(super) async fn preview_import(
     let table = load_import(source).await.map_err(CommandError::from)?;
     let mut store = state.store_for(session).await.map_err(CommandError::from)?;
     let (review, _, _) = store
-        .prepare_import(table, mapping, duplicates)
+        .prepare_import(table, mapping, approved)
         .await
         .map_err(CommandError::from)?;
     state
@@ -61,7 +61,7 @@ pub(super) struct ImportConfirmation {
     mapping: ImportMapping,
     operation: Uuid,
     fingerprint: String,
-    duplicates: bool,
+    approved: Vec<usize>,
     skip_invalid: bool,
 }
 
@@ -85,7 +85,7 @@ pub(super) async fn commit_import(
                 table,
                 request.mapping,
                 request.fingerprint,
-                request.duplicates,
+                request.approved,
                 request.skip_invalid,
             )
             .await

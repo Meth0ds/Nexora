@@ -167,6 +167,8 @@ pub struct Report {
     pub schema: Option<u32>,
     pub movements: Option<i64>,
     pub last: Option<String>,
+    pub active: Option<i64>,
+    pub latest: Option<String>,
 }
 fn hash(path: &Path) -> Outcome<String> {
     let mut stream = File::open(path).map_err(io_error)?;
@@ -174,7 +176,9 @@ fn hash(path: &Path) -> Outcome<String> {
     io::copy(&mut stream, &mut hasher).map_err(io_error)?;
     Ok(format!("{:x}", hasher.finalize()))
 }
-fn check_sqlite(path: &Path) -> rusqlite::Result<(u32, i64, Option<String>)> {
+fn check_sqlite(
+    path: &Path,
+) -> rusqlite::Result<(u32, i64, Option<String>, Option<i64>, Option<String>)> {
     let mut uri = url::Url::from_file_path(path)
         .map_err(|_| rusqlite::Error::InvalidPath(path.to_owned()))?;
     uri.set_query(Some("mode=ro&immutable=1"));
@@ -196,11 +200,16 @@ fn check_sqlite(path: &Path) -> rusqlite::Result<(u32, i64, Option<String>)> {
         return Err(rusqlite::Error::InvalidQuery);
     }
     let version = one("PRAGMA user_version")?;
-    db.query_row(
-        "SELECT count(*),max(date) FROM journal_entries",
-        [],
-        |row| Ok((version, row.get(0)?, row.get(1)?)),
-    )
+    let has_state =
+        one("SELECT count(*) FROM pragma_table_info('journal_entries') WHERE name='voided'")? == 1;
+    let summary = if has_state {
+        "SELECT count(*),max(date),count(*) FILTER(WHERE voided=0),max(date) FILTER(WHERE voided=0) FROM journal_entries"
+    } else {
+        "SELECT count(*),max(date),NULL,NULL FROM journal_entries"
+    };
+    db.query_row(summary, [], |row| {
+        Ok((version, row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+    })
 }
 fn bytes(v: &Value, length: usize) -> bool {
     v.as_array()
@@ -239,15 +248,19 @@ pub fn inspect(path: &Path) -> Outcome<Report> {
         schema: None,
         movements: None,
         last: None,
+        active: None,
+        latest: None,
     };
     if &prefix == b"NXBK\r\n\x1a\n" {
         check_header(f)?;
         report.encrypted = true;
     } else {
-        let (schema, count, last) = check_sqlite(path).map_err(|_| INVALID)?;
+        let (schema, count, last, active, latest) = check_sqlite(path).map_err(|_| INVALID)?;
         report.schema = Some(schema);
         report.movements = Some(count);
         report.last = last;
+        report.active = active;
+        report.latest = latest;
     }
     ready(path)?;
     if hash(path)? != report.hash {
@@ -332,6 +345,23 @@ mod tests {
         for p in [a, b, src] {
             assert_eq!(fs::read(p).unwrap(), pre)
         }
+    }
+    #[test]
+    fn distinguishes_voided_and_legacy_rows() {
+        let tmp = tempfile::tempdir().unwrap();
+        let p = tmp.path().join("sample.sqlite");
+        seed(&p);
+        assert_eq!(inspect(&p).unwrap().active, None);
+        Connection::open(&p).unwrap().execute_batch("ALTER TABLE journal_entries ADD COLUMN voided INTEGER DEFAULT 0; INSERT INTO journal_entries VALUES ('2026-03-01',1,1)").unwrap();
+        let report = inspect(&p).unwrap();
+        assert_eq!((report.active, report.movements), (Some(1), Some(2)));
+        assert_eq!(report.latest.as_deref(), Some("2026-01-02"));
+        Connection::open(&p)
+            .unwrap()
+            .execute_batch("UPDATE journal_entries SET voided=1")
+            .unwrap();
+        let report = inspect(&p).unwrap();
+        assert_eq!((report.active, report.latest), (Some(0), None));
     }
     #[test]
     fn damaged_or_unrelated() {

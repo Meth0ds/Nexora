@@ -156,6 +156,19 @@ impl Store {
             Action::ImportMovements { operation, label, request_hash, entries } => {
                 self.save_import(operation, label, request_hash, entries).await
             }
+            Action::RecordDocument {
+                id, revision, note, ..
+            } => self.record_document(id, revision, note).await,
+            Action::ResolvePair {
+                left,
+                right,
+                versions,
+                reason,
+                ..
+            } => self.resolve_pair(left, right, versions, reason).await,
+            Action::RecoverBatch {
+                id, reversed_at, ..
+            } => self.recover_batch(id.to_string(), reversed_at).await,
             Action::ReverseImport { id, .. } => self.reverse_import(id).await,
             Action::SaveCategorySettings { settings, .. } => self.save_category_settings(settings).await,
             Action::SaveMonthlyBudget { month, revision, items, .. } => {

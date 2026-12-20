@@ -68,19 +68,7 @@
 .day-notice {
   color: var(--teal);
 }
-.day-section {
-  margin: 0.6rem 0;
-  padding: 0.55rem 0.65rem;
-  background: var(--surface-subtle);
-  border-radius: var(--radius-control);
-}
-summary {
-  cursor: pointer;
-  font-weight: 650;
-}
-.day-section[open] summary {
-  margin-block-end: 0.6rem;
-}
+.day-section {margin-block:12px}
 .day-secret-fields {
   display: grid;
   gap: 0.65rem;
@@ -145,4 +133,11 @@ mat-checkbox {
 .day-access-log {
   margin: 0.3rem 0 0;
   padding-inline-start: 1.3rem;
+}
+
+.closure-stage {
+  margin-top: 4px;
+  font-size: .875rem;
+  font-weight: 500;
+  color: var(--mat-sys-on-surface-variant);
 }

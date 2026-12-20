@@ -1,0 +1,231 @@
+<h2 mat-dialog-title id="workflow-title">Comparar periodos</h2>
+@if (busy()) {
+  <mat-progress-bar mode="indeterminate" aria-label="Procesando comparación" />
+}
+<mat-dialog-content>
+  <nx-error [message]="error()" />
+  <div class="scope">
+    <mat-button-toggle-group
+      aria-label="Perspectiva de la comparación"
+      [value]="corrected()"
+      [disabled]="busy()"
+      (change)="changePerspective($event.value)"
+    >
+      <mat-button-toggle [value]="false">Original</mat-button-toggle>
+      <mat-button-toggle [value]="true">Corregida</mat-button-toggle>
+    </mat-button-toggle-group>
+    <p class="hint">
+      {{
+        overviewPeriod
+          ? "Todas las procedencias, como en Resumen."
+          : "Los filtros del libro se aplican a ambos periodos."
+      }}
+    </p>
+  </div>
+  @if (corrected()) {
+    <p class="hint">
+      Las compensaciones se aplican al periodo original. El saldo conserva el
+      cierre real. Para consultar los movimientos registrados, cambia a
+      Original.
+    </p>
+  }
+  @if (editing() || (!report() && !busy())) {
+    <form (ngSubmit)="compare(true)">
+      <h3>Elige las fechas</h3>
+      <p class="hint">
+        El periodo A es la referencia. La diferencia se calcula restando A a B.
+      </p>
+      <div class="period-fields" [attr.inert]="busy() ? '' : null">
+        <nx-date-range
+          id="compare-period-a"
+          [form]="first"
+          label="Periodo A"
+          startLabel="Desde A"
+          endLabel="Hasta A"
+        />
+        <nx-date-range
+          [form]="second"
+          label="Periodo B"
+          startLabel="Desde B"
+          endLabel="Hasta B"
+        />
+      </div>
+      <h4>Comparaciones rápidas</h4>
+      <div class="presets">
+        @for (p of presets; track p; let i = $index) {
+          <button
+            type="button"
+            mat-stroked-button
+            [disabled]="busy()"
+            (click)="preset(i)"
+          >
+            {{ p }}
+          </button>
+        }
+      </div>
+      <div class="form-actions">
+        @if (hasPrevious()) {
+          <button
+            mat-button
+            type="button"
+            [disabled]="busy()"
+            (click)="cancelEdit()"
+          >
+            Cancelar cambios
+          </button>
+        }
+        <button
+          mat-flat-button
+          type="submit"
+          [disabled]="busy() || !periodsValid()"
+        >
+          Comparar
+        </button>
+      </div>
+    </form>
+  }
+  @if (report(); as model) {
+    <section
+      class="summary"
+      id="comparison-ranges"
+      tabindex="-1"
+      aria-label="Periodos comparados"
+    >
+      @for (label of ["Periodo A", "Periodo B"]; track label; let i = $index) {
+        <mat-card appearance="outlined">
+          <h3>{{ label }}</h3>
+          <div class="dates">{{ i === 0 ? model.first : model.second }}</div>
+          <div class="net">
+            <span>Resultado neto</span
+            ><strong>{{
+              money(i === 0 ? model.rows[3].first : model.rows[3].second)
+            }}</strong>
+          </div>
+          @if (counts(); as pair) {
+            <small
+              >{{ pair[i] }}
+              {{
+                pair[i] === 1 ? "movimiento vigente" : "movimientos vigentes"
+              }}</small
+            >
+          }
+        </mat-card>
+      }
+      @if (model.rows[3]; as net) {
+        <mat-card appearance="outlined" class="change">
+          <h3>Diferencia neta</h3>
+          <strong>{{ money(net.difference) }}</strong>
+          <span>{{
+            net.difference === "0"
+              ? "Sin cambios"
+              : net.difference.startsWith("-")
+                ? "Disminución de A a B"
+                : "Aumento de A a B"
+          }}</span>
+        </mat-card>
+      }
+    </section>
+    <div class="toolbar">
+      <span class="hint" role="status">{{ model.perspective }}</span>
+      <button mat-button [disabled]="busy()" (click)="editPeriods()">
+        <nx-icon name="calendar" />Cambiar periodos
+      </button>
+    </div>
+    <div class="chart">
+      @for (row of model.rows.slice(0, 2); track row.label) {
+        <div>
+          <h4>{{ row.label }}</h4>
+          @for (
+            amount of [row.first, row.second];
+            track $index;
+            let i = $index
+          ) {
+            <div class="bar" [class.second]="i === 1">
+              <span>{{ i === 0 ? "A" : "B" }}</span>
+              <mat-progress-bar
+                mode="determinate"
+                aria-hidden="true"
+                [value]="share(amount, model)"
+              />
+              <span>{{ money(amount) }}</span>
+            </div>
+          }
+        </div>
+      }
+    </div>
+    <table
+      mat-table
+      class="compare-table workflow-reveal"
+      [dataSource]="model.rows"
+      aria-label="Indicadores por periodo"
+    >
+      <ng-container matColumnDef="label">
+        <th mat-header-cell *matHeaderCellDef>Indicador</th>
+        <td mat-cell *matCellDef="let row" role="rowheader">{{ row.label }}</td>
+      </ng-container>
+      @for (key of ["first", "second"]; track key; let i = $index) {
+        <ng-container [matColumnDef]="key">
+          <th mat-header-cell *matHeaderCellDef>
+            Periodo {{ i === 0 ? "A" : "B" }}
+          </th>
+          <td mat-cell *matCellDef="let row">
+            <span class="compare-label" aria-hidden="true"
+              >Periodo {{ i === 0 ? "A" : "B" }}</span
+            >
+            @if (row.filter; as filter) {
+              <button
+                mat-button
+                [disabled]="busy()"
+                (click)="detail(i, row, filter)"
+                [attr.aria-label]="
+                  'Ver ' + row.label + ' del periodo ' + (i === 0 ? 'A' : 'B')
+                "
+              >
+                {{ money(row[key]) }}
+              </button>
+            } @else {
+              {{ money(row[key]) }}
+            }
+          </td>
+        </ng-container>
+      }
+      <ng-container matColumnDef="difference">
+        <th mat-header-cell *matHeaderCellDef>Diferencia</th>
+        <td mat-cell *matCellDef="let row">
+          <span class="compare-label" aria-hidden="true">Diferencia</span
+          >{{ money(row.difference) }}
+        </td>
+      </ng-container>
+      <ng-container matColumnDef="variation">
+        <th mat-header-cell *matHeaderCellDef>Variación</th>
+        <td mat-cell *matCellDef="let row">
+          <span class="compare-label" aria-hidden="true">Variación</span
+          >{{ row.variation }}
+        </td>
+      </ng-container>
+      <tr mat-header-row *matHeaderRowDef="columns; sticky: true"></tr>
+      <tr
+        mat-row
+        *matRowDef="let row; columns: columns; let n = index"
+        [class.balance]="n === 3"
+      ></tr>
+    </table>
+  }
+</mat-dialog-content>
+<mat-dialog-actions align="end">
+  @if (report()) {
+    <button
+      mat-stroked-button
+      [disabled]="busy()"
+      [matMenuTriggerFor]="formats"
+    >
+      <nx-icon name="down" />Exportar
+    </button>
+    <mat-menu #formats="matMenu">
+      <button mat-menu-item (click)="export('pdf')">Guardar PDF</button>
+      <button mat-menu-item (click)="export('xlsx')">Exportar Excel</button>
+      <button mat-menu-item (click)="export('csv')">Exportar CSV</button>
+    </mat-menu>
+  }
+  <button mat-button [disabled]="busy()" (click)="ref.close()">Cerrar</button>
+</mat-dialog-actions>

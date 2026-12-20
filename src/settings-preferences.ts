@@ -93,6 +93,27 @@ export class SettingsPreferences {
     this.appearance.setPreference(value, trigger);
     this.undo.set(() => this.appearance.setPreference(old));
   }
+  readonly activeLayout = computed(() => {
+    const {scale, width} = this.value();
+    if (this.store.density() === "compact")
+      return scale === 100 && width === "narrow" ? "compact" : null;
+    if (width !== "auto") return null;
+    return scale === 100 ? "comfortable" : scale === 125 ? "large" : null;
+  });
+
+  layout(mode: "comfortable" | "compact" | "large") {
+    const previous = this.value();
+    const density = this.store.density();
+    this.device.update({
+      scale: mode === "large" ? 125 : 100,
+      width: mode === "compact" ? "narrow" : "auto",
+    });
+    this.density(mode === "compact" ? "compact" : "comfortable");
+    this.undo.set(() => {
+      this.device.update(previous);
+      this.density(density);
+    });
+  }
   changeDensity(value: string) {
     const old = this.store.density();
     this.density(value);

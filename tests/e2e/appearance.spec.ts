@@ -186,7 +186,7 @@ async function installBook(
               case "update_configured":
                 return false;
               case "plugin:app|version":
-                return "1.6.0";
+                return "1.7.5";
               case "plugin:window|set_theme":
                 return nativeTheme(args.value as string | null);
               default:
@@ -547,7 +547,14 @@ test("Ajustes encuentra la densidad, preserva el foco y personaliza el libro", a
   await page.goto(origin);
   await page.getByRole("button",{name:"Ajustes",exact:true}).click();
   const panel=settings(page);
-  await panel.getByRole("searchbox",{name:"Buscar ajustes"}).fill("densidad");
+  const search = panel.getByRole("searchbox", {name:"Buscar ajustes"});
+  await expect(panel.locator("#settings-section-title")).toBeFocused();
+  await page.keyboard.press("Control+f");
+  await expect(search).toBeFocused();
+  await search.fill("tema");
+  await search.press("Escape");
+  await expect(search).toHaveValue("");
+  await search.fill("densidad");
   await panel.getByRole("searchbox").press("Enter");
   const density=panel.getByRole("combobox",{name:"Densidad del libro"});
   await expect(density).toBeFocused();
@@ -597,4 +604,177 @@ test("todas las secciones de Ajustes caben sin desplazamiento horizontal", async
     await panel.getByRole("button", {name:"Cerrar ventana"}).click();
     await expect(panel).toHaveCount(0);
   }
+});
+
+test("los perfiles de lectura indican la elección y el color se aplica a los controles Material", async ({
+  page,
+}, info) => {
+  await installBook(page);
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+  await page.goto(origin);
+  await showAppearance(page);
+  const panel = settings(page);
+  const profiles = panel.getByRole("radiogroup", { name: "Perfil de lectura" });
+  await profiles.getByRole("radio", { name: /Letra grande/ }).click();
+  await expect(
+    panel.getByRole("combobox", { name: "Texto del libro" }),
+  ).toContainText("125 %");
+  await panel.getByRole("combobox", { name: "Texto del libro" }).click();
+  await page.getByRole("option", { name: "110 %", exact: true }).click();
+  await expect(panel.getByText("Personalizado", { exact: true })).toBeVisible();
+  await profiles.getByRole("radio", { name: /Compacto/ }).click();
+  await expect(profiles.getByRole("radio", { name: /Compacto/ })).toBeChecked();
+  const accent = panel.getByRole("combobox", { name: "Color de acento" });
+  await accent.click();
+  await page.getByRole("option", { name: "Violeta" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-accent", "violet");
+  await expect(panel.locator(".swatch").first()).toHaveCSS(
+    "background-color",
+    "rgb(103, 64, 162)",
+  );
+  await panel.screenshot({
+    path: info.outputPath("visualizacion.png"),
+    animations: "disabled",
+  });
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  await expect(panel.locator(".swatch").first()).toHaveCSS(
+    "background-color",
+    "rgb(215, 188, 255)",
+  );
+  await auditContrast(page);
+  await page.setViewportSize({ width: 320, height: 540 });
+  await expect(profiles).toHaveAttribute("aria-orientation", "vertical");
+  expect(
+    await panel.evaluate((el) => el.scrollWidth - el.clientWidth),
+  ).toBeLessThanOrEqual(1);
+});
+
+test("Presupuestos distingue meses, límites y excesos sin perder el borrador", async ({
+  page,
+}, info) => {
+  await installBook(page);
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+  await page.goto(origin);
+  await page.getByRole("button", { name: "Ajustes", exact: true }).click();
+  const panel = settings(page);
+  await panel
+    .getByRole("button", { name: "Presupuestos", exact: true })
+    .click();
+  const month = panel.getByLabel("Mes del presupuesto", { exact: true });
+  const initial = await month.inputValue();
+  expect(initial).toMatch(/^[a-záéíóú]+ de [0-9]{4}$/i);
+  const next = panel.getByRole("button", { name: "Mes siguiente" });
+  await next.click();
+  await expect(month).not.toHaveValue(initial);
+  await panel.getByRole("button", { name: "Mes anterior" }).click();
+  await expect(month).toHaveValue(initial);
+  const limit = panel.getByLabel("Límite (€) de Material", { exact: true });
+  const bar = panel.getByRole("progressbar", { name: "Gasto de Material" });
+  await limit.fill("80");
+  await expect(month).toBeDisabled();
+  await expect(next).toBeDisabled();
+  await expect(
+    panel.getByRole("button", { name: "Elegir mes y año" }),
+  ).toBeDisabled();
+  await expect(bar).toHaveAttribute("aria-valuenow", "77.5");
+  await expect(panel.getByText("Disponible", { exact: true })).toBeVisible();
+  await panel.screenshot({
+    path: info.outputPath("presupuestos.png"),
+    animations: "disabled",
+  });
+  await panel.getByRole("radio", { name: "Original" }).click();
+  await expect(bar).toHaveAttribute("aria-valuenow", "100");
+  await expect(panel.getByText("Exceso", { exact: true })).toBeVisible();
+  await expect(panel.locator(".remaining").first()).toContainText("2,00");
+  await limit.fill("0");
+  await expect(panel.locator(".remaining").first()).toContainText("82,00");
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 320, height: 540 });
+  await auditContrast(page);
+  expect(
+    await panel
+      .locator(".settings-body")
+      .evaluate((el) => el.scrollWidth - el.clientWidth),
+  ).toBeLessThanOrEqual(1);
+  await limit.fill("7,223");
+  await expect(
+    panel.getByRole("button", { name: "Guardar cambios", exact: true }),
+  ).toBeDisabled();
+  await panel.getByRole("button", { name: "Descartar", exact: true }).click();
+  await expect(month).toBeEnabled();
+  await expect(limit).toHaveValue("");
+  await expect(bar).toHaveCount(0);
+  await month.press("Enter");
+  await expect(page.getByRole("grid")).toBeVisible();
+  await page.keyboard.press("Escape");
+});
+
+test("Categorías muestra el siguiente paso y distingue editar, fusionar y guardar", async ({
+  page,
+}, info) => {
+  await installBook(page);
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+  await page.goto(origin);
+  await page.getByRole("button", { name: "Ajustes", exact: true }).click();
+  const panel = settings(page);
+  await panel
+    .getByRole("button", { name: "Categorías y reglas", exact: true })
+    .click();
+  const create = panel.getByRole("button", { name: "Nueva categoría" });
+  const name = panel.getByLabel("Nombre de categoría", { exact: true });
+  const search = panel.getByLabel("Buscar categorías", { exact: true });
+  await expect(search).toHaveCount(0);
+  await expect(
+    panel.getByText("Reglas de registro", { exact: true }),
+  ).toHaveCount(0);
+  await page.mouse.move(0, 0);
+  await panel.screenshot({
+    path: info.outputPath("categorias.png"),
+    animations: "disabled",
+  });
+  for (const category of ["Envíos", "Transporte"]) {
+    await create.click();
+    await expect(name).toBeFocused();
+    await name.fill(category);
+    await panel.getByRole("button", { name: "Aplicar al borrador" }).click();
+    await expect(create).toBeFocused();
+  }
+  await expect(
+    panel.getByText("Reglas de registro", { exact: true }),
+  ).toBeVisible();
+  await search.fill("envios");
+  await expect(
+    panel.getByRole("button", { name: "Editar Transporte" }),
+  ).toHaveCount(0);
+  await panel
+    .getByRole("button", { name: "Limpiar búsqueda de categorías" })
+    .click();
+  await expect(search).toBeFocused();
+  await panel.getByRole("button", { name: "Editar Envíos" }).click();
+  const merge = panel.getByRole("button", { name: "Fusionar categorías" });
+  await expect(merge).toHaveAttribute("aria-expanded", "false");
+  await merge.click();
+  await panel.getByRole("combobox", { name: "Fusionar con" }).click();
+  await page.getByRole("option", { name: "Transporte" }).click();
+  await expect(name).toBeDisabled();
+  await merge.click();
+  await expect(name).toBeEnabled();
+  await panel.getByRole("button", { name: "Cancelar edición" }).click();
+  await panel.getByLabel("Si el concepto contiene").fill("mensajería");
+  await panel.getByRole("combobox", { name: "Sugerir categoría" }).click();
+  await page.getByRole("option", { name: "Envíos" }).click();
+  await panel.getByRole("button", { name: "Añadir regla" }).click();
+  await expect(
+    panel.getByRole("button", { name: "Guardar categorías y reglas" }),
+  ).toBeEnabled();
+  await panel.locator(".settings-body").evaluate((el) => (el.scrollTop = 0));
+  await expect(
+    panel.getByRole("button", { name: "Guardar categorías y reglas" }),
+  ).toBeInViewport();
+  await panel.screenshot({
+    path: info.outputPath("reglas.png"),
+    animations: "disabled",
+  });
+  await panel.getByRole("button", { name: "Descartar cambios" }).click();
+  await expect(search).toHaveCount(0);
 });

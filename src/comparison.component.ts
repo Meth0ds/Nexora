@@ -1,4 +1,18 @@
-import { afterNextRender, ChangeDetectionStrategy, Component, DestroyRef, ElementRef, inject, Injector, signal } from "@angular/core";
+import { MatCardModule } from "@angular/material/card";
+import { MatMenuModule } from "@angular/material/menu";
+import { MatTableModule } from "@angular/material/table";
+import { periods as periodPair } from "./operations/model";
+import { calendarDate } from "./calendar";
+import {
+  afterNextRender,
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  ElementRef,
+  inject,
+  Injector,
+  signal,
+} from "@angular/core";
 import { FormsModule } from "@angular/forms";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { firstValueFrom, merge } from "rxjs";
@@ -6,15 +20,30 @@ import { DateRangeComponent } from "./date-range.component";
 import { dateRangeForm, dateRangeValue } from "./date-range-form";
 import { MatButtonToggleModule } from "@angular/material/button-toggle";
 import { MatButtonModule } from "@angular/material/button";
-import { MatDialog, MatDialogModule, MatDialogRef } from "@angular/material/dialog";
+import {
+  MAT_DIALOG_DATA,
+  MatDialog,
+  MatDialogModule,
+  MatDialogRef,
+} from "@angular/material/dialog";
 import { MatProgressBarModule } from "@angular/material/progress-bar";
 import { call, currentBookSession, saveFile, savePdfWithPassword } from "./api";
 import { BookService, emptyQuery, errorText } from "./book.service";
 import { BookSecurity } from "./book-security.service";
-import { comparisonDocument, comparisonRanges, type ComparisonDocument, type ComparisonPeriod, type ComparisonRow } from "./comparison-model";
+import {
+  comparisonDocument,
+  comparisonRanges,
+  type ComparisonDocument,
+  type ComparisonPeriod,
+  type ComparisonRow,
+} from "./comparison-model";
 import { ConfirmComponent } from "./confirm.component";
-import { PdfExportDialogComponent, type PdfExportChoice, type PdfExportDialogData } from "./pdf-export-dialog.component";
-import { ErrorMessage } from "./ui";
+import {
+  PdfExportDialogComponent,
+  type PdfExportChoice,
+  type PdfExportDialogData,
+} from "./pdf-export-dialog.component";
+import { ErrorMessage, Icon } from "./ui";
 import { isBookDate, money, today } from "./money";
 import type { Query } from "./types";
 import { renderReport } from "./report-engine";
@@ -23,97 +52,80 @@ type Format = "pdf" | "csv" | "xlsx";
 type Range = [string, string];
 
 @Component({
-  imports: [FormsModule, MatButtonModule, MatButtonToggleModule, MatDialogModule, DateRangeComponent, MatProgressBarModule, ErrorMessage],
+  imports: [
+    Icon,
+    MatCardModule,
+    MatMenuModule,
+    MatTableModule,
+    FormsModule,
+    MatButtonModule,
+    MatButtonToggleModule,
+    MatDialogModule,
+    DateRangeComponent,
+    MatProgressBarModule,
+    ErrorMessage,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  styleUrl: "./book-workflows.scss",
-  styles: [`
-    .compare-table { inline-size: 100%; border-collapse: collapse; }
-    .compare-table th, .compare-table td { border-block-end: 1px solid var(--line); padding: 8px; overflow-wrap: anywhere; }
-    .compare-table th:first-child { text-align: start; }
-    .compare-table td { text-align: end; font-variant-numeric: tabular-nums; }
-    .compare-table td button { white-space: normal; text-align: end; }
-    .compare-label { display: none; }
-    .compare-ranges { margin: 0; display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
-    .compare-ranges div { border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; }
-    .compare-ranges dt { color: var(--muted); font-size: .85em; }
-    .compare-ranges dd { margin: 2px 0 0; font-weight: 600; }
-    @media (max-width: 575px) {
-      .compare-table, .compare-table tbody, .compare-table tr { display: block; }
-      .compare-table thead { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; }
-      .compare-table tr { border-block-end: 1px solid var(--line); padding-block: 4px; }
-      .compare-table tbody th { display: block; border: 0; }
-      .compare-table td { display: flex; justify-content: space-between; gap: 8px; border: 0; }
-      .compare-label { display: inline; }
-    }
-  `],
-  template: `
-    <h2 mat-dialog-title id="workflow-title">Comparar periodos</h2>
-    <mat-dialog-content>
-      @if (busy()) { <mat-progress-bar mode="indeterminate" aria-label="Procesando comparación" /> }
-      <nx-error [message]="error()" />
-      <div>
-        <mat-button-toggle-group aria-label="Perspectiva de la comparación" [value]="corrected()" [disabled]="busy()" (change)="changePerspective($event.value)">
-          <mat-button-toggle [value]="false">Original</mat-button-toggle>
-          <mat-button-toggle [value]="true">Corregida</mat-button-toggle>
-        </mat-button-toggle-group>
-      </div>
-      @if (corrected()) {
-        <p class="hint">Las compensaciones se aplican al periodo original. El saldo conserva el cierre real. Para consultar los movimientos registrados, cambia a Original.</p>
-      }
-      @if (editing() || !report() && !busy()) {
-      <p class="hint">Se aplican los filtros actuales a ambos periodos.</p>
-      <form (ngSubmit)="compare(true)">
-        <div class="workflow-grid" [attr.inert]="busy() ? '' : null">
-          <nx-date-range id="compare-period-a" [form]="first" label="Periodo A" startLabel="Desde A" endLabel="Hasta A" />
-          <nx-date-range [form]="second" label="Periodo B" startLabel="Desde B" endLabel="Hasta B" />
-        </div>
-        <button mat-flat-button type="submit" [disabled]="busy() || !periodsValid()">Comparar</button>
-      </form>
-      }
-      @if (report(); as model) {
-        <span class="hint" role="status">{{ model.perspective }}</span>
-        @if (!editing()) {
-          <dl class="compare-ranges" id="comparison-ranges" tabindex="-1" aria-label="Periodos comparados">
-            <div><dt>Periodo A</dt><dd>{{ model.first }}</dd></div>
-            <div><dt>Periodo B</dt><dd>{{ model.second }}</dd></div>
-          </dl>
-          <div class="workflow-actions">
-            <button mat-button [disabled]="busy()" (click)="editPeriods()">Cambiar periodos</button>
-            <span class="hint">Variación de A a B.</span>
-          </div>
-        }
-        <table class="compare-table workflow-reveal">
-          <thead><tr><th scope="col">Indicador</th><th scope="col">Periodo A</th><th scope="col">Periodo B</th><th scope="col">Diferencia</th><th scope="col">Variación</th></tr></thead>
-          <tbody>
-            @for (row of model.rows; track row.label) {
-              <tr><th scope="row">{{ row.label }}</th>
-                <td><span class="compare-label" aria-hidden="true">Periodo A</span>
-                  @if (row.filter; as filter) {
-                    <button mat-button [disabled]="busy()" (click)="detail(0, row, filter)" [attr.aria-label]="'Ver ' + row.label + ' del periodo A'">{{ money(row.first) }}</button>
-                  } @else { {{ money(row.first) }} }
-                </td>
-                <td><span class="compare-label" aria-hidden="true">Periodo B</span>
-                  @if (row.filter; as filter) {
-                    <button mat-button [disabled]="busy()" (click)="detail(1, row, filter)" [attr.aria-label]="'Ver ' + row.label + ' del periodo B'">{{ money(row.second) }}</button>
-                  } @else { {{ money(row.second) }} }
-                </td>
-                <td><span class="compare-label" aria-hidden="true">Diferencia</span>{{ money(row.difference) }}</td>
-                <td><span class="compare-label" aria-hidden="true">Variación</span>{{ row.variation }}</td>
-              </tr>
-            }
-          </tbody>
-        </table>
-        <div class="workflow-actions">
-          <button mat-stroked-button [disabled]="busy()" (click)="export('pdf')">Guardar PDF</button>
-          <button mat-stroked-button [disabled]="busy()" (click)="export('xlsx')">Exportar Excel</button>
-          <button mat-button [disabled]="busy()" (click)="export('csv')">Exportar CSV</button>
-        </div>
-      }
-    </mat-dialog-content>
-    <mat-dialog-actions align="end"><button mat-button [disabled]="busy()" (click)="ref.close()">Cerrar</button></mat-dialog-actions>
-  `,
+  styleUrls: ["./book-workflows.scss", "./comparison.component.scss"],
+  templateUrl: "./comparison.component.html",
 })
 export class ComparisonComponent {
+  readonly counts = signal<[number, number] | null>(null);
+  readonly presets = [
+    "Ayer y hoy",
+    "Semana anterior y actual",
+    "Mes anterior y actual",
+    "Mismo mes del año anterior",
+    "Trimestre anterior y actual",
+    "Año anterior y actual",
+  ];
+  readonly columns = ["label", "first", "second", "difference", "variation"];
+  private previous?: {
+    ranges: [Range, Range];
+    corrected: boolean;
+    report: ComparisonDocument;
+  };
+  cancelEdit() {
+    if (!this.previous || this.busy()) return;
+    const { ranges, corrected, report } = this.previous;
+    [this.first, this.second].forEach((form, i) =>
+      form.reset({
+        from: calendarDate(ranges[i][0]),
+        to: calendarDate(ranges[i][1]),
+      }),
+    );
+    this.corrected.set(corrected);
+    this.report.set(report);
+    this.error.set("");
+    this.previous = undefined;
+    this.editing.set(false);
+    this.focus("#comparison-ranges");
+  }
+  hasPrevious() {
+    return !!this.previous;
+  }
+  share(amount: string, model: ComparisonDocument) {
+    return Math.min(100, (Math.abs(Number(amount)) * 100) / this.peak(model));
+  }
+  peak = (m: ComparisonDocument) =>
+    Math.max(
+      1,
+      ...m.rows
+        .slice(0, 2)
+        .flatMap((r) => [
+          Math.abs(Number(r.first)),
+          Math.abs(Number(r.second)),
+        ]),
+    );
+  preset(i: number) {
+    const periods = periodPair(i);
+    [this.first, this.second].forEach((form, n) =>
+      form.setValue({
+        from: calendarDate(periods[n].from),
+        to: calendarDate(periods[n].to),
+      }),
+    );
+  }
   readonly ref = inject(MatDialogRef<ComparisonComponent, Query>);
   readonly store = inject(BookService);
   private readonly dialogs = inject(MatDialog);
@@ -122,7 +134,13 @@ export class ComparisonComponent {
   private readonly injector = inject(Injector);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly session = currentBookSession();
-  private readonly filter = this.store.query();
+  readonly overviewPeriod = inject<Pick<Query, "from" | "to"> | null>(
+    MAT_DIALOG_DATA,
+    { optional: true },
+  );
+  private readonly filter = this.overviewPeriod
+    ? { ...emptyQuery(), ...this.overviewPeriod }
+    : this.store.query();
   private readonly abort = new AbortController();
   readonly busy = signal(false);
   readonly error = signal("");
@@ -136,7 +154,10 @@ export class ComparisonComponent {
     if (!this.editing()) void this.compare();
   }
   readonly money = money;
-  private readonly initialRanges = comparisonRanges(this.filter, this.store.book()?.settings?.opening_date);
+  private readonly initialRanges = comparisonRanges(
+    this.filter,
+    this.store.book()?.settings?.opening_date,
+  );
   readonly first = dateRangeForm(...this.initialRanges[0]);
   readonly second = dateRangeForm(...this.initialRanges[1]);
 
@@ -148,16 +169,23 @@ export class ComparisonComponent {
     void this.compare();
   }
 
-  private active() { return !this.destroy.destroyed && currentBookSession() === this.session; }
+  private active() {
+    return !this.destroy.destroyed && currentBookSession() === this.session;
+  }
 
   private async run(task: () => Promise<void>) {
     if (this.busy() || !this.active()) return;
     this.busy.set(true);
     this.ref.disableClose = true;
     this.error.set("");
-    try { await task(); }
-    catch (error) { if (this.active()) this.error.set(errorText(error)); }
-    finally { this.busy.set(false); this.ref.disableClose = false; }
+    try {
+      await task();
+    } catch (error) {
+      if (this.active()) this.error.set(errorText(error));
+    } finally {
+      this.busy.set(false);
+      this.ref.disableClose = false;
+    }
   }
 
   private range(form: ReturnType<typeof dateRangeForm>): Range {
@@ -172,13 +200,25 @@ export class ComparisonComponent {
     });
   }
   editPeriods() {
+    const report = this.report();
+    if (!report || this.busy()) return;
+    this.previous = {
+      ranges: [this.range(this.first), this.range(this.second)],
+      corrected: this.corrected(),
+      report,
+    };
+    this.report.set(null);
     this.editing.set(true);
     this.focus("#compare-period-a input");
   }
   private focus(selector: string) {
-    afterNextRender(() => {
-      if (this.active()) this.host.nativeElement.querySelector<HTMLElement>(selector)?.focus();
-    }, { injector: this.injector });
+    afterNextRender(
+      () => {
+        if (this.active())
+          this.host.nativeElement.querySelector<HTMLElement>(selector)?.focus();
+      },
+      { injector: this.injector },
+    );
   }
   compare(manual = false) {
     if (!this.periodsValid()) {
@@ -187,11 +227,30 @@ export class ComparisonComponent {
     }
     return this.run(async () => {
       this.report.set(null);
-      const periods = await call<[ComparisonPeriod, ComparisonPeriod]>("compare_periods", {
-        filters: this.corrected() ? { ...this.filter, corrected: true } : this.filter, first: this.range(this.first), second: this.range(this.second),
-      });
+      const periods = await call<[ComparisonPeriod, ComparisonPeriod]>(
+        "compare_periods",
+        {
+          filters: this.corrected()
+            ? { ...this.filter, corrected: true }
+            : this.filter,
+          first: this.range(this.first),
+          second: this.range(this.second),
+        },
+      );
       if (this.active()) {
-        this.report.set(comparisonDocument(periods, this.store.book()?.settings?.business ?? ""));
+        this.counts.set(
+          periods[0].movements !== undefined &&
+            periods[1].movements !== undefined
+            ? [periods[0].movements, periods[1].movements]
+            : null,
+        );
+        this.report.set(
+          comparisonDocument(
+            periods,
+            this.store.book()?.settings?.business ?? "",
+          ),
+        );
+        this.previous = undefined;
         this.editing.set(false);
         if (manual) this.focus("#comparison-ranges");
       }
@@ -201,8 +260,19 @@ export class ComparisonComponent {
   detail(index: number, row: ComparisonRow, patch: Partial<Query>) {
     const [from, to] = this.range(index === 0 ? this.first : this.second);
     const query = row.showBalanceHistory
-      ? { ...emptyQuery(), from: this.store.book()?.settings?.opening_date ?? "", to }
-      : { ...this.filter, ...patch, include_voided: false, show_empty: false, from, to };
+      ? {
+          ...emptyQuery(),
+          from: this.store.book()?.settings?.opening_date ?? "",
+          to,
+        }
+      : {
+          ...this.filter,
+          ...patch,
+          include_voided: false,
+          show_empty: false,
+          from,
+          to,
+        };
     if (query.from > to) query.from = to;
     this.ref.close(query);
   }
@@ -214,26 +284,49 @@ export class ComparisonComponent {
       const protectedBook = this.security.state()?.protected ?? false;
       let password: string | undefined;
       if (format === "pdf") {
-        const choice = await firstValueFrom(this.dialogs.open<PdfExportDialogComponent, PdfExportDialogData, PdfExportChoice>(
-          PdfExportDialogComponent, { data: { protected: protectedBook }, ariaLabelledBy: "pdf-export-title" },
-        ).afterClosed());
+        const choice = await firstValueFrom(
+          this.dialogs
+            .open<
+              PdfExportDialogComponent,
+              PdfExportDialogData,
+              PdfExportChoice
+            >(PdfExportDialogComponent, {
+              data: { protected: protectedBook },
+              ariaLabelledBy: "pdf-export-title",
+            })
+            .afterClosed(),
+        );
         if (!choice || choice.kind === "print") return;
         if (choice.kind === "protected") password = choice.password;
       } else if (protectedBook) {
-        const confirmed = await firstValueFrom(this.dialogs.open(ConfirmComponent, { data: {
-          title: "¿Guardar un informe sin cifrar?",
-          message: "El archivo se guardará fuera del libro y podrá abrirse sin su contraseña.", action: "Continuar",
-        } }).afterClosed());
+        const confirmed = await firstValueFrom(
+          this.dialogs
+            .open(ConfirmComponent, {
+              data: {
+                title: "¿Guardar un informe sin cifrar?",
+                message:
+                  "El archivo se guardará fuera del libro y podrá abrirse sin su contraseña.",
+                action: "Continuar",
+              },
+            })
+            .afterClosed(),
+        );
         if (!confirmed) return;
       }
       if (!this.active()) return;
-      const bytes = await renderReport({ comparison, format }, this.abort.signal);
+      const bytes = await renderReport(
+        { comparison, format },
+        this.abort.signal,
+      );
       try {
         if (!this.active()) return;
         const filename = "Nexora-Comparacion-" + today() + "." + format;
-        if (password !== undefined) await savePdfWithPassword(filename, bytes, password, this.session);
+        if (password !== undefined)
+          await savePdfWithPassword(filename, bytes, password, this.session);
         else await saveFile(filename, bytes, this.session);
-      } finally { bytes.fill(0); }
+      } finally {
+        bytes.fill(0);
+      }
     });
   }
 }

@@ -47,6 +47,7 @@ pub struct BackupInfo {
 
 #[derive(Serialize)]
 pub struct RestorePreview {
+    rehearsal: serde_json::Value,
     #[serde(flatten)]
     info: BackupInfo,
     token: String,
@@ -54,6 +55,7 @@ pub struct RestorePreview {
 }
 
 pub struct PreparedRestore {
+    rehearsal: serde_json::Value,
     directory: tempfile::TempDir,
     info: BackupInfo,
     token: String,
@@ -174,7 +176,11 @@ impl PreparedRestore {
             Some(created_at) => created_at,
             None => Store::backup_date(source)?,
         };
+        // Only inspect the frozen, upgraded snapshot. No summary is written to
+        // backup-status.json, and the original file is never opened for writing.
+        let rehearsal = Self::rehearse(&snapshot, key.as_ref()).await?;
         Ok(Self {
+            rehearsal,
             directory,
             info,
             token: Uuid::new_v4().to_string(),
@@ -198,8 +204,53 @@ impl PreparedRestore {
         exported.and(closed)
     }
 
+    async fn rehearse(path: &Path, key: Option<&Key>) -> Result<serde_json::Value> {
+        use futures_util::TryStreamExt;
+        use sha2::{Digest, Sha256};
+        let mut db = open_connection(path, key, false, true, false).await?;
+        let (active, closed, review, opening): (i64, i64, i64, String) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM journal_entries WHERE voided=0),
+                    (SELECT count(*) FROM day_closures WHERE status='closed'),
+                    (SELECT count(*) FROM day_closures WHERE status='review'),
+                    value->>'$.opening_cents' FROM settings WHERE id=1",
+        )
+        .fetch_one(&mut db)
+        .await
+        .map_err(err)?;
+        let mut balance = i128::from(amount(&opening, true)?);
+        let mut amounts=sqlx::query_scalar::<_,i64>(
+            "SELECT CASE WHEN kind IN ('expense','other_outgoing','adjustment_negative') THEN -cents ELSE cents END
+             FROM journal_entries WHERE voided=0"
+        ).fetch(&mut db);
+        while let Some(cents) = amounts.try_next().await.map_err(err)? {
+            balance += i128::from(cents);
+        }
+        drop(amounts);
+        let mut files = sqlx::query_as::<_, (i64, String, Vec<u8>)>(
+            "SELECT size,digest,content FROM movement_attachments",
+        )
+        .fetch(&mut db);
+        let mut attachments = 0;
+        while let Some((size, digest, bytes)) = files.try_next().await.map_err(err)? {
+            let bytes = zeroize::Zeroizing::new(bytes);
+            if size != bytes.len() as i64 || format!("{:x}", Sha256::digest(&*bytes)) != digest {
+                return Err(
+                    "NEXORA_INVALID_DATA:Un adjunto de la copia no coincide con su registro."
+                        .into(),
+                );
+            }
+            attachments += 1;
+        }
+        drop(files);
+        db.close().await.map_err(err)?;
+        Ok(
+            serde_json::json!({"active":active,"closed":closed,"review":review,"attachments":attachments,"balance":balance.to_string()}),
+        )
+    }
+
     pub fn preview(&self) -> RestorePreview {
         RestorePreview {
+            rehearsal: self.rehearsal.clone(),
             info: self.info.clone(),
             token: self.token.clone(),
             encrypted: self.encrypted,

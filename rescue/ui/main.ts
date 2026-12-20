@@ -30,6 +30,8 @@ interface Report {
   encrypted: boolean;
   hash: string;
   movements: number | null;
+  active?: number | null;
+  latest?: string | null;
   last: string | null;
   schema: number | null;
 }

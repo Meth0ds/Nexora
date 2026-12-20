@@ -71,7 +71,6 @@ import { Icon } from "./ui";
           <mat-datepicker
             #calendar
             [startAt]="calendarDate()"
-            [touchUi]="layout.compact().matches"
             [restoreFocus]="false"
             (closed)="restoreCalendarFocus(calendarButton)"
           />
@@ -214,6 +213,8 @@ export class DayViewComponent {
     }
     this.calendarSelection.updateSelection(this.calendarDate(), this);
     button.focus(undefined, { preventScroll: true });
+    // Resize notifications can arrive after a keyboard activation.
+    calendar.touchUi = this.layout.isCompact();
     calendar.open();
   }
 

@@ -7,6 +7,7 @@ pub struct ReviewItem {
     pub id: String,
     pub date: String,
     pub label: String,
+    pub peer: Option<String>,
     pub reasons: Vec<&'static str>,
 }
 
@@ -27,6 +28,7 @@ impl Store {
             .map(|(date, status)| ReviewItem {
                 id: String::new(),
                 date,
+                peer: None,
                 label: "Cierre de jornada".into(),
                 reasons: vec![if status == "review" {
                     "Revisión pendiente"
@@ -35,13 +37,12 @@ impl Store {
                 }],
             })
             .collect();
-        let duplicates:std::collections::HashSet<String>=sqlx::query_scalar("SELECT id FROM (SELECT id,COUNT(*) OVER(PARTITION BY date,concept,kind,cents) AS n FROM journal_entries WHERE voided=0 AND date>=? AND (?='' OR date<=?)) WHERE n>1")
-            .bind(&query.from).bind(&query.to).bind(&query.to).fetch_all(&mut self.conn).await.map_err(err)?.into_iter().collect();
+        let duplicates = self.unresolved_pairs(&query.from, &query.to).await?;
         let view = self.query_view(query).await?;
         for entry in view.entries.into_iter().rev() {
             let e = entry.entry;
             let mut reasons = Vec::new();
-            if duplicates.contains(&e.id) {
+            if duplicates.contains_key(&e.id) {
                 reasons.push("Posible duplicado");
             }
             if entry.pending || (e.kind.as_str() == "collection" && !e.allocated) {
@@ -57,6 +58,7 @@ impl Store {
             }
             if !reasons.is_empty() {
                 items.push(ReviewItem {
+                    peer: duplicates.get(&e.id).cloned(),
                     id: e.id,
                     date: e.date,
                     label: e.concept,

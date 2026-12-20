@@ -598,3 +598,38 @@
   border-radius: 12px;
 }
 .closure-state.review { color: var(--warning-text); background: var(--surface); }
+
+@media (600px <= width < 1100px) {
+  .ledger-table { table-layout:auto }
+  .ledger-table td.number {
+    white-space: nowrap;
+    overflow-wrap: normal;
+    width: clamp(96px, 15vw, 144px);
+  }
+  .ledger-table td.concept-cell { min-width: 116px }
+}
+@media (width < 600px) {
+  .ledger-table .number { white-space:nowrap; max-width:none; overflow-wrap:normal }
+  .ledger-table .movement-row {grid-template-columns:44px minmax(0,1fr) max-content 48px}
+  .ledger-table .movement-row .balance {font-variant-numeric:tabular-nums}
+}
+.movement-row:has(.concept-button:focus-visible) {
+  outline:2px solid var(--teal);
+  outline-offset:-2px;
+  background:var(--row-focus);
+}
+@media (width < 460px) {
+  .ledger-table .concept-cell { grid-area: 1 / 2 / 2 / 4; }
+  .movement-row .used { grid-area: 2 / 2 / 3 / 4; }
+  .movement-row .balance { grid-area: 3 / 1 / 4 / -1; }
+  .day-divider .day-context { grid-column: 1 / 4; }
+  .day-divider .balance-rule { grid-area: 2 / 1 / 3 / -1; }
+  .summarized .day-total.debit { grid-area: 3 / 1 / 4 / -1; }
+  .summarized .day-total.credit { grid-area: 4 / 1 / 5 / -1; }
+  .summarized .day-total:is(.credit,.debit) { max-width: 100%; justify-self: end; }
+}
+
+.ledger-table th {background:var(--balance-surface);font-weight:550}
+.ledger-table .day-divider > td,.day-header {background:var(--balance-heading)}
+.ledger-table .day-divider > td {border-color:var(--panel-edge)}
+.ledger-table .balance-rule {border-color:var(--panel-edge)}
