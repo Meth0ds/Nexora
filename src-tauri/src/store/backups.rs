@@ -647,7 +647,7 @@ impl Store {
         self.backup_error = None;
         self.persist_backup_status();
     }
-    pub(super) async fn book_identity(conn: &mut SqliteConnection) -> Result<Uuid> {
+    pub(crate) async fn book_identity(conn: &mut SqliteConnection) -> Result<Uuid> {
         let bytes: Vec<u8> = sqlx::query_scalar("SELECT identity FROM book_identity WHERE id=1")
             .fetch_one(conn)
             .await
@@ -755,11 +755,26 @@ impl Store {
         ))
     }
 
+    #[cfg(feature = "desktop")]
+    pub(crate) async fn protect_update(&mut self, id: Uuid) -> Result<Uuid> {
+        let book = Self::book_identity(&mut self.conn).await?;
+        Self::preserve_before_migration(
+            &self.data_dir,
+            &mut self.conn,
+            self.protection.as_ref(),
+            &sqlx::migrate!("./migrations"),
+            Some(id),
+        )
+        .await?;
+        Ok(book)
+    }
+
     pub(super) async fn preserve_before_migration(
         directory: &Path,
         conn: &mut SqliteConnection,
         protection: Option<&super::Protection>,
         migrator: &Migrator,
+        attempt: Option<Uuid>,
     ) -> Result<()> {
         let recovery = directory.join("recovery");
         tokio::fs::create_dir_all(&recovery).await.map_err(err)?;
@@ -787,8 +802,23 @@ impl Store {
         {
             return Err(security::DAMAGED.into());
         }
+        // Rehearse on an independent, equally protected copy. Never run DDL on the recovery image.
+        let trial = stage.path().join("trial.sqlite");
+        let baseline = super::migrations::Baseline::capture(conn).await?;
+        baseline.verify(&mut snapshot).await?;
         snapshot.close().await.map_err(err)?;
-        let id = Uuid::new_v4();
+        if attempt.is_none() {
+            tokio::fs::copy(&sqlite, &trial).await.map_err(err)?;
+            let mut rehearsal = open_connection(&trial, key, false, false, false).await?;
+            migrator
+                .run_direct(None, &mut rehearsal, false)
+                .await
+                .map_err(|e| format!("No se ha podido migrar el libro en la prueba previa. {e}"))?;
+            baseline.verify(&mut rehearsal).await?;
+            rehearsal.close().await.map_err(err)?;
+            tokio::fs::remove_file(trial).await.map_err(err)?;
+        }
+        let id = attempt.unwrap_or_else(Uuid::new_v4);
         if let Some(protection) = protection {
             let envelope = protection.envelope.clone();
             let target = recovery.join(format!("{MIGRATION_BACKUP_PREFIX}{id}.nexora"));

@@ -24,10 +24,22 @@ export type UpdatePhase =
   | "backing_up"
   | "installing"
   | "restart_pending"
+  | "pending"
+  | "recovery"
   | "installed"
   | "superseded"
   | "interrupted"
   | "error";
+interface UpdateRecord {
+  id: string;
+  from: string;
+  target: string;
+  phase: string;
+  started: number;
+  updated: number;
+  book: string | null;
+}
+const scheduleKey = "nexora.updates.exit";
 interface Release extends Progress {
   version: string;
   notes: string;
@@ -147,6 +159,71 @@ export class UpdaterService {
       : 0;
   });
   readonly completed = signal(false);
+  readonly healthError = signal("");
+  readonly history = signal<UpdateRecord[]>([]);
+  readonly historyError = signal(false);
+  readonly resumeSchedule = signal(false);
+  private lastCheck = 0;
+  private nextCheck = 0;
+  private checkingBook = false;
+
+  async loadHistory() {
+    try {
+      const entries = await call<UpdateRecord[]>("update_history");
+      this.history.set(entries ?? []);
+      this.historyError.set(false);
+    } catch {
+      this.historyError.set(true);
+    }
+  }
+
+  async confirmBook() {
+    if (
+      this.checkingBook ||
+      !["pending", "recovery"].includes(this.state().phase)
+    )
+      return;
+    this.checkingBook = true;
+    const session = currentBookSession();
+    try {
+      await call("confirm_update", { session });
+      this.healthError.set("");
+      this.state.update((s) => ({ ...s, phase: "installed" }));
+      this.completed.set(true);
+      this.configure(this.auto);
+    } catch (e) {
+      this.healthError.set(String(e).replace(/^Error: /, ""));
+      this.state.update((s) => ({ ...s, phase: "recovery" }));
+    } finally {
+      this.checkingBook = false;
+      void this.loadHistory();
+    }
+  }
+
+  checkWhenDue(reconnected = false) {
+    if (
+      !this.auto ||
+      !desktop ||
+      this.running ||
+      ![
+        "idle",
+        "current",
+        "installed",
+        "superseded",
+        "unavailable",
+        "error",
+      ].includes(this.state().phase)
+    )
+      return;
+    if (this.state().phase === "error" && this.failure().recovery !== "check")
+      return;
+    const now = Date.now();
+    if (
+      now >= this.nextCheck ||
+      (reconnected && now - this.lastCheck >= 300000)
+    )
+      void this.check(true);
+  }
   private readonly deferred = signal("");
   readonly notice = computed(() => {
     const s = this.status();
@@ -167,6 +244,9 @@ export class UpdaterService {
         return "Lista para reiniciar";
       case "restart_pending":
         return "Reiniciar Nexora";
+      case "pending":
+        return "Comprobando el libro";
+      case "recovery":
       case "interrupted":
         return "Revisar actualización";
       case "error":
@@ -204,9 +284,14 @@ export class UpdaterService {
       this.configured.set(configured);
       if (!configured) return;
       const result = await call<Release | null>("restore_release");
+      const planned = getLocal(scheduleKey);
+      saveLocal(scheduleKey, null);
       if (!result) return;
+      this.resumeSchedule.set(
+        result.phase === "downloaded" && planned === result.version,
+      );
       this.accept(result);
-      if (result.phase === "installed") {
+      if (result.phase === "installed" || result.phase === "pending") {
         const view = getLocal(viewKey);
         if (
           readPreferences().resumeView &&
@@ -215,7 +300,7 @@ export class UpdaterService {
           ["movements", "day", "summary"].includes(view.mode)
         )
           this.pendingView.set(view);
-        this.completed.set(true);
+        this.completed.set(result.phase === "installed");
       }
       saveLocal(viewKey, null);
     } catch (error) {
@@ -228,8 +313,14 @@ export class UpdaterService {
   configure(auto: boolean) {
     this.auto = auto;
     clearTimeout(this.timer);
-    if (auto && desktop && !this.channelUnavailable() && !this.running && this.state().phase === "idle")
-      this.timer = setTimeout(() => void this.check(true), 2500);
+    if (auto && desktop && !this.channelUnavailable() && !this.running) {
+      const delay =
+        this.state().phase === "idle"
+          ? 2500
+          : 3600000 * (6 + Math.random() * 6);
+      this.nextCheck = Date.now() + delay;
+      this.timer = setTimeout(() => this.checkWhenDue(), delay + 1);
+    }
   }
   private accept(s: Release) {
     this.state.set({ ...empty, ...s });
@@ -268,11 +359,12 @@ export class UpdaterService {
       this.channelUnavailable() ||
       this.locked() ||
       this.scheduled() ||
-      this.state().phase === "restart_pending"
+      ["restart_pending", "pending", "recovery"].includes(this.state().phase)
     )
       return;
     this.running = true;
     this.state.set({ ...empty, phase: "checking" });
+    this.lastCheck = Date.now();
     this.log("checking");
     try {
       if (!desktop)
@@ -297,6 +389,7 @@ export class UpdaterService {
       } else this.fail("check", error);
     } finally {
       this.running = false;
+      this.configure(this.auto);
     }
     if (
       background &&
@@ -362,6 +455,8 @@ export class UpdaterService {
     try {
       await call("schedule_update", { enabled });
       this.scheduledSession = enabled ? currentBookSession() : null;
+      saveLocal(scheduleKey, enabled ? this.state().version : null);
+      this.resumeSchedule.set(false);
       this.scheduled.set(enabled);
     } catch (e) {
       this.fail("install", e);
@@ -370,12 +465,13 @@ export class UpdaterService {
   async exit() {
     const valid =
       this.scheduled() && this.scheduledSession === currentBookSession();
+    saveLocal(scheduleKey, null);
     this.scheduled.set(false);
     try {
       if (!valid || !this.canInstall()) return false;
       await this.install(false);
     } finally {
-      await call("schedule_update", {enabled:false}).catch(()=>{});
+      await call("schedule_update", { enabled: false }).catch(() => {});
     }
     return this.locked();
   }

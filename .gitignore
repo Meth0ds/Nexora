@@ -27,3 +27,4 @@ Entrega/
 
 .angular/
 out-tsc/
+/src-tauri/rescue/

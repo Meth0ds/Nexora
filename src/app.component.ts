@@ -261,6 +261,21 @@ export class AppComponent {
     }, () => this.readyForUpdate());
     effect(() => {
       const book=this.store.book();
+      if (this.updater.status().phase==="pending" && book?.settings && !this.store.loading() &&
+          !this.store.refreshRequired() && !this.protectedScreen()) {
+        untracked(() => void this.updater.confirmBook());
+      }
+    });
+    const checkNetwork = () => this.updater.checkWhenDue(true);
+    const checkWake = () => this.updater.checkWhenDue();
+    window.addEventListener("online",checkNetwork);
+    window.addEventListener("focus",checkWake);
+    this.destroy.onDestroy(() => {
+      window.removeEventListener("online",checkNetwork);
+      window.removeEventListener("focus",checkWake);
+    });
+    effect(() => {
+      const book=this.store.book();
       if (!book?.settings || this.store.loading() || this.protectedScreen() || !this.updater.completed()) return;
       const view=this.updater.pendingView();
       untracked(() => {

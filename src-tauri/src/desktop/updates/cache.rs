@@ -48,6 +48,7 @@ pub fn save(dir: &Path, name: &str, data: &impl Serialize) -> Result<()> {
     file.flush().map_err(|_| DISK)?;
     file.as_file().sync_all().map_err(|_| DISK)?;
     file.persist(dir.join(name)).map_err(|_| DISK)?;
+    crate::security::sync_directory(dir).map_err(|_| DISK)?;
     Ok(())
 }
 pub fn read<T: serde::de::DeserializeOwned>(dir: &Path, name: &str) -> Option<T> {

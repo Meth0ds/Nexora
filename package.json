@@ -1,11 +1,13 @@
 {
   "name": "nexora",
   "private": true,
-  "version": "1.7.2",
+  "version": "1.7.4",
   "type": "module",
   "scripts": {
     "dev": "node scripts/dev-server.mjs",
     "build": "ng build",
+    "build:rescue": "ng build nexora --configuration rescue",
+    "test:rescue": "npm run build:rescue && node rescue/test-ui.mjs && cargo test --locked --manifest-path rescue/Cargo.toml",
     "preview": "vite preview --outDir dist/browser --host 127.0.0.1",
     "pretest": "npm run typecheck:tests",
     "test": "vitest run --config vitest.config.ts",

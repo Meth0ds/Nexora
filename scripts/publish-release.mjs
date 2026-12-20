@@ -1,3 +1,4 @@
+import { signedPolicy } from "./release-policy.mjs";
 import { execFileSync } from "node:child_process";
 import {
   readFileSync,
@@ -59,8 +60,13 @@ export function publishRelease({
       "La versión solicitada no coincide con los manifiestos del código.",
     );
   const tag = `v${version}`;
+  const githubEnv = { ...process.env };
+  for (const name of Object.keys(githubEnv)) {
+    if (name.startsWith("TAURI_SIGNING_")) delete githubEnv[name];
+  }
   run ??= (args) =>
     execFileSync(env.NEXORA_GH_PATH ?? "gh", args, {
+      env: githubEnv,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
     });
@@ -107,6 +113,8 @@ export function publishRelease({
         "*.tar.gz",
         "--pattern",
         "*.dmg",
+        "--pattern",
+        "Nexora-Rescate-*.zip",
       ]);
     }
     const names = artifactNames(version);
@@ -232,6 +240,26 @@ export function publishRelease({
     const files = new Set(readdirSync(input));
     if (files.has(setup) && !files.has(names["windows-x86_64"]))
       throw new Error("Falta el paquete ligero de Windows.");
+    // Rescue downloads are signed companion assets, never updater targets.
+    const companions = [
+      "Nexora-Rescate-Windows-x64.exe",
+      "Nexora-Rescate-macOS-arm64.zip",
+    ];
+    const [majorVersion, minorVersion, patchVersion] = version.split(".").map(Number);
+    const needsRescue = majorVersion > 1 || (majorVersion === 1 &&
+      (minorVersion > 7 || (minorVersion === 7 && patchVersion >= 4)));
+    for (const name of companions) {
+      if (!files.has(name) && !files.has(name + ".sig") &&
+          !(needsRescue && argv.includes("--publish"))) continue;
+      if (!files.has(name) || !files.has(name + ".sig"))
+        throw new Error(`Falta la herramienta de rescate firmada: ${name}`);
+      const signature = readFileSync(join(input, name + ".sig"), "utf8").trim();
+      verifyReleasePackage(join(input, name), signature, key, version);
+      for (const asset of [name, name + ".sig"]) {
+        copyFileSync(join(input, asset), join(stage, asset));
+        uploadNames.add(asset);
+      }
+    }
     let added = 0;
     for (const platform of supportedPlatforms) {
       const name = names[platform];
@@ -289,6 +317,10 @@ export function publishRelease({
       platforms,
     };
     validateManifest(manifest, version, distribution);
+    const [major, minor, patch] = version.split(".").map(n => parseInt(n, 10));
+    if (major > 1 || (major === 1 && (minor > 7 || (minor === 7 && patch >= 3)))) {
+      Object.assign(manifest, signedPolicy({ root, stage, manifest, key, env, temporary }));
+    }
     const notesPath = join(temporary, "notes.txt");
     writeFileSync(notesPath, notes);
     const manifestPath = join(stage, "latest.json");

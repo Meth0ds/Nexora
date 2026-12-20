@@ -23,7 +23,9 @@
   }
   <div
     class="state"
-    [class.problem]="s.phase === 'error' || s.phase === 'interrupted'"
+    [class.problem]="
+      s.phase === 'error' || s.phase === 'interrupted' || s.phase === 'recovery'
+    "
   >
     <div class="heading" role="status">
       <span class="marker"></span>
@@ -59,7 +61,36 @@
         }
       </div>
     }
+    @if (updater.resumeSchedule()) {
+      <p>
+        La sesión anterior terminó con una instalación programada. Vuelve a
+        elegir «Actualizar al salir» si quieres mantenerla.
+      </p>
+    }
     @switch (s.phase) {
+      @case ("pending") {
+        <p>
+          Versión instalada. Abre y desbloquea el libro para verificar sus
+          datos.
+        </p>
+      }
+      @case ("recovery") {
+        <p role="alert">{{ updater.healthError() }}</p>
+        <button
+          type="button"
+          mat-stroked-button
+          [disabled]="blocked()"
+          (click)="updater.confirmBook()"
+        >
+          Reintentar comprobación
+        </button>
+      }
+      @case ("installed") {
+        <p>
+          Se ha comprobado el libro de esta actualización. Los demás libros se
+          validan al abrirlos.
+        </p>
+      }
       @case ("downloading") {
         <p>Puedes cerrar este panel y seguir trabajando.</p>
       }
@@ -170,7 +201,11 @@
           Reiniciar Nexora
         </button>
       } @else if (
-        !updater.locked() && s.phase !== "verifying" && s.phase !== "checking"
+        !updater.locked() &&
+        s.phase !== "pending" &&
+        s.phase !== "recovery" &&
+        s.phase !== "verifying" &&
+        s.phase !== "checking"
       ) {
         <button type="button" mat-stroked-button (click)="updater.check()">
           Buscar actualizaciones
@@ -203,6 +238,53 @@
       </div>
     </mat-expansion-panel>
   }
+  <mat-expansion-panel (opened)="updater.loadHistory()">
+    <mat-expansion-panel-header
+      >Historial de actualizaciones</mat-expansion-panel-header
+    >
+    @if (updater.historyError()) {
+      <p role="alert">
+        No se pudo leer el historial local. Cierra y vuelve a abrir este
+        apartado para reintentar.
+      </p>
+    } @else {
+      <ol
+        class="release-list"
+        tabindex="0"
+        aria-label="Instalaciones recientes"
+      >
+        @for (entry of updater.history(); track entry.id) {
+          <li>
+            <b>{{ entry.from }} → {{ entry.target }}</b>
+            <span>{{ historyLabels[entry.phase] }}</span>
+            <small
+              >{{ date(entry.updated) }} · {{ entry.id.slice(0, 8) }}</small
+            >
+          </li>
+        } @empty {
+          <li>Aún no hay instalaciones registradas en este equipo.</li>
+        }
+      </ol>
+      @if (updater.history().length) {
+        <details>
+          <summary>Diagnóstico para soporte</summary>
+          <p>
+            Solo incluye versiones, referencias, tiempos y estado. Selecciona el
+            texto que quieras compartir.
+          </p>
+          <textarea
+            readonly
+            aria-label="Diagnóstico local"
+            [value]="diagnostic()"
+          ></textarea>
+        </details>
+      }
+    }
+    <p>
+      Antes de restaurar, guarda una copia del estado actual. En Copias
+      recientes puedes filtrar las copias anteriores a actualizaciones.
+    </p>
+  </mat-expansion-panel>
   <mat-expansion-panel [hideToggle]="false">
     <mat-expansion-panel-header
       >Preferencias de este equipo</mat-expansion-panel-header

@@ -590,3 +590,54 @@ for (const swapped of [false, true])
       }
     },
   );
+
+test("la política autenticada vincula canal, notas y bytes del paquete", async () => {
+  const { signedPolicy } = await import("./release-policy.mjs");
+  const { execFileSync } = await import("node:child_process");
+  const { verifyUpdaterSignature } = await import("./release-safety.mjs");
+  const { mkdtempSync, writeFileSync, readFileSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const root = process.cwd();
+  const temporary = mkdtempSync(join(tmpdir(), "nexora-test-policy-"));
+  try {
+    const testKey = join(temporary, "test.key");
+    execFileSync(process.execPath, [join(root, "node_modules/@tauri-apps/cli/tauri.js"),
+      "signer", "generate", "--ci", "-p", "nexora-unit", "-w", testKey], {stdio:"ignore"});
+    const key = readFileSync(testKey+".pub","utf8");
+    writeFileSync(join(temporary,"sample.exe"),"prueba");
+    const manifest = { version: "1.7.3", notes: "Prueba", platforms: {
+      "windows-x86_64": { url: "https://example.org/sample.exe", signature:"sample" }
+    }};
+    const args = { root, temporary, stage: temporary, manifest, key, env:{
+      ...process.env, TAURI_SIGNING_PRIVATE_KEY_PATH:testKey, TAURI_SIGNING_PRIVATE_KEY_PASSWORD:"nexora-unit",
+      NEXORA_ROLLOUT:"25", NEXORA_REVOKED:"false" }};
+    delete args.env.TAURI_SIGNING_PRIVATE_KEY;
+    const {policy,policy_signature} = signedPolicy(args);
+    const parsed=JSON.parse(policy);
+    assert.equal(parsed.rollout,25);
+    assert.equal(parsed.packages["windows-x86_64"].size,6);
+    verifyUpdaterSignature(Buffer.from(policy),policy_signature,key);
+    assert.throws(()=>verifyUpdaterSignature(Buffer.from(policy.replace("stable","other")),policy_signature,key));
+    assert.throws(()=>signedPolicy({...args,env:{NEXORA_ROLLOUT:"101"}}));
+  } finally { rmSync(temporary,{recursive:true,force:true}); }
+});
+
+test("una herramienta de rescate sin firma o alterada no llega al borrador", () => {
+  const f = fixture();
+  try {
+    const file = join(f.root, "input", "Nexora-Rescate-Windows-x64.exe");
+    const actions = [];
+    const publish = () => publishRelease({
+      root: f.root, argv: ["--from-dir", "input"],
+      run(args) {
+        if (args[0] === "api") throw Object.assign(new Error(), { stderr: "(HTTP 404)" });
+        actions.push(args);
+      },
+    });
+    writeFileSync(file, "alterado");
+    assert.throws(publish, /rescate firmada/);
+    writeFileSync(file + ".sig", f.signature);
+    assert.throws(publish, /firma/i);
+    assert.deepEqual(actions, []);
+  } finally { f.cleanup(); }
+});

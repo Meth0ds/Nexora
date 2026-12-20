@@ -134,3 +134,11 @@ Cuando esté lista, guarda los cambios pendientes. **Reiniciar y actualizar** ci
 En **Preferencias de este equipo** puedes cambiar los avisos, la descarga en segundo plano, la recuperación de la vista y el periodo y la presentación de novedades. La descarga automática requiere que esté activada la búsqueda al abrir.
 
 Si falla la verificación, vuelve a buscar la actualización. Si falla la copia de recuperación, revisa el espacio disponible y los permisos del libro antes de reintentar. No borres la carpeta de datos para resolver un problema de instalación.
+
+## Comprobar una actualización desde la 1.7.3
+
+Si cierras la aplicación mientras la instalación está programada y la sesión termina de forma inesperada, vuelve a elegir **Actualizar al salir**. Al volver a abrir, desbloquea el libro que usaste al iniciar la actualización. Si la comprobación no se completa, vuelve a ese libro y pulsa **Reintentar comprobación**. Los demás libros se validan al abrirlos.
+
+En **Actualizaciones → Historial de actualizaciones** se conservan hasta 100 intentos locales. La referencia corta identifica el intento. La sección de diagnóstico permite copiar las referencias completas y los tiempos para soporte. No envía información automáticamente.
+
+Si el libro no abre, conserva la carpeta original y sus copias. Consulta **Copias recientes → Solo copias anteriores a actualizaciones**. Revisa la fecha y los movimientos antes de confirmar una restauración. Si has trabajado desde esa copia, conserva los registros posteriores y compruébalos en una recuperación independiente.

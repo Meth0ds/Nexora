@@ -1,0 +1,30 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Nexora Rescate",
+  "identifier": "com.nexora.rescue",
+  "build": { "frontendDist": "dist/browser" },
+  "app": {
+    "windows": [
+      {
+        "title": "Nexora Rescate",
+        "width": 1040,
+        "height": 700,
+        "minWidth": 680,
+        "minHeight": 530,
+        "dragDropEnabled": false
+      }
+    ],
+    "security": {
+      "csp": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src ipc: http://ipc.localhost"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["app"],
+    "icon": [
+      "../src-tauri/icons/icon.ico",
+      "../src-tauri/icons/icon.png",
+      "../src-tauri/icons/icon.icns"
+    ]
+  }
+}

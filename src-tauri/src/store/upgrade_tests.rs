@@ -545,3 +545,32 @@ async fn v164_recovery_restores_an_independent_profile_without_touching_original
     assert_eq!(fs::read(&file).unwrap(), unchanged);
     assert_eq!(fs::read(copy).unwrap(), snapshot);
 }
+
+#[tokio::test]
+async fn migration_detects_equal_total_substitution() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut conn = initialize_legacy(&dir.path().join("v171.sqlite"), None, 13).await;
+    let before = super::migrations::Baseline::capture(&mut conn).await.unwrap();
+    sqlx::query("UPDATE journal_entries SET concept='Cambio inesperado'")
+        .execute(&mut conn).await.unwrap();
+    assert!(before.verify(&mut conn).await.is_err());
+}
+
+#[cfg(feature = "desktop")]
+#[tokio::test]
+async fn installation_snapshot_can_be_opened_and_restored_separately() {
+    let dir = tempfile::tempdir().unwrap();
+    let dest = tempfile::tempdir().unwrap();
+    Store::seed_v164_book(dir.path(), "Prueba de instalación").await;
+    let mut store = Store::open(dir.path().into()).await.unwrap();
+    let attempt = uuid::Uuid::new_v4();
+    let id = store.protect_update(attempt).await.unwrap();
+    store.update_health().await.unwrap();
+    let copy = dir.path().join("recovery").join(format!("nexora-previa-migracion-{attempt}.sqlite"));
+    let baseline = super::migrations::Baseline::capture(&mut store.conn).await.unwrap();
+    Store::recover_unopened(dest.path(), &copy).await.unwrap();
+    let mut restored = Store::open(dest.path().into()).await.unwrap();
+    assert_eq!(Store::book_identity(&mut restored.conn).await.unwrap(), id);
+    assert_eq!(restored.view(Query::default()).await.unwrap().totals.closing_cents, "48050");
+    baseline.verify(&mut store.conn).await.unwrap();
+}

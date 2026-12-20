@@ -18,6 +18,33 @@ pub async fn receive<R: tauri::Runtime>(
     dir: &Path,
     update: &Update,
 ) -> Result<()> {
+    let mut reset = false;
+    for retry in 0..=3 {
+        let mut delay = None;
+        match receive_once(app, dir, update, &mut delay).await {
+            Err(e) if e == BAD_RANGE && !reset && retry < 3 => {
+                remove(dir, PART)?;
+                reset = true;
+            }
+            Err(e) if e == NETWORK && retry < 3 => {
+                let seconds = delay.unwrap_or(1 << retry);
+                if seconds > 60 {
+                    return Err(e);
+                }
+                let jitter = uuid::Uuid::new_v4().as_u128() as u64 % 500;
+                tokio::time::sleep(Duration::from_millis(seconds * 1000 + jitter)).await;
+            }
+            result => return result,
+        }
+    }
+    Err(NETWORK.into())
+}
+async fn receive_once<R: tauri::Runtime>(
+    app: &AppHandle<R>,
+    dir: &Path,
+    update: &Update,
+    delay: &mut Option<u64>,
+) -> Result<()> {
     let client = reqwest::Client::builder()
         .https_only(true)
         .connect_timeout(Duration::from_secs(10))
@@ -64,7 +91,21 @@ pub async fn receive<R: tauri::Runtime>(
                 return Err(BAD_RANGE.into());
             }
         }
-        _ => return Err(NETWORK.into()),
+        status if status.is_server_error() || matches!(status.as_u16(), 408 | 429) => {
+            *delay = response
+                .headers()
+                .get(header::RETRY_AFTER)
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| {
+                    v.parse().ok().or_else(|| {
+                        chrono::DateTime::parse_from_rfc2822(v)
+                            .ok()
+                            .map(|t| (t.timestamp() - chrono::Utc::now().timestamp()).max(0) as u64)
+                    })
+                });
+            return Err(NETWORK.into());
+        }
+        _ => return Err("El servidor rechazó la descarga. Busca una versión disponible.".into()),
     }
     let total = if offset > 0 {
         cache.total
@@ -93,6 +134,7 @@ pub async fn receive<R: tauri::Runtime>(
     let start = Instant::now();
     let mut last = None::<Instant>;
     let mut received = offset;
+    let mut checkpoint = offset;
     while let Some(bytes) = response.chunk().await.map_err(|_| NETWORK)? {
         received += bytes.len() as u64;
         if received > total.unwrap_or(MAX_BYTES) {
@@ -100,6 +142,15 @@ pub async fn receive<R: tauri::Runtime>(
             return Err(BAD_RANGE.into());
         }
         file.write_all(&bytes).await.map_err(|_| DISK)?;
+        if received - checkpoint >= 4 * 1024 * 1024 {
+            file.flush().await.map_err(|_| DISK)?;
+            file.sync_data().await.map_err(|_| DISK)?;
+            space(
+                dir,
+                total.unwrap_or(0).saturating_sub(received) + 16 * 1024 * 1024,
+            )?;
+            checkpoint = received;
+        }
         if last.is_none_or(|t| t.elapsed() >= Duration::from_millis(250)) {
             let speed = if start.elapsed().as_secs() >= 1 {
                 (received - offset) as f64 / start.elapsed().as_secs_f64()

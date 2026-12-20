@@ -63,3 +63,26 @@ Genera el archivo del actualizador de macOS con `createUpdaterArtifacts: true` e
 En Windows x64 conserva el instalador completo `Nexora_<versión>_x64-setup.exe` para la instalación manual sin conexión. Tras compilarlo y firmarlo, ejecuta `node scripts/bundle-windows-update.mjs` en el mismo entorno de firma. El script reutiliza el ejecutable y genera `Nexora_<versión>_x64-update.exe` con el asistente de instalación de WebView2. El manifiesto de las nuevas versiones apunta al paquete compacto. Conserva los dos archivos y sus firmas correspondientes. Si falta WebView2, utiliza el instalador completo sin conexión.
 
 Antes de publicar, ensaya dos saltos con perfiles sintéticos y una clave de prueba independiente. El primero debe abrir un libro de la 1.6.4 con el instalador nuevo. El segundo debe partir de esa instalación y aplicar un paquete de versión superior desde la aplicación. Comprueba el ejecutable instalado, la reapertura, el catálogo, las columnas originales de cada tabla, la integridad SQLite y las copias de recuperación. Un ensayo con un paquete precargado solo cubre la verificación y aplicación local. Prueba también la descarga HTTPS del manifiesto y del paquete firmado antes de distribuir.
+
+## Candidatos desde la 1.7.3
+
+El flujo manual **Validar instaladores firmados en Windows** se inicia en main con las versiones candidata y anterior, sin prefijo v. Usa un borrador privado que contiene los dos instaladores, sus firmas y un archivo de prueba llamado synthetic.sqlite del esquema 8 generado por create_v164_installer_profile. Usa exclusivamente datos ficticios con la ruta de copias sustituida por una ruta de prueba. El trabajo no requiere la clave privada. Instala la versión anterior, comprueba los datos, aplica el paquete ligero con el registro del intento simulado y compara la primera apertura y el ejecutable con el instalador completo. En macOS usa scripts/smoke-macos.py con --fixture, --catalog, --upgrade, --from-version y --handoff sobre el paquete final.
+
+Para publicar con scripts/publish-release.mjs, proporciona TAURI_SIGNING_PRIVATE_KEY_PATH y TAURI_SIGNING_PRIVATE_KEY_PASSWORD mediante el entorno de firma local. El publicador genera una política firmada con la misma identidad del canal estable. NEXORA_ROLLOUT indica el porcentaje de equipos admitidos, 100 por defecto. NEXORA_REVOKED=true bloquea el candidato para clientes compatibles que reciban esa política. La secuencia se basa en los segundos UTC y la vigencia es de 90 días. Mantén el reloj de publicación sincronizado. Antes del vencimiento conviene proporcionar una versión posterior para quienes sigan en una versión más antigua.
+
+Los clientes anteriores a la 1.7.3 solo entienden la firma del paquete. No uses la política para limitar su acceso. La distribución mediante releases inmutables tampoco permite retirar de inmediato un paquete ya almacenado sin conexión. Ante una incidencia, detén la promoción y distribuye una corrección de versión superior. Conserva los hashes del candidato, la referencia exacta del código y los resultados de ambos sistemas. Verifica los paquetes descargados y la política del canal público después de la promoción.
+
+## Rescate sin iniciar Nexora
+
+Con Python 3.10 o posterior, ejecuta `python3 scripts/rescue-book.py` para localizar copias del perfil estable. Usa `--perfil` para otra carpeta de datos. Con `--copia ARCHIVO --destino CARPETA` se crea una carpeta independiente con una réplica verificada byte a byte. Selecciona solo copias terminadas. Para SQLite se comprueban integridad y referencias. Para una copia cifrada se reconoce el contenedor y la validación del contenido se hace en Nexora al desbloquearla. Reinstala una versión compatible y ensaya la recuperación en otro perfil. Conserva los archivos actuales y contrasta movimientos posteriores antes de sustituir ningún libro.
+
+## Rescate desde la versión 1.7.4
+
+Genera los dos paquetes independientes siguiendo [la guía de Rescate](../rescue/README.md). En macOS comprueba la firma del paquete con `codesign --verify --deep --strict` y crea el ZIP con `ditto -c -k --sequesterRsrc --keepParent`. Para compilaciones locales sin identidad de Apple, firma el paquete completo con `codesign --force --sign -` antes de comprimirlo.
+
+Copia los archivos a `src-tauri/rescue/` y añade a la configuración de empaquetado de Tauri los recursos de la plataforma correspondiente. Mantén esta lista tanto al compilar como al empaquetar el instalador ligero.
+
+- Windows · `"resources":["resources/*","rescue/Nexora-Rescate-Windows-x64.exe"]`
+- macOS · `"resources":["resources/*","rescue/Nexora-Rescate-macOS-arm64.zip"]`
+
+Incluye los mismos dos archivos en el directorio de distribución, firmados individualmente con el firmante de Tauri y la versión de la entrega en `--app-version`. El publicador comprueba ambas firmas y vuelve a descargar los archivos para cotejarlos. Las entradas de plataformas de `latest.json` apuntan exclusivamente a Nexora. Antes de publicar, compara cada herramienta incluida en el instalador con la descarga independiente y ejecuta la validación del borrador de Windows.
