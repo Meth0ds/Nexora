@@ -1,3 +1,4 @@
+import { MatExpansionModule } from "@angular/material/expansion";
 import { NgTemplateOutlet } from "@angular/common";
 import {
   afterNextRender,
@@ -47,7 +48,7 @@ type Protection = "keep" | "set" | "remove";
 
 @Component({
   selector: "nx-day-closure",
-  imports: [
+  imports: [MatExpansionModule,
     NgTemplateOutlet,
     FormsModule,
     MatButtonModule,
@@ -68,6 +69,7 @@ type Protection = "keep" | "set" | "remove";
 })
 export class DayClosureComponent implements OnInit {
   readonly day = input.required<string>();
+  delta(left:string,right:string){return BigInt(left)-BigInt(right)}
   readonly readOnly = input(false);
   readonly historyOnly = input(false);
   readonly changed = output<void>();

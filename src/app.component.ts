@@ -1,5 +1,16 @@
+import {toSignal} from "@angular/core/rxjs-interop";
+import {BreakpointObserver} from "@angular/cdk/layout";
+import {NgTemplateOutlet} from "@angular/common";
+import {BookNavigationComponent} from "./operations/book-navigation.component";
+import {Router, RouterOutlet} from "@angular/router";
+import type {WorkspaceContext, Destination} from "./operations/routes";
+import {actions,rail,bookGroups,toolGroups} from "./operations/navigation";
+import {sections,type Section,type Period} from "./operations/model";
+import {storedOptions} from "./operations/preference-storage";
+import type { BookCommand } from "./command-dialog.component";
 import { MatDividerModule } from "@angular/material/divider";
-import { DeviceSettings } from "./device-preferences";
+import { recordingContext } from "./recording-context";
+import { DeviceSettings, lastChoice } from "./device-preferences";
 import { inject as injectDevice } from "@angular/core";
 import { DeferredLoad } from "./deferred-load";
 import { MatMenuModule } from "@angular/material/menu";
@@ -47,7 +58,7 @@ import { currentBookSession, desktop, previewOnly } from "./api";
 import { BookSecurity } from "./book-security.service";
 import { CatalogRecoveryComponent } from "./catalog-recovery.component";
 import { SecurityLockComponent } from "./security-lock.component";
-import { movementShortcut } from "./platform";
+import { movementShortcut, entryKeys, isMacPlatform } from "./platform";
 import { BookDialogs } from "./book-dialogs";
 import { MovementActions } from "./movement-actions";
 import { BookSession } from "./book-session";
@@ -67,7 +78,7 @@ import { ReportDialogs } from "./report-dialogs";
     MatCheckboxModule,
     MatProgressBarModule,
     MatTooltipModule,
-    MatMenuModule, MatDividerModule,
+    RouterOutlet, NgTemplateOutlet, BookNavigationComponent, MatMenuModule, MatDividerModule,
     Icon,
     ErrorMessage,
     SetupComponent,
@@ -134,17 +145,36 @@ export class AppComponent {
   private readonly queryControls = viewChild(QueryControlsComponent);
   private readonly removeFilterButtons =
     viewChildren<ElementRef<HTMLButtonElement>>("removeFilterButton");
-  recordingDate = computed(() => {
-    const date = this.activeDate();
-    const now = today();
-    return !date || date === now
-      ? "Hoy"
-      : dateLabel(date, {
-          day: "numeric",
-          month: "long",
-          year: date.slice(0, 4) === now.slice(0, 4) ? undefined : "numeric",
-        });
+  readonly keys = computed(() => entryKeys(this.device.value()));
+  readonly entryContext = computed(() => {
+    const book = this.store.book();
+    const preference = this.device.value().entryDate;
+    const recent = this.device.recentEntry();
+    return recordingContext({
+      selected: this.activeDate(),
+      day: this.dayMode() ? this.store.query().from : "",
+      today: this.localDay(),
+      previous: preference !== "last" ? "" :
+        recent && recent.book === book?.book_id ? recent.date : lastChoice(book?.book_id, "date"),
+      opening: book?.settings?.opening_date ?? "",
+      preference,
+    });
   });
+  readonly recordingDate = computed(() => this.entryContext().date);
+  readonly dayTarget = computed(() => this.dayMode()
+    ? this.store.query().from : this.activeDate() || this.localDay());
+  readonly dayAction = computed(() => {
+    const state = this.store.book()?.closed_days?.[this.dayTarget()];
+    return state === "closed" ? "Ver cierre" : state === "review" ? "Revisar cierre" : "Jornada";
+  });
+  shortDate(date: string) {
+    return dateLabel(date, { day: "numeric", month: "short", year:
+      date.slice(0,4) === this.localDay().slice(0,4) ? undefined : "numeric" });
+  }
+  openDayReview() {
+    if (this.desktop && !this.queryUnconfirmed())
+      this.workflows.openWorkflow({mode:"day",date:this.dayTarget()});
+  }
   days = this.store.days;
   chips = computed(() => this.filterChips(this.store.query()));
   private filterChips(q: Query) {
@@ -175,7 +205,7 @@ export class AppComponent {
   readonly editor = new MovementDialogs({
     ledger: this.ledger,
     views: this.views,
-    activeDate: this.activeDate,
+    recordingDate: this.recordingDate,
     writesBlocked: this.writesBlocked,
     currentBookGuard: () => this.currentBookGuard(),
     reveal: (entry) => this.views.revealFromHistory(entry),
@@ -193,7 +223,23 @@ export class AppComponent {
     return this.desktop && !!b?.alerts?.closing_time && clock >= b.alerts.closing_time &&
       this.localDay() >= (b.settings?.opening_date || "") && this.localDay() !== b.last_closed_day;
   });
-  readonly reviewReturn = signal<{filtered:boolean; query: Query; position:number; focus:string}|null>(null);
+  readonly reviewReturn = signal<{filtered:boolean; query: Query; position:number; reason:string; focus:string}|null>(null);
+  async control(ledger=false,period?:Period) {
+    const active=this.currentBookGuard();
+    try {
+      const {BookControl}=await import("./book-control.component");
+      if(!active() || this.dialogs.openDialogs.length) return;
+      this.dialogs.open(BookControl,{
+        data:{ledger,period},width:"780px",maxWidth:"96vw",height:"710px",maxHeight:"92dvh",
+        ariaLabelledBy:"control-title",autoFocus:"first-heading"
+      }).afterClosed().subscribe((target?:string)=>{
+        if(!active() || !target)return;
+        if(target==="copies") void this.panels.settings("backups");
+        else if(target==="review") void this.openReview();
+        else if(isBookDate(target)) void this.workflows.openWorkflow({mode:"day",date:target});
+      });
+    } catch(e){if(active()) this.snack.open(errorText(e),"Cerrar");}
+  }
   async openReview(resume=false) {
     const active = this.currentBookGuard();
     try {
@@ -202,16 +248,17 @@ export class AppComponent {
       const previous = resume ? this.reviewReturn() : null;
       const query = previous?.query ?? this.store.query();
       const dialog = this.dialogs.open(ReviewCenterComponent, {
-        width:"660px", maxWidth:"calc(100vw - 24px)", maxHeight:"calc(100dvh - 24px)",
-        data:{query, filtered:previous?.filtered ?? false, position:previous?.position ?? -1, focus:previous?.focus ?? "", recurring:this.pendingRecurrences()},
+        width:"690px", height:"710px", maxWidth:"calc(100vw - 24px)", maxHeight:"calc(100dvh - 24px)",
+        data:{query, reason:previous?.reason ?? "", filtered:previous?.filtered ?? false, position:previous?.position ?? -1, focus:previous?.focus ?? "", recurring:this.pendingRecurrences()},
         ariaLabelledBy:"review-title", autoFocus:"first-heading"
       });
       this.reviewReturn.set(null);
-      dialog.afterClosed().subscribe((result: {choice:import("./review-center.component").ReviewChoice; position:number; filtered:boolean}|undefined) => {
+      dialog.afterClosed().subscribe((result: {choice:import("./review-center.component").ReviewChoice; position:number; reason:string; filtered:boolean}|undefined) => {
         if (!result || !active()) return;
         const {choice,filtered}=result;
-        this.reviewReturn.set({query, filtered,position:result.position,focus:typeof choice==="string" ? "" : choice.id || choice.date});
-        if (choice==="copies") void this.panels.settings("backups");
+        this.reviewReturn.set({query, reason:result.reason, filtered,position:result.position,focus:typeof choice==="string" ? "" : choice.id || choice.date});
+        if(choice==="tasks") void this.operations("tasks");
+        else if (choice==="copies") void this.panels.settings("backups");
         else if (choice==="recurrences") void this.workflows.openBookTool("recurrence");
         else if (!choice.id) void this.workflows.openWorkflow({mode:"day",date:choice.date});
         else void this.views.revealFromHistory({id:choice.id,date:choice.date,voided:false});
@@ -235,6 +282,14 @@ export class AppComponent {
     } finally { this.ordering.set(false); }
   }
   constructor() {
+    let opened="";
+    effect(()=>{
+      const id=this.store.book()?.book_id;
+      if(!id||this.protectedScreen()){opened="";return}
+      if(id===opened||!desktop)return;
+      opened=id;
+      untracked(()=>void this.operations(storedOptions(id).home === true ? "overview" : "ledger",true));
+    });
     // A settings reset or undo may also change the preferred order.
     const preferred = computed(() => this.device.value().dayOrder);
     effect(() => {
@@ -359,18 +414,127 @@ export class AppComponent {
     }
   }
 
+  private readonly router=inject(Router);
+  readonly page=signal<Section|"ledger">("ledger");
+  readonly workspace:WorkspaceContext={
+    writable:()=>!this.writesBlocked(),
+    closing:()=>this.closingDue(), recurring:()=>this.pendingRecurrences(),
+    day:()=>this.shortDate(this.dayTarget()), open:result=>void this.openDestination(result)
+  };
+  readonly compactNav=toSignal(inject(BreakpointObserver).observe("(max-width: 1050px)"));
+  readonly navigation=computed(()=>actions(this.commands(),rail));
+  readonly shortcuts=computed(()=>toolGroups.map(group=>({
+    title:group.title,items:actions(this.commands(),group.ids)
+  })));
+  readonly menu=computed(()=>bookGroups.map(g=>({...g,items:actions(this.commands(),g.ids).filter(x=>this.desktop || !["recurrence","import"].includes(x.id))})));
+  readonly menuFocus={focus:()=>document.querySelector<HTMLElement>('[aria-label="Más acciones del libro"]')?.focus()};
+  async operations(section:Section|"ledger",replaceUrl=false){
+    try {
+      await this.router.navigateByUrl(section==="ledger"?"/":"/"+section,{replaceUrl});
+      if(!replaceUrl && section==="ledger" && this.page()==="ledger") {
+        // Wait for Angular to remove inert before focusing the retained ledger.
+        if(document.getElementById("main-book")?.inert){
+          await new Promise<void>(resolve=>afterNextRender(()=>resolve(),{injector:this.injector}));
+        }
+        document.getElementById("main-book")?.focus({preventScroll:true});
+      }
+    } catch(e){this.snack.open(errorText(e),"Cerrar")}
+  }
+  private async openDestination(result:Destination) {
+    const active=this.currentBookGuard();
+    if(typeof result==="object" && "target" in result){
+      if(result.target==="differences")void this.control(true,result.period);
+      else void this.workflows.openBookTool("comparison",undefined,result.period);
+      return;
+    }
+    await this.operations("ledger");
+    if(!active() || this.page()!=="ledger")return;
+    if(result==="ledger")return;
+    if(typeof result==="object" && "day" in result){
+      if(isBookDate(result.day))void this.workflows.openWorkflow({mode:"day",date:result.day});
+      return;
+    }
+    if(result==="closeToday") void this.workflows.openWorkflow({mode:"day",date:this.localDay()});
+    else if(typeof result==="string")this.execute(result);
+    else void this.views.revealFromHistory({id:result.id,date:result.date,voided:result.voided});
+  }
+  private async searchLedger(){
+    await this.operations("ledger");
+    if(this.page()==="ledger")document.querySelector<HTMLInputElement>(".search-form input")?.focus();
+  }
+  private commands(): BookCommand[] {
+    const writable = () => !this.writesBlocked();
+    const ready = () => !this.queryUnconfirmed();
+    const keys = this.keys();
+    return [
+      ...sections.map(([id,title])=>({id,title,enabled:()=>this.desktop&&ready(),run:()=>this.operations(id)})),
+      {id:"ledger",title:"Libro de caja",enabled:ready,run:()=>this.operations("ledger")},
+      {id:"adjust",title:"Ajustar el fondo",enabled:writable,run:()=>this.editor.openEntry("adjustment_positive")},
+      {id:"import",title:"Importar movimientos",enabled:()=>this.desktop&&ready(),run:()=>this.workflows.openBookTool("import",this.menuFocus)},
+      {id:"recurrence",title:"Movimientos recurrentes",enabled:()=>this.desktop&&ready(),run:()=>this.workflows.openBookTool("recurrence",this.menuFocus)},
+      {id:"templates",title:"Plantillas de movimientos",enabled:()=>!this.previewOnly,run:()=>this.editor.movementTemplates()},
+      {id:"counts",title:"Historial de arqueos",enabled:()=>!this.previewOnly,run:()=>this.editor.cashCount(true)},
+      {id:"compare",title:"Comparar periodos",enabled:()=>this.desktop&&ready(),run:()=>this.workflows.openBookTool("comparison")},
+      {id:"categories",title:"Reglas y límites de categorías",enabled:()=>this.desktop,run:()=>this.panels.settings("categories")},
+      {id:"alerts",title:"Avisos de cierre y saldo",enabled:()=>this.desktop,run:()=>this.panels.settings("alerts")},
+      {id:"updates",title:"Actualizaciones",enabled:()=>this.desktop&&!this.updater.channelUnavailable(),run:()=>this.openUpdates()},
+      {id:"collection",title:"Entrada",keys:keys.income,enabled:writable,run:()=>this.editor.openEntry("collection")},
+      {id:"expense",title:"Salida",keys:keys.expense,enabled:writable,run:()=>this.editor.openEntry("expense")},
+      {id:"search",title:"Buscar movimientos",keys:keys.search,enabled:ready,run:()=>this.searchLedger()},
+      {id:"close",title:"Cierre de jornada · "+this.shortDate(this.dayTarget()),enabled:()=>this.desktop && ready(),run:()=>this.openDayReview()},
+      {id:"cash",title:"Cuadrar efectivo · Arqueo de hoy",enabled:()=>!this.previewOnly && ready() && !this.licensing.readOnly(),run:()=>this.editor.cashCount()},
+      {id:"health",title:"Salud del libro",enabled:()=>this.desktop && ready(),run:()=>this.control()},
+      {id:"differences",title:"Control de descuadres",enabled:()=>this.desktop && ready(),run:()=>this.control(true)},
+      {id:"review",title:"Centro de revisión",enabled:()=>!this.previewOnly && ready(),run:()=>this.openReview()},
+      {id:"report",title:"Informe de la vista actual",enabled:()=>ready() && !this.store.selectionPending(),run:()=>this.reportDialogs.reports()},
+      {id:"history",title:"Historial del libro",enabled:ready,run:()=>this.panels.history(null,this.menuFocus)},
+      {id:"queries",title:"Consultas guardadas",enabled:()=>this.desktop && ready(),run:()=>this.workflows.openWorkflow({mode:"queries"})},
+      {id:"settings",title:"Ajustes",enabled:()=>true,run:()=>this.panels.settings()},
+    ];
+  }
+  execute(id: string) {
+    const item = this.commands().find(c=>c.id===id);
+    if(!item?.enabled() || this.dialogs.openDialogs.length || this.protectedScreen()) return;
+    if(this.page()!=="ledger" && ["review","collection","expense","adjust","close","cash","import","recurrence","queries","history"].includes(id)){
+      void this.openDestination(id);
+      return;
+    }
+    void item.run();
+  }
+  async openCommands() {
+    const current = this.currentBookGuard();
+    try {
+      const {CommandDialog} = await import("./command-dialog.component");
+      if(!current() || this.dialogs.openDialogs.length) return;
+      this.dialogs.open(CommandDialog, {
+        width: "560px", height: "690px", maxWidth: "96vw", maxHeight: "92dvh",
+        autoFocus: "#action-search", delayFocusTrap: false,
+        data: { commands: this.commands(), keys: this.keys() },
+      }).afterClosed().subscribe(id => {
+        if (id && current()) this.execute(id);
+      });
+    } catch (e) { this.snack.open(errorText(e),"Cerrar"); }
+  }
   @HostListener("window:keydown", ["$event"]) shortcut(event: KeyboardEvent) {
-    if (event.defaultPrevented || !this.store.book()?.settings ||
-        this.dialogs.openDialogs.length ||
-        (event.target instanceof Element && event.target.closest('[role="dialog"]'))) return;
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f") {
+    if (event.defaultPrevented || event.isComposing || event.repeat || !this.store.book()?.settings ||
+        this.protectedScreen() || this.dialogs.openDialogs.length ||
+        (event.target instanceof Element && event.target.closest('[role="dialog"], [role="menu"], [role="listbox"]'))) return;
+    const key = event.key.toLowerCase();
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && key === "f") {
       event.preventDefault();
-      document.querySelector<HTMLInputElement>(".search-form input")?.focus();
+      this.execute("search");
+      return;
+    }
+    if (event.target instanceof Element && !event.target.closest(".search-form") && event.target.closest('input,textarea,select,[contenteditable=true],[role=combobox]')) return;
+    if ((isMacPlatform()?event.metaKey:event.ctrlKey) && !event.altKey && !event.shiftKey && key === "k") {
+      event.preventDefault();
+      void this.openCommands();
+      return;
     }
     const movement = movementShortcut(event, undefined, this.device.value());
     if (movement) {
       event.preventDefault();
-      void this.editor.openEntry(movement);
+      this.execute(movement);
     }
   }
   clearFilters() {

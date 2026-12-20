@@ -378,11 +378,13 @@
   >
 
   @if (info.device) {
-    <details
-      class="device"
-      [open]="approvalRequired() || info.state === 'pending_approval'"
+    <mat-expansion-panel
+      class="nx-disclosure device"
+      [expanded]="approvalRequired() || info.state === 'pending_approval'"
     >
-      <summary><nx-icon name="chevron" />Datos para soporte</summary>
+      <mat-expansion-panel-header>
+        <mat-panel-title>Datos para soporte</mat-panel-title>
+      </mat-expansion-panel-header>
       <dl>
         <dt>Identificador de equipo</dt>
         <dd>
@@ -425,6 +427,6 @@
           </dd>
         }
       </dl>
-    </details>
+    </mat-expansion-panel>
   }
 }

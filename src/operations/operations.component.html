@@ -1,0 +1,562 @@
+@let datesChanged = section() !== "automation" && pendingPeriod();
+<header>
+  <h1 id="operations-title" tabindex="-1">{{ title() }}</h1>
+  <button mat-button aria-label="Volver al libro" (click)="data.open('ledger')">
+    <nx-icon name="book" /><span>Volver al libro</span>
+  </button>
+</header>
+<div class="loading">
+  @if (busy()) {
+    <mat-progress-bar mode="indeterminate" aria-label="Preparando vista" />
+  }
+</div>
+<div
+  class="page-content"
+  tabindex="0"
+  role="region"
+  [attr.aria-label]="title()"
+>
+  @if (
+    section() !== "automation" &&
+    !documents()?.editing() &&
+    (pack()?.step() ?? 1) === 1
+  ) {
+    <div class="period" [attr.inert]="busy() ? '' : null">
+      <nx-date-range
+        [form]="range"
+        label="Periodo"
+        startLabel="Desde"
+        endLabel="Hasta"
+      />
+      <button
+        mat-stroked-button
+        class="apply"
+        [class.changed]="datesChanged"
+        (click)="load()"
+      >
+        {{ datesChanged ? "Aplicar fechas" : "Actualizar" }}
+      </button>
+      <button mat-button [matMenuTriggerFor]="ranges">
+        Periodos rápidos <nx-icon name="chevron" />
+      </button>
+      <mat-menu #ranges="matMenu">
+        @for (label of presets; track label; let i = $index) {
+          @if (i !== 3) {
+            <button mat-menu-item (click)="preset(i)">{{ label }}</button>
+          }
+        }
+      </mat-menu>
+      <small class="scope">
+        @if (datesChanged) {
+          <span role="status"
+            >Aplica las fechas para actualizar los resultados.</span
+          >
+        } @else {
+          Todas las procedencias · Sin filtros del libro
+        }
+      </small>
+    </div>
+  }
+  @if (error()) {
+    <p role="alert">{{ error() }}</p>
+  }
+  @if (message()) {
+    <p role="status">{{ message() }}</p>
+  }
+  <div
+    [class.stale]="datesChanged"
+    [attr.inert]="busy() || datesChanged ? '' : null"
+  >
+    @if (section() === "automation") {
+      <p class="intro">
+        Estas preferencias se aplican al libro actual en este equipo.
+      </p>
+      <div class="cards settings-grid">
+        <mat-card appearance="outlined">
+          <h2><nx-icon name="dashboard" /> Al abrir Nexora</h2>
+          <mat-checkbox [(ngModel)]="config.home"
+            >Abrir en Resumen</mat-checkbox
+          >
+          <mat-checkbox [(ngModel)]="config.chart"
+            >Evolución del fondo</mat-checkbox
+          >
+          <mat-checkbox [(ngModel)]="config.categories"
+            >Gastos por categoría</mat-checkbox
+          >
+          <mat-checkbox [(ngModel)]="config.recent"
+            >Últimos movimientos</mat-checkbox
+          >
+        </mat-card>
+        <mat-card appearance="outlined">
+          <h2><nx-icon name="calendar" /> Recordatorios</h2>
+          <mat-checkbox [(ngModel)]="config.missing"
+            >Gastos sin justificante</mat-checkbox
+          >
+          <mat-checkbox [(ngModel)]="config.monthly"
+            >Preparar resumen del mes anterior</mat-checkbox
+          >
+          <mat-checkbox [(ngModel)]="config.advisor"
+            >Preparar paquete de asesoría</mat-checkbox
+          >
+          <mat-form-field appearance="outline" subscriptSizing="dynamic"
+            ><mat-label>Avisar si la copia local supera</mat-label
+            ><mat-select [(ngModel)]="config.backup">
+              @for (n of [0, 1, 3, 7, 14, 30]; track n) {
+                <mat-option [value]="n">
+                  {{ n ? n + " días" : "Desactivado" }}
+                </mat-option>
+              }
+            </mat-select></mat-form-field
+          >
+        </mat-card>
+        <mat-card appearance="outlined">
+          <h2><nx-icon name="settings" /> Reglas del libro</h2>
+          <p>
+            Estas reglas se aplican al registrar movimientos o al terminar la
+            jornada.
+          </p>
+          <button mat-button (click)="go('alerts')">
+            Hora de cierre y saldo mínimo</button
+          ><button mat-button (click)="go('categories')">
+            Categorías e importes elevados</button
+          ><button mat-button (click)="go('recurrence')">
+            Movimientos recurrentes
+          </button>
+        </mat-card>
+      </div>
+      <div class="line">
+        <small
+          >Los avisos aparecen en Tareas. Guardar y enviar archivos requiere tu
+          intervención.</small
+        ><button mat-flat-button (click)="persist()">
+          Guardar preferencias
+        </button>
+      </div>
+    } @else if (snapshot(); as s) {
+      @if (drill()) {
+        <mat-card appearance="outlined">
+          <div class="card-title">
+            <h2 id="movement-detail-title" tabindex="-1">{{ drill() }}</h2>
+            <button mat-stroked-button (click)="backToSummary()">
+              Volver a {{ title() }}
+            </button>
+          </div>
+          @for (r of detail().slice(0, limit()); track r.id) {
+            <button mat-button class="row" (click)="data.open(r)">
+              <span class="button-content">
+                <span>{{ date(r.date) }} · {{ r.concept }}</span
+                ><strong>{{ money(delta(r)) }}</strong>
+              </span>
+            </button>
+          } @empty {
+            <p>Sin movimientos vigentes en este periodo.</p>
+          }
+          @if (cursor() || detail().length > limit()) {
+            <button mat-button (click)="moreDetail()">Mostrar más</button>
+          }
+        </mat-card>
+      }
+      <div [hidden]="!!drill()">
+        @switch (section()) {
+          @case ("days") {
+            <div class="line day-tools">
+              <div class="tools">
+                <button mat-flat-button (click)="data.open('close')">
+                  <nx-icon name="calendar" /> Cierre de jornada ·
+                  {{ data.day() }}
+                </button>
+                <button
+                  mat-stroked-button
+                  [disabled]="!data.writable()"
+                  (click)="data.open('cash')"
+                >
+                  Cuadrar efectivo hoy
+                </button>
+              </div>
+              <button mat-button (click)="data.open('counts')">
+                <nx-icon name="history" />Historial de arqueos
+              </button>
+            </div>
+            <mat-card appearance="outlined">
+              <div class="card-title">
+                <h2>Cierres del periodo</h2>
+                <button mat-button (click)="go('differences')">
+                  <nx-icon name="chart" />Control de descuadres
+                </button>
+              </div>
+              @if (closures().length) {
+                <dl class="day-summary">
+                  <div>
+                    <dt>Jornadas registradas</dt>
+                    <dd>{{ closures().length }}</dd>
+                  </div>
+                  <div>
+                    <dt>Con ajuste</dt>
+                    <dd>{{ totals().adjusted }}</dd>
+                  </div>
+                  <div>
+                    <dt>Requieren atención</dt>
+                    <dd>{{ daysPending() }}</dd>
+                  </div>
+                  <div>
+                    <dt>Diferencia neta confirmada</dt>
+                    <dd>{{ money(totals().residual) }}</dd>
+                  </div>
+                </dl>
+                @for (d of closures().slice(0, limit()); track d.date) {
+                  <button
+                    mat-button
+                    class="day-link"
+                    (click)="data.open({ day: d.date })"
+                  >
+                    <span class="day-line">
+                      <strong>{{ date(d.date) }}</strong>
+                      <span
+                        class="state"
+                        [class.attention]="d.state === 'review' || !!d.residual"
+                      >
+                        {{
+                          d.state === "review"
+                            ? "Pendiente de revisión"
+                            : !!d.residual
+                              ? "Con diferencia"
+                              : d.adjusted
+                                ? "Con ajuste"
+                                : "Cuadrada"
+                        }}
+                      </span>
+                      <span
+                        >Contado <strong>{{ money(d.counted) }}</strong></span
+                      >
+                      <span
+                        >Diferencia
+                        <strong>{{
+                          d.state === "review"
+                            ? "En revisión"
+                            : money(d.residual)
+                        }}</strong></span
+                      >
+                      <nx-icon name="chevron" />
+                    </span>
+                  </button>
+                }
+                @if (closures().length > limit()) {
+                  <button mat-button (click)="limit.update(moreDays)">
+                    Mostrar más
+                  </button>
+                }
+              } @else {
+                <div class="blank">
+                  <nx-icon name="calendar" />
+                  <h3>No hay cierres en este periodo</h3>
+                  <p>Elige otras fechas para consultar jornadas anteriores.</p>
+                </div>
+              }
+            </mat-card>
+          }
+          @case ("overview") {
+            <nx-overview
+              [summary]="s"
+              [previous]="previous()"
+              [options]="options()"
+              [rows]="rows()"
+              [pending]="active().length"
+              [backup]="book.backup_health?.local_at || book.last_backup"
+              [writable]="data.writable()"
+              (action)="go($event)"
+              (open)="data.open($event)"
+              (day)="day($event)"
+              (metric)="metric($event)"
+              (category)="category($event)"
+            />
+          }
+          @case ("documents") {
+            <nx-documents
+              [rows]="rows()"
+              [revision]="s.revision"
+              (refresh)="reloadDocuments()"
+              (open)="data.open($event)"
+              (download)="export('zip', $event)"
+            />
+          }
+          @case ("analysis") {
+            <mat-card appearance="outlined" class="report">
+              <div class="card-title">
+                <h2>Catálogo de informes</h2>
+                <button mat-stroked-button (click)="switch('package')">
+                  <nx-icon name="file" /> Paquete de asesoría
+                </button>
+              </div>
+              <div class="tools">
+                <mat-form-field
+                  class="grow"
+                  appearance="outline"
+                  subscriptSizing="dynamic"
+                  ><mat-label>Informe</mat-label
+                  ><mat-select
+                    [ngModel]="report()"
+                    (ngModelChange)="choose($event)"
+                  >
+                    @if (options().favorites.length) {
+                      <mat-optgroup label="Favoritos">
+                        @for (name of options().favorites; track name) {
+                          <mat-option [value]="catalog.indexOf(name)">
+                            {{ name }}
+                          </mat-option>
+                        }
+                      </mat-optgroup>
+                    }
+                    <mat-optgroup label="Catálogo">
+                      @for (name of catalog; track name; let i = $index) {
+                        <mat-option [value]="i">{{ name }}</mat-option>
+                      }
+                    </mat-optgroup>
+                  </mat-select></mat-form-field
+                >
+                <button
+                  mat-button
+                  (click)="toggle('favorites', catalog[report()])"
+                >
+                  {{
+                    options().favorites.includes(catalog[report()])
+                      ? "Quitar de favoritos"
+                      : "Añadir a favoritos"
+                  }}
+                </button>
+              </div>
+              @if (report() === 0) {
+                <mat-expansion-panel>
+                  <mat-expansion-panel-header
+                    ><mat-panel-title
+                      >Columnas del libro</mat-panel-title
+                    ></mat-expansion-panel-header
+                  >
+                  <div class="choice-grid">
+                    @for (c of columns; track c) {
+                      <mat-checkbox
+                        [checked]="options().columns.includes(c)"
+                        [disabled]="
+                          options().columns.length === 1 &&
+                          options().columns.includes(c)
+                        "
+                        (change)="toggle('columns', c)"
+                        >{{ c }}</mat-checkbox
+                      >
+                    }
+                  </div>
+                </mat-expansion-panel>
+              }
+              <div
+                class="scroll"
+                tabindex="0"
+                role="region"
+                aria-label="Vista previa del informe"
+              >
+                <table
+                  mat-table
+                  [dataSource]="previewRows()"
+                  [attr.aria-label]="catalog[report()]"
+                >
+                  @for (h of preview()[0]; track $index; let i = $index) {
+                    <ng-container [matColumnDef]="headers()[i]">
+                      <th mat-header-cell *matHeaderCellDef>{{ h }}</th>
+                      <td
+                        mat-cell
+                        *matCellDef="let row"
+                        [class.amount]="
+                          row[i]?.includes('€') || row[i]?.includes('%')
+                        "
+                      >
+                        {{ row[i] }}
+                      </td>
+                    </ng-container>
+                  }
+                  <tr
+                    mat-header-row
+                    *matHeaderRowDef="headers(); sticky: true"
+                  ></tr>
+                  <tr mat-row *matRowDef="let row; columns: headers()"></tr>
+                  <tr *matNoDataRow>
+                    <td [attr.colspan]="headers().length">
+                      Sin datos para esta consulta.
+                    </td>
+                  </tr>
+                </table>
+              </div>
+              <small
+                >Vista previa de hasta 50 filas. La descarga incluye el periodo
+                completo.</small
+              >
+              <mat-expansion-panel>
+                <mat-expansion-panel-header
+                  ><mat-panel-title
+                    >Personalizar el PDF</mat-panel-title
+                  ></mat-expansion-panel-header
+                >
+                <div class="tools">
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic"
+                    ><mat-label>Cabecera personalizada</mat-label
+                    ><input matInput maxlength="60" [(ngModel)]="heading"
+                  /></mat-form-field>
+                  <input
+                    #logoInput
+                    hidden
+                    type="file"
+                    accept="image/png"
+                    (change)="readLogo($event)"
+                  />
+                  <button mat-stroked-button (click)="logoInput.click()">
+                    {{ logo ? "Cambiar logotipo" : "Añadir logotipo al PDF" }}
+                  </button>
+                  @if (logo) {
+                    <button
+                      mat-button
+                      (click)="logo = undefined; logoInput.value = ''"
+                    >
+                      Quitar logotipo
+                    </button>
+                  }
+                </div>
+              </mat-expansion-panel>
+              <div class="line export-actions">
+                <p>
+                  <small
+                    >La exportación incluye los importes completos y se guarda
+                    sin contraseña.</small
+                  >
+                </p>
+                <div class="tools">
+                  <button
+                    mat-flat-button
+                    [disabled]="datesChanged || busy()"
+                    (click)="export('pdf')"
+                  >
+                    Guardar PDF</button
+                  ><button
+                    mat-stroked-button
+                    [disabled]="datesChanged || busy()"
+                    (click)="export('xlsx')"
+                  >
+                    Excel</button
+                  ><button
+                    mat-stroked-button
+                    [disabled]="datesChanged || busy()"
+                    (click)="export('csv')"
+                  >
+                    CSV
+                  </button>
+                </div>
+              </div></mat-card
+            >
+          }
+          @case ("package") {
+            <nx-advisor-package
+              [data]="s"
+              [rows]="rows()"
+              [busy]="busy() || datesChanged"
+              (previousMonth)="setRange(priorMonth())"
+              (prepare)="preparePackage()"
+              (save)="export('zip', undefined, $event)"
+            />
+          }
+          @case ("tasks") {
+            <div class="task-layout">
+              <mat-card appearance="outlined">
+                <div class="card-title">
+                  <h2>
+                    {{
+                      active().length === 1
+                        ? "1 tarea pendiente"
+                        : active().length + " tareas pendientes"
+                    }}
+                  </h2>
+                  <button mat-button (click)="switch('automation')">
+                    <nx-icon name="settings" />Recordatorios
+                  </button>
+                </div>
+                @for (t of tasks(); track t.id) {
+                  <div class="line task">
+                    <div class="grow">
+                      <small class="state" [class.attention]="t.urgent">{{
+                        t.urgent
+                          ? "Requiere atención"
+                          : options().deferred[t.id] > today()
+                            ? "Aplazada hasta mañana"
+                            : "Recordatorio"
+                      }}</small>
+                      <p>{{ t.title }}</p>
+                    </div>
+                    @if (!t.urgent) {
+                      <button mat-button (click)="defer(t.id)">
+                        {{
+                          options().deferred[t.id] > today()
+                            ? "Reactivar"
+                            : "Aplazar"
+                        }}
+                      </button>
+                    }
+                    <button
+                      mat-stroked-button
+                      (click)="go(t.target)"
+                      [attr.aria-label]="'Abrir · ' + t.title"
+                    >
+                      Abrir
+                    </button>
+                  </div>
+                } @empty {
+                  <div class="blank">
+                    <nx-icon name="check" />
+                    <h3>Todo al día</h3>
+                    <p>
+                      No hay avisos de cierres, copias ni recordatorios
+                      pendientes para este periodo.
+                    </p>
+                  </div>
+                }
+                <mat-divider />
+                <div class="line">
+                  <small
+                    >El Centro de revisión comprueba cada movimiento.</small
+                  >
+                  <button mat-stroked-button (click)="go('review')">
+                    Revisar duplicados y movimientos
+                  </button>
+                </div>
+              </mat-card>
+              <mat-card appearance="outlined">
+                <div class="card-title">
+                  <h2>Entregas guardadas</h2>
+                  <nx-icon name="folder" />
+                </div>
+                <small>En este equipo</small>
+                @for (item of history(); track item[0]) {
+                  <div class="line task">
+                    <strong
+                      >{{
+                        item[0].startsWith("advisor") ? "Asesoría" : "Resumen"
+                      }}
+                      · {{ item[0].slice(-7) }}</strong
+                    ><small>{{ date(item[1]) }}</small>
+                  </div>
+                } @empty {
+                  <p>Aún no se ha guardado un mes completo.</p>
+                }
+                <button mat-button (click)="go('history')">
+                  <nx-icon name="history" /> Historial de cambios y resoluciones
+                </button>
+              </mat-card>
+            </div>
+          }
+        }
+      </div>
+    }
+  </div>
+</div>
+@if (busy()) {
+  <footer>
+    <span role="status">{{ progress() || "Consultando el libro…" }}</span>
+    @if (progress() !== "Elige dónde guardar el archivo") {
+      <button mat-button (click)="cancel()">Cancelar</button>
+    }
+  </footer>
+}

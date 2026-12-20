@@ -214,3 +214,37 @@ pub(super) async fn recycle_list(
     state.security.admit_webview(session).map_err(CommandError::from)?;
     Ok(result)
 }
+
+#[tauri::command]
+pub(super) async fn book_control(
+    state: State<'_, AppState>,
+    session: Option<Uuid>,
+    pair: Option<[String; 2]>,
+    check: Option<bool>,
+) -> CommandResult<serde_json::Value> {
+    let mut store = state.store_for(session).await.map_err(CommandError::from)?;
+    let result = store
+        .book_control(pair, check.unwrap_or(false))
+        .await
+        .map_err(CommandError::from)?;
+    state
+        .security
+        .admit_webview(session)
+        .map_err(CommandError::from)?;
+    Ok(result)
+}
+
+#[tauri::command]
+pub(super) async fn operations(
+    state: State<'_, AppState>,
+    session: Option<Uuid>,
+    scope: crate::store::Scope,
+) -> CommandResult<serde_json::Value> {
+    let mut store = state.store_for(session).await.map_err(CommandError::from)?;
+    let result = store.operations(scope).await.map_err(CommandError::from)?;
+    state
+        .security
+        .admit_webview(session)
+        .map_err(CommandError::from)?;
+    Ok(result)
+}

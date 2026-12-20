@@ -32,12 +32,12 @@
 >
   @if (!restorePending()) {
     <nav class="settings-nav" aria-label="Secciones de ajustes">
-      <label class="settings-search">
-        <nx-icon name="search" />
-        <input type="search" placeholder="Buscar ajustes" aria-label="Buscar ajustes" [value]="search()"
+      <mat-form-field class="settings-search" appearance="outline" subscriptSizing="dynamic">
+        <nx-icon name="search" matPrefix />
+        <input matInput type="search" placeholder="Buscar ajustes" aria-label="Buscar ajustes" [value]="search()"
           [disabled]="busy() || updater.locked()" (input)="search.set($any($event.target).value)"
           (keydown.enter)="results().length && selectSection(results()[0][0])" />
-      </label>
+      </mat-form-field>
       @for (t of results(); track t[0]; let i = $index) {
         @if (!i || results()[i-1][3] !== t[3]) {
           <span class="nav-group">{{ t[3] }}</span>
@@ -60,7 +60,7 @@
           </span>
         </button>
       } @empty {
-        <p class="help" role="status">No hay ajustes que coincidan.</p>
+        <p class="help" role="status">No hay ajustes que coincidan. Prueba con otra palabra o pulsa Esc para borrar la búsqueda.</p>
       }
     </nav>
   }
@@ -144,7 +144,7 @@
             </mat-select>
           </mat-form-field>
           <mat-slide-toggle [checked]="v.privacy" (change)="preferences.change({privacy:$event.checked})">Ocultar importes y saldos en el libro</mat-slide-toggle>
-          <p class="help">Los detalles, formularios e informes siguen mostrando sus importes.</p>
+          <p class="help">Se ocultan también en Resumen y en las tablas de vista previa. Los detalles, formularios y archivos exportados conservan los importes.</p>
         </section>
         <section class="settings-group">
           <h4>Atajos de teclado</h4>
@@ -409,6 +409,10 @@
               </div>
             </div>
           }
+          <mat-expansion-panel class="recovery-guide nx-disclosure">
+            <mat-expansion-panel-header><mat-panel-title>¿Qué hago si Nexora no arranca?</mat-panel-title></mat-expansion-panel-header>
+            <p>Abre Nexora Rescate por separado. Guarda una copia en otra carpeta y conserva el original. Cuando puedas abrir Nexora, comprueba la copia antes de restaurar. Si está cifrada, necesitarás la contraseña o la clave de recuperación correspondiente.</p>
+          </mat-expansion-panel>
           @if (store.book()!.backup_error) {
             <nx-error
               heading="No se ha podido crear la copia automática"
@@ -612,10 +616,21 @@
                   <dd>{{ c.entries }}</dd>
                 </div>
               </dl>
-              <details class="backup-destination">
-                <summary>Ver ruta del archivo</summary>
+              @if(c.rehearsal;as trial){
+                <h5>Simulacro en copia temporal</h5>
+                <p>Se ha abierto una copia independiente. El libro activo sigue intacto.</p>
+                <dl class="restore-details">
+                  <div><dt>Fondo calculado</dt><dd>{{rehearsalMoney(trial.balance)}}</dd></div>
+                  <div><dt>Vigentes / anulados</dt><dd>{{trial.active}} / {{c.entries-trial.active}}</dd></div>
+                  <div><dt>Cierres / en revisión</dt><dd>{{trial.closed}} / {{trial.review}}</dd></div>
+                  <div><dt>Adjuntos comprobados</dt><dd>{{trial.attachments}}</dd></div>
+                </dl>
+                <button mat-stroked-button type="button" (click)="copies.clearCandidate()">Terminar sin restaurar</button>
+              }
+              <mat-expansion-panel class="backup-destination nx-disclosure">
+                <mat-expansion-panel-header><mat-panel-title>Ver ruta del archivo</mat-panel-title></mat-expansion-panel-header>
                 <p>{{ c.path }}</p>
-              </details>
+              </mat-expansion-panel>
               @if (otherBookCopy()) {
                 <p>La copia pertenece a otro libro. Puedes abrirla como un libro independiente.</p>
                 <button mat-flat-button [disabled]="bookWriteBlocked()" (click)="importBookCopy()">Importar como libro nuevo</button>
@@ -797,11 +812,7 @@
         >
           <section class="settings-group" aria-labelledby="appearance-title">
             <h4 id="appearance-title">Visualización <span class="scope">Este equipo</span></h4>
-            <div class="ledger-sample" [style.--sample-pad]="store.density() === 'compact' ? '5px' : '10px'" aria-hidden="true">
-              <strong>Libro de caja</strong><span>Vista previa</span>
-              <span>Ventas de hoy</span><b>+ 184,50 €</b>
-              <span>Material de oficina</span><b>− 22,00 €</b>
-            </div>
+            <div class="appearance-options">
             <mat-form-field appearance="outline" subscriptSizing="dynamic">
               <mat-label>Tema</mat-label>
               <mat-select
@@ -818,6 +829,42 @@
                 {{ appearance.sessionOnly() ? "El tema se conservará durante esta sesión." : "Se aplica al instante en este equipo." }}
               </mat-hint>
             </mat-form-field>
+              <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                <mat-label>Color de acento</mat-label>
+                <mat-select [value]="preferences.value().accent" (selectionChange)="preferences.change({accent:$event.value})">
+                  <mat-select-trigger>
+                    <span class="accent-choice"><span class="swatch" [attr.data-tone]="preferences.value().accent"></span>{{accentLabels[preferences.value().accent]}}</span>
+                  </mat-select-trigger>
+                  @for (accent of options.accent; track accent) {
+                    <mat-option [value]="accent">
+                      <span class="accent-choice"><span class="swatch" [attr.data-tone]="accent"></span>{{accentLabels[accent]}}</span>
+                    </mat-option>
+                  }
+                </mat-select>
+              </mat-form-field>
+            </div>
+
+            <div class="profile-heading">
+              <strong>Perfil de lectura</strong>
+              @if (!preferences.activeLayout()) {
+                <span>Personalizado</span>
+              }
+            </div>
+            <mat-button-toggle-group class="layout-options" aria-label="Perfil de lectura"
+              [vertical]="!!compactProfiles()?.matches"
+              [attr.aria-orientation]="compactProfiles()?.matches ? 'vertical' : 'horizontal'"
+              [value]="preferences.activeLayout()" (change)="preferences.layout($event.value)">
+              <mat-button-toggle value="comfortable">Cómodo · 100 %</mat-button-toggle>
+              <mat-button-toggle value="compact">Compacto · 100 %</mat-button-toggle>
+              <mat-button-toggle value="large">Letra grande · 125 %</mat-button-toggle>
+            </mat-button-toggle-group>
+            <p class="help">Cada perfil ajusta el texto, la densidad y el ancho de los importes. Puedes personalizarlos por separado.</p>
+            <div class="ledger-sample" [style.--sample-pad]="store.density() === 'compact' ? '5px' : '10px'" aria-hidden="true">
+              <strong>Libro de caja</strong><span>Vista previa</span>
+              <span>Ventas de hoy</span><b>+ 184,50 €</b>
+              <span>Material de oficina</span><b>− 22,00 €</b>
+            </div>
+            <div class="appearance-options">
             <mat-form-field appearance="outline" subscriptSizing="dynamic">
               <mat-label>Densidad del libro</mat-label>
               <mat-select [value]="store.density()" (selectionChange)="preferences.changeDensity($event.value)">
@@ -826,18 +873,10 @@
               </mat-select>
               <mat-hint>{{ store.densityTemporary() ? "Solo durante esta sesión." : "Se guarda en este equipo." }}</mat-hint>
             </mat-form-field>
-            <div class="appearance-options">
               <mat-form-field appearance="outline" subscriptSizing="dynamic">
                 <mat-label>Texto del libro</mat-label>
                 <mat-select [value]="preferences.value().scale" (selectionChange)="preferences.change({scale:$event.value})">
                   @for (scale of options.scale; track scale) { <mat-option [value]="scale">{{ scale }} %</mat-option> }
-                </mat-select>
-              </mat-form-field>
-              <mat-form-field appearance="outline" subscriptSizing="dynamic">
-                <mat-label>Color de acento</mat-label>
-                <mat-select [value]="preferences.value().accent" (selectionChange)="preferences.change({accent:$event.value})">
-                  <mat-option value="teal">Verde Nexora</mat-option><mat-option value="blue">Azul tinta</mat-option>
-                  <mat-option value="violet">Violeta</mat-option><mat-option value="clay">Terracota</mat-option>
                 </mat-select>
               </mat-form-field>
             </div>
@@ -878,6 +917,12 @@
         >
           <h4 id="shortcuts-title">Atajos de teclado</h4>
           <dl>
+            <dt><kbd>{{ mac ? "⌘" : "Ctrl" }} + K</kbd></dt>
+            <dd>Buscar una acción</dd>
+            <dt><kbd>{{ mac ? "⌘" : "Ctrl" }} + Intro</kbd></dt>
+            <dd>Guardar movimiento</dd>
+            <dt><kbd>{{ mac ? "⌘" : "Ctrl" }} + Mayús + Intro</kbd></dt>
+            <dd>Guardar y añadir otra en registros nuevos</dd>
             <dt>
               <kbd>{{ mac ? "⌘" : "Ctrl" }} + F</kbd>
             </dt>

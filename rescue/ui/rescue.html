@@ -115,9 +115,17 @@
         <dt>Tamaño</dt>
         <dd>{{size(e)}}</dd>
         @if(report();as r){ @if(!r.encrypted){
-        <dt>Movimientos</dt>
+        <dt>Registros totales</dt>
         <dd>{{count(r.movements)}}</dd>
-        <dt>Último movimiento</dt>
+        @if(r.active != null && r.movements != null){
+        <dt>Vigentes / anulados</dt>
+        <dd>{{count(r.active)}} / {{count(r.movements - r.active)}}</dd>
+        <dt>Última fecha vigente</dt>
+        <dd>{{r.active ? last(r.latest ?? null) : 'Sin movimientos vigentes'}}</dd>
+        } @else {
+        <dt>Estado de registros</dt><dd>Sin detalle de anulaciones</dd>
+        }
+        <dt>Última fecha registrada</dt>
         <dd>{{last(r.last)}}</dd>
         <dt>Esquema</dt>
         <dd>{{r.schema}}</dd>

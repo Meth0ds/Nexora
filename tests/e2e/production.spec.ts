@@ -1,3 +1,4 @@
+import {currentReport,reportMenu} from "./report-navigation";
 import { test, expect, type Page } from "@playwright/test";
 import { PDFDocument } from "pdf-lib";
 import { preview } from "../../src/preview";
@@ -43,7 +44,7 @@ test("estilos Material y paneles diferidos funcionan en producción con CSP y no
       radius: getComputedStyle(e).borderRadius,
       height: parseFloat(getComputedStyle(e).height),
     }));
-  expect(parseFloat(styles.radius)).toBeGreaterThanOrEqual(styles.height / 2);
+  expect(styles.radius).toBe("10px");
   expect(styles.height).toBe(44);
   await expect(dialog.getByLabel("Importe", { exact: true })).toBeVisible();
   await dialog.getByRole("button", { name: "Cancelar", exact: true }).click();
@@ -153,7 +154,7 @@ test("los controles de los paneles caben en ventanas de 320 y 390 px", async ({
     }
     await settings.getByRole("button", { name: "Cerrar ventana" }).click();
 
-    await page.getByRole("button", { name: "Preparar informe" }).click();
+    await page.getByRole("button", { name:"Informes de la vista actual" }).click();
     const report = page.getByRole("dialog", { name: "Preparar informe" });
     await expect(report.getByRole("alert")).toBeVisible();
     await expect(
@@ -409,9 +410,7 @@ test("el worker genera PDF y Excel extensos con la política de producción", as
   await expect(summary.getByText("Efectivo de apertura", { exact: true })).toBeVisible();
   await expect(summary.getByText(dateLabel(openingDate), { exact: true })).toBeVisible();
   await expect(summary.getByTestId("closing-balance")).toHaveText("610,00 €");
-  await page
-    .getByRole("button", { name: "Preparar informe", exact: true })
-    .click();
+  await currentReport(page);
   const viewer = page.getByRole("region", { name: "Vista previa del informe PDF" });
   const canvas = viewer.locator("canvas");
   const textLayer = viewer.locator(".report-preview-text");
@@ -880,8 +879,10 @@ async function openWorkflowFixture(page: Page, conflict?: "day" | "query") {
             queries = [{ item, resolved: item.query, missing_boxes: [] }];
             return item.id;
           }
-          if (command === "compare_periods") return [args.first, args.second].map(([from, to]) => ({
-            query: { ...book.query, from, to }, totals: book.totals,
+          if (command === "compare_periods") return [args.first, args.second].map(([from, to], index) => ({
+            query: { ...book.query, ...args.filters, from, to },
+            totals: { ...book.totals, query_income_cents: index ? "217000" : "185000", query_outgoing_cents: index ? "89000" : "86400", closing_cents: index ? "276600" : "148600" },
+            movements: index ? 74 : 62,
             boxes: [{ id: "drawer", name: "Caja 1", attributed_cents: "400", pending_count: 0 }],
             categories: { Compras: "-1200", "": "150", "Sin categoría": "230" },
           }));
@@ -892,10 +893,12 @@ async function openWorkflowFixture(page: Page, conflict?: "day" | "query") {
   }, { book: preview(query), security: plainSecurity, conflict });
   await page.setViewportSize({ width: 1920, height: 1080 });
   await page.goto("http://127.0.0.1:1422");
-  const menu = page.getByRole("button", { name: "Más acciones del libro" });
+  const menu = page.getByRole("button", { name: "Herramientas",exact:true });
   const open = async (label: string) => {
     if (label === "Consultas guardadas") {
       await page.getByRole("button", { name: label, exact: true }).click();
+    } else if (label === "Comparar periodos") {
+      await (await reportMenu(page, label)).click();
     } else {
       await menu.click();
       await page.getByRole("menuitem", { name: label, exact: true }).click();
@@ -945,7 +948,9 @@ test("la consulta guardada modificada conserva el borrador y bloquea la versión
   const name = dialog.getByLabel("Nombre de la consulta");
   const save = dialog.getByRole("button", { name: "Guardar consulta" });
   await edit.click();
+  await expect(name).toHaveValue("Guardada");
   await name.fill("Mi borrador");
+  await expect(name).toHaveValue("Mi borrador");
   await save.click();
   await expect(save).toBeDisabled();
   await dialog.getByRole("button", { name: "Actualizar datos" }).click();
@@ -1112,18 +1117,21 @@ test("la importación conserva las columnas y la revisión cuando falla una lect
           }
           if (command === "preview_import") {
             await (window as unknown as { pauseImportPreview(): Promise<void> }).pauseImportPreview();
-            if (args.duplicates && rejectDuplicates) {
+            if (args.approved.includes(3) && rejectDuplicates) {
               rejectDuplicates = false;
               throw new Error("No se pudieron comprobar los duplicados.");
             }
             const manual = args.mapping.date_format === "month_first";
-            return { fingerprint: manual ? "resolved" : "ambiguous", valid: Number(manual),
+            const included = args.approved.includes(3);
+            return { source_digest:"file", fingerprint: included ? "both" : manual ? "resolved" : "ambiguous", valid: Number(manual)+Number(included),
+              income_cents: included ? "1800" : manual ? "1500" : "0", outgoing_cents: "0",
               invalid: Number(!manual), duplicates: Number(manual), previously_imported: 0,
               detected_dates: "ambiguous", rows: [{ row: 2, concept: "Cuota",
                 date: manual ? "2026-11-12" : null, cents: manual ? "1500" : null,
                 category_change: manual ? ["Luz", "Electricidad"] : null,
                 above_limit: manual, included: manual,
-                problem: manual ? null : "La fecha es ambigua." }] };
+                problem: manual ? null : "La fecha es ambigua." },
+                ...(manual ? [{row:3, concept:"Venta", date:"2026-11-13", cents:"300", included, duplicate:true, problem:"Posible duplicado."}] : [])] };
           }
           if (command === "commit_import") {
             const capture = window as unknown as { recordImport(request: unknown): Promise<number> };
@@ -1168,7 +1176,19 @@ test("la importación conserva las columnas y la revisión cuando falla una lect
   };
   await interpretMonthFirst();
   await expect(wizard.getByText(/2026-11-12/)).toBeVisible();
-  const duplicates = wizard.getByRole("checkbox", { name: "Incluir posibles duplicados revisados" });
+  await expect(wizard.locator("dl").filter({hasText:"Entradas incluidas"})).toContainText("15,00 €");
+  const filter = wizard.getByRole("combobox", {name: "Filtrar vista previa"});
+  await filter.click();
+  await page.getByRole("option", {name:"Excluidas",exact:true}).click();
+  await expect(page.locator(".cdk-overlay-pane [role=listbox]")).toHaveCount(0);
+  await expect(wizard.getByText(/2026-11-12/)).toHaveCount(0);
+  await expect(wizard.getByRole("button", {name:"Importar 1 movimiento"})).toBeDisabled();
+  await filter.click();
+  await page.getByRole("option", {name:"Superan el límite"}).click();
+  await expect(wizard.getByText(/2026-11-12/)).toBeVisible();
+  await filter.click();
+  await page.getByRole("option", {name:"Todas las filas"}).click();
+  const duplicates = wizard.getByRole("checkbox", { name: "Es otra venta · incluir fila 3" });
   await duplicates.click();
   await expect(wizard.getByText("No se pudieron comprobar los duplicados.")).toBeVisible();
   await expect(duplicates).not.toBeChecked();
@@ -1199,7 +1219,7 @@ test("la importación conserva las columnas y la revisión cuando falla una lect
   expect(commits).toHaveLength(2);
   expect(commits[1]).toMatchObject({
     source: { path: "/tmp/movimientos.csv" }, mapping: { date_format: "month_first" },
-    duplicates: false, fingerprint: "resolved",
+    approved: [], fingerprint: "resolved",
   });
   expect(commits[1]).not.toHaveProperty("source.separator");
   expect(commits[0]).not.toMatchObject({ operation: (commits[1] as { operation: string }).operation });
@@ -1333,13 +1353,13 @@ test("las recurrencias y los comprobantes recuperan una lectura fallida sin repe
   await recurrent.getByRole("checkbox", { name: "Pausar recurrencia" }).check();
   await recurrent.getByRole("button", { name: "Revisar", exact: true }).click();
   await expect(recurrent.getByText("Categoría · Luz → Electricidad")).toBeVisible();
-  await recurrent.getByRole("button", { name: "Confirmar", exact: true }).click();
+  await recurrent.getByRole("button", { name: "Registrar movimiento", exact: true }).click();
   const recordWarning = page.getByRole("dialog", { name: "¿Registrar este vencimiento?" });
   await expect(recordWarning).toContainText("Ya hay un movimiento");
   await expect(recordWarning).toContainText("supera el límite");
   await recordWarning.getByRole("button", { name: "Cancelar" }).click();
   expect(operations).toEqual([]);
-  await recurrent.getByRole("button", { name: "Confirmar", exact: true }).click();
+  await recurrent.getByRole("button", { name: "Registrar movimiento", exact: true }).click();
   await recordWarning.getByRole("button", { name: "Registrar de todos modos" }).click();
   await expect(recurrent.getByRole("alert")).toContainText("El cambio está guardado");
   await expect(recurrent.getByRole("button", { name: "Revisar", exact: true })).toBeDisabled();
@@ -1347,7 +1367,7 @@ test("las recurrencias y los comprobantes recuperan una lectura fallida sin repe
   await expect(recurrent.getByText("Mensual · Terminada")).toBeVisible();
   await expect(recurrent.getByRole("checkbox", { name: "Pausar recurrencia" })).toBeChecked();
   await recurrent.getByRole("button", { name: "Guardar regla" }).click();
-  await expect(recurrent.getByRole("heading", { name: "Nueva recurrencia" })).toBeVisible();
+  await expect(recurrent.getByRole("button", { name: "Nueva recurrencia" })).toBeVisible();
   await recurrent.getByRole("button", { name: "Cerrar", exact: true }).click();
 
   await page.getByRole("button", { name: "Acciones Cuota de servicio" }).click();
@@ -1623,7 +1643,9 @@ test("el informe y la revisión esperan la confirmación de la última selecció
   try {
     await expect(report).toBeDisabled();
     await expect(review).toBeDisabled();
-    await expect(page.getByRole("button", { name: "Preparar informe", exact: true })).toBeDisabled();
+    await expect(page.getByRole("button",{name:"Informes de la vista actual",exact:true})).toBeDisabled();
+    await expect(await reportMenu(page)).toBeDisabled();
+    await page.keyboard.press("Escape");
   } finally {
     confirm();
   }
@@ -1637,7 +1659,7 @@ test("el informe y la revisión esperan la confirmación de la última selecció
 test("el PDF por bloques presenta ambos tramos en un solo documento", async ({ page }) => {
   const { chunks, released } = await installPdfFixture(page, true, true);
   await page.goto("http://127.0.0.1:1422");
-  await page.getByRole("button", { name: "Preparar informe", exact: true }).click();
+  await currentReport(page);
   const report = page.getByRole("dialog", { name: "Preparar informe" });
   await expect(report.getByText("Movimiento del primer bloque", { exact: true })).toBeVisible();
   await report.getByRole("button", { name: "Página siguiente" }).click();
@@ -1661,7 +1683,7 @@ for (const protectedBook of [false, true]) {
     if (protectedBook)
       await page.route("**/pdf-preview/pdf.worker.min.mjs", (route) => route.abort());
     await page.goto("http://127.0.0.1:1422");
-    await page.getByRole("button", { name: "Preparar informe", exact: true }).click();
+    await currentReport(page);
     if (protectedBook) {
       await page.getByRole("radio", { name: "Vista previa", exact: true }).click();
       await expect(page.getByTitle("Vista previa del sistema")).toBeVisible();
@@ -1715,7 +1737,7 @@ test("advierte antes de imprimir datos cifrados y ofrece guardar un PDF con cont
   const { transfers, setPrintResult } = await installPdfFixture(page, true);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("http://127.0.0.1:1422");
-  await page.getByRole("button", { name: "Preparar informe", exact: true }).click();
+  await currentReport(page);
   const report = page.getByRole("dialog", { name: "Preparar informe" });
   const print = report.getByRole("button", { name: "Imprimir", exact: true });
   await expect(print).toBeEnabled();
@@ -2021,4 +2043,29 @@ test("la recuperación del catálogo pide confirmación y conserva un listado re
   await confirm.getByRole("button", { name: "Restaurar y abrir" }).click();
   await expect(page.getByText("Abriendo el libro seleccionado…")).toBeVisible();
   expect(writes).toEqual([{ id: "b", token: "catalog-1" }, { id: "b", token: "catalog-2" }]);
+});
+
+test("comparar permite probar otros intervalos y recuperar las fechas y la vista anterior", async ({page},info) => {
+  const { open } = await openWorkflowFixture(page);
+  const dialog = await open("Comparar periodos");
+  const ranges = dialog.locator("#comparison-ranges");
+  await expect(ranges).toBeVisible();
+  const dates = await ranges.innerText();
+  const bounds = await dialog.boundingBox();
+  await dialog.screenshot({path:info.outputPath("comparar.png"),animations:"disabled"});
+  await dialog.getByRole("button",{name:"Cambiar periodos"}).click();
+  await dialog.getByRole("button",{name:"Ayer y hoy"}).click();
+  await expect(dialog.getByRole("button",{name:"Exportar",exact:true})).toHaveCount(0);
+  await expect(dialog.getByRole("table")).toHaveCount(0);
+  await dialog.screenshot({path:info.outputPath("periodos.png"),animations:"disabled"});
+  expect(await dialog.boundingBox()).toEqual(bounds);
+  await dialog.getByRole("button",{name:"Cancelar cambios"}).click();
+  await expect(ranges).toBeFocused();
+  expect(await ranges.innerText()).toBe(dates);
+  await dialog.getByRole("button",{name:"Exportar",exact:true}).click();
+  await expect(page.getByRole("menuitem")).toHaveCount(3);
+  await page.keyboard.press("Escape");
+  await dialog.getByRole("radio",{name:"Corregida"}).click();
+  await expect(dialog.getByText(/Vista corregida/)).toBeVisible();
+  await expect(dialog.getByRole("button",{name:"Ver Entradas de la consulta del periodo A"})).toHaveCount(0);
 });

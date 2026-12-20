@@ -78,9 +78,14 @@ dd {
 }
 
 .closing {
+  background: var(--nav-selected);
+  color: var(--navy);
+  border-radius: 0 var(--mat-sys-corner-medium) var(--mat-sys-corner-medium) 0;
+}
+
+:host-context([data-theme="dark"]) .closing {
   background: var(--mat-sys-secondary-container);
   color: var(--mat-sys-on-secondary-container);
-  border-radius: 0 var(--mat-sys-corner-medium) var(--mat-sys-corner-medium) 0;
 }
 
 .closing dt {

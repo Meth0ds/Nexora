@@ -327,6 +327,8 @@ pub fn run() {
             book_workflows::preview_correction,
             book_workflows::correction_links,
             book_workflows::review_items,
+            book_workflows::book_control,
+            book_workflows::operations,
             book_workflows::recycle_list,
             book_workflows::saved_queries,
             book_workflows::compare_periods,

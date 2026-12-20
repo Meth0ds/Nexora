@@ -72,9 +72,10 @@ test("cierra con clave y desglose parcial y reabre con motivo en el libro real",
   });
   await page.setViewportSize({ width: 390, height: 760 });
   await page.goto("http://127.0.0.1:1422");
-  await page.getByRole("button", { name: "Más acciones del libro" }).click();
+  await page.getByRole("button", { name: "Navegación",exact:true }).click();
+  await page.getByRole("tab", { name: "Herramientas" }).click();
   await page
-    .getByRole("menuitem", { name: "Cierre de jornada", exact: true })
+    .getByRole("button", { name: "Cierre de jornada", exact: true })
     .click();
   const dialog = page.getByRole("dialog", { name: "Cierre de jornada" });
   await dialog

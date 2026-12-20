@@ -80,6 +80,9 @@
             Corrigiendo: {{ data.initial.concept }}
           </p>
         }
+        @if (lastSaved(); as summary) {
+          <div class="series-summary" role="status">Último registro · {{ summary }}</div>
+        }
         @if (inactiveBoxesAmount() !== null) {
           <p class="pending-note">
             {{ appliedTemplate() ? "La plantilla usa cajas inactivas." : "El original usa cajas inactivas." }}
@@ -272,7 +275,8 @@
               <button type="button" mat-button (click)="useSuggestion(suggestion)">Usar categoría «{{ suggestion }}»</button>
             }
             <mat-expansion-panel
-              class="additional-options"
+              #additionalOptions
+              class="additional-options nx-disclosure"
               (opened)="positions.positionsExpanded = true; positions.loadPositions()"
               (closed)="positions.positionsExpanded = false"
               [expanded]="
@@ -366,6 +370,20 @@
           <button mat-button type="button">Comprobantes del movimiento</button>
         }
       }
+      @if (!data.initial && !data.duplicate && !data.allocationOnly) {
+        <mat-expansion-panel class="series-options nx-disclosure">
+          <mat-expansion-panel-header>
+            <mat-panel-title>Qué conservar al añadir otra</mat-panel-title>
+          </mat-expansion-panel-header>
+          <ng-template matExpansionPanelContent>
+            <p>Se mantienen la fecha y la clase durante esta serie. Los importes se borran siempre.</p>
+            <mat-checkbox [checked]="retainConcept()" (change)="retainConcept.set($event.checked)">Conservar concepto</mat-checkbox>
+            @if (collection()) {
+              <mat-checkbox [checked]="retainBoxes()" (change)="retainBoxes.set($event.checked)">Conservar cajas</mat-checkbox>
+            }
+          </ng-template>
+        </mat-expansion-panel>
+      }
       </div>
       <footer class="panel-footer" [class.allocation-footer]="data.allocationOnly">
         <button mat-button type="button" [disabled]="busy()" (click)="close()">
@@ -377,6 +395,7 @@
               mat-stroked-button
               type="button"
               [disabled]="busy() || updaterLocked()"
+              [title]="keys.again"
               (click)="save(true)"
             >
               {{
@@ -386,7 +405,7 @@
               }}
             </button>
           }
-          <button mat-flat-button [disabled]="busy() || updaterLocked()">
+          <button mat-flat-button [title]="keys.save" [disabled]="busy() || updaterLocked()">
             {{ busy() ? "Guardando…" : "Guardar" }}
           </button>
         </div>

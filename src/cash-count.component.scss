@@ -4,14 +4,16 @@
   display: flex;
   flex-direction: column;
   min-block-size: 0;
-  max-block-size: inherit;
+  block-size: 100%;
   container-type: inline-size;
   background: var(--surface);
 }
 
 .mat-mdc-dialog-content {
+  flex: 1;
   min-block-size: 0;
   max-block-size: none;
+  scrollbar-gutter: stable;
   padding-block: var(--space-4);
   overscroll-behavior: contain;
 }
@@ -23,33 +25,114 @@ mat-dialog-content > mat-button-toggle-group {
 }
 
 mat-button-toggle-group {
-  @include mat.button-toggle-overrides((height: 44px));
+  @include mat.button-toggle-overrides(
+    (
+      height: 44px,
+    )
+  );
 
   mat-button-toggle {
     flex: 1;
   }
 }
 
+.count-context {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: var(--muted);
+  font: var(--mat-sys-label-large);
+}
+.count-context nx-icon {
+  width: 17px;
+  color: var(--teal);
+}
+.help,
+.advice,
+.adjustment p,
+.cash-history {
+  font: var(--mat-sys-body-medium);
+  color: var(--muted);
+}
+.adjustment,
+.advice {
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: var(--surface-subtle);
+  color: var(--text);
+}
+.adjustment {
+  margin-top: 16px;
+}
+.adjustment h3 {
+  margin: 0;
+  color: var(--navy);
+  font: var(--mat-sys-title-medium);
+}
+.adjustment p:last-child {
+  margin-bottom: 0;
+}
 .cash-totals {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 105px), 1fr));
-  gap: var(--space-2);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 12px 0;
+  color: var(--muted);
+  font: var(--mat-sys-body-small);
 }
-
-.cash-totals {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 135px), 1fr));
-  gap: var(--space-3);
-  border-block-start: 1px solid var(--line);
-  padding-block-start: var(--space-3);
+.current {
+  margin: 0;
+  padding: 10px 20px;
+  flex: none;
+  border-top: 1px solid var(--panel-edge);
 }
-
-.cash-totals dd {
-  margin: 4px 0 0;
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
+.cash-totals > div {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface-subtle);
   overflow-wrap: anywhere;
 }
-
+.cash-totals dd {
+  font: var(--mat-sys-title-medium);
+  margin: 2px 0 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--navy);
+}
+.cash-totals .match {
+  background: var(--nav-selected);
+}
+.match dd {
+  color: var(--teal);
+}
+.cash-totals .mismatch {
+  background: var(--warning-surface);
+}
+.mismatch dd {
+  color: var(--warning-text);
+}
+.history-heading strong {
+  color: var(--navy);
+  font: var(--mat-sys-title-medium);
+}
+.history-breakdown {
+  padding: 0 2px;
+}
+.empty {
+  text-align: center;
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+}
+.empty nx-icon {
+  height: 28px;
+  width: 28px;
+  color: var(--teal);
+}
+.empty strong {
+  font: var(--mat-sys-title-medium);
+  color: var(--text);
+}
 .count-review {
   padding: var(--space-3);
   border: 1px solid var(--line);
@@ -79,7 +162,13 @@ mat-button-toggle-group {
 }
 
 .denomination-line {
-  display: block;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px 0;
+  font-variant-numeric: tabular-nums;
 }
 
 mat-dialog-actions {
@@ -121,5 +210,44 @@ mat-dialog-actions {
 
   mat-dialog-actions button:nth-child(3):last-child {
     grid-column: 2;
+  }
+}
+@container (max-width:550px) {
+  .cash-totals {
+    grid-template-columns: 1fr;
+    gap: 3px;
+  }
+  .cash-totals > div {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    align-items: baseline;
+    padding: 4px 8px;
+  }
+  .cash-totals dd {
+    font: var(--mat-sys-label-large);
+    margin: 0;
+    text-align: end;
+  }
+  .current {
+    padding: 6px 10px;
+  }
+}
+@media (max-height: 500px) {
+  :host .mat-mdc-dialog-content {
+    padding-block: 8px;
+  }
+  :host mat-dialog-actions {
+    padding-block: 4px;
+    gap: 4px;
+  }
+  :host .current {
+    padding-block: 4px;
+  }
+  .cash-totals.current > div {
+    padding-block: 1px;
+  }
+  .count-context {
+    font: var(--mat-sys-body-small);
   }
 }

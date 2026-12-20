@@ -1,10 +1,20 @@
 import { DateFieldComponent } from "./date-field.component";
 import { MoneyInputDirective } from "./money-input.directive";
-import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from "@angular/core";
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  inject,
+  signal,
+} from "@angular/core";
 import { FormsModule } from "@angular/forms";
 import { MatButtonModule } from "@angular/material/button";
 import { MatCheckboxModule } from "@angular/material/checkbox";
-import { MatDialog, MatDialogModule, MatDialogRef } from "@angular/material/dialog";
+import {
+  MatDialog,
+  MatDialogModule,
+  MatDialogRef,
+} from "@angular/material/dialog";
 import { firstValueFrom } from "rxjs";
 import { ConfirmComponent } from "./confirm.component";
 import { categoryName } from "./category-model";
@@ -16,137 +26,67 @@ import { MatSelectModule } from "@angular/material/select";
 import { call } from "./api";
 import { BookService, errorText } from "./book.service";
 import { LicensingService } from "./licensing.service";
-import { dateLabel, inputMoney, parseMoney, today } from "./money";
-import { ErrorMessage } from "./ui";
+import {
+  dateLabel,
+  inputMoney,
+  money,
+  shiftBookDay,
+  today,
+  MIN_BOOK_DATE,
+} from "./money";
+import { ErrorMessage, Icon } from "./ui";
 import { errorCode } from "./ipc-error";
 import type { MovementTemplate } from "./types";
 
-type Frequency = "weekly" | "monthly" | "yearly";
-type Occurrence = "record" | "skip" | "postpone";
-interface Schedule { start: string; end: string | null; frequency: Frequency; paused: boolean }
-export interface Recurrence { id: string; template_id: string; schedule: Schedule; revision: number; due: string | null }
-export interface RecurrenceNavigation { reopenDate: string }
+import { afterNextRender, computed, ElementRef, Injector } from "@angular/core";
+import { BreakpointObserver } from "@angular/cdk/layout";
+import { toSignal, takeUntilDestroyed } from "@angular/core/rxjs-interop";
+import { MatCardModule } from "@angular/material/card";
+import { MatButtonToggleModule } from "@angular/material/button-toggle";
+import { MatSnackBar } from "@angular/material/snack-bar";
+import { TemplateSummaryComponent } from "./template-summary.component";
+import { sign } from "./domain";
+import { normalizeSearch } from "./search-text";
+import {
+  byDueDate,
+  recurrenceStatus,
+  reviewedAmount,
+  statuses,
+  type Recurrence,
+  type Frequency,
+  type Occurrence,
+  type Status,
+} from "./recurrence-model";
+export interface RecurrenceNavigation {
+  reopenDate: string;
+}
 
 @Component({
   imports: [
-    DateFieldComponent, MoneyInputDirective, FormsModule, MatButtonModule, MatCheckboxModule, MatDialogModule, MatFormFieldModule, MatInputModule, MatProgressBarModule, MatSelectModule, ErrorMessage],
+    DateFieldComponent,
+    MoneyInputDirective,
+    FormsModule,
+    MatButtonModule,
+    MatCheckboxModule,
+    MatDialogModule,
+    MatFormFieldModule,
+    MatInputModule,
+    MatProgressBarModule,
+    MatSelectModule,
+    ErrorMessage,
+    MatCardModule,
+    MatButtonToggleModule,
+    Icon,
+    TemplateSummaryComponent,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  styleUrl: "./book-workflows.scss",
-  template: `
-    <h2 mat-dialog-title id="workflow-title">Movimientos recurrentes</h2>
-    <mat-dialog-content>
-      @if (busy()) { <mat-progress-bar mode="indeterminate" aria-label="Procesando recurrencias" /> }
-      <nx-error [message]="error()" />
-      @if (refreshPending() || !loaded() && error()) {
-        <div class="workflow-actions">
-          <button mat-stroked-button [disabled]="busy()" (click)="refresh()">Actualizar vencimientos</button>
-        </div>
-      }
-      @if (closedDate(); as date) {
-        <div class="workflow-actions">
-          <button mat-stroked-button [disabled]="busy()" (click)="ref.close({reopenDate: date})">Revisar cierre de {{ dateLabel(date) }}</button>
-          <span class="hint">También puedes indicar una fecha abierta.</span>
-        </div>
-      }
-      <p class="hint">Confirma un vencimiento cuando se produzca el pago o cobro.</p>
-      <ul class="workflow-list">
-        @for (rule of rules(); track rule.id) {
-          <li><span><strong>{{ templateName(rule.template_id) }}</strong>
-            <small>{{ frequencies[rule.schedule.frequency] }} · {{ status(rule) }}</small>
-          </span>
-            @if (!readOnly()) {
-              <div class="workflow-actions">
-                <button mat-button [disabled]="busy() || stale() || refreshPending()" (click)="edit(rule)">Configurar</button>
-                @if (pending(rule)) {
-                  <button mat-stroked-button [disabled]="busy() || stale() || refreshPending()" (click)="select(rule)">Revisar</button>
-                }
-              </div>
-            }
-          </li>
-        } @empty { @if (!busy()) { <li>Aún no hay movimientos recurrentes.</li> } }
-      </ul>
-      @if (selection(); as rule) {
-        <form #occurrenceForm="ngForm" (ngSubmit)="occurrenceForm.valid && confirm(rule)">
-          <h3>{{ templateName(rule.template_id) }}</h3>
-          <p>Vencimiento {{ dateLabel(rule.due!) }}</p>
-          <mat-form-field appearance="outline">
-            <mat-label>Acción</mat-label>
-            <mat-select [(ngModel)]="choice" name="choice" [disabled]="busy()">
-              <mat-option value="record">Registrar movimiento</mat-option>
-              <mat-option value="postpone">Reprogramar</mat-option>
-              <mat-option value="skip">Omitir esta vez</mat-option>
-            </mat-select>
-          </mat-form-field>
-          @if (choice !== "skip") {
-            <nx-date-field
-              [label]="choice === 'record' ? 'Fecha del movimiento' : 'Nuevo vencimiento'"
-              [(ngModel)]="activityDate" name="activityDate" required [disabled]="busy()"
-            />
-            @if (choice === "record") {
-              @if (templateFor(rule); as template) {
-                <p class="hint">Categoría · @if (template.category && template.category !== preferred(template)) {
-                  {{ template.category }} →
-                } {{ preferred(template) || "Sin categoría" }}</p>
-              }
-              @if (splitBoxes(rule); as boxes) {
-                <div class="workflow-grid" aria-label="Desglose de la recaudación">
-                  @for (id of boxes; track id) {
-                    <mat-form-field appearance="outline">
-                      <mat-label>{{ boxName(id) }} (€)</mat-label>
-                      <input matInput inputmode="decimal" nxMoneyInput [(ngModel)]="splitAmounts[id]" [name]="id" required [disabled]="busy()" />
-                    </mat-form-field>
-                  }
-                </div>
-              } @else {
-                <mat-form-field appearance="outline">
-                  <mat-label>Importe (€)</mat-label>
-                  <input matInput inputmode="decimal" nxMoneyInput [(ngModel)]="amount" name="amount" required [disabled]="busy()" />
-                </mat-form-field>
-              }
-            }
-          }
-          <div class="workflow-actions">
-            <button type="button" mat-button [disabled]="busy()" (click)="cancelReview()">Cancelar</button>
-            <button mat-flat-button type="submit" [disabled]="busy() || readOnly() || refreshPending() || occurrenceForm.invalid">Confirmar</button>
-          </div>
-        </form>
-      } @else if (!readOnly()) {
-        @if (templates().length || editing()) {
-          <form #ruleForm="ngForm" (ngSubmit)="ruleForm.valid && save()">
-            <h3>{{ editing() ? "Configurar recurrencia" : "Nueva recurrencia" }}</h3>
-            <mat-form-field appearance="outline">
-              <mat-label>Plantilla</mat-label>
-              <mat-select [(ngModel)]="template" name="template" required [disabled]="busy() || !!editing()">
-                @for (item of templates(); track item.id) { <mat-option [value]="item.id">{{ item.name }}</mat-option> }
-              </mat-select>
-            </mat-form-field>
-            <div class="workflow-grid">
-              <mat-form-field appearance="outline"><mat-label>Frecuencia</mat-label>
-                <mat-select [(ngModel)]="frequency" name="frequency" [disabled]="busy() || !!editing()">
-                  @for (item of frequencyOptions; track item) { <mat-option [value]="item">{{ frequencies[item] }}</mat-option> }
-                </mat-select>
-              </mat-form-field>
-              <nx-date-field label="Primer vencimiento" [(ngModel)]="start" name="start" required [disabled]="busy() || !!editing()" />
-              <nx-date-field label="Último día (opcional)" [(ngModel)]="end" name="end" [min]="start" [disabled]="busy()" />
-            </div>
-            <mat-checkbox [(ngModel)]="paused" name="paused" [disabled]="busy()">Pausar recurrencia</mat-checkbox>
-            <div class="workflow-actions">
-              <button mat-flat-button type="submit" [disabled]="busy() || stale() || refreshPending() || ruleForm.invalid">Guardar regla</button>
-              @if (editing()) {
-                <button mat-button type="button" [disabled]="busy()" (click)="edit(null)">Nueva regla</button>
-              }
-            </div>
-          </form>
-        } @else if (!busy()) {
-          <p>Crea una plantilla desde Más acciones del libro → Plantillas de movimientos para programarla.</p>
-        }
-      }
-    </mat-dialog-content>
-    <mat-dialog-actions align="end"><button mat-button [disabled]="busy()" (click)="ref.close(changed())">Cerrar</button></mat-dialog-actions>
-  `,
+  styleUrl: "./recurrences.component.scss",
+  templateUrl: "./recurrences.component.html",
 })
 export class RecurrencesComponent {
-  readonly ref = inject(MatDialogRef<RecurrencesComponent, boolean | RecurrenceNavigation>);
+  readonly ref = inject(
+    MatDialogRef<RecurrencesComponent, boolean | RecurrenceNavigation>,
+  );
   private readonly dialogs = inject(MatDialog);
   readonly readOnly = inject(LicensingService).readOnly;
   private readonly store = inject(BookService);
@@ -163,7 +103,11 @@ export class RecurrencesComponent {
   readonly changed = signal(false);
   readonly closedDate = signal("");
   readonly dateLabel = dateLabel;
-  readonly frequencies: Record<Frequency, string> = { weekly: "Semanal", monthly: "Mensual", yearly: "Anual" };
+  readonly frequencies: Record<Frequency, string> = {
+    weekly: "Semanal",
+    monthly: "Mensual",
+    yearly: "Anual",
+  };
   readonly frequencyOptions = Object.keys(this.frequencies) as Frequency[];
   template = "";
   frequency: Frequency = "monthly";
@@ -176,30 +120,302 @@ export class RecurrencesComponent {
   splitAmounts: Record<string, string> = {};
   private lastOperation?: { key: string; id: string };
 
-  constructor() { void this.refresh(); }
+  private readonly injector = inject(Injector);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly snacks = inject(MatSnackBar);
+  readonly configuring = signal(false);
+  readonly filter = signal<Status | "all">("all");
+  readonly search = signal("");
+  readonly unavailable = computed(
+    () =>
+      this.busy() || this.stale() || this.refreshPending() || this.readOnly(),
+  );
+  readonly compact = toSignal(
+    inject(BreakpointObserver).observe("(max-width: 485px)"),
+  );
+  readonly minDate = MIN_BOOK_DATE;
+  readonly day = signal(today());
+  readonly tomorrow = computed(() => shiftBookDay(this.day(), 1) ?? this.day());
+  readonly filters = statuses;
+  readonly statusLabels: Record<Status, string> = {
+    pending: "Pendientes",
+    upcoming: "Próximas",
+    paused: "Pausadas",
+    finished: "Terminadas",
+  };
+  private readonly index = computed(
+    () => new Map(this.templates().map((template) => [template.id, template])),
+  );
+  readonly rows = computed(() =>
+    this.rules()
+      .map((rule) => {
+        const template = this.templateFor(rule);
+        const name = template?.name ?? "Plantilla retirada";
+        return {
+          rule,
+          template,
+          name,
+          status: recurrenceStatus(rule, this.day()),
+          term: normalizeSearch(
+            [name, template?.concept, template?.category].join(" "),
+          ),
+        };
+      })
+      .sort(byDueDate),
+  );
+  readonly counts = computed(() => {
+    const counts = { pending: 0, upcoming: 0, paused: 0, finished: 0 };
+    for (const row of this.rows()) counts[row.status]++;
+    return counts;
+  });
+  readonly visible = computed(() => {
+    const term = normalizeSearch(this.search());
+    const status = this.filter();
+    return this.rows().filter(
+      (row) =>
+        (status === "all" || row.status === status) && row.term.includes(term),
+    );
+  });
+  private initialRule = "";
+  private initialReview = "";
+  private recordDate = "";
+  private postponedDate = "";
+  private returnTarget = "[data-new]";
+  private scroll = 0;
+
+  constructor() {
+    this.ref
+      .backdropClick()
+      .pipe(takeUntilDestroyed())
+      .subscribe(() => void this.back());
+    this.ref
+      .keydownEvents()
+      .pipe(takeUntilDestroyed())
+      .subscribe((event) => {
+        if (
+          event.key === "Escape" &&
+          !event.defaultPrevented &&
+          this.dialogs.openDialogs.at(-1) === this.ref
+        ) {
+          event.preventDefault();
+          void this.back();
+        }
+      });
+    void this.refresh();
+  }
+
+  private focus(selector: string, restore = false) {
+    afterNextRender(
+      () => {
+        if (this.dialogs.openDialogs.at(-1) !== this.ref) return;
+        const panel = this.host.nativeElement;
+        const content = panel.querySelector("mat-dialog-content");
+        if (content) content.scrollTop = restore ? this.scroll : 0;
+        const target = panel.querySelector<HTMLElement>(selector);
+        const el =
+          target && !target.matches(":disabled")
+            ? target
+            : panel.querySelector<HTMLElement>("#workflow-title");
+        el?.focus({ preventScroll: true });
+        if (restore) el?.scrollIntoView({ block: "nearest" });
+      },
+      { injector: this.injector },
+    );
+  }
+
+  private remember(rule: Recurrence | null, action: string) {
+    this.returnTarget = rule
+      ? "[data-" + action + '="' + CSS.escape(rule.id) + '"]'
+      : "[data-new]";
+    this.scroll =
+      this.host.nativeElement.querySelector("mat-dialog-content")?.scrollTop ??
+      0;
+  }
+
+  private ruleDraft() {
+    return JSON.stringify([
+      this.template,
+      this.frequency,
+      this.start,
+      this.end,
+      this.paused,
+    ]);
+  }
+  private reviewDraft() {
+    return JSON.stringify([
+      this.choice,
+      this.activityDate,
+      this.amount,
+      this.splitAmounts,
+      this.recordDate,
+      this.postponedDate,
+    ]);
+  }
+
+  private async discard(message: string) {
+    const ok = await firstValueFrom(
+      this.dialogs
+        .open(ConfirmComponent, {
+          width: "440px",
+          data: {
+            title: "¿Descartar los cambios?",
+            message,
+            action: "Descartar",
+          },
+        })
+        .afterClosed(),
+    );
+    return ok && !this.destroy.destroyed;
+  }
+
+  async back() {
+    if (this.busy() || this.dialogs.openDialogs.at(-1) !== this.ref) return;
+    if (this.selection()) {
+      if (
+        this.reviewDraft() !== this.initialReview &&
+        !(await this.discard(
+          "Los cambios de esta revisión se perderán. El vencimiento seguirá pendiente.",
+        ))
+      )
+        return;
+      this.cancelReview();
+      this.focus(
+        this.configuring() ? "[data-review-edit]" : this.returnTarget,
+        !this.configuring(),
+      );
+    } else if (this.configuring()) {
+      if (
+        this.ruleDraft() !== this.initialRule &&
+        !(await this.discard(
+          "La configuración de la recurrencia todavía no se ha guardado.",
+        ))
+      )
+        return;
+      this.configuring.set(false);
+      this.editing.set(null);
+      if (!this.stale() && !this.refreshPending()) this.error.set("");
+      this.focus(this.returnTarget, true);
+    } else this.ref.close(this.changed());
+  }
+
+  async openClosure(date: string) {
+    if (
+      ((this.configuring() && this.ruleDraft() !== this.initialRule) ||
+        (this.selection() && this.reviewDraft() !== this.initialReview)) &&
+      !(await this.discard(
+        "Al abrir el cierre perderás los cambios de esta revisión y de la regla. El vencimiento seguirá pendiente.",
+      ))
+    )
+      return;
+    if (!this.destroy.destroyed) this.ref.close({ reopenDate: date });
+  }
+
+  async newTemplate() {
+    if (this.unavailable()) return;
+    await this.run(async () => {
+      const { MovementTemplatesComponent, movementTemplatesDialog } =
+        await import("./movement-templates.component");
+      if (this.destroy.destroyed || this.readOnly()) return;
+      const before = this.templates();
+      const dialog = this.dialogs.open(MovementTemplatesComponent, {
+        ...movementTemplatesDialog,
+        data: { createOnly: true },
+      });
+      await firstValueFrom(dialog.afterClosed());
+      if (this.destroy.destroyed) return;
+      this.loaded.set(false);
+      await this.reload();
+      const added = this.templates().filter(
+        (item) => !before.some((previous) => previous.id === item.id),
+      );
+      if (added.length === 1 && !this.readOnly()) this.edit(null, added[0].id);
+    });
+  }
+
+  clearSearch() {
+    this.search.set("");
+    this.focus("[data-search]");
+  }
+
+  currentRule(current: Recurrence) {
+    return this.rules().find((rule) => rule.id === current.id) ?? current;
+  }
+
+  direction(rule: Recurrence) {
+    const template = this.templateFor(rule);
+    return template && sign(template.kind) < 0
+      ? "Salida del fondo"
+      : "Entrada al fondo";
+  }
+
+  submit() {
+    if (this.unavailable()) return;
+    const rule = this.selection();
+    if (rule) void this.confirm(rule);
+    else if (this.configuring()) void this.save();
+  }
+
+  clearFilters() {
+    this.filter.set("all");
+    this.search.set("");
+    this.focus("[data-search]");
+  }
+
+  changeChoice(next: Occurrence) {
+    if (this.choice === "record") this.recordDate = this.activityDate;
+    if (this.choice === "postpone") this.postponedDate = this.activityDate;
+    this.choice = next;
+    this.activityDate =
+      next === "postpone" ? this.postponedDate : this.recordDate;
+    this.error.set("");
+    this.closedDate.set("");
+  }
+
+  total(rule: Recurrence) {
+    try {
+      return money(
+        reviewedAmount(this.splitBoxes(rule), this.splitAmounts, this.amount)
+          .cents,
+      );
+    } catch {
+      return null;
+    }
+  }
+
+  selectedTemplate() {
+    return this.index().get(this.template);
+  }
 
   private async run(task: () => Promise<void>) {
     if (this.busy()) return;
     this.busy.set(true);
-    this.ref.disableClose = true;
+
     this.error.set("");
     this.closedDate.set("");
-    try { await task(); }
-    catch (error) {
-      if (!this.destroy.destroyed) this.error.set(this.refreshPending()
-        ? "El cambio está guardado. Actualiza los vencimientos para continuar."
-        : errorText(error));
+    try {
+      await task();
+    } catch (error) {
+      if (!this.destroy.destroyed)
+        this.error.set(
+          this.refreshPending()
+            ? "El cambio está guardado. Actualiza los vencimientos para continuar."
+            : errorText(error),
+        );
+    } finally {
+      this.busy.set(false);
+      if (this.error() && !this.destroy.destroyed) this.focus("[data-error]");
     }
-    finally { this.busy.set(false); this.ref.disableClose = false; }
   }
 
   private async reload() {
-    if (this.stale() && await this.store.refresh() !== "applied")
+    if (this.stale() && (await this.store.refresh()) !== "applied")
       throw new Error("No se pudo actualizar el libro. Vuelve a intentarlo.");
     const [templates, rules] = await Promise.all([
-      call<MovementTemplate[]>("movement_templates"), call<Recurrence[]>("recurrences"),
+      call<MovementTemplate[]>("movement_templates"),
+      call<Recurrence[]>("recurrences"),
     ]);
     if (this.destroy.destroyed) return;
+    this.day.set(today());
     this.templates.set(templates);
     this.rules.set(rules);
     this.loaded.set(true);
@@ -207,99 +423,205 @@ export class RecurrencesComponent {
     this.refreshPending.set(false);
   }
 
-  refresh() { return this.run(() => this.reload()); }
+  async refresh() {
+    if (this.busy()) return;
+    const conflict = this.stale();
+    if (
+      conflict &&
+      ((this.configuring() && this.ruleDraft() !== this.initialRule) ||
+        (this.selection() && this.reviewDraft() !== this.initialReview)) &&
+      !(await this.discard(
+        "La regla ha cambiado. Al actualizar se descartarán tus cambios locales y se mostrará la versión guardada.",
+      ))
+    )
+      return;
+    return this.run(async () => {
+      await this.reload();
+      if (conflict && !this.destroy.destroyed) {
+        this.configuring.set(false);
+        this.editing.set(null);
+        this.cancelReview();
+      }
+      if (!this.destroy.destroyed)
+        this.focus(this.configuring() ? "[data-editor]" : "#workflow-title");
+    });
+  }
 
   templateFor(rule: Recurrence) {
-    return this.templates().find(item => item.id === rule.template_id);
+    return this.index().get(rule.template_id);
   }
   preferred(template: MovementTemplate) {
-    return categoryName(template.category ?? "", this.store.book()?.category_settings);
+    return categoryName(
+      template.category ?? "",
+      this.store.book()?.category_settings,
+    );
   }
 
-  templateName(id: string) { return this.templates().find((item) => item.id === id)?.name ?? "Plantilla retirada"; }
-  boxName(id: string) { return this.store.boxName(id); }
+  templateName(id: string) {
+    return this.index().get(id)?.name ?? "Plantilla retirada";
+  }
+  boxName(id: string) {
+    return this.store.boxName(id);
+  }
   splitBoxes(rule: Recurrence) {
     const template = this.templateFor(rule);
     return template?.split && template.boxes.length > 1 ? template.boxes : null;
   }
-  pending(rule: Recurrence) { return !rule.schedule.paused && rule.due !== null && rule.due <= today(); }
+  pending(rule: Recurrence) {
+    return recurrenceStatus(rule, this.day()) === "pending";
+  }
   status(rule: Recurrence) {
     if (rule.schedule.paused) return "Pausada";
     if (!rule.due) return "Terminada";
-    return (this.pending(rule) ? "Pendiente · " : "Próximo vencimiento · ") + dateLabel(rule.due);
+    return (
+      (this.pending(rule) ? "Pendiente · " : "Próximo vencimiento · ") +
+      dateLabel(rule.due)
+    );
   }
 
-  edit(rule: Recurrence | null) {
+  edit(rule: Recurrence | null, templateId = "") {
+    this.remember(rule, "configure");
+    this.configuring.set(true);
     this.cancelReview();
     this.editing.set(rule);
-    this.template = rule?.template_id ?? "";
+    this.template = rule?.template_id ?? templateId;
     this.frequency = rule?.schedule.frequency ?? "monthly";
     this.start = rule?.schedule.start ?? today();
     this.end = rule?.schedule.end ?? "";
     this.paused = rule?.schedule.paused ?? false;
+    this.initialRule = this.ruleDraft();
+    this.focus("[data-editor]");
   }
 
   cancelReview() {
     this.selection.set(null);
     this.closedDate.set("");
-    this.error.set("");
+    if (!this.stale() && !this.refreshPending()) this.error.set("");
   }
 
   select(rule: Recurrence) {
+    if (this.unavailable() || !this.pending(rule)) return;
+    if (!this.configuring()) this.remember(rule, "review");
     this.cancelReview();
     this.selection.set(rule);
-    this.choice = "record";
-    this.activityDate = rule.due ?? today();
+    this.choice = this.templateFor(rule) ? "record" : "postpone";
+    this.recordDate = rule.due ?? today();
+    this.postponedDate = this.tomorrow();
+    this.activityDate =
+      this.choice === "record" ? this.recordDate : this.postponedDate;
     const template = this.templateFor(rule);
     const fixed = template?.fixed_cents;
     this.amount = fixed ? inputMoney(fixed) : "";
-    this.splitAmounts = Object.fromEntries(template?.allocations.map(({ box_id, cents }) => [box_id, inputMoney(cents)]) ?? []);
+    this.splitAmounts = Object.fromEntries(
+      template?.allocations.map(({ box_id, cents }) => [
+        box_id,
+        inputMoney(cents),
+      ]) ?? [],
+    );
+    this.initialReview = this.reviewDraft();
+    this.focus("[data-review-title]");
   }
 
   save() {
     if (this.readOnly() || this.stale() || this.refreshPending()) return;
     return this.run(async () => {
       const current = this.editing();
-      const action = { type: "save_recurrence", template: this.template, revision: current?.revision ?? 0,
-        schedule: { frequency: this.frequency, start: this.start, end: this.end || null, paused: this.paused } };
+      const action = {
+        type: "save_recurrence",
+        template: this.template,
+        revision: current?.revision ?? 0,
+        schedule: {
+          frequency: this.frequency,
+          start: this.start,
+          end: this.end || null,
+          paused: this.paused,
+        },
+      };
       const operation = this.operation({ ...action, id: current?.id });
-      await call("mutate", { action: { ...action, operation, id: current?.id ?? operation } });
+      try {
+        await call("mutate", {
+          action: { ...action, operation, id: current?.id ?? operation },
+        });
+      } catch (error) {
+        if (errorCode(error) === "CONFLICT") this.stale.set(true);
+        throw error;
+      }
       this.changed.set(true);
       this.refreshPending.set(true);
-      this.edit(null);
+      this.configuring.set(false);
+      this.editing.set(null);
+      this.filter.set("all");
+      this.search.set("");
       await this.reload();
+      if (this.destroy.destroyed) return;
+      this.snacks.open("Regla guardada.", "", { duration: 3000 });
+      this.focus(
+        '[data-configure="' + CSS.escape(current?.id ?? operation) + '"]',
+        true,
+      );
     });
   }
 
   confirm(rule: Recurrence) {
-    if (this.readOnly() || this.stale() || this.refreshPending() || this.selection() !== rule) return;
+    if (
+      this.readOnly() ||
+      this.stale() ||
+      this.refreshPending() ||
+      this.selection() !== rule
+    )
+      return;
     return this.run(async () => {
-      const item = this.choice === "skip" ? { type: "skip" }
-        : this.choice === "postpone" ? { type: "postpone", date: this.activityDate }
-          : this.record(rule);
+      const item =
+        this.choice === "skip"
+          ? { type: "skip" }
+          : this.choice === "postpone"
+            ? { type: "postpone", date: this.activityDate }
+            : this.record(rule);
       if ("cents" in item) {
         const template = this.templateFor(rule)!;
-        const warning = await movementWarning({
-          id: "", date: item.date, cents: item.cents, kind: template.kind,
-          concept: template.concept || template.name,
-        }, this.store.book()?.category_settings);
+        const warning = await movementWarning(
+          {
+            id: "",
+            date: item.date,
+            cents: item.cents,
+            kind: template.kind,
+            concept: template.concept || template.name,
+          },
+          this.store.book()?.category_settings,
+        );
         if (this.destroy.destroyed) return;
-        if (warning && !await firstValueFrom(this.dialogs.open(ConfirmComponent, {
-          data: { title: "¿Registrar este vencimiento?", message: warning, action: "Registrar de todos modos" },
-          width: "440px",
-        }).afterClosed())) return;
+        if (
+          warning &&
+          !(await firstValueFrom(
+            this.dialogs
+              .open(ConfirmComponent, {
+                data: {
+                  title: "¿Registrar este vencimiento?",
+                  message: warning,
+                  action: "Registrar de todos modos",
+                },
+                width: "440px",
+              })
+              .afterClosed(),
+          ))
+        )
+          return;
         if (this.destroy.destroyed || this.readOnly()) return;
       }
-      const action = { type: "handle_occurrence", id: rule.id, revision: rule.revision, action: item };
+      const action = {
+        type: "handle_occurrence",
+        id: rule.id,
+        revision: rule.revision,
+        action: item,
+      };
       try {
-        await call("mutate", { action: { ...action, operation: this.operation(action) } });
+        await call("mutate", {
+          action: { ...action, operation: this.operation(action) },
+        });
       } catch (error) {
-        if ("cents" in item && errorCode(error) === "DAY_CLOSED") this.closedDate.set(this.activityDate);
-        if (errorCode(error) === "CONFLICT") {
-          this.selection.set(null);
-          this.loaded.set(false);
-          this.stale.set(true);
-        }
+        if ("cents" in item && errorCode(error) === "DAY_CLOSED")
+          this.closedDate.set(this.activityDate);
+        if (errorCode(error) === "CONFLICT") this.stale.set(true);
         throw error;
       }
       this.changed.set(true);
@@ -311,18 +633,37 @@ export class RecurrencesComponent {
         this.editing.set({ ...editing, revision: rule.revision + 1 });
       this.selection.set(null);
       await this.reload();
+      if (this.destroy.destroyed) return;
+      this.snacks.open(
+        this.choice === "skip"
+          ? "Vencimiento omitido."
+          : this.choice === "postpone"
+            ? "Vencimiento reprogramado."
+            : "Movimiento registrado.",
+        "",
+        { duration: 3000 },
+      );
+      this.focus(this.configuring() ? "[data-editor]" : "#workflow-title");
     });
   }
 
   private record(rule: Recurrence) {
     const template = this.templateFor(rule);
-    if (!template) throw new Error("La plantilla retirada ya no está disponible.");
-    const allocations = this.splitBoxes(rule)?.map((box_id) => ({ box_id, cents: parseMoney(this.splitAmounts[box_id] ?? "") }));
-    const cents = allocations
-      ? allocations.reduce((sum, item) => sum + BigInt(item.cents), 0n).toString()
-      : parseMoney(this.amount);
-    return { type: "reviewed_record", date: this.activityDate, cents, allocations,
-      category: this.preferred(template), template_version: template.version };
+    if (!template)
+      throw new Error("La plantilla retirada ya no está disponible.");
+    const { allocations, cents } = reviewedAmount(
+      this.splitBoxes(rule),
+      this.splitAmounts,
+      this.amount,
+    );
+    return {
+      type: "reviewed_record",
+      date: this.activityDate,
+      cents,
+      allocations,
+      category: this.preferred(template),
+      template_version: template.version,
+    };
   }
 
   private operation(action: object) {

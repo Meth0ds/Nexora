@@ -9,6 +9,12 @@ import {
 } from "@angular/core";
 import { MatButtonModule } from "@angular/material/button";
 import { MatFormFieldModule } from "@angular/material/form-field";
+import { MatCardModule } from "@angular/material/card";
+import { MatProgressBarModule } from "@angular/material/progress-bar";
+import { MatTooltipModule } from "@angular/material/tooltip";
+import { MonthFieldComponent } from "./month-field.component";
+import { Icon } from "./ui";
+import { shiftMonth } from "./query-state";
 import { MatInputModule } from "@angular/material/input";
 import { api, call, previewOnly } from "./api";
 import { BookService, errorText } from "./book.service";
@@ -31,6 +37,11 @@ import { MoneyInputDirective } from "./money-input.directive";
     MatButtonModule,
     MatFormFieldModule,
     MatInputModule,
+    MatCardModule,
+    MatProgressBarModule,
+    MatTooltipModule,
+    MonthFieldComponent,
+    Icon,
     MoneyInputDirective,
   ],
   templateUrl: "./budget-settings.component.html",
@@ -63,6 +74,18 @@ export class BudgetSettingsComponent {
     this.draft().some((row) => row.input !== row.saved),
   );
   readonly invalid = computed(() => this.rows().some((row) => row.invalid));
+  readonly monthLocked = computed(() => this.busy() || this.hasChanges());
+  readonly previous = computed(() => shiftMonth(this.month(), -1));
+  readonly next = computed(() => shiftMonth(this.month(), 1));
+  readonly summary = computed(() => {
+    const rows = this.rows();
+    return {
+      spent: rows.reduce((total, row) => total + row.spent, 0n),
+      limited: rows.filter((row) => row.limit !== null).length,
+      over: rows.filter((row) => row.remaining !== null && row.remaining < 0n)
+        .length,
+    };
+  });
   readonly money = money;
 
   constructor() {
@@ -143,8 +166,8 @@ export class BudgetSettingsComponent {
       if (this.destroy.destroyed) return;
       this.revision = Number(revision);
       this.draft.set(
-        this.draft().map(row => {
-          const {limit} = budgetTotals(row);
+        this.draft().map((row) => {
+          const { limit } = budgetTotals(row);
           const saved = limit === null ? "" : inputMoney(limit.toString());
           return { ...row, input: saved, saved };
         }),

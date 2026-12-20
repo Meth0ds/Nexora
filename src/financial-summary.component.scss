@@ -148,3 +148,30 @@ dd span {
   overflow-wrap: anywhere;
 }
 .net-change b { font-weight: 600; }
+
+:host {min-width:0;container-type:inline-size}
+.closing strong, .net-change b, dd {
+  white-space:nowrap;overflow-wrap:normal;font-variant-numeric:tabular-nums;
+}
+@media(min-width:851px) {
+  .summary {grid-template-columns: minmax(max-content,1fr) minmax(0,3fr)}
+}
+@media(min-width:851px) { .breakdown {display:flex;flex-wrap:wrap} }
+.breakdown > div {flex:1 1 115px;min-width:max-content}
+@container (max-width: 555px) {
+  .summary {grid-template-columns:minmax(0,1fr) auto; padding-inline: 8px;}
+  .closing {padding:0}
+  .closing strong {font-size:clamp(16px,4.2cqi,21px)}
+  .breakdown-toggle {display:inline-flex}
+  .breakdown {display:none;grid-column:1 / -1;border-inline-start:0;padding:0}
+  .breakdown.expanded {display:flex}
+}
+@container (max-width: 340px) {
+  .summary {display:flex;flex-wrap:wrap;gap:6px;justify-content:space-between}
+  .closing {max-width:100%}
+  .breakdown {flex-basis:100%}
+  .breakdown > div {min-width:0;flex-basis:100%}
+}
+
+.breakdown dt nx-icon {color:var(--teal)}
+.breakdown dt:has(+ .negative) nx-icon { color:var(--negative) }

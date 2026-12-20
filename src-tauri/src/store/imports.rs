@@ -74,6 +74,7 @@ pub struct ImportTable {
 pub struct ImportColumns {
     sheets: Vec<String>,
     headers: Vec<String>,
+    samples: Vec<String>,
     rows: usize,
     separator: Option<char>,
     separator_ambiguous: bool,
@@ -316,6 +317,9 @@ impl ImportTable {
         ImportColumns {
             sheets: self.sheets.clone(),
             headers,
+            samples: (0..width).map(|i| self.rows.range((self.header+1)..).take(5)
+                .filter_map(|(_,row)|row.get(i)).map(|cell|cell.value.trim()).find(|s|!s.is_empty())
+                .unwrap_or("").chars().take(48).collect()).collect(),
             rows: self.rows.range((self.header + 1)..).count(),
             separator: self.separator,
             separator_ambiguous: self.separator_ambiguous,
@@ -334,6 +338,11 @@ pub struct ImportEntry {
 #[derive(Serialize)]
 pub struct ImportPreview {
     fingerprint: String,
+    pub before_cents: String,
+    pub after_cents: String,
+    pub source_digest: String,
+    pub income_cents: String,
+    pub outgoing_cents: String,
     pub valid: usize,
     pub invalid: usize,
     pub duplicates: usize,
@@ -422,6 +431,8 @@ fn import_date(value: &str, format: ImportDateFormat, detected: DetectedDates) -
 
 #[derive(Serialize)]
 struct ImportPreviewRow {
+    duplicate: bool,
+    matched: Option<String>,
     included: bool,
     row: usize,
     date: Option<String>,
@@ -678,13 +689,26 @@ fn normalize_row(
     ))
 }
 
+#[derive(Serialize,Default)]
+pub struct ImportChoices {
+    all: bool,
+    rows: std::collections::BTreeSet<usize>,
+}
+impl From<bool> for ImportChoices {
+    fn from(all:bool)->Self {Self{all,..Self::default()}}
+}
+impl From<Vec<usize>> for ImportChoices {
+    fn from(rows:Vec<usize>)->Self {Self{all:false,rows:rows.into_iter().collect()}}
+}
+
 impl Store {
     pub async fn prepare_import(
         &mut self,
         data: ImportTable,
         mapping: ImportMapping,
-        accept_duplicates: bool,
+        accept_duplicates: impl Into<ImportChoices>,
     ) -> Result<(ImportPreview, String, Vec<ImportEntry>)> {
+        let choices=accept_duplicates.into();
         if data.separator_ambiguous {
             return Err("Elige el separador del CSV antes de continuar.".into());
         }
@@ -713,8 +737,14 @@ impl Store {
                     .filter_map(|(_, cells)| cells.get(mapping.date)),
             )
         };
+        let before=self.fund_balance(amount(&settings.opening_cents,true)?,"9999-12-31",true).await?;
         let mut result = ImportPreview {
+            before_cents: before.to_string(),
+            after_cents: String::new(),
+            source_digest: data.digest.clone(),
             fingerprint: String::new(),
+            income_cents: String::new(),
+            outgoing_cents: String::new(),
             valid: 0,
             invalid: 0,
             duplicates: 0,
@@ -782,6 +812,7 @@ impl Store {
                 Err(problem) => {
                     result.invalid += 1;
                     ImportPreviewRow {
+                        duplicate:false, matched:None,
                         row,
                         date: None,
                         concept: None,
@@ -797,6 +828,7 @@ impl Store {
                     let problem =
                         format!("Reabre la jornada del {} antes de modificarla.", entry.date);
                     ImportPreviewRow {
+                        duplicate:false, matched:None,
                         row,
                         date: Some(entry.date),
                         concept: Some(entry.concept),
@@ -813,6 +845,7 @@ impl Store {
                         (std::mem::replace(&mut entry.category, preferred.clone()), preferred)
                     });
                     let detail = ImportPreviewRow {
+                        duplicate:false, matched:None,
                         category_change,
                         included: false,
                         above_limit: limit.is_some_and(|max| entry.cents.parse::<i64>().is_ok_and(|v| v > max)),
@@ -856,15 +889,17 @@ impl Store {
             });
             query.push(
                 ") SELECT c.source_key,
-                EXISTS(SELECT 1 FROM import_members m WHERE m.source_key=c.source_key),
-                EXISTS(SELECT 1 FROM journal_entries e WHERE e.date=c.date AND e.kind=c.kind
-                    AND e.cents=c.cents AND e.concept=c.concept AND e.voided=0)
-                  OR EXISTS(SELECT 1 FROM import_members m WHERE m.reference=c.reference)
+                (SELECT b.label || CASE WHEN b.reversed_at IS NULL THEN ' · importado' ELSE ' · revertido' END
+                 FROM import_members m JOIN import_batches b ON b.id=m.batch_id WHERE m.source_key=c.source_key LIMIT 1),
+                COALESCE((SELECT 'Movimiento ' || e.id || ' · ' || e.date FROM journal_entries e WHERE e.date=c.date AND e.kind=c.kind
+                    AND e.cents=c.cents AND e.concept=c.concept AND e.voided=0 ORDER BY e.id LIMIT 1),
+                    (SELECT 'Referencia ' || c.reference || ' · ' || b.label || CASE WHEN b.reversed_at IS NULL THEN '' ELSE ' · revertido' END
+                     FROM import_members m JOIN import_batches b ON b.id=m.batch_id WHERE m.reference=c.reference ORDER BY b.created_at DESC LIMIT 1))
                 FROM candidates c",
             );
             checks.extend(
                 query
-                    .build_query_as::<(String, bool, bool)>()
+                    .build_query_as::<(String, Option<String>, Option<String>)>()
                     .fetch_all(&mut self.conn)
                     .await
                     .map_err(err)?,
@@ -874,43 +909,55 @@ impl Store {
             .into_iter()
             .map(|(key, repeated, possible)| (key, (repeated, possible)))
             .collect();
+        let mut income = 0_i128;
+        let mut outgoing = 0_i128;
         let mut accepted = Vec::new();
-        let mut seen = std::collections::HashSet::new();
+        let mut references = HashMap::new();
+        let mut seen = HashMap::new();
         let mut digest = Sha256::new();
         digest.update(data.digest.as_bytes());
         digest.update(categories.limit_cents.as_bytes());
         digest.update(serde_json::to_vec(&mapping).map_err(err)?);
+        digest.update(serde_json::to_vec(&choices).map_err(err)?);
+        digest.update(before.to_le_bytes());
+        let mut approved=0;
         for (index, candidate) in candidates {
             let entry = &candidate.entry;
-            let (repeated, existing) = checks
-                .get(&candidate.source_key)
-                .copied()
+            let (repeated, existing) = checks.get(&candidate.source_key)
                 .ok_or("No se pudo completar la comprobación de duplicados.")?;
-            let possible = !seen.insert((
-                entry.date.clone(),
-                entry.concept.clone(),
-                entry.kind.as_str(),
-                entry.cents.clone(),
-            )) || existing;
-            // With duplicates enabled the accepted entries can stay identical
-            // even when a different set of rows now needs approval.
-            digest.update([u8::from(repeated), u8::from(possible)]);
-            let detail = &mut result.rows[index];
-            if repeated {
+            let detail=&mut result.rows[index];
+            let reference=candidate.reference.as_ref().and_then(|r|references.insert(r.clone(),detail.row));
+            let previous=seen.insert((entry.date.clone(),entry.concept.clone(),entry.kind.as_str(),entry.cents.clone()),detail.row);
+            detail.matched=repeated.clone().or_else(||existing.clone()).or_else(||reference.or(previous).map(|n|format!("Coincide con la fila {n} del archivo")));
+            digest.update(serde_json::to_vec(&(&detail.matched,repeated.is_some())).map_err(err)?);
+            if repeated.is_some() {
                 result.previously_imported += 1;
                 detail.problem = Some("Ya importada desde este archivo.".into());
             } else {
-                if possible {
+                detail.duplicate=detail.matched.is_some();
+                if detail.duplicate {
                     result.duplicates += 1;
                     detail.problem = Some("Posible duplicado.".into());
                 }
-                if !possible || accept_duplicates {
+                let selected=detail.duplicate && choices.rows.contains(&detail.row);
+                if selected {approved+=1;}
+                if !detail.duplicate || choices.all || selected {
                     detail.included = true;
                     result.valid += 1;
+                    let cents = i128::from(amount(&entry.cents, false)?);
+                    if entry.kind.sign() > 0 {
+                        income += cents;
+                    } else {
+                        outgoing += cents;
+                    }
                     accepted.push(candidate);
                 }
             }
         }
+        if approved!=choices.rows.len(){return Err("NEXORA_CONFLICT:Han cambiado las coincidencias. Revisa el archivo.".into())}
+        result.after_cents=(i128::from(before)+income-outgoing).to_string();
+        result.income_cents = income.to_string();
+        result.outgoing_cents = outgoing.to_string();
         digest.update(serde_json::to_vec(&accepted).map_err(err)?);
         result.fingerprint = format!("{:x}", digest.finalize());
         Ok((result, data.label, accepted))
@@ -1107,15 +1154,16 @@ impl Store {
         data: ImportTable,
         mapping: ImportMapping,
         fingerprint: String,
-        include_duplicates: bool,
+        include_duplicates: impl Into<ImportChoices>,
         skip_invalid: bool,
     ) -> Result<String> {
         let id = operation.to_string();
+        let include_duplicates=include_duplicates.into();
         let request = serde_json::to_vec(&(
             &data.digest,
             &mapping,
             &fingerprint,
-            include_duplicates,
+            &include_duplicates,
             skip_invalid,
         ))
         .map_err(err)?;

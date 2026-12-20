@@ -3,6 +3,47 @@ import { readFileSync, writeFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { sha256File, verifyReleasePackage } from "./release-safety.mjs";
 
+export function preparedPolicy({ input, stage, manifest, key }) {
+  const path = join(input, "policy.json");
+  const policy = readFileSync(path, "utf8");
+  const policy_signature = readFileSync(path + ".sig", "utf8").trim();
+  verifyReleasePackage(path, policy_signature, key, manifest.version);
+  const parsed = JSON.parse(policy);
+  const now = Math.floor(Date.now() / 1000);
+  if (
+    parsed.product !== "com.nexora.cashbook" ||
+    parsed.channel !== "stable" ||
+    parsed.version !== manifest.version ||
+    parsed.notes !== manifest.notes ||
+    parsed.rollout !== 100 ||
+    parsed.revoked !== false ||
+    !Number.isSafeInteger(parsed.sequence) ||
+    parsed.sequence > now ||
+    !Number.isSafeInteger(parsed.expires) ||
+    parsed.expires <= now ||
+    parsed.expires !== parsed.sequence + 90 * 86400 ||
+    Object.keys(parsed.packages).length !==
+      Object.keys(manifest.platforms).length
+  ) {
+    throw Error("La política firmada no corresponde a esta publicación.");
+  }
+  for (const [platform, entry] of Object.entries(manifest.platforms)) {
+    const file = join(stage, new URL(entry.url).pathname.split("/").pop());
+    const signed = parsed.packages[platform];
+    if (
+      signed?.url !== entry.url ||
+      signed.signature !== entry.signature ||
+      signed.size !== statSync(file).size ||
+      signed.sha256 !== sha256File(file)
+    ) {
+      throw Error(
+        `La política firmada no coincide con el paquete de ${platform}.`,
+      );
+    }
+  }
+  return { policy, policy_signature };
+}
+
 export function signedPolicy({ root, stage, manifest, key, env, temporary }) {
   const sequence = Math.floor(Date.now() / 1000);
   const rollout = Number(env.NEXORA_ROLLOUT ?? 100);
@@ -33,8 +74,22 @@ export function signedPolicy({ root, stage, manifest, key, env, temporary }) {
   if (!env.TAURI_SIGNING_PRIVATE_KEY && !env.TAURI_SIGNING_PRIVATE_KEY_PATH)
     throw Error("Falta la clave para firmar los metadatos de publicación.");
   try {
-    const signerEnv = Object.fromEntries(Object.entries(env).filter(([name]) =>
-      ["PATH","HOME","TMPDIR","TEMP","TMP","SystemRoot","USERPROFILE","APPDATA","LOCALAPPDATA"].includes(name) || name.startsWith("TAURI_SIGNING_")));
+    const signerEnv = Object.fromEntries(
+      Object.entries(env).filter(
+        ([name]) =>
+          [
+            "PATH",
+            "HOME",
+            "TMPDIR",
+            "TEMP",
+            "TMP",
+            "SystemRoot",
+            "USERPROFILE",
+            "APPDATA",
+            "LOCALAPPDATA",
+          ].includes(name) || name.startsWith("TAURI_SIGNING_"),
+      ),
+    );
     execFileSync(
       process.execPath,
       [

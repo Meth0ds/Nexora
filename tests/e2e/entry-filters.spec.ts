@@ -388,3 +388,31 @@ test("una copia pendiente bloquea escribir desde el libro y permite consultar el
     page.getByRole("dialog", { name: "Detalle del movimiento" }),
   ).toBeVisible();
 });
+
+test("la categoría sugiere nombres sin tildes y conserva la selección del teclado", async ({
+  page,
+}) => {
+  await page.route("**/bridge/get_book", (route) =>
+    route.fulfill({
+      json: {
+        ...preview(route.request().postDataJSON().query),
+        categories: ["Papelería", "Reparaciones", "Envíos"],
+      },
+    }),
+  );
+  await page.goto("/");
+  await page.getByRole("button", { name: "Filtros", exact: true }).click();
+  const category = page.getByRole("combobox", {
+    name: "Categoría",
+    exact: true,
+  });
+  await category.fill("envio");
+  await expect(page.getByRole("option", { name: "Envíos" })).toBeVisible();
+  await expect(page.getByRole("option", { name: "Papelería" })).toHaveCount(0);
+  await category.press("ArrowDown");
+  await category.press("Enter");
+  await expect(category).toHaveValue("Envíos");
+  await expect(
+    page.getByRole("button", { name: "Quitar filtro Envíos" }),
+  ).toBeVisible();
+});

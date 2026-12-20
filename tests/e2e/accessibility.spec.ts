@@ -12,6 +12,12 @@ test('accesibilidad del libro y paneles con recursos de producción', async ({ p
     expect(result.violations.map(v=>({id:v.id, impact:v.impact, nodes:v.nodes.map(n=>({target:n.target,summary:n.failureSummary}))}))).toEqual([]);
   };
   await audit();
+  await page.getByRole('button',{name:'Acciones y atajos',exact:true}).click();
+  const palette = page.getByRole('dialog',{name:'Acciones y atajos'});
+  await expect(palette.getByLabel('Buscar una acción')).toBeFocused();
+  await audit();
+  await page.keyboard.press('Escape');
+  await expect(palette).toHaveCount(0);
   await page.getByRole('button',{name:'Entrada',exact:true}).click();
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.getByRole('checkbox',{name:'Caja 1',exact:true}).check();

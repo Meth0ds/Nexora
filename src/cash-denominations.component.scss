@@ -1,0 +1,78 @@
+@use "@angular/material" as mat;
+:host {
+  display: block;
+  container-type: inline-size;
+}
+.denomination-groups {
+  display: grid;
+  gap: 14px;
+  margin: 12px 0;
+}
+fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-inline-size: 0;
+}
+legend {
+  width: 100%;
+  margin-bottom: 10px;
+  padding: 0;
+}
+.group-title {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  font: var(--mat-sys-label-large);
+  color: var(--navy);
+}
+strong {
+  color: var(--teal);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.denominations {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px 10px;
+  @include mat.form-field-overrides(
+    (
+      container-height: 46px,
+      container-vertical-padding: 11px,
+    )
+  );
+}
+mat-form-field {
+  min-width: 0;
+}
+input {
+  font-variant-numeric: tabular-nums;
+}
+.invalid {
+  @include mat.form-field-overrides(
+    (
+      outlined-outline-color: var(--mat-sys-error),
+      outlined-focus-outline-color: var(--mat-sys-error),
+    )
+  );
+}
+mat-hint {
+  color: var(--mat-sys-error);
+}
+@container (max-width: 484px) {
+  .denominations {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@container (max-width: 352px) {
+  .denominations {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container (max-width: 226px) {
+  .denominations {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

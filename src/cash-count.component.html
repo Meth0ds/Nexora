@@ -5,7 +5,11 @@
   <nx-error
     id="cash-count-error"
     tabindex="-1"
-    [heading]="committed() ? 'El arqueo ya está guardado' : 'No se ha completado la operación'"
+    [heading]="
+      committed()
+        ? 'El arqueo ya está guardado'
+        : 'No se ha completado la operación'
+    "
     [message]="error()"
   />
   @if (busy()) {
@@ -30,22 +34,33 @@
               <dt>Efectivo contado</dt>
               <dd>{{ money(item.details.counted_cents) }}</dd>
             </div>
-            <div>
+            <div
+              [class.match]="!differenceOf(item.details)"
+              [class.mismatch]="!!differenceOf(item.details)"
+            >
               <dt>Diferencia</dt>
               <dd>{{ resultText(differenceOf(item.details)) }}</dd>
             </div>
           </dl>
           @if (item.details.denominations; as counts) {
-            <details>
-              <summary>Billetes y monedas</summary>
-              @for (count of counts; track count.cents) {
-                <span class="denomination-line"
-                  >{{ count.quantity }} × {{ money("" + count.cents) }}</span
-                >
-              } @empty {
-                <span class="denomination-line">Recuento de cero euros.</span>
-              }
-            </details>
+            <mat-expansion-panel class="nx-disclosure">
+              <mat-expansion-panel-header>
+                <mat-panel-title>Billetes y monedas</mat-panel-title>
+              </mat-expansion-panel-header>
+              <div class="history-breakdown">
+                @for (count of counts; track count.cents) {
+                  <div class="denomination-line">
+                    <span
+                      >{{ count.quantity }} ×
+                      {{ money("" + count.cents) }}</span
+                    >
+                    <strong>{{ subtotal(count) }}</strong>
+                  </div>
+                } @empty {
+                  <span class="denomination-line">Recuento de cero euros.</span>
+                }
+              </div></mat-expansion-panel
+            >
           }
           @if (item.adjustment_entry_id; as id) {
             <p>
@@ -71,7 +86,13 @@
         </li>
       } @empty {
         @if (!busy() && !error()) {
-          <li>No hay arqueos guardados.</li>
+          <li class="empty">
+            <nx-icon name="history" /><strong>No hay arqueos guardados.</strong>
+            <span
+              >El primer recuento aparecerá aquí con su fecha, el efectivo y la
+              diferencia.</span
+            >
+          </li>
         }
       }
     </ul>
@@ -88,14 +109,30 @@
       </button>
     }
   } @else if (snapshot(); as current) {
-    <p>Fondo general · {{ dateLabel(current.date) }}</p>
+    <div class="count-context">
+      <nx-icon name="calendar" />Fondo general · {{ dateLabel(current.date) }}
+    </div>
     @if (conflictNotice(); as notice) {
-      <p class="count-review" id="cash-count-review" role="status" tabindex="-1">
+      <p
+        class="count-review"
+        id="cash-count-review"
+        role="status"
+        tabindex="-1"
+      >
         {{ notice }} Revisa la diferencia antes de guardar el arqueo.
       </p>
     }
     @if (confirming()) {
-      <p>El ajuste registrará {{ money(difference()) }} en el libro.</p>
+      <div class="adjustment">
+        <h3>Revisa el ajuste del fondo</h3>
+        <p>El ajuste registrará {{ money(difference()) }} en el libro.</p>
+        <p>
+          El saldo pasará de
+          <strong>{{ money(current.expected_cents) }}</strong> a
+          <strong>{{ money(input().cents!) }}</strong
+          >.
+        </p>
+      </div>
       <mat-form-field appearance="outline" subscriptSizing="dynamic">
         <mat-label>Motivo del ajuste</mat-label>
         <textarea
@@ -124,12 +161,16 @@
         >
       </mat-button-toggle-group>
       @if (mode() === "total") {
+        <p class="help">
+          Introduce todo el efectivo del fondo, incluidas las monedas.
+        </p>
         <mat-form-field appearance="outline" subscriptSizing="dynamic">
           <mat-label>Efectivo contado</mat-label>
           <input
             matInput
             data-count-input
-            inputmode="decimal" nxMoneyInput
+            inputmode="decimal"
+            nxMoneyInput
             autocomplete="off"
             [value]="amount()"
             (input)="amount.set($any($event.target).value)"
@@ -139,10 +180,20 @@
           <span matTextSuffix>€</span>
         </mat-form-field>
       } @else {
+        <p class="help">
+          Indica cuántas unidades tienes de cada valor. Deja en blanco las que
+          no tengas.
+        </p>
         <nx-cash-denominations [(quantities)]="quantities" [busy]="busy()" />
       }
       @if (input().error) {
         <p class="field-error" role="status">{{ input().error }}</p>
+      }
+      @if (difference() && !adjustmentTooLarge() && !blocked()) {
+        <p class="advice">
+          Guardar el arqueo conserva el saldo del libro. Para corregirlo, elige
+          <strong>Guardar y ajustar el fondo</strong>.
+        </p>
       }
       @if (blocked() && !busy()) {
         <p>
@@ -155,20 +206,6 @@
         </p>
       }
     }
-    <dl class="cash-totals" aria-label="Resumen del arqueo">
-      <div>
-        <dt>Saldo esperado</dt>
-        <dd>{{ money(current.expected_cents) }}</dd>
-      </div>
-      <div>
-        <dt>Efectivo contado</dt>
-        <dd>{{ input().cents === null ? "—" : money(input().cents) }}</dd>
-      </div>
-      <div aria-live="polite">
-        <dt>Diferencia</dt>
-        <dd>{{ resultText(difference()) }}</dd>
-      </div>
-    </dl>
   } @else if (error()) {
     <button
       data-count-retry
@@ -182,6 +219,28 @@
     </button>
   }
 </mat-dialog-content>
+@if (!history()) {
+  @if (snapshot(); as current) {
+    <dl class="cash-totals current" aria-label="Resumen del arqueo">
+      <div>
+        <dt>Saldo esperado</dt>
+        <dd>{{ money(current.expected_cents) }}</dd>
+      </div>
+      <div>
+        <dt>Efectivo contado</dt>
+        <dd>{{ input().cents === null ? "—" : money(input().cents) }}</dd>
+      </div>
+      <div
+        aria-live="polite"
+        [class.match]="difference() === zero"
+        [class.mismatch]="!!difference()"
+      >
+        <dt>Diferencia</dt>
+        <dd>{{ resultText(difference()) }}</dd>
+      </div>
+    </dl>
+  }
+}
 <mat-dialog-actions align="end">
   @if (history()) {
     <button mat-button type="button" (click)="ref.close()">Cerrar</button>
@@ -191,7 +250,9 @@
       [disabled]="busy()"
       (click)="showCount()"
     >
-      {{ snapshot() || conflictNotice() ? "Volver al recuento" : "Nuevo arqueo" }}
+      {{
+        snapshot() || conflictNotice() ? "Volver al recuento" : "Nuevo arqueo"
+      }}
     </button>
   } @else if (committed()) {
     <button mat-button type="button" (click)="ref.close()">Cerrar</button>

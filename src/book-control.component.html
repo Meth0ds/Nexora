@@ -1,0 +1,202 @@
+<header class="panel-header">
+  <h2 id="control-title">
+    {{ ledger() ? "Control de descuadres" : "Salud del libro" }}
+  </h2>
+  <button mat-icon-button aria-label="Cerrar panel" mat-dialog-close>
+    <nx-icon name="close" />
+  </button>
+</header>
+@if (busy()) {
+  <mat-progress-bar mode="indeterminate" aria-label="Comprobando el libro" />
+}
+<mat-dialog-content>
+  <div class="switch">
+    <mat-button-toggle-group
+      aria-label="Área de control"
+      [value]="ledger()"
+      (change)="ledger.set($event.value)"
+    >
+      <mat-button-toggle [value]="false">Salud</mat-button-toggle>
+      <mat-button-toggle [value]="true">Descuadres</mat-button-toggle>
+    </mat-button-toggle-group>
+  </div>
+  @if (error()) {
+    <p role="alert">{{ error() }}</p>
+    <button mat-button (click)="load(true)">Reintentar</button>
+  }
+  @if (health(); as h) {
+    @if (!ledger()) {
+      <div class="stats">
+        <div>
+          Vigentes<strong>{{ h.active }}</strong>
+        </div>
+        <div>
+          Anulados<strong>{{ h.total - h.active }}</strong>
+        </div>
+        <div>
+          Última fecha vigente<strong>{{
+            h.last ? date(h.last) : "Sin movimientos"
+          }}</strong>
+        </div>
+      </div>
+      <section>
+        <h3>Integridad del libro abierto</h3>
+        <p role="status">
+          {{
+            busy()
+              ? "Comprobando…"
+              : h.integrity === null
+                ? "Comprobación manual pendiente"
+                : h.integrity
+                  ? "Estructura y referencias correctas"
+                  : "Se detectaron errores. Conserva el original y revisa tus copias."
+          }}
+        </p>
+        <p>
+          La comprobación rápida de SQLite y las referencias entre tablas no
+          modifican el libro. Los saldos y justificantes requieren una revisión
+          aparte.
+        </p>
+        <button mat-stroked-button [disabled]="busy()" (click)="load(true)">
+          Comprobar integridad
+        </button>
+      </section>
+      <section>
+        <h3>Protección y recuperación</h3>
+        @if (warning()) {
+          <p role="alert">{{ warning() }}</p>
+        }
+        @if (backup(); as b) {
+          <p>
+            Local · {{ b.local_current ? "Al día" : "Pendiente" }} ·
+            {{ stamp(b.local_at) }}
+          </p>
+          <p>
+            Externa · {{ b.external_current ? "Al día" : "Sin confirmar" }} ·
+            {{ stamp(b.external_at) }}
+          </p>
+        } @else {
+          <p>Última copia · {{ stamp(store.book()?.last_backup) }}</p>
+        }
+        <p>
+          En Copias, elige el archivo y pulsa «Comprobar copia». Revisa la vista
+          previa y cancela para terminar el ensayo sin restaurar.
+        </p>
+        <button mat-stroked-button mat-dialog-close="copies">
+          Revisar copias
+        </button>
+        <button mat-button mat-dialog-close="review">Centro de revisión</button>
+      </section>
+    } @else {
+      <div class="switch">
+        <mat-button-toggle-group
+          aria-label="Intervalo de cierres"
+          [value]="all()"
+          (change)="all.set($event.value); limit.set(30)"
+        >
+          <mat-button-toggle [value]="false">{{
+            data.period
+              ? date(period.from) + " – " + date(period.to)
+              : "Periodo del libro"
+          }}</mat-button-toggle>
+          <mat-button-toggle [value]="true">Todo</mat-button-toggle>
+        </mat-button-toggle-group>
+      </div>
+      @let t = totals();
+      <p role="status">
+        {{ days().length }} {{ days().length === 1 ? "jornada" : "jornadas" }} ·
+        Solo cuenta el último cierre vigente de cada día. Se aplican las fechas,
+        sin filtros de movimientos.
+      </p>
+      <div class="stats">
+        <div>
+          Faltantes<strong>{{ money(t.shortage) }}</strong>
+        </div>
+        <div>
+          Sobrantes<strong>{{ money(t.surplus) }}</strong>
+        </div>
+        <div>
+          Desviación absoluta<strong>{{ money(t.absolute) }}</strong>
+        </div>
+        <div>
+          Diferencia inicial neta<strong>{{ money(t.net) }}</strong>
+        </div>
+        <div>
+          Ajustes de cierre · {{ t.adjusted
+          }}<strong>{{ money(t.adjustments) }}</strong>
+          <small>En valor absoluto · {{ money(t.absoluteAdjustments) }}</small>
+        </div>
+        <div>
+          Pendiente neto<strong>{{ money(t.residual) }}</strong>
+        </div>
+      </div>
+      @if (t.pending || t.missing) {
+        <p>
+          {{ t.pending }} en revisión, excluidas de las sumas.
+          {{ t.missing }} sin esperado original, incluidas solo en el saldo
+          pendiente y el recuento de ajustes.
+        </p>
+      }
+      @for (d of days().slice(0, limit()); track d.date) {
+        <section>
+          <h3>
+            {{ date(d.date) }} ·
+            {{
+              d.state === "review"
+                ? "En revisión"
+                : d.adjusted
+                  ? "Con ajuste"
+                  : d.residual
+                    ? "Con diferencia"
+                    : "Cuadrada"
+            }}
+          </h3>
+          <dl>
+            <div>
+              <dt>Esperado previo</dt>
+              <dd>
+                {{ d.expected === null ? "Sin dato" : money(d.expected) }}
+              </dd>
+            </div>
+            <div>
+              <dt>Contado</dt>
+              <dd>{{ money(d.counted) }}</dd>
+            </div>
+            <div>
+              <dt>Diferencia inicial</dt>
+              <dd>{{ d.initial === null ? "Sin dato" : money(d.initial) }}</dd>
+            </div>
+            <div>
+              <dt>Ajuste</dt>
+              <dd>
+                {{ d.adjustment === null ? "Sin dato" : money(d.adjustment) }}
+              </dd>
+            </div>
+            <div>
+              <dt>Saldo final</dt>
+              <dd>{{ money(d.closing) }}</dd>
+            </div>
+            <div>
+              <dt>Pendiente</dt>
+              <dd>{{ money(d.residual) }}</dd>
+            </div>
+          </dl>
+          @if (d.adjusted) {
+            <p>Ajuste · {{ d.cause || "Diferencia del recuento de cierre" }}</p>
+          }
+          <p>{{ d.reason || "Sin observaciones" }}</p>
+          <button mat-button [mat-dialog-close]="d.date">
+            Ver jornada e historial
+          </button>
+        </section>
+      } @empty {
+        <p>Aún no hay cierres en este intervalo.</p>
+      }
+      @if (days().length > limit()) {
+        <button mat-button (click)="limit.update(more)">
+          Ver más jornadas
+        </button>
+      }
+    }
+  }
+</mat-dialog-content>

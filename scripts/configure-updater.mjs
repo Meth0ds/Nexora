@@ -1,4 +1,4 @@
-import { writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 const publicKey = process.env.NEXORA_UPDATER_PUBLIC_KEY;
 const endpoint = process.env.NEXORA_UPDATER_ENDPOINT;
 if (!publicKey || !endpoint)
@@ -18,6 +18,13 @@ const override = {
     },
   },
 };
+const rescue =
+  process.platform === "win32"
+    ? "rescue/Nexora-Rescate-Windows-x64.exe"
+    : "rescue/Nexora-Rescate-macOS-arm64.zip";
+if (existsSync("src-tauri/" + rescue)) {
+  override.bundle.resources = ["resources/*", rescue];
+}
 writeFileSync(
   "src-tauri/tauri.release.conf.json",
   JSON.stringify(override, null, 2),

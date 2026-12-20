@@ -1,4 +1,5 @@
-import { rememberChoice } from "./device-preferences";
+import { entryKeys, saveKey } from "./platform";
+import { DeviceSettings, rememberChoice } from "./device-preferences";
 import { activeCategoryNames, categoryName, suggestedCategory } from "./category-model";
 import { movementWarning } from "./movement-review";
 import { DeferredLoad } from "./deferred-load";
@@ -75,7 +76,7 @@ export interface EntryData {
 }
 @Component({
   standalone: true,
-  host: { class: "entry-panel" },
+  host: { class: "entry-panel", "(keydown)": "onSaveKey($event)" },
   imports: [
     DeferredLoad,
     DateFieldComponent,
@@ -104,7 +105,7 @@ export class EntryComponent implements OnDestroy {
   ref = inject(MatDialogRef<EntryComponent>);
   dialogs = inject(MatDialog);
   private formDirective = viewChild.required(FormGroupDirective);
-  private additionalOptions = viewChild(MatExpansionPanel);
+  private additionalOptions = viewChild<MatExpansionPanel>("additionalOptions");
   suggestions = viewChildren(MatAutocompleteTrigger);
   store = inject(BookService);
   private readonly injector = inject(Injector);
@@ -139,6 +140,11 @@ export class EntryComponent implements OnDestroy {
   readonly attachmentPaths = signal<string[]>([]);
   readonly choosingAttachment = signal(false);
   private attachmentOperation?: { key: string; id: string };
+  private readonly device = inject(DeviceSettings);
+  readonly lastSaved = signal("");
+  readonly retainConcept = signal(false);
+  readonly retainBoxes = signal(false);
+  readonly keys = entryKeys(this.device.value());
   busy = signal(false);
   committed = signal(false);
   allocationConflict = signal(false);
@@ -499,8 +505,20 @@ export class EntryComponent implements OnDestroy {
       );
     }
   }
+  onSaveKey(event: KeyboardEvent) {
+    const intent = saveKey(event);
+    if (!intent || event.defaultPrevented || event.isComposing ||
+        this.dialogs.openDialogs.at(-1) !== this.ref) return;
+    event.preventDefault();
+    if (event.repeat || this.suggestions().some(trigger => trigger.panelOpen) ||
+        this.host.nativeElement.querySelector('[aria-expanded="true"][aria-haspopup], [role="combobox"][aria-expanded="true"]')) return;
+    if (intent === "again" && !this.data.allocationOnly && (this.data.initial || this.data.duplicate)) return;
+    void this.save(intent === "again");
+  }
+
   async save(again: boolean) {
-    if (this.busy() || this.updaterLocked() || this.ref.getState() !== MatDialogState.OPEN) return;
+    if (this.choosingAttachment() || this.openingTemplatePicker() ||
+        this.dialogs.openDialogs.at(-1) !== this.ref || this.busy() || this.updaterLocked() || this.ref.getState() !== MatDialogState.OPEN) return;
     this.error.set("");
     this.boxError.set(false);
     this.allocationErrors.set({});
@@ -562,7 +580,10 @@ export class EntryComponent implements OnDestroy {
         ? { type: "save_entry_with_attachments", ...payload, attachments, operation: this.attachmentOperation!.id }
         : { type: "save_entry", ...payload });
       if (this.destroy.destroyed || this.ref.getState() !== MatDialogState.OPEN) return;
-      if (!old) rememberChoice(book.book_id, "date", entry.date);
+      if (!old) {
+        rememberChoice(book.book_id, "date", entry.date);
+        if (book.book_id) this.device.recentEntry.set({book: book.book_id, date: entry.date});
+      }
       const savedId = book.saved_id ?? old?.id;
       const location = await this.store.movementLocation(savedId);
       if (this.destroy.destroyed || this.ref.getState() !== MatDialogState.OPEN) return;
@@ -588,12 +609,18 @@ export class EntryComponent implements OnDestroy {
       this.form.markAsPristine();
       if (again) {
         this.data.restoreReading?.();
+        this.lastSaved.set(dateLabel(entry.date) + " · " +
+          (this.device.value().privacy ? "••••" : money(entry.cents)));
+        if (!this.retainBoxes() || !this.collection()) {
+          this.boxes.set([]);
+          this.split.set(false);
+        }
         this.formDirective().resetForm(
           {
             date: v.date,
             kind: v.kind,
             amount: "",
-            concept: "",
+            concept: this.retainConcept() ? v.concept : "",
             category: "",
             notes: "",
             position: "",

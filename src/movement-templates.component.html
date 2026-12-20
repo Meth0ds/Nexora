@@ -20,7 +20,7 @@
   </button>
 </header>
 @if (loading() || busy()) {
-  <mat-progress-bar mode="indeterminate" />
+  <mat-progress-bar mode="indeterminate" aria-label="Actualizando plantillas" />
 }
 <mat-dialog-content>
   @if (error()) {
@@ -55,6 +55,10 @@
       [attr.inert]="busy() || loading() ? '' : null"
       (ngSubmit)="save()"
     >
+      <p class="form-intro">
+        La plantilla rellena el formulario de un movimiento. Podrás revisar los
+        datos antes de registrarlo.
+      </p>
       <mat-form-field appearance="outline" subscriptSizing="dynamic">
         <mat-label>Nombre de la plantilla</mat-label>
         <input
@@ -79,7 +83,11 @@
           }
         </mat-select>
       </mat-form-field>
-      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+      <mat-form-field
+        class="wide"
+        appearance="outline"
+        subscriptSizing="dynamic"
+      >
         <mat-label>Concepto</mat-label>
         <input
           matInput
@@ -128,6 +136,7 @@
           </mat-form-field>
         }
       }
+      <h3 class="wide">Importe y clasificación</h3>
       <mat-form-field appearance="outline" subscriptSizing="dynamic">
         <mat-label>Tipo de importe</mat-label>
         <mat-select
@@ -139,7 +148,9 @@
           <mat-option [value]="true">Fijo</mat-option>
         </mat-select>
         <mat-hint>{{
-          fixed() ? "Se rellena al usar la plantilla." : "Se introduce en cada movimiento."
+          fixed()
+            ? "Se rellena al usar la plantilla."
+            : "Se introduce en cada movimiento."
         }}</mat-hint>
       </mat-form-field>
       @if (perBox()) {
@@ -153,7 +164,8 @@
                 <input
                   matInput
                   [id]="'template-amount-' + box.id"
-                  inputmode="decimal" nxMoneyInput
+                  inputmode="decimal"
+                  nxMoneyInput
                   [name]="'amount-' + box.id"
                   required
                   [ngModel]="amounts()[box.id] || ''"
@@ -172,7 +184,8 @@
           <mat-label>Importe</mat-label>
           <input
             matInput
-            inputmode="decimal" nxMoneyInput
+            inputmode="decimal"
+            nxMoneyInput
             name="amount"
             required
             [ngModel]="amount()"
@@ -187,15 +200,25 @@
           matInput
           maxlength="100"
           name="category"
+          [matAutocomplete]="choices"
           [ngModel]="draft().category"
           (ngModelChange)="update({ category: $event })"
         />
+        <mat-autocomplete #choices="matAutocomplete">
+          @for (name of suggestions(); track name) {
+            <mat-option [value]="name">{{ name }}</mat-option>
+          }
+        </mat-autocomplete>
       </mat-form-field>
-      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+      <mat-form-field
+        class="wide"
+        appearance="outline"
+        subscriptSizing="dynamic"
+      >
         <mat-label>Observaciones</mat-label>
         <textarea
           matInput
-          rows="3"
+          rows="2"
           maxlength="5000"
           name="notes"
           [ngModel]="draft().notes"
@@ -204,15 +227,36 @@
       </mat-form-field>
     </form>
   } @else if (!loadFailed() && !committed()) {
+    <p class="form-intro">
+      {{
+        data.direction
+          ? "Elige una plantilla para rellenar el movimiento actual."
+          : "Guarda movimientos habituales para reutilizarlos o programarlos como recurrentes."
+      }}
+    </p>
     <div class="filters">
       <mat-form-field appearance="outline" subscriptSizing="dynamic">
-        <mat-label>Buscar plantillas</mat-label>
+        <nx-icon matPrefix name="search" /><mat-label
+          >Buscar plantillas</mat-label
+        >
         <input
           matInput
+          #field
           data-template-search
           [ngModel]="search()"
           (ngModelChange)="search.set($event)"
         />
+        @if (search()) {
+          <button
+            type="button"
+            mat-icon-button
+            matSuffix
+            aria-label="Limpiar búsqueda"
+            (click)="search.set(''); field.focus()"
+          >
+            <nx-icon name="close" />
+          </button>
+        }
       </mat-form-field>
       <mat-form-field appearance="outline" subscriptSizing="dynamic">
         <mat-label>Filtrar por clase</mat-label>
@@ -231,60 +275,72 @@
       <ul class="template-list">
         @for (template of visible(); track template.id) {
           <li>
-            <h3>{{ template.name }}</h3>
-            <p>
-              {{ labels[template.kind] }} ·
-              {{
-                template.fixed_cents
-                  ? money(template.fixed_cents)
-                  : "Importe variable"
-              }}
-            </p>
-            @if (template.concept) {
-              <p class="template-concept">{{ template.concept }}</p>
-            }
-            @if (needsBoxes(template)) {
-              <p class="field-error">
-                Contiene cajas inactivas. Revisa las cajas antes de usarla.
-              </p>
-            }
-            <div class="template-actions">
-              <button
-                matButton="tonal"
-                [disabled]="writesBlocked()"
-                (click)="use(template)"
-                [attr.aria-label]="'Usar ' + template.name"
-              >
-                Usar
-              </button>
-              @if (!data.direction) {
-                <button
-                  mat-button
-                  [attr.data-template-edit]="template.id"
-                  [disabled]="writesBlocked()"
-                  (click)="edit(template)"
-                  [attr.aria-label]="'Editar ' + template.name"
-                >
-                  Editar
-                </button>
-                <button
-                  mat-button
-                  [disabled]="writesBlocked()"
-                  (click)="remove(template)"
-                  [attr.aria-label]="'Eliminar ' + template.name"
-                >
-                  Eliminar
-                </button>
+            <mat-card appearance="outlined" class="template-card">
+              <nx-template-summary [template]="template" />
+              @if (needsBoxes(template)) {
+                <p class="field-error">
+                  Contiene cajas inactivas. Revisa las cajas antes de usarla.
+                </p>
               }
-            </div>
+              <div class="template-actions">
+                <span class="box-summary">
+                  @if (template.kind === "collection") {
+                    {{ template.boxes.length }}
+                    {{ template.boxes.length === 1 ? "caja" : "cajas" }}
+                    @if (template.boxes.length > 1) {
+                      · {{ template.split ? "Por caja" : "Sin desglose" }}
+                    }
+                  }
+                </span>
+                @if (!data.direction) {
+                  <button
+                    mat-button
+                    [attr.data-template-edit]="template.id"
+                    [disabled]="writesBlocked()"
+                    (click)="edit(template)"
+                    [attr.aria-label]="'Editar ' + template.name"
+                  >
+                    <nx-icon name="edit" /> Editar
+                  </button>
+                  <button
+                    mat-button
+                    [disabled]="writesBlocked()"
+                    (click)="remove(template)"
+                    [attr.aria-label]="'Eliminar ' + template.name"
+                  >
+                    Eliminar
+                  </button>
+                }
+                <button
+                  matButton="tonal"
+                  class="use"
+                  [disabled]="writesBlocked()"
+                  (click)="use(template)"
+                  [attr.aria-label]="'Usar ' + template.name"
+                >
+                  Usar
+                </button>
+              </div>
+            </mat-card>
           </li>
         } @empty {
           <li class="empty">
-            {{
-              search() || filterKind()
-                ? "No hay plantillas que coincidan con la búsqueda."
-                : "Todavía no hay plantillas para esta selección."
-            }}
+            <nx-icon [name]="search() || filterKind() ? 'search' : 'file'" />
+            @if (search() || filterKind()) {
+              <h3>No hay plantillas que coincidan con la búsqueda.</h3>
+              <button mat-button (click)="clearFilters()">
+                Limpiar filtros
+              </button>
+            } @else {
+              <h3>Todavía no hay plantillas para esta selección.</h3>
+              <p>
+                {{
+                  data.direction
+                    ? "Puedes completar el movimiento a mano y guardarlo como plantilla desde el libro."
+                    : "Crea una plantilla para el alquiler con un importe fijo o para suministros con un importe variable."
+                }}
+              </p>
+            }
           </li>
         }
       </ul>
@@ -311,7 +367,7 @@
       [disabled]="writesBlocked() || loadFailed()"
       (click)="edit()"
     >
-      Nueva plantilla
+      <nx-icon name="plus" /> Nueva plantilla
     </button>
   }
 </mat-dialog-actions>

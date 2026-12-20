@@ -1,17 +1,146 @@
-:host { display: block; container-type: inline-size; }
-.intro, .hint, span { color: var(--muted); line-height: 1.5; }
-.month, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.intro { margin-block: 12px 0; }
-.month { margin-block: 20px; }
-mat-form-field { min-width: 0; max-width: 100%; }
-.budget-row { display: grid; align-items: center; grid-template-columns: minmax(0,1fr) 9rem minmax(7rem,auto); gap: 12px; padding-block: 14px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
-.budget-row div { display: grid; gap: 3px; overflow-wrap: anywhere; }
-.budget-row span, .hint, .actions span { font-size: 13px; }
-.remaining { color: var(--teal); text-align: end; }
-.problem, .problem span { color: var(--warning-text); }
-.actions { position: sticky; bottom: 0; background: var(--surface); padding-block: 12px; }
-.actions span { margin-inline-end: auto; }
-@container (max-width: 460px) {
-  .budget-row { grid-template-columns: 1fr; }
-  .remaining { text-align: start; }
+@use "@angular/material" as mat;
+:host {
+  display: block;
+  container-type: inline-size;
+}
+.tools,
+.options,
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.month {
+  display: grid;
+  align-items: center;
+  grid-template-columns: auto minmax(0, 13rem) auto;
+  max-width: 100%;
+}
+.previous {
+  transform: rotate(180deg);
+}
+.intro,
+.hint,
+span {
+  color: var(--muted);
+  font: var(--mat-sys-body-medium);
+}
+.intro {
+  margin: 12px 0 18px;
+}
+.summary,
+.budget-row {
+  display: grid;
+  align-items: center;
+  gap: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.summary {
+  grid-template-columns: 1.4fr 1fr 1fr;
+  padding: 18px;
+  background: var(--selected);
+}
+.summary div,
+.budget-row div {
+  display: grid;
+  gap: 4px;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.summary strong {
+  font: var(--mat-sys-title-large);
+  font-weight: 600;
+}
+.summary div:first-child,
+.remaining {
+  color: var(--teal);
+}
+.options {
+  margin: 16px 0 4px;
+  min-height: 40px;
+}
+h4 {
+  font: var(--mat-sys-title-medium);
+  margin: 0;
+}
+.hint {
+  margin: 0 0 8px;
+}
+.budget-row {
+  grid-template-columns: minmax(0, 1.3fr) minmax(8rem, 0.9fr) minmax(7rem, 1fr);
+  padding-block: 16px;
+  border-bottom: 1px solid var(--line);
+  scroll-margin-bottom: 90px;
+}
+mat-form-field {
+  min-width: 0;
+  width: 100%;
+}
+.remaining {
+  text-align: end;
+}
+.problem,
+.problem span {
+  color: var(--warning-text);
+}
+.category mat-progress-bar {
+  margin-top: 4px;
+  border-radius: 4px;
+}
+.over mat-progress-bar {
+  @include mat.progress-bar-overrides(
+    (
+      active-indicator-color: var(--warning-text),
+    )
+  );
+}
+.actions {
+  position: sticky;
+  box-shadow: 0 var(--space-8) var(--surface);
+  bottom: 0;
+  background: var(--surface);
+  padding-block: 12px;
+  border-top: 1px solid var(--line);
+  z-index: 1;
+}
+.actions span {
+  margin-inline-end: auto;
+}
+@container (max-width:500px) {
+  .tools {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+  .month {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  mat-button-toggle {
+    flex: 1;
+  }
+  .summary {
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    padding: 12px;
+  }
+  .summary div:first-child,
+  .category {
+    grid-column: 1/-1;
+  }
+  .summary strong {
+    font-size: 18px;
+  }
+  .budget-row {
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    gap: 12px;
+    scroll-margin-bottom: 145px;
+  }
+  .actions {
+    gap: 4px;
+  }
+  .actions span {
+    width: 100%;
+  }
 }

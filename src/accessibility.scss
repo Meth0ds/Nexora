@@ -46,7 +46,10 @@ input[inputmode="decimal"] {
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
+    // A nonzero duration would start transitions even on inherited colors in
+    // WebKit. Keep animation events for Material, but apply theme changes at once.
+    transition-duration: 0s !important;
+    transition-delay: 0s !important;
     scroll-behavior: auto !important;
   }
 }

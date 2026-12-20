@@ -26,7 +26,7 @@ import {
   signal,
 } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
-import { ErrorMessage } from "./ui";
+import { ErrorMessage, Icon } from "./ui";
 import { api, call, currentBookSession, desktop } from "./api";
 import { HistoryRecovery } from "./history-recovery";
 import { SecurityHistoryComponent } from "./security-history.component";
@@ -100,6 +100,7 @@ const emptyPage = (): HistoryPage => ({
     MatProgressBarModule,
     MatSelectModule,
     ErrorMessage,
+    Icon,
     SecurityHistoryComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -320,6 +321,22 @@ export class HistoryComponent {
       .keydownEvents()
       .pipe(takeUntilDestroyed())
       .subscribe((event) => {
+        if (
+          !event.defaultPrevented && !event.isComposing &&
+          (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey &&
+          event.key.toLowerCase() === "f"
+        ) {
+          const input = this.host.nativeElement.querySelector<HTMLInputElement>("#audit-search");
+          if (input && this.dialogs.openDialogs.at(-1) === this.ref) {
+            event.preventDefault();
+            if (this.isCompact()) this.detailOpen.set(false);
+            afterNextRender(() => {
+              input.focus();
+              input.select();
+            }, { injector: this.injector });
+          }
+          return;
+        }
         if (
           event.key !== "Escape" ||
           event.defaultPrevented ||

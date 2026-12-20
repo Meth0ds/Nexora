@@ -1,8 +1,10 @@
+import { MatExpansionModule } from "@angular/material/expansion";
 import { UpdateCenterComponent } from "./update-center.component";
 import { RecycleComponent } from "./recycle.component";
 import { CategorySettingsComponent } from "./category-settings.component";
 import { BudgetSettingsComponent } from "./budget-settings.component";
 import { DateFieldComponent } from "./date-field.component";
+import { money } from "./money";
 import { MoneyInputDirective } from "./money-input.directive";
 import { MatButtonModule } from "@angular/material/button";
 import { MatCheckboxModule } from "@angular/material/checkbox";
@@ -50,8 +52,11 @@ import { SettingsProtection } from "./settings-protection";
 import { SettingsBoxes } from "./settings-boxes";
 import { SettingsCopyInspection } from "./settings-copy-inspection";
 import { backupFileName, backupReviewDetails, backupTimestamp } from "./backup-display";
-import { settingsIndex, settingsMatches, normalizeSearch, type SettingsSection } from "./settings-index";
+import { normalizeSearch } from "./search-text";
+import { settingsIndex, settingsMatches, type SettingsSection } from "./settings-index";
 import { SettingsPreferences } from "./settings-preferences";
+import { MatButtonToggleModule } from "@angular/material/button-toggle";
+import { BreakpointObserver } from "@angular/cdk/layout";
 import { deviceOptions } from "./device-preferences";
 interface SettingsDialogData {
   section?: SettingsSection;
@@ -63,7 +68,7 @@ interface SettingsDialogData {
 
 @Component({
   standalone: true,
-  imports: [
+  imports: [MatExpansionModule, MatButtonToggleModule,
     RecycleComponent, CategorySettingsComponent, BudgetSettingsComponent,
     DateFieldComponent,
     MoneyInputDirective,
@@ -87,6 +92,7 @@ interface SettingsDialogData {
   styleUrl: "./settings.component.scss",
 })
 export class SettingsComponent {
+  readonly rehearsalMoney=money;
   private host = inject<ElementRef<HTMLElement>>(ElementRef);
   private injector = inject(Injector);
   private readonly destroyRef = inject(DestroyRef);
@@ -157,6 +163,24 @@ export class SettingsComponent {
       .keydownEvents()
       .pipe(takeUntilDestroyed())
       .subscribe((event) => {
+        if(event.defaultPrevented||event.isComposing||this.dialogs.openDialogs.at(-1)!==this.ref)return;
+        if(!this.restorePending() && !this.busy() && !this.updater.locked()){
+          if((event.ctrlKey||event.metaKey)&&!event.altKey&&!event.shiftKey&&event.key.toLowerCase()==="f"){
+            event.preventDefault();
+            this.showIndex.set(true);
+            afterNextRender(()=>{
+              const input = this.host.nativeElement.querySelector<HTMLInputElement>(".settings-search input");
+              input?.focus();
+              input?.select();
+            },{injector:this.injector});
+            return;
+          }
+          if(event.key==="Escape" && this.search()){
+            event.preventDefault();
+            this.search.set("");
+            return;
+          }
+        }
         if (
           event.key === "Escape" &&
           !event.defaultPrevented &&
@@ -182,6 +206,10 @@ export class SettingsComponent {
   readonly preferences = new SettingsPreferences(this.operations, this.draft, value =>
     this.data ? this.data.setDensity(value) : this.store.setDensity(value));
   readonly options = deviceOptions;
+  readonly compactProfiles = toSignal(inject(BreakpointObserver).observe("(max-width: 860px)"));
+  readonly accentLabels = {
+    teal: "Verde Nexora", blue: "Azul tinta", violet: "Violeta", clay: "Terracota",
+  } as const;
   readonly search = signal("");
   readonly tabs = computed(() => (Object.keys(settingsIndex) as SettingsSection[])
 

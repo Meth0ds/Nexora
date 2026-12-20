@@ -1,0 +1,242 @@
+@let s = summary();
+<div class="metrics">
+  <button mat-button class="metric balance" (click)="metric.emit('all')">
+    <span class="caption">Fondo al cierre<nx-icon name="book" /></span>
+    <strong>{{ money(closing()) }}</strong>
+    <small>Inicial · {{ money(s.opening) }}</small>
+  </button>
+  <button mat-button class="metric incoming" (click)="metric.emit('income')">
+    <span class="caption">Entradas<nx-icon name="down" /></span>
+    <strong>{{ money(s.total.income) }}</strong>
+    @if (previous(); as prev) {
+      <small>Antes · {{ money(prev.total.income) }}</small>
+    }
+  </button>
+  <button mat-button class="metric outgoing" (click)="metric.emit('outgoing')">
+    <span class="caption">Salidas<nx-icon name="up" /></span>
+    <strong>{{ money(s.total.outgoing) }}</strong>
+    @if (previous(); as prev) {
+      <small>Antes · {{ money(prev.total.outgoing) }}</small>
+    }
+  </button>
+  <button mat-button class="metric" (click)="metric.emit('all')">
+    <span class="caption">Variación neta<nx-icon name="chart" /></span>
+    <strong>{{ money(net(s.total)) }}</strong>
+    <small>Ajustes incluidos · {{ money(s.total.adjustment) }}</small>
+  </button>
+</div>
+@if (previous(); as p) {
+  <small class="comparison"
+    >Comparación con el periodo del {{ date(p.from) }} al
+    {{ date(p.to) }}</small
+  >
+}
+<div
+  class="dashboard"
+  [class.only-control]="!options().chart && !options().recent"
+>
+  @if (options().chart || options().recent) {
+    <div class="column">
+      @if (options().chart) {
+        <mat-card appearance="outlined">
+          <div class="card-title">
+            <h2>Evolución del efectivo</h2>
+            <button mat-button (click)="action.emit('compare')">
+              Comparar periodos
+            </button>
+          </div>
+          @if (chart().length > 1 && !privateMode()) {
+            <svg
+              viewBox="-8 0 616 145"
+              role="img"
+              aria-label="Fondo inicial y saldo tras cada día con movimientos"
+            >
+              <defs>
+                <linearGradient id="cashFill" x1="0" x2="0" y1="0" y2="1">
+                  <stop
+                    offset="0%"
+                    stop-color="currentColor"
+                    stop-opacity=".18"
+                  />
+                  <stop
+                    offset="100%"
+                    stop-color="currentColor"
+                    stop-opacity="0"
+                  />
+                </linearGradient>
+              </defs>
+              <path
+                d="M0 10H600 M0 50H600 M0 90H600 M0 130H600"
+                stroke="var(--line)"
+                stroke-dasharray="3 5"
+              />
+              <polygon
+                [attr.points]="'0,142 ' + path() + ' 600,142'"
+                fill="url(#cashFill)"
+              />
+              <polyline
+                [attr.points]="path()"
+                stroke="currentColor"
+                stroke-width="3"
+                stroke-linejoin="round"
+                fill="none"
+              />
+              @for (p of chart(); track $index) {
+                <circle
+                  [attr.cx]="p.x"
+                  [attr.cy]="p.y"
+                  [attr.r]="chart().length > 65 ? 2 : 4"
+                  stroke="var(--surface)"
+                  fill="currentColor"
+                  (click)="day.emit(p.date)"
+                >
+                  <title>{{ date(p.date) }} · {{ money(p.value) }}</title>
+                </circle>
+              }
+            </svg>
+            <div class="axis">
+              <small>Inicio · {{ money(s.opening) }}</small>
+              <small>Final · {{ money(closing()) }}</small>
+            </div>
+            <mat-expansion-panel>
+              <mat-expansion-panel-header
+                ><mat-panel-title
+                  >Ver saldos diarios</mat-panel-title
+                ></mat-expansion-panel-header
+              >
+              @for (p of chart().slice(1); track p.date) {
+                <button mat-button class="row" (click)="day.emit(p.date)">
+                  <span class="button-content"
+                    >{{ date(p.date)
+                    }}<strong>{{ money(p.value) }}</strong></span
+                  >
+                </button>
+              }
+            </mat-expansion-panel>
+          } @else {
+            <div class="blank">
+              <nx-icon [name]="privateMode() ? 'lock' : 'chart'" />
+              <p>
+                {{
+                  privateMode()
+                    ? "Privacidad activada"
+                    : "No hay movimientos en este periodo."
+                }}
+              </p>
+            </div>
+          }
+        </mat-card>
+      }
+      @if (options().recent) {
+        <mat-card appearance="outlined">
+          <div class="card-title">
+            <h2>Últimos movimientos</h2>
+            <button mat-button (click)="action.emit('ledger')">
+              Ver libro <nx-icon name="chevron" />
+            </button>
+          </div>
+          @for (r of latest(); track r.id) {
+            <button mat-button class="row recent" (click)="open.emit(r)">
+              <span class="button-content">
+                <span
+                  >{{ r.concept }}<small>{{ date(r.date) }}</small></span
+                >
+                <strong
+                  [class.negative]="delta(r) < 0"
+                  [class.positive]="delta(r) > 0"
+                  >{{ money(delta(r)) }}</strong
+                >
+              </span>
+            </button>
+          } @empty {
+            <p class="muted">Sin movimientos vigentes.</p>
+          }
+        </mat-card>
+      }
+    </div>
+  }
+  <div class="column">
+    @if (options().categories) {
+      <mat-card appearance="outlined">
+        <div class="card-title">
+          <h2>Gastos por categoría</h2>
+          <nx-icon name="chart" />
+        </div>
+        @for (item of categories(); track item.name) {
+          <button
+            mat-button
+            class="row category"
+            (click)="category.emit(item.name)"
+          >
+            <span class="button-content">
+              <span
+                >{{ item.name || "Sin categoría" }}
+                @if (!privateMode()) {
+                  <small>{{ item.ratio }}</small>
+                }
+              </span>
+              <strong>{{ money(item.value) }}</strong>
+            </span>
+          </button>
+          @if (!privateMode()) {
+            <mat-progress-bar
+              aria-hidden="true"
+              mode="determinate"
+              [value]="item.share"
+            />
+          }
+        } @empty {
+          <p class="muted">No hay salidas en este periodo.</p>
+        }
+      </mat-card>
+    }
+    <mat-card appearance="outlined">
+      <div class="card-title">
+        <h2>Control del libro</h2>
+        <nx-icon name="shield" />
+      </div>
+      <button mat-button class="row" (click)="action.emit('tasks')">
+        <span class="button-content"
+          >Tareas pendientes<strong [class.attention]="pending()">{{
+            pending()
+          }}</strong></span
+        >
+      </button>
+      <button mat-button class="row" (click)="action.emit('missing')">
+        <span class="button-content"
+          >Gastos sin justificante<strong [class.attention]="s.missing">{{
+            s.missing
+          }}</strong></span
+        >
+      </button>
+      <button mat-button class="row" (click)="action.emit('differences')">
+        <span class="button-content"
+          >Cierres del periodo<strong>{{ s.closures.length }}</strong></span
+        >
+      </button>
+      <button mat-button class="row" (click)="action.emit('health')">
+        <span class="button-content"
+          >Última copia local<strong>{{ backupDate() }}</strong></span
+        >
+      </button>
+      <button mat-stroked-button class="review" (click)="action.emit('review')">
+        Centro de revisión
+      </button>
+    </mat-card>
+  </div>
+</div>
+<div class="line shortcuts">
+  <button mat-button (click)="action.emit('automation')">
+    <nx-icon name="settings" /> Personalizar resumen
+  </button>
+  @if (writable()) {
+    <div class="tools">
+      <button mat-stroked-button (click)="action.emit('collection')">
+        <nx-icon name="plus" />Entrada
+      </button>
+      <button mat-stroked-button (click)="action.emit('expense')">
+        <nx-icon name="minus" />Salida
+      </button>
+    </div>
+  }
+</div>

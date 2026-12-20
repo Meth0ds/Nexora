@@ -1,15 +1,27 @@
-<p class="intro">Organiza los movimientos de este libro. Los cambios conservan los nombres originales del historial.</p>
+<p class="intro">
+  Organiza los movimientos de este libro. Los cambios conservan los nombres
+  originales del historial.
+</p>
 <fieldset [disabled]="blocked()">
   @if (editor(); as item) {
     <h4>{{ original() ? "Editar categoría" : "Nueva categoría" }}</h4>
     <div class="fields">
       <mat-form-field appearance="outline" subscriptSizing="dynamic">
         <mat-label>Nombre de categoría</mat-label>
-        <input matInput maxlength="100" [(ngModel)]="item.name" [disabled]="!!target()" />
+        <input
+          #nameInput
+          matInput
+          maxlength="100"
+          [(ngModel)]="item.name"
+          [disabled]="!!target()"
+        />
       </mat-form-field>
       <mat-form-field appearance="outline" subscriptSizing="dynamic">
         <mat-label>Categoría principal</mat-label>
-        <mat-select [(ngModel)]="item.parent" [disabled]="blocked() || !!target()">
+        <mat-select
+          [(ngModel)]="item.parent"
+          [disabled]="blocked() || !!target()"
+        >
           <mat-option value="">Ninguna</mat-option>
           @for (parent of active(); track parent.name) {
             @if (!parent.parent && parent.name !== original()) {
@@ -20,95 +32,258 @@
       </mat-form-field>
       <mat-form-field appearance="outline" subscriptSizing="dynamic">
         <mat-label>Icono</mat-label>
-        <mat-select [(ngModel)]="item.icon" [disabled]="blocked() || !!target()">
-          @for (symbol of icons; track symbol) { <mat-option [value]="symbol">{{ symbol }}</mat-option> }
-        </mat-select>
-      </mat-form-field>
-      <label class="color">Color <input type="color" [(ngModel)]="item.color" [disabled]="!!target()" /></label>
-    </div>
-    @if (original()) {
-      <mat-form-field appearance="outline" subscriptSizing="dynamic">
-        <mat-label>Fusionar con</mat-label>
-        <mat-select [(ngModel)]="target" [disabled]="blocked()">
-          <mat-option value="">Sin fusión</mat-option>
-          @for (other of active(); track other.name) {
-            @if (original() !== other.name) { <mat-option [value]="other.name">{{ other.name }}</mat-option> }
+        <mat-select
+          [(ngModel)]="item.icon"
+          [disabled]="blocked() || !!target()"
+        >
+          @for (symbol of icons; track symbol) {
+            <mat-option [value]="symbol">{{ symbol }}</mat-option>
           }
         </mat-select>
       </mat-form-field>
-      @if (target()) {
-        <p role="status">«{{ original() }}» se agrupará con «{{ target() }}». Se conservarán los {{ count(item) }} movimientos originales.</p>
-      } @else {
-        <button type="button" mat-button (click)="item.archived = !item.archived">{{ item.archived ? "Reactivar" : "Archivar" }}</button>
-        @if (item.archived) { <small>Archivada. No aparecerá en las sugerencias de nuevas altas.</small> }
+      <label class="color"
+        >Color
+        <input type="color" [(ngModel)]="item.color" [disabled]="!!target()"
+      /></label>
+    </div>
+    @if (original()) {
+      @if (!target()) {
+        <mat-slide-toggle [(ngModel)]="item.archived" [disabled]="blocked()"
+          >Archivar categoría</mat-slide-toggle
+        >
+        <small
+          >Las categorías archivadas mantienen sus movimientos y dejan de
+          aparecer en las sugerencias.</small
+        >
+      }
+      @if (canMerge()) {
+        <mat-expansion-panel class="nx-disclosure" (closed)="target.set('')">
+          <mat-expansion-panel-header
+            ><mat-panel-title
+              >Fusionar categorías</mat-panel-title
+            ></mat-expansion-panel-header
+          >
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>Fusionar con</mat-label>
+            <mat-select [(ngModel)]="target" [disabled]="blocked()">
+              <mat-option value="">Sin fusión</mat-option>
+              @for (other of active(); track other.name) {
+                @if (original() !== other.name) {
+                  <mat-option [value]="other.name">{{ other.name }}</mat-option>
+                }
+              }
+            </mat-select>
+          </mat-form-field>
+          @if (target()) {
+            <p role="status">
+              «{{ original() }}» se agrupará con «{{ target() }}». Se
+              conservarán los {{ count(item) }}
+              {{ count(item) === 1 ? "movimiento" : "movimientos" }} originales.
+            </p>
+          }
+        </mat-expansion-panel>
       }
     }
     <div class="actions">
-      <button type="button" mat-button (click)="editor.set(null); error.set('')">Cancelar edición</button>
-      <button type="button" mat-stroked-button (click)="apply(item)">{{ target() ? "Preparar fusión" : "Aplicar al borrador" }}</button>
+      <button type="button" mat-button (click)="finishEdit()">
+        Cancelar edición
+      </button>
+      <button
+        type="button"
+        mat-flat-button
+        (click)="apply(item)"
+        [disabled]="blocked() || !item.name.trim()"
+      >
+        {{ target() ? "Preparar fusión" : "Aplicar al borrador" }}
+      </button>
     </div>
   } @else {
-    <div class="actions">
-      <mat-form-field appearance="outline" subscriptSizing="dynamic">
-        <mat-label>Buscar categorías</mat-label><input matInput type="search" [(ngModel)]="search" />
-      </mat-form-field>
-      <button type="button" mat-stroked-button (click)="edit()">Nueva categoría</button>
-    </div>
-    <ul class="items">
-      @for (item of visible(); track item.name) {
-        <li>
-          <span class="symbol" [style.border-color]="item.color" aria-hidden="true">{{ item.icon }}</span>
-          <div class="text">
-            @if (item.parent) { <small>{{ item.parent }} ›</small> }
-            <strong>{{ item.name }}</strong>
-            <small>{{ count(item) }} movimientos {{ item.archived ? " · Archivada" : "" }}</small>
-            @if (item.aliases.length) { <small>Incluye {{ item.aliases.join(", ") }}</small> }
-          </div>
-          @if (!search()) {
-            <button type="button" mat-icon-button [attr.aria-label]="'Subir ' + item.name" (click)="move(item,-1)" [disabled]="$first || blocked()">↑</button>
-            <button type="button" mat-icon-button [attr.aria-label]="'Bajar ' + item.name" (click)="move(item,1)" [disabled]="$last || blocked()">↓</button>
+    @if (!draft().items.length) {
+      <mat-card class="empty" appearance="outlined">
+        <nx-icon name="filter" />
+        <h4>Aún no tienes categorías</h4>
+        <p>
+          Empieza con una categoría como «Material de oficina». Después podrás
+          crear reglas para sugerirla al registrar movimientos.
+        </p>
+        <button
+          #newButton
+          mat-flat-button
+          type="button"
+          [disabled]="blocked()"
+          (click)="edit()"
+        >
+          <nx-icon name="plus" />Nueva categoría
+        </button>
+      </mat-card>
+    } @else {
+      <div class="actions">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <nx-icon matPrefix name="search" />
+          <mat-label>Buscar categorías</mat-label
+          ><input #find matInput [(ngModel)]="search" />
+          @if (search()) {
+            <button
+              mat-icon-button
+              matSuffix
+              type="button"
+              aria-label="Limpiar búsqueda de categorías"
+              (click)="search.set(''); find.focus()"
+            >
+              <nx-icon name="close" />
+            </button>
           }
-          <button type="button" mat-button [attr.aria-label]="'Editar ' + item.name" (click)="edit(item)">Editar</button>
-        </li>
-      } @empty { <li>{{ search() ? "No hay coincidencias." : "Aún no tienes categorías." }}</li> }
-    </ul>
-    <h4>Reglas de registro</h4>
-    <p>Se sugiere la primera coincidencia del concepto. Puedes elegir otra categoría al registrar.</p>
-    <ul>
-      @for (rule of draft().rules; track rule.contains) {
-        <li><div class="text">{{ rule.contains }} → {{ rule.category }}</div>
-          <button type="button" mat-button [attr.aria-label]="'Quitar regla ' + rule.contains" (click)="removeRule($index)">Quitar</button>
-        </li>
-      }
-    </ul>
-    <div class="fields">
-      <mat-form-field appearance="outline" subscriptSizing="dynamic">
-        <mat-label>Si el concepto contiene</mat-label><input matInput [(ngModel)]="match" maxlength="150" />
-      </mat-form-field>
-      <mat-form-field appearance="outline" subscriptSizing="dynamic">
-        <mat-label>Sugerir categoría</mat-label>
-        <mat-select [(ngModel)]="destination" [disabled]="blocked()">
-          @for (item of active(); track item.name) { <mat-option [value]="item.name">{{ item.name }}</mat-option> }
-        </mat-select>
-      </mat-form-field>
-    </div>
-    <div class="actions">
-      @if (match() || destination()) { <button type="button" mat-button (click)="match.set(''); destination.set('')">Cancelar regla</button> }
-      <button type="button" mat-stroked-button (click)="addRule()" [disabled]="blocked() || !match().trim() || !destination()">Añadir regla</button>
-    </div>
+        </mat-form-field>
+        <button
+          #newButton
+          type="button"
+          [disabled]="blocked()"
+          mat-stroked-button
+          (click)="edit()"
+        >
+          <nx-icon name="plus" />Nueva categoría
+        </button>
+      </div>
+      <ul class="items">
+        @for (item of visible(); track item.name) {
+          <li>
+            <span
+              class="symbol"
+              [style.border-color]="item.color"
+              aria-hidden="true"
+              >{{ item.icon }}</span
+            >
+            <div class="text">
+              @if (item.parent) {
+                <small>{{ item.parent }} ›</small>
+              }
+              <strong>{{ item.name }}</strong>
+              <small
+                >{{ count(item) }} movimientos
+                {{ item.archived ? " · Archivada" : "" }}</small
+              >
+              @if (item.aliases.length) {
+                <small>Incluye {{ item.aliases.join(", ") }}</small>
+              }
+            </div>
+            @if (!search()) {
+              <button
+                type="button"
+                mat-icon-button
+                [attr.aria-label]="'Subir ' + item.name"
+                (click)="move(item, -1)"
+                [disabled]="$first || blocked()"
+              >
+                <nx-icon class="up" name="chevron" />
+              </button>
+              <button
+                type="button"
+                mat-icon-button
+                [attr.aria-label]="'Bajar ' + item.name"
+                (click)="move(item, 1)"
+                [disabled]="$last || blocked()"
+              >
+                <nx-icon class="down" name="chevron" />
+              </button>
+            }
+            <button
+              type="button"
+              mat-button
+              [attr.aria-label]="'Editar ' + item.name"
+              (click)="edit(item)"
+            >
+              Editar
+            </button>
+          </li>
+        } @empty {
+          <li role="status">No hay coincidencias.</li>
+        }
+      </ul>
+    }
+    @if (active().length || draft().rules.length) {
+      <h4>Reglas de registro</h4>
+      <p>
+        Se sugiere la primera coincidencia del concepto. Puedes elegir otra
+        categoría al registrar.
+      </p>
+      <ul>
+        @for (rule of draft().rules; track rule.contains) {
+          <li>
+            <div class="text">{{ rule.contains }} → {{ rule.category }}</div>
+            <button
+              type="button"
+              mat-button
+              [attr.aria-label]="'Quitar regla ' + rule.contains"
+              (click)="removeRule($index)"
+            >
+              Quitar
+            </button>
+          </li>
+        }
+      </ul>
+      <div class="fields">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Si el concepto contiene</mat-label
+          ><input matInput [(ngModel)]="match" maxlength="150" />
+        </mat-form-field>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Sugerir categoría</mat-label>
+          <mat-select [(ngModel)]="destination" [disabled]="blocked()">
+            @for (item of active(); track item.name) {
+              <mat-option [value]="item.name">{{ item.name }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+      </div>
+      <div class="actions">
+        @if (match() || destination()) {
+          <button
+            type="button"
+            mat-button
+            (click)="match.set(''); destination.set('')"
+          >
+            Cancelar regla
+          </button>
+        }
+        <button
+          type="button"
+          mat-stroked-button
+          (click)="addRule()"
+          [disabled]="blocked() || !match().trim() || !destination()"
+        >
+          Añadir regla
+        </button>
+      </div>
+    }
     <h4>Confirmación de importes</h4>
     <mat-form-field appearance="outline" subscriptSizing="dynamic">
-      <mat-label>Pedir confirmación por encima de (€)</mat-label>
+      <mat-label>Confirmar si supera (€)</mat-label>
       <input matInput nxMoneyInput inputmode="decimal" [(ngModel)]="limit" />
-      <mat-hint>Déjalo vacío para desactivar este aviso. Los posibles duplicados requieren confirmación.</mat-hint>
+      <mat-hint
+        >Déjalo vacío para desactivar este aviso. Los posibles duplicados
+        requieren confirmación.</mat-hint
+      >
     </mat-form-field>
   }
 </fieldset>
-@if (error()) { <p class="error" role="alert">{{ error() }}</p> }
-@if (message() && !hasChanges()) { <p role="status">{{ message() }}</p> }
-@if (hasChanges()) {
+@if (error()) {
+  <p class="error" role="alert">{{ error() }}</p>
+}
+@if (message() && !hasChanges()) {
+  <p role="status">{{ message() }}</p>
+}
+@if (hasChanges() && !editor()) {
   <div class="actions footer">
-    <button type="button" mat-button (click)="discard()" [disabled]="busy()">Descartar cambios</button>
-    <button type="button" mat-flat-button [disabled]="blocked() || !!editor()" (click)="save()">Guardar categorías y reglas</button>
+    <button type="button" mat-button (click)="discard()" [disabled]="busy()">
+      Descartar cambios
+    </button>
+    <button
+      type="button"
+      mat-flat-button
+      [disabled]="blocked() || !!match() || !!destination()"
+      (click)="save()"
+    >
+      Guardar categorías y reglas
+    </button>
   </div>
 }

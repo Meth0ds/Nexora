@@ -20,3 +20,35 @@ export function movementShortcut(
       ? "expense"
       : null;
 }
+
+export function entryKeys(
+  keys: { incomeKey: string; expenseKey: string },
+  mac = isMacPlatform(),
+) {
+  const prefix = mac ? "Cmd + Mayús + " : "Alt + ";
+  const mod = mac ? "Cmd" : "Ctrl";
+  return {
+    income: prefix + keys.incomeKey.toUpperCase(),
+    expense: prefix + keys.expenseKey.toUpperCase(),
+    search: mod + " + F",
+    save: mod + " + Intro",
+    again: mod + " + Mayús + Intro",
+    commands: mod + " + K",
+  };
+}
+
+export function saveKey(
+  event: Pick<
+    KeyboardEvent,
+    "key" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey"
+  >,
+  mac = isMacPlatform(),
+) {
+  if (
+    event.key !== "Enter" ||
+    event.altKey ||
+    !(mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey)
+  )
+    return null;
+  return event.shiftKey ? "again" : "save";
+}

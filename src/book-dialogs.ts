@@ -64,7 +64,7 @@ export class BookDialogs {
     }
   }
 
-  async openBookTool(tool: "import" | "recurrence" | "comparison", trigger?: { focus(): void }) {
+  async openBookTool(tool: "import" | "recurrence" | "comparison", trigger?: { focus(): void },period?:Pick<Query,"from"|"to">) {
     if (!desktop || this.protectedScreen() || this.views.queryUnconfirmed() || this.dialogs.openDialogs.length) return;
     const session = currentBookSession();
     try {
@@ -74,8 +74,10 @@ export class BookDialogs {
           ? import("./recurrences.component").then(({ RecurrencesComponent }) => RecurrencesComponent)
           : import("./comparison.component").then(({ ComparisonComponent }) => ComparisonComponent));
       if (this.destroy.destroyed || session !== currentBookSession() || this.protectedScreen() || this.dialogs.openDialogs.length) return;
-      const ref = this.dialogs.open<InstanceType<typeof component>, undefined, boolean | Query | RecurrenceNavigation>(component, {
-        ariaLabelledBy: "workflow-title", width: tool === "comparison" ? "850px" : "680px",
+      const ref = this.dialogs.open<InstanceType<typeof component>, Pick<Query,"from"|"to">|undefined, boolean | Query | RecurrenceNavigation>(component, {
+        data:period,ariaLabelledBy: "workflow-title", width: tool === "comparison" ? "960px" : tool === "recurrence" ? "780px" : "680px",
+        height: tool === "comparison" ? "790px" : tool === "recurrence" ? "720px" : undefined,
+        disableClose: tool === "recurrence",
         maxWidth: "calc(100vw - 24px)", maxHeight: "calc(100dvh - 24px)",
         autoFocus: "first-heading", delayFocusTrap: false, restoreFocus: !trigger,
       });

@@ -19,7 +19,7 @@ pub async fn write_export_as(target: PathBuf, format: &str, bytes: Vec<u8>) -> R
 }
 
 pub(crate) fn validate_export_format(target: &Path, format: &str) -> Result<()> {
-    if !matches!(format, "pdf" | "xlsx" | "csv")
+    if !matches!(format, "pdf" | "xlsx" | "csv" | "zip")
         || !target
             .extension()
             .and_then(|extension| extension.to_str())
@@ -42,8 +42,8 @@ where
         .and_then(|s| s.to_str())
         .unwrap_or("")
         .to_ascii_lowercase();
-    if !matches!(extension.as_str(), "pdf" | "xlsx" | "csv") {
-        return Err("Selecciona un archivo PDF, XLSX o CSV.".into());
+    if !matches!(extension.as_str(), "pdf" | "xlsx" | "csv" | "zip") {
+        return Err("Selecciona un archivo PDF, XLSX, ZIP o CSV.".into());
     }
     let temp = target.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
     if let Err(error) = writer(temp.clone(), bytes).await {
@@ -104,6 +104,7 @@ mod tests {
             "informe.CSV",
             "informe.PDF",
             "minusculas.xlsx",
+            "paquete.zip",
         ] {
             let target = dir.path().join(name);
             std::fs::write(&target, b"anterior").unwrap();
@@ -112,7 +113,7 @@ mod tests {
                 .unwrap();
             assert_eq!(std::fs::read(target).unwrap(), b"nuevo documento");
         }
-        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 4);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 5);
     }
     #[tokio::test]
     async fn partial_write_failure_preserves_original_and_removes_temporary_file() {

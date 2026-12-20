@@ -1,3 +1,4 @@
+import { MatExpansionModule } from "@angular/material/expansion";
 import { DateFieldComponent } from "./date-field.component";
 import { MatSelectModule } from "@angular/material/select";
 import { MatProgressBarModule } from "@angular/material/progress-bar";
@@ -28,6 +29,7 @@ import type {
 @Component({
   selector: "nx-security-history",
   imports: [
+    MatExpansionModule,
     DateFieldComponent,
     MatButtonModule,
     MatFormFieldModule,
@@ -94,15 +96,17 @@ import type {
             {{ operations[attempt.operation] || "Acceso al libro" }} ·
             {{ methods[attempt.method] }}
           </p>
-          <details>
-            <summary>Detalles</summary>
+          <mat-expansion-panel class="nx-disclosure">
+          <mat-expansion-panel-header>
+            <mat-panel-title>Detalles</mat-panel-title>
+          </mat-expansion-panel-header>
             <dl>
               <dt>Hora UTC</dt>
               <dd>{{ attempt.occurred_at }}</dd>
               <dt>Código</dt>
               <dd>{{ attempt.code }}</dd>
             </dl>
-          </details>
+          </mat-expansion-panel>
         </li>
       } @empty {
         @if (!loading() && !error()) {

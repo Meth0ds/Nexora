@@ -1,0 +1,146 @@
+@if (compact()) {
+  <button
+    mat-icon-button
+    class="nav-compact"
+    aria-label="Navegación"
+    (click)="showCompact()"
+    aria-haspopup="dialog"
+  >
+    <nx-icon name="menu" />
+  </button>
+} @else {
+  <nav
+    class="rail"
+    [class.expanded]="expanded()"
+    aria-label="Secciones del libro"
+  >
+    <div class="rail-head">
+      @if (expanded()) {
+        <span>Secciones</span>
+      }
+      <button
+        mat-icon-button
+        [attr.aria-label]="
+          expanded() ? 'Contraer barra lateral' : 'Ampliar barra lateral'
+        "
+        [attr.aria-expanded]="expanded()"
+        [matTooltip]="
+          expanded() ? 'Contraer barra lateral' : 'Ampliar barra lateral'
+        "
+        matTooltipPosition="right"
+        (click)="toggleRail()"
+      >
+        <nx-icon name="view" />
+      </button>
+    </div>
+    @for (item of items(); track item.id) {
+      @if (item.id === "tasks") {
+        <mat-divider />
+      }
+      @if (item.id === "analysis") {
+        <button
+          mat-button
+          class="rail-item"
+          aria-label="Informes"
+          matTooltip="Informes"
+          [matTooltipDisabled]="expanded()"
+          matTooltipPosition="right"
+          [class.current-tool]="reportActive()"
+          [matMenuTriggerFor]="reportMenu"
+        >
+          <span class="rail-label"
+            ><nx-icon name="chart" />
+            @if (expanded()) {
+              Informes<nx-icon class="next" name="chevron" />
+            }
+          </span>
+        </button>
+      } @else {
+        <button
+          mat-button
+          class="rail-item"
+          [attr.aria-current]="item.id === page() ? 'page' : null"
+          [matTooltip]="item.title"
+          [matTooltipDisabled]="expanded()"
+          matTooltipPosition="right"
+          [attr.aria-label]="item.title"
+          [disabled]="!item.enabled()"
+          (click)="selected.emit(item.id)"
+        >
+          <span class="rail-label">
+            @if (item.id === "tasks" && pending()) {
+              <nx-icon
+                [name]="item.icon"
+                matBadge="!"
+                matBadgeSize="small"
+                matBadgeDescription="Hay tareas pendientes"
+              />
+            } @else {
+              <nx-icon [name]="item.icon" />
+            }
+            @if (expanded()) {
+              {{ item.title }}
+            }
+          </span>
+        </button>
+      }
+    }
+    <button
+      mat-button
+      class="rail-item more-tools"
+      aria-label="Herramientas"
+      matTooltip="Herramientas"
+      [matTooltipDisabled]="expanded()"
+      matTooltipPosition="right"
+      [matMenuTriggerFor]="quickTools"
+      [class.current-tool]="page() === 'automation'"
+    >
+      <span class="rail-label"
+        ><nx-icon name="more" />
+        @if (expanded()) {
+          Herramientas<nx-icon class="next" name="chevron" />
+        }
+      </span>
+    </button>
+  </nav>
+}
+<mat-menu #reportMenu="matMenu" class="workspace-menu report-menu">
+  <ng-template matMenuContent>
+    @for (item of reports; track item.id) {
+      @if (item.id === "compare") {
+        <mat-divider />
+      }
+      <button
+        mat-menu-item
+        [disabled]="
+          !reportEnabled() || (item.id === 'report' && selectionPending())
+        "
+        [attr.aria-current]="page() === item.id ? 'page' : null"
+        (click)="selected.emit(item.id)"
+      >
+        <nx-icon [name]="item.icon" />{{ item.title }}
+        @if (item.hint) {
+          <small class="scope-hint">{{ item.hint }}</small>
+        }
+      </button>
+    }
+  </ng-template>
+</mat-menu>
+<mat-menu #quickTools="matMenu" class="workspace-menu">
+  <ng-template matMenuContent>
+    @for (group of groups(); track group.title) {
+      <span class="tool-section">{{ group.title }}</span>
+      @for (item of group.items; track item.id) {
+        <button
+          mat-menu-item
+          [attr.aria-current]="page() === item.id ? 'page' : null"
+          [disabled]="!item.enabled()"
+          (click)="selected.emit(item.id)"
+        >
+          <nx-icon [name]="item.icon" />
+          {{ label(item) }}
+        </button>
+      }
+    }
+  </ng-template>
+</mat-menu>

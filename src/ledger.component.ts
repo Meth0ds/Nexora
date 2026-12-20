@@ -135,6 +135,19 @@ export class LedgerComponent {
 
   private readonly snack = inject(MatSnackBar);
 
+  conceptKey(event: KeyboardEvent, entry: EntryView) {
+    if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey ||
+        event.shiftKey || this.dialogs.openDialogs.length || this.store.ledgerPageLoading()) return;
+    if (event.key === "Enter" && event.altKey) {
+      event.preventDefault();
+      if (!event.repeat) void this.showDetails(entry);
+      return;
+    }
+    if (event.altKey || !["ArrowDown", "ArrowUp"].includes(event.key)) return;
+    event.preventDefault();
+    this.navigation.adjacent(entry, event.key === "ArrowDown" ? 1 : -1);
+  }
+
   async showDetails(entry: EntryView) {
     try {
       const [{ MovementDetailsComponent }, current] = await Promise.all([

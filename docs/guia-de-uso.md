@@ -4,11 +4,46 @@
 
 Abre Nexora, escribe el nombre del negocio, confirma las cajas e indica el efectivo existente y su fecha de apertura. Si el saldo inicial es cero, marca su confirmación. Elige una carpeta de copias; una unidad independiente también protege frente a la avería del disco principal.
 
+## Navegación y resumen
+
+La barra lateral da acceso a **Resumen**, **Libro de caja**, **Jornadas**, **Documentos**, **Informes** y **Tareas pendientes**. Usa el primer botón para mostrar u ocultar los nombres. Nexora recuerda tu elección en este equipo. En ventanas estrechas, abre **Navegación** en la esquina superior izquierda. Elige una de las pestañas **Libro**, **Informes** o **Herramientas**.
+
+**Volver al libro** recupera los filtros, la selección y la posición de la lista. Ctrl + F o ⌘ + F vuelve al buscador de movimientos. En **Ajustes** y en **Historial del libro**, el mismo atajo busca dentro del panel abierto. Si tienes cambios pendientes en la ficha de un documento o en las preferencias de automatización, puedes cancelar la salida y guardarlos.
+
+El botón **Más acciones del libro** agrupa ajustes del fondo e importación, plantillas y recurrentes, e historiales de arqueos y del libro. **Todas las acciones** abre el buscador. También puedes pulsar Ctrl + K o ⌘ + K. Escribe «facturas» para ir a Documentos, «gastos» para registrar una salida o «cerrar» para revisar la jornada. Usa ↑ y ↓ para elegir y pulsa Intro para abrir la acción.
+
+**Resumen** toma las fechas del libro y considera todas las procedencias. Al cambiar las fechas, pulsa **Aplicar fechas** antes de descargar o revisar registros. Las entradas y salidas excluyen ajustes. La variación neta los incluye. Pulsa una cifra, una categoría o un día para consultar sus movimientos. **Fondo al cierre** corresponde al final del periodo y puede diferir del efectivo de hoy. El botón **Informes** junto a **Salida** abre directamente la preparación del informe de la vista actual. Es el mismo acceso que **Informes → Vista actual del libro** en la barra lateral.
+
+En **Herramientas → Automatizaciones** elige si el resumen se abre al acceder al libro, qué bloques aparecen y qué recordatorios se muestran. Las preferencias y el registro de entregas quedan en este equipo para el libro activo. Las reglas de categorías, el límite de importe y la hora de cierre se configuran en el propio libro. **Tareas pendientes** permite abrir el periodo del mes anterior y aplazar recordatorios un día. Los avisos urgentes permanecen visibles. El programa no envía archivos ni registra movimientos en segundo plano.
+
+## Documentos y entregas de asesoría
+
+En **Documentos** puedes alternar entre tarjetas y lista. Usa los contadores de **Sin verificar**, **Gastos sin justificante** o **Contenido repetido** para ir directamente a lo que quieras revisar. Elige **Documentos** para volver al conjunto. Busca por concepto, proveedor o referencia y acota los resultados por tipo y categoría. En las ventanas pequeñas encontrarás las opciones adicionales en **Más filtros de documentos**.
+
+- **Abrir** muestra el original y permite guardar una copia. **Movimiento** abre la operación asociada.
+- **Ficha** permite anotar el tipo, la referencia, el proveedor, la fecha de emisión y el importe del justificante. Compara los datos con el movimiento antes de marcar **Documento verificado**. Si los importes difieren, comprueba si el justificante corresponde a una parte del total. Guardar la ficha conserva la fecha y el importe del movimiento. Si Nexora confirma el guardado y falla la lectura posterior, pulsa **Actualizar documentos**. La aplicación volverá a leer el libro sin registrar la ficha otra vez.
+- En **Gastos sin justificante**, pulsa **Adjuntar** junto al gasto que corresponda.
+- Para descargar varios archivos, marca sus casillas y pulsa **Descargar selección**. Al cambiar los filtros se conservan los documentos seleccionados. Revisa cuántos quedan fuera de la vista, porque esos archivos también irán en el ZIP. Usa **Quitar selección** para empezar de nuevo. El ZIP de esta descarga contiene los documentos elegidos, su índice y un manifiesto de control sin saldos ni totales del libro.
+
+En **Informes → Informes por periodo** elige un informe y revisa la muestra de hasta 50 filas. La descarga recoge el periodo completo. Puedes marcar favoritos y elegir las columnas del libro. La cabecera personalizada y el logotipo PNG del PDF son temporales. **Comparar periodos** utiliza los filtros del libro y permite elegir periodos naturales o fechas personalizadas. Los descuadres se calculan sobre cierres vigentes del periodo con recuento original.
+
+En **Informes → Paquete de asesoría** prepara la entrega en cinco pasos.
+
+1. **Periodo**. Comprueba el negocio y las fechas. Si modificas el intervalo, pulsa **Actualizar**. Se incluyen todas las procedencias, independientemente de los filtros del libro.
+2. **Documentación**. Revisa el contenido previsto. Los justificantes están desactivados de inicio. Al activar **Incluir justificantes**, revisa la selección y desmarca los archivos que quieras excluir. Si buscas por texto, **Seleccionar resultados** y **Quitar resultados** solo afectan a las coincidencias, incluidas las de otras páginas. Los archivos que ya habías seleccionado fuera de la búsqueda se mantienen. Al aplicar otro periodo tendrás que volver a autorizar los adjuntos. El límite es de 96 MiB.
+3. **Incidencias**. Revisa los avisos sobre justificantes, categorías y cierres. Si hay varias páginas, usa los controles al pie de la lista.
+4. **Vista previa**. Contrasta los fondos inicial y final, la variación neta y el número de adjuntos. Con **Atrás** puedes revisar la selección antes de guardar.
+5. **Generar**. Pulsa **Guardar ZIP** y elige una carpeta del equipo. El archivo queda sin contraseña. Nexora no lo envía a la asesoría.
+
+El ZIP incluye el resumen, los movimientos, los cierres, las incidencias, un anexo de actividad, un índice documental y un manifiesto de control. Los anulados se identifican y tienen efecto cero. El anexo usa la jornada actual del movimiento y muestra cuándo se registró cada acción.
+
+Si el libro cambia antes de terminar la preparación, vuelve a aplicar el periodo y revisa la selección. Los datos se comprueban contra una única revisión antes de abrir el diálogo de guardado. Conserva el ZIP en una ubicación protegida. Generarlo no sustituye a la copia de seguridad del libro.
+
 ## Introducir dinero
 
 Pulsa **Entrada**, elige las cajas y escribe el importe. Para varias cajas puedes indicar el importe de cada una o usar **Sin desglose**. Si no conoces el desglose, Nexora suma el total al fondo, pero no inventa una recaudación individual. Puedes completar el desglose después.
 
-Usa **Otra entrada** para aportaciones o devoluciones ajenas a las cajas. **Guardar y añadir otra** mantiene la fecha y las cajas. Escribe las cantidades como `1.250,50`, sin importes negativos.
+Usa **Otra entrada** para aportaciones o devoluciones ajenas a las cajas. **Guardar y añadir otra** mantiene la fecha y la clase y deja en blanco los importes. Si vas a repetir las mismas cajas o el concepto, abre **Qué conservar al añadir otra** y marca qué quieres conservar. Al cerrar el formulario se olvidan esas opciones. Escribe las cantidades como `1.250,50`, sin importes negativos.
 
 En los campos de importe, el punto del teclado numérico escribe una coma decimal. Puedes usar el punto de la fila superior para separar miles.
 
@@ -36,19 +71,33 @@ En el menú de más acciones del libro, **Ajustar el fondo** permite registrar d
 
 ## Cuadrar efectivo
 
-Abre **Más acciones del libro → Cuadrar efectivo**. Introduce el total contado o las cantidades de billetes y monedas. Nexora compara el efectivo contado con el saldo real del fondo general de hoy. Si hay una diferencia, puedes guardar el arqueo tal cual o confirmar un ajuste con su motivo. **Historial de arqueos** conserva los importes de cada recuento y permite abrir el ajuste asociado.
+En **Jornadas** puedes consultar los cierres de un periodo y pulsar una fecha para ver su detalle. El botón de cierre indica la fecha concreta que vas a revisar. El arqueo siempre corresponde a hoy.
+
+Abre **Jornadas → Cuadrar efectivo hoy** o **Herramientas → Cuadrar efectivo**. Introduce el total contado o las cantidades de billetes y monedas. Nexora compara el efectivo contado con el saldo real del fondo general de hoy. Si hay una diferencia, puedes guardar el arqueo tal cual o confirmar un ajuste con su motivo. **Historial de arqueos** conserva los importes de cada recuento y permite abrir el ajuste asociado.
+
+Si cuentas por denominaciones, cada campo muestra el subtotal. **Guardar arqueo** deja constancia del recuento y conserva el saldo. **Guardar y ajustar el fondo** abre una revisión del saldo anterior, el ajuste y el saldo resultante. Comprueba los importes y escribe el motivo antes de confirmar.
+
+## Categorías y presupuestos
+
+En **Ajustes → Categorías y reglas**, pulsa **Nueva categoría**, escribe el nombre y elige **Aplicar al borrador**. Para que Nexora la sugiera al escribir un concepto, añade una regla y pulsa **Guardar categorías y reglas**. Al editar una categoría, **Archivar** la retira de las sugerencias y **Fusionar categorías** agrupa sus movimientos con los de otra categoría activa. Los nombres originales se conservan en el historial.
+
+En **Ajustes → Presupuestos**, usa las flechas o el calendario para elegir el mes. La vista **Original** muestra los gastos anteriores a las compensaciones. **Corregida** las aplica al mes de origen. Ambas usan los mismos límites. Al escribir un importe, la barra y el disponible se actualizan antes de guardar. Si superas el límite, la fila muestra el exceso en euros.
+
+Deja el límite vacío para quitarlo. Si introduces **0 €**, cualquier gasto contará como exceso. Guarda o descarta los cambios antes de cambiar de mes.
 
 ## Consultar
 
 Usa las flechas para ir al mes anterior o siguiente y **Periodo** para elegir un mes o un periodo rápido. Pulsa **Rango de fechas** para elegir **Desde** y **Hasta** en el calendario o escribirlas en formato **DD/MM/AAAA**. El rango se aplica automáticamente cuando las dos fechas son válidas e incluye ambos días.
 
-La búsqueda y los filtros de clase, categorías, importes y procedencia se combinan con el rango. El libro conserva la consulta anterior mientras completas un intervalo o corriges un importe. **Limpiar filtros** quita los filtros de movimientos y conserva el periodo elegido.
+La búsqueda y los filtros de clase, categorías, importes y procedencia se combinan con el rango. En **Categoría**, puedes buscar sin tildes, recorrer las sugerencias con las flechas y elegir una con Intro. El libro conserva la consulta anterior mientras completas un intervalo o corriges un importe. **Limpiar filtros** quita los filtros de movimientos y conserva el periodo elegido.
 
 Los importes del resumen superior corresponden al fondo real en el periodo. La banda de consulta muestra únicamente los importes filtrados. Una consulta por caja representa recaudación atribuida, no dinero que permanezca físicamente en esa caja.
 
-**Consultas guardadas** conserva combinaciones de filtros por libro. Puedes fijar una consulta, usar un periodo relativo o mantener las fechas originales. **Comparar periodos** aplica los mismos filtros a dos intervalos y muestra cambios en las entradas, las salidas, el neto, las categorías y la recaudación atribuida. Los saldos reales de cierre aparecen en su propia fila.
+**Consultas guardadas** conserva combinaciones de filtros por libro. Puedes fijar una consulta, usar un periodo relativo o mantener las fechas originales. **Comparar periodos** aplica los mismos filtros a dos intervalos y muestra cambios en las entradas, las salidas, el neto, las categorías y la recaudación atribuida. Los saldos reales de cierre aparecen en su propia fila. La variación se calcula restando el periodo A al B. Si cambias de idea al editar las fechas, **Cancelar cambios** recupera los periodos y la vista de la última comparación.
 
 ## Cerrar una jornada
+
+Comprueba la fecha junto a **Jornada**, **Ver cierre** o **Revisar cierre**. Puedes abrir el cierre de un día anterior desde su vista por día. **Cuadrar hoy** corresponde al efectivo actual, aunque estés leyendo otra fecha.
 
 En **Vista por día → Cerrar jornada**, revisa el saldo esperado e introduce el efectivo contado. El motivo del cierre es opcional, incluso si hay un descuadre o recaudaciones pendientes. Puedes registrar un ajuste como parte del cierre. **Desglose por caja** es opcional. Puedes dejarlo vacío, anotar una parte del efectivo por caja o desglosar todo el recuento.
 
@@ -56,11 +105,25 @@ En **Protección de la jornada**, puedes elegir una clave para autorizar la reap
 
 **Historial de esta jornada** permite consultar cada cierre o reapertura, con sus cifras, ajustes, motivos y el desglose que se guardó. Si una corrección anterior cambia el saldo de un cierre posterior, se señala como pendiente de revisión y se conserva la versión previa.
 
+## Control y revisión del libro
+
+En **Herramientas → Control de descuadres** elige el periodo del libro o todo el historial. Con 795 € esperados, 794 € contados y un ajuste de −1 €, la diferencia inicial es −1 € y quedan 0 € pendientes. La desviación absoluta suma faltantes y sobrantes sin compensarlos. Cada día aporta su último cierre vigente. Los cierres en revisión quedan separados. Abre la jornada para consultar versiones anteriores.
+
+En **Centro de revisión**, usa **Ver pareja** para comparar dos registros. Si corresponden a operaciones distintas, escribe el motivo y confirma **Son ventas distintas**. Se conservan ambos movimientos y sus importes. La decisión corresponde a esas dos versiones y se vuelve a evaluar si cambia alguna de ellas o aparece otra coincidencia.
+
 ## Importar y organizar movimientos
+
+Si el TPV exporta dos columnas **Importe**, comprueba la letra y la muestra de cada una. Si C contiene la venta de 100 € y D los 35 € cobrados en efectivo, selecciona D para registrar solo el efectivo. Comprueba el fondo previsto antes de confirmar. **Guardar formato en este equipo** recuerda la asignación y las unidades para el libro, la carpeta, la extensión y la hoja. Si cambian las cabeceras o el separador, revisa la asignación. Con cabeceras repetidas siempre hay que comprobar las columnas manualmente.
+
+Las coincidencias se excluyen al principio. Marca **Es otra venta** solo en las filas comprobadas. Si una fila ya pertenece a un lote revertido, abre **Historial de importación** y revisa el lote completo. Recuperarlo reactiva los movimientos originales y conserva su historial. Si una jornada está cerrada o ha cambiado una versión, la operación se cancela íntegramente.
+
+La vista previa separa las filas incluidas de las excluidas y suma las entradas y salidas que se van a registrar. **Filtrar vista previa** sirve para comprobar incidencias, duplicados o importes sobre el límite. Cambiar este filtro conserva el lote completo. Una fila puede tener varios avisos. Revisa el número del botón **Importar** antes de confirmar.
 
 Desde **Más acciones del libro → Importar movimientos**, abre un CSV o XLSX, asigna las columnas y revisa las filas antes de guardar el lote. Para CSV, Nexora detecta coma, punto y coma o tabulador y te pide elegir si hay más de una lectura posible. Si el orden de día y mes es ambiguo, vuelve a las columnas y selecciona el formato de fecha. El historial permite revertir un lote cuando sus movimientos siguen en la versión importada y las jornadas admiten cambios. Adjunta comprobantes PDF, PNG y JPEG al crear o editar un movimiento, o desde su detalle. Se incluyen en las copias del libro.
 
-En **Movimientos recurrentes**, programa una plantilla y abre sus pendientes cuando el cobro o pago sea real. Puedes confirmar el movimiento, reprogramar el vencimiento u omitirlo.
+En **Movimientos recurrentes**, pulsa **Nueva recurrencia** para elegir una plantilla, la frecuencia y el primer vencimiento. Si todavía no hay plantillas, puedes crear la primera desde aquí. La lista se ordena por vencimiento y permite buscar por texto y filtrar por estado.
+
+Cuando llegue el aviso, revisa el concepto, la fecha, el importe y el reparto entre cajas. Usa **Registrar movimiento** solo cuando se haya producido el cobro o pago. Si sigue pendiente, elige **Reprogramar** y fija otra fecha. Para saltar una sola aparición, usa **Omitir esta vez**.
 
 ## Cambiar de libro
 
@@ -68,7 +131,7 @@ Usa **Libros** en el encabezado para abrir otro libro, crear uno o importar una 
 
 ## Imprimir y exportar
 
-Selecciona días o movimientos y pulsa **Informes**. La selección se conserva al cambiar de periodo o aplicar filtros. **Revisar selección** permite comprobar los registros por fecha, identificar los que están fuera de la consulta y quitar los que no quieras incluir. Si eliges **Movimientos seleccionados**, el resumen del informe indica cuántos de los registros incluidos quedan fuera de la consulta visible en el libro.
+Selecciona días o movimientos y pulsa **Informe de selección** para incluir solo esos registros. La selección se conserva al cambiar de periodo o aplicar filtros. **Revisar selección** permite comprobar los registros por fecha, identificar los que están fuera de la consulta y quitar los que no quieras incluir. Si eliges **Movimientos seleccionados**, el resumen del informe indica cuántos de los registros incluidos quedan fuera de la consulta visible en el libro.
 
 Si seleccionas dos o más movimientos de una jornada, junto al informe aparecen las **Entradas**, las **Salidas** y el **Neto**. Se usan los importes completos y los anulados tienen efecto cero. Los ajustes se incluyen según aumenten o reduzcan el fondo.
 
@@ -81,6 +144,8 @@ En la aplicación de escritorio, **Guardar PDF → Guardar con contraseña** pro
 Al pulsar **Imprimir** en un libro cifrado, Nexora avisa de que la impresora recibirá los datos del informe. Si eliges imprimir a PDF en el sistema, el archivo podrá abrirse sin contraseña. Puedes elegir **Guardar con contraseña** en el mismo aviso para guardar un PDF protegido.
 
 ## Copias y restauración
+
+**Salud del libro** reúne las cifras del libro y el estado de las copias. **Comprobar integridad** revisa la estructura de la base y las referencias. Al comprobar una copia desde Ajustes, el simulacro calcula el fondo en un archivo temporal y revisa los cierres y adjuntos. Con **Terminar sin restaurar** puedes salir sin sustituir el libro. En **Rescate**, distingue la última fecha registrada de la última fecha con movimientos vigentes. Una anulación puede hacer que sean distintas. Ninguna de las dos indica cuándo se creó la copia.
 
 Cuando una actualización necesita cambiar la estructura del libro, Nexora guarda y verifica primero una copia con la estructura anterior en la subcarpeta `recovery` de los datos del libro. Si el libro está cifrado, esa copia también está cifrada. Si la copia falla o el libro actualizado no supera la validación, Nexora detiene la apertura y conserva la estructura anterior.
 
@@ -106,28 +171,37 @@ En **Historial del libro → Seguridad** puedes consultar la hora exacta y el re
 
 ## Atajos
 
-| Atajo    | Acción                    |
-| -------- | ------------------------- |
-| Alt + E  | Nueva entrada             |
-| Alt + S  | Nueva salida              |
-| Ctrl + F | Buscar                    |
-| Escape   | Cerrar la ventana abierta |
+| Windows y Linux | macOS | Acción |
+| --- | --- | --- |
+| Alt + E | ⌘ + Mayús + E | Nueva entrada |
+| Alt + S | ⌘ + Mayús + S | Nueva salida |
+| Ctrl + F | ⌘ + F | Buscar movimientos o buscar dentro de Ajustes o del historial del libro |
+| Ctrl + K | ⌘ + K | Buscar una acción y consultar atajos |
+| Ctrl + Intro | ⌘ + Intro | Guardar el movimiento |
+| Ctrl + Mayús + Intro | ⌘ + Mayús + Intro | Guardar y añadir otra en altas nuevas |
+| ↑ o ↓ | ↑ o ↓ | Recorrer filas con el foco en el concepto |
+| Alt + Intro | Opción + Intro | Abrir el detalle del concepto enfocado |
+| Escape | Escape | Cerrar la ventana abierta |
+
+Las letras para crear entradas y salidas son configurables. Consulta **Acciones y atajos** para ver las actuales. Con el foco en el asa de orden, las flechas cambian la posición del movimiento dentro del día.
 
 Antes de usar el libro con datos reales, introduce tus saldos iniciales correctos y comprueba una copia y su restauración con un libro de prueba.
 
 ## Columnas del libro
 
+Abre **Opciones de visualización** para ajustar las columnas o el tamaño. En **Ajustes → Aplicación → Visualización**, elige el tema y el color de acento. Los perfiles **Cómodo**, **Compacto** y **Letra grande** combinan texto, densidad y ancho de importes. Si la combinación queda fuera de estos perfiles, se indica **Personalizado**. **Deshacer** recupera los valores anteriores al último cambio en este equipo.
+
 **Debe** muestra las salidas de efectivo y **Haber** las entradas. Esta correspondencia se utiliza en pantalla, PDF, Excel y CSV. Los ajustes se identifican por su clase y el saldo mantiene su cálculo habitual.
 
 ## Fecha de registro y teclado
 
-Desplegar una jornada solo muestra sus movimientos. Para registrar en esa fecha, abre sus tres puntos y elige **Usar esta fecha para registrar**, o **Añadir entrada / Añadir salida**. La fecha de la nueva operación aparece junto al libro; **Usar hoy** vuelve a la fecha actual.
+Desplegar una jornada solo muestra sus movimientos. Para registrar en esa fecha, abre sus tres puntos y elige **Usar esta fecha para registrar**. La elección tiene prioridad sobre tu preferencia y se muestra junto a Entrada y Salida. Para un solo movimiento puedes usar **Añadir entrada** o **Añadir salida** en la jornada.
 
-**Ctrl/⌘ + F** enfoca la búsqueda. **Alt + E** abre una entrada y **Alt + S** una salida. Con el foco en el asa de orden, las flechas arriba y abajo reordenan dentro del día. **Tab** recorre los controles y **Esc** permite cerrar el formulario, pidiendo confirmación si contiene cambios.
+En **Cambiar fecha de registro**, elige **Usar hoy** para fijar la fecha de hoy o **Volver a mi preferencia** para recuperar la regla configurada. Comprueba la fecha en el editor antes de guardar. Si el apunte queda fuera de la consulta, puedes localizarlo desde el aviso de guardado.
 
 ## Actualizar Nexora
 
-Abre **Actualizaciones** desde Ajustes o desde el aviso de la ventana principal. Pulsa **Buscar actualizaciones** y revisa las novedades antes de descargar. Puedes cerrar el panel y seguir trabajando. Si interrumpes la descarga, Nexora intentará continuarla cuando el servidor permita recuperar el mismo paquete.
+Abre **Actualizaciones** desde Herramientas, desde Ajustes o desde el aviso de la ventana principal. Pulsa **Buscar actualizaciones** y revisa las novedades antes de descargar. Puedes cerrar el panel y seguir trabajando. Si interrumpes la descarga, Nexora intentará continuarla cuando el servidor permita recuperar el mismo paquete.
 
 Cuando esté lista, guarda los cambios pendientes. **Reiniciar y actualizar** cierra Nexora para aplicar el paquete y volver a abrir la aplicación. **Actualizar al salir** deja la instalación pendiente hasta que salgas de Nexora. En macOS, cerrar la ventana puede dejar la aplicación abierta. Usa **Salir de Nexora** para terminar la sesión.
 

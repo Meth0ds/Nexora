@@ -130,7 +130,7 @@
   } @else {
     <nx-deferred-load #setupLoad feature="setup" />
     @defer (when setupLoad.ready()) {
-      <nx-setup />
+      <nx-setup (chooseBook)="workflows.openWorkflow({mode: 'catalog'})" (recoverCopy)="recover()" />
     } @placeholder {
       @if (!setupLoad.failed()) {
         <main class="boot-screen">
@@ -140,10 +140,17 @@
     }
   }
 } @else {
-  <a class="skip-link" href="#main-book">Ir al libro</a>
-  <div class="app-shell" [class.compact]="store.density() === 'compact'">
+  <button class="skip-link" (click)="operations('ledger')">Ir al libro</button>
+  <div class="app-shell" [class.section-open]="page()!=='ledger'" [class.compact]="store.density() === 'compact'">
     <header class="app-header">
-      <a class="brand" href="/" aria-label="Nexora · Inicio"
+      <ng-template #bookNav>
+        <nx-book-navigation [compact]="!!compactNav()?.matches" [page]="page()"
+          [items]="navigation()" [groups]="shortcuts()" [selectionPending]="store.selectionPending()"
+          [pending]="!!(pendingRecurrences()||closingDue()||store.book()?.backup_error)"
+          (selected)="execute($event)" />
+      </ng-template>
+      @if(desktop && compactNav()?.matches){<ng-container [ngTemplateOutlet]="bookNav"/>}
+      <a class="brand" href="/" (click)="$event.preventDefault();operations('ledger')" aria-label="Nexora · Inicio"
         ><span class="brand-symbol"
           ><img src="/app-icon.png" alt="" width="30" height="30" /></span
         ><span class="brand-name">Nexora</span></a
@@ -151,12 +158,15 @@
       <div class="header-divider"></div>
       <span class="business" tabindex="0" [matTooltip]="activeBookName()">{{ activeBookName() }}</span>
       <div class="header-end">
+        <button mat-button class="command-access" (click)="openCommands()" [matTooltip]="keys().commands" aria-label="Acciones y atajos">
+          <nx-icon name="search"/> Atajos
+        </button>
         @if (desktop) {
           <button type="button" mat-button class="books-button" aria-label="Cambiar libro"
             aria-haspopup="dialog" [disabled]="store.saving() || updater.locked()"
             (click)="workflows.openWorkflow({mode: 'catalog'})">Libros</button>
         }
-        <span class="local-status"><nx-icon name="book" />Libro local</span>
+        <span class="local-status"><nx-icon name="book" />{{ licensing.readOnly() ? "Solo lectura" : security.state()?.protected ? "Libro protegido" : "Libro local" }}</span>
         @if (updater.notice(); as notice) {
           <button mat-button class="update-notice" (click)="openUpdates()" [attr.aria-label]="notice" [matTooltip]="notice">
             <span class="update-wide">{{notice}}</span><span class="update-short">{{updater.status().phase==='downloading' && updater.status().total ? updater.progress()+' %' : 'Actualizar'}}</span>
@@ -184,7 +194,14 @@
         </button>
       </div>
     </header>
-    <main class="workspace" id="main-book" tabindex="-1">
+    <div class="book-layout">
+      @if(desktop && !compactNav()?.matches){<ng-container [ngTemplateOutlet]="bookNav"/>}
+      <div class="page-stack">
+      @if(desktop){
+        <router-outlet [routerOutletData]="workspace" (activate)="page.set($event.section())" (deactivate)="page.set('ledger')"/>
+
+      }
+    <main [attr.inert]="page()!=='ledger'?'':null" class="workspace" id="main-book" tabindex="-1">
       <section class="page-heading">
         <div>
           <h1>Libro de caja</h1>
@@ -195,21 +212,23 @@
               {{ pendingRecurrences() === 1 ? '1 recurrente pendiente' : pendingRecurrences() + ' recurrentes pendientes' }}
             </button>
           }
-          @if (!dayMode() && activeDate() && activeDate() !== today()) {
-            <div class="entry-date-context">
-              <span role="status"
-                >Registrar el <strong>{{ recordingDate() }}</strong></span
-              >
-              <button
-                mat-button
-                (click)="activeDate.set(''); newEntryButton.focus()"
-              >
-                Usar hoy
-              </button>
-            </div>
-          }
+          <div class="entry-date-context" [class.changed]="recordingDate() !== localDay()">
+            <span role="status">Registrar el <strong>{{ shortDate(recordingDate()) }}</strong></span>
+            <button mat-button [matMenuTriggerFor]="dateMenu" aria-label="Cambiar fecha de registro"
+              [matTooltip]="entryContext().source">
+              {{ entryContext().source }} <nx-icon name="chevron" />
+            </button>
+            <mat-menu #dateMenu="matMenu">
+              <button mat-menu-item [disabled]="openingDate() > localDay()" (click)="activeDate.set(localDay())">Usar hoy</button>
+              @if (dayMode()) {
+                <button mat-menu-item (click)="activeDate.set(store.query().from)">Usar el {{ shortDate(store.query().from) }}</button>
+              }
+              <button mat-menu-item [disabled]="!activeDate()" (click)="activeDate.set('')">Volver a mi preferencia</button>
+            </mat-menu>
+          </div>
           <button
             #newEntryButton
+            [matTooltip]="keys().income"
             mat-flat-button
             (click)="editor.openEntry('collection', { trigger: $event.currentTarget })"
             [disabled]="writesBlocked()"
@@ -217,19 +236,32 @@
             <nx-icon name="plus" /> Entrada</button
           ><button
             matButton="tonal"
+            [matTooltip]="keys().expense"
             (click)="editor.openEntry('expense', { trigger: $event.currentTarget })"
             [disabled]="writesBlocked()"
           >
             <nx-icon name="minus" /> Salida</button
-          ><button
+          >
+          @if (desktop && !dayMode() && closingDue()) {
+            <button mat-stroked-button class="day-access" [disabled]="queryUnconfirmed()" (click)="openDayReview()">
+              {{ dayAction() }} · {{ shortDate(dayTarget()) }}
+            </button>
+          }
+          @if (!desktop && !previewOnly) {
+            <button mat-button class="cash-access" [disabled]="queryUnconfirmed() || licensing.readOnly()" (click)="editor.cashCount()">
+              Cuadrar hoy
+            </button>
+          }
+          <button
             mat-button
             class="report-action"
+            matTooltip="Preparar informe de la vista actual con los filtros y la selección del libro"
             (click)="reportDialogs.reports()"
             [disabled]="queryUnconfirmed() || store.selectionPending()"
-            aria-label="Preparar informe"
+            aria-label="Informes de la vista actual"
           >
-            <nx-icon name="file" /> Informes</button
-          ><button
+            <nx-icon name="file" /> Informes</button>
+          <button
             #bookMenuButton
             mat-icon-button
             [matMenuTriggerFor]="bookMenu"
@@ -237,45 +269,23 @@
             matTooltip="Más acciones del libro"
           >
             <nx-icon name="more" /></button
-          ><mat-menu #bookMenu="matMenu"
-            ><button
-              mat-menu-item
-              [disabled]="writesBlocked()"
-              (click)="editor.openEntry('adjustment_positive')"
-            >
-              Ajustar el fondo</button
-            >@if (!previewOnly) {
-              <button mat-menu-item [disabled]="queryUnconfirmed() || licensing.readOnly()" (click)="editor.cashCount()">Cuadrar efectivo</button>
-              <button mat-menu-item (click)="editor.cashCount(true)">Historial de arqueos</button>
-              @if (desktop) {
-                <button mat-menu-item (click)="workflows.openWorkflow({mode: 'day', date: dayMode() ? store.query().from : activeDate() || today()})">Cierre de jornada</button>
-
+          ><mat-menu #bookMenu="matMenu" class="book-tools">
+            @for(group of menu();track group.title){
+              @if(!previewOnly || $first){
+                <span class="tool-section">{{group.title}}</span>
+                @for(item of group.items;track item.id){
+                  @if(!previewOnly || item.id==="adjust"){
+                   <button mat-menu-item [disabled]="!item.enabled()" (click)="execute(item.id)"><nx-icon [name]="item.icon"/>{{item.title}}</button>
+                  }
+                }
               }
-              <mat-divider />
-              <button mat-menu-item (click)="editor.movementTemplates()">Plantillas de movimientos</button>
-              @if (desktop) {
-                <button mat-menu-item (click)="workflows.openBookTool('recurrence', bookMenuButton)">Movimientos recurrentes</button>
-                <button mat-menu-item (click)="workflows.openBookTool('comparison', bookMenuButton)">Comparar periodos</button>
-                <button mat-menu-item (click)="workflows.openBookTool('import', bookMenuButton)">Importar movimientos</button>
-              }
-              <mat-divider />
-              <button mat-menu-item (click)="openReview()">Centro de revisión</button>
-            }<button mat-menu-item (click)="panels.history(null, bookMenuButton)">
-              Historial del libro
-            </button>
-            @if (desktop && !updater.channelUnavailable()) {
-              <button mat-menu-item (click)="openUpdates()">Actualizaciones</button>
             }
-            @if (security.state()?.protected) {
-              <button
-                mat-menu-item
-                type="button"
-                [disabled]="updater.locked()"
-                (click)="lockBook()"
-              >
-                <nx-icon name="lock" /> Bloquear libro
-              </button>
+            @if(!desktop&&!previewOnly){
+              <button mat-menu-item (click)="execute('review')"><nx-icon name="search"/>Centro de revisión</button>
+              <button mat-menu-item (click)="execute('cash')"><nx-icon name="check"/>Cuadrar efectivo</button>
             }
+            <mat-divider/>
+            <button mat-menu-item (click)="openCommands()"><nx-icon name="search"/>Todas las acciones · {{keys().commands}}</button>
           </mat-menu>
         </div>
       </section>
@@ -440,6 +450,8 @@
               Densidad compacta
               {{ store.density() === "compact" ? "✓" : "" }}</button
             >
+            <button mat-menu-item (click)="panels.settings('workspace')">Columnas y privacidad…</button>
+            <button mat-menu-item (click)="panels.settings('app')">Tamaño y aspecto…</button>
             @if (!dayMode()) {
               <mat-divider />
               <button mat-menu-item (click)="store.load({ show_empty: !store.query().show_empty })">
@@ -627,7 +639,7 @@
           </div>
         } @else if (!dayMode() && !days().length) {
           <div class="empty-state">
-            <nx-icon name="book" />
+            <nx-icon [name]="store.filtered()?'search':store.book()!.concepts.length?'calendar':'book'" />
             <h2>
               {{
                 store.filtered()
@@ -678,7 +690,7 @@
             [singleDay]="dayMode()"
             [localDay]="localDay()"
             [navigationBlocked]="queryUnconfirmed()"
-            [activeDate]="dayMode() ? '' : activeDate()"
+            [activeDate]="activeDate() || (recordingDate() !== localDay() ? recordingDate() : '')"
             [collapsed]="views.collapsed()"
             (toggle)="views.toggleDay($event)"
             (viewDay)="views.openDay($event)"
@@ -703,5 +715,7 @@
         </footer>
       </section>
     </main>
+      </div>
+    </div>
   </div>
 }

@@ -143,8 +143,11 @@ export const bookCalendarProviders = [
 
 @Injectable({ providedIn: "root" })
 export class CalendarLayout {
+  private readonly observer = inject(BreakpointObserver);
+  private readonly query = "(max-width: 599px)";
+  isCompact() { return this.observer.isMatched(this.query); }
   readonly compact = toSignal(
-    inject(BreakpointObserver).observe("(max-width: 599px)"),
+    this.observer.observe(this.query),
     { requireSync: true },
   );
 }

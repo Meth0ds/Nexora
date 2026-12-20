@@ -1,48 +1,133 @@
-<mat-button-toggle-group aria-label="Perspectiva del presupuesto" [value]="corrected()" (change)="corrected.set($event.value)" hideSingleSelectionIndicator>
-  <mat-button-toggle [value]="false">Original</mat-button-toggle>
-  <mat-button-toggle [value]="true">Corregida</mat-button-toggle>
-</mat-button-toggle-group>
-<p class="intro">{{ corrected() ? "El gasto incluye las compensaciones aplicadas al mes de origen." : "El gasto refleja los importes originales antes de las compensaciones." }} Los límites son comunes a ambas vistas.</p>
-<div class="month">
-  <mat-form-field appearance="outline" subscriptSizing="dynamic">
-    <mat-label>Mes del presupuesto</mat-label>
-    <input matInput type="month" min="1900-01" max="9999-12" [value]="month()"
-      [disabled]="busy() || hasChanges()" (change)="load($any($event.target).value)" />
-  </mat-form-field>
-  @if (busy()) {
-    <span role="status">{{ loaded() ? "Guardando…" : "Consultando…" }}</span>
-  } @else if (hasChanges()) {
-    <span>Guarda o descarta los cambios antes de cambiar de mes.</span>
-  } @else {
-    <button mat-button type="button" (click)="load(month())">{{ loaded() ? "Actualizar" : "Reintentar" }}</button>
-  }
+<div class="tools">
+  <div class="month">
+    <button
+      mat-icon-button
+      type="button"
+      aria-label="Mes anterior"
+      matTooltip="Mes anterior"
+      [disabled]="monthLocked() || month() <= '1900-01'"
+      (click)="load(previous())"
+    >
+      <nx-icon class="previous" name="chevron" />
+    </button>
+    <nx-month-field
+      label="Mes del presupuesto"
+      [month]="month()"
+      [disabled]="monthLocked()"
+      (monthChange)="load($event)"
+    />
+    <button
+      mat-icon-button
+      type="button"
+      aria-label="Mes siguiente"
+      matTooltip="Mes siguiente"
+      [disabled]="monthLocked() || month() >= '9999-12'"
+      (click)="load(next())"
+    >
+      <nx-icon name="chevron" />
+    </button>
+  </div>
+  <mat-button-toggle-group
+    aria-label="Perspectiva del presupuesto"
+    [value]="corrected()"
+    (change)="corrected.set($event.value)"
+    hideSingleSelectionIndicator
+  >
+    <mat-button-toggle [value]="false">Original</mat-button-toggle>
+    <mat-button-toggle [value]="true">Corregida</mat-button-toggle>
+  </mat-button-toggle-group>
 </div>
+<p class="intro">
+  {{
+    corrected()
+      ? "El gasto incluye las compensaciones aplicadas al mes de origen."
+      : "El gasto refleja los importes anteriores a las compensaciones."
+  }}
+  Los límites son comunes a ambas vistas.
+</p>
+@if (busy()) {
+  <mat-progress-bar
+    mode="indeterminate"
+    [attr.aria-label]="
+      loaded() ? 'Guardando presupuesto' : 'Consultando presupuesto'
+    "
+  />
+}
 @if (loaded()) {
+  @if (rows().length) {
+    <mat-card
+      appearance="outlined"
+      class="summary"
+      role="group"
+      aria-label="Resumen mensual"
+    >
+      <div>
+        <span>Gasto del mes</span><strong>{{ money(summary().spent) }}</strong>
+      </div>
+      <div>
+        <span>Con límite</span
+        ><strong>{{ summary().limited }} de {{ rows().length }}</strong>
+      </div>
+      <div [class.problem]="summary().over > 0">
+        <span>Con exceso</span><strong>{{ summary().over }}</strong>
+      </div>
+    </mat-card>
+  }
+  <div class="options">
+    <h4>Límites por categoría</h4>
+    @if (!monthLocked()) {
+      <button mat-button type="button" (click)="load(month())">
+        Actualizar
+      </button>
+    }
+  </div>
   @if (readOnly()) {
-    <p>Presupuesto en modo de solo lectura.</p>
-  } @else {
-    <p class="hint">Deja el límite vacío para quitarlo. Un límite de 0 € indica que no se prevén gastos.</p>
+    <p class="hint">Presupuesto en modo de solo lectura.</p>
+  } @else if (rows().length) {
+    <p class="hint">
+      Deja el campo vacío para quitar el límite. Con 0 € cualquier gasto se
+      marcará como exceso.
+    </p>
   }
   @for (row of rows(); track row.category) {
-    @let label = row.category === "Sin categoría" ? "Categoría «Sin categoría»" : row.category || "Sin categoría";
-    <div class="budget-row">
-      <div>
+    @let label =
+      row.category === "Sin categoría"
+        ? "Categoría «Sin categoría»"
+        : row.category || "Sin categoría";
+    @let over = row.remaining !== null && row.remaining < 0;
+    <div class="budget-row" [class.over]="over">
+      <div class="category">
         <strong>{{ label }}</strong>
         <span>Gasto {{ money(row.spent) }}</span>
+        @if (row.usage !== null) {
+          <mat-progress-bar
+            [value]="row.usage"
+            [attr.aria-label]="'Gasto de ' + label"
+            [attr.aria-valuetext]="money(row.spent) + ' de ' + money(row.limit)"
+          />
+        }
       </div>
       <mat-form-field appearance="outline" subscriptSizing="dynamic">
         <mat-label>Límite (€)</mat-label>
-        <input matInput nxMoneyInput type="text" inputmode="decimal" maxlength="24"
-          [attr.aria-label]="'Límite (€) de ' + label" [attr.aria-invalid]="row.invalid"
-          [readOnly]="busy() || readOnly()" [value]="row.input"
-          (input)="edit(row.category, $any($event.target).value)" />
+        <input
+          matInput
+          nxMoneyInput
+          type="text"
+          inputmode="decimal"
+          maxlength="24"
+          [attr.aria-label]="'Límite (€) de ' + label"
+          [attr.aria-invalid]="row.invalid"
+          [readOnly]="busy() || readOnly()"
+          [value]="row.input"
+          (input)="edit(row.category, $any($event.target).value)"
+        />
       </mat-form-field>
-      <div class="remaining" [class.problem]="row.invalid || (row.remaining !== null && row.remaining < 0)">
+      <div class="remaining" [class.problem]="row.invalid || over">
         @if (row.invalid) {
-          <span>Usa un importe como 125,50</span>
+          <span role="alert">Usa un importe como 125,50</span>
         } @else if (row.remaining !== null) {
-          <span>{{ row.remaining < 0 ? "Exceso" : "Disponible" }}</span>
-          <strong>{{ money(row.remaining < 0 ? -row.remaining : row.remaining) }}</strong>
+          <span>{{ over ? "Exceso" : "Disponible" }}</span>
+          <strong>{{ money(over ? -row.remaining : row.remaining) }}</strong>
         } @else {
           <span>Sin límite</span>
         }
@@ -52,12 +137,28 @@
     <p>Crea una categoría o registra un gasto para empezar a presupuestar.</p>
   }
 }
-@if (error()) { <p role="alert" class="problem">{{ error() }}</p> }
-@if (message()) { <p role="status">{{ message() }}</p> }
+@if (error()) {
+  <p role="alert" class="problem">{{ error() }}</p>
+}
+@if (!loaded() && !busy()) {
+  <button mat-button type="button" (click)="load(month())">Reintentar</button>
+}
+@if (message()) {
+  <p role="status">{{ message() }}</p>
+}
 @if (hasChanges()) {
   <div class="actions">
-    <span>Cambios sin guardar</span>
-    <button mat-button type="button" [disabled]="busy()" (click)="discard()">Descartar</button>
-    <button mat-flat-button type="button" [disabled]="invalid() || busy() || readOnly()" (click)="save()">Guardar cambios</button>
+    <span>Guarda o descarta los cambios para cambiar de mes.</span>
+    <button mat-button type="button" [disabled]="busy()" (click)="discard()">
+      Descartar
+    </button>
+    <button
+      mat-flat-button
+      type="button"
+      [disabled]="invalid() || busy() || readOnly()"
+      (click)="save()"
+    >
+      Guardar cambios
+    </button>
   </div>
 }

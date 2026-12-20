@@ -14,6 +14,7 @@ import {
   ElementRef,
   inject,
   Injector,
+  output,
   signal,
 } from "@angular/core";
 import { ReactiveFormsModule } from "@angular/forms";
@@ -59,6 +60,8 @@ export class SetupComponent {
   private readonly security = inject(BookSecurity);
   private readonly initialName = this.security.state()?.bookAlias?.trim() ?? "";
   readonly desktop = desktop;
+  readonly chooseBook = output<void>();
+  readonly recoverCopy = output<void>();
   readonly steps = desktop ? [1, 2, 3, 4, 5] : [1, 2, 3, 4];
   readonly lastStep = this.steps.length;
   private readonly draft = new SetupDraft(this.initialName);

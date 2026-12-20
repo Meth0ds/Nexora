@@ -1,7 +1,7 @@
 import { computed, effect, signal, type Signal } from "@angular/core";
 import { call, currentBookSession, desktop } from "./api";
 import type { BookService } from "./book.service";
-import type { Recurrence } from "./recurrences.component";
+import type { Recurrence } from "./recurrence-model";
 
 export function pendingRecurrences(
   store: BookService,

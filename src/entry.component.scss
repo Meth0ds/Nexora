@@ -107,6 +107,7 @@
   overflow-wrap: anywhere;
   border-radius: var(--radius-control);
 }
+.box-choices mat-checkbox:has(input:checked) {background:var(--nav-selected)}
 .box-choices mat-checkbox:has(input:focus-visible) {
   outline: 2px solid var(--teal);
   outline-offset: 0;
@@ -145,7 +146,9 @@ mat-button-toggle {
   overflow-wrap: anywhere;
 }
 .amount-field input {
-  font-weight: 500;
+  color:var(--navy);
+  font-size:18px;
+  font-weight:600;
   font-variant-numeric: tabular-nums;
 }
 .additional-options {
@@ -225,3 +228,12 @@ mat-button-toggle {
   font: var(--mat-sys-body-medium);
   overflow-wrap: anywhere;
 }
+
+.series-summary {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface-subtle);
+  font: var(--mat-sys-body-medium);
+}
+.series-options p {color:var(--muted);margin:0 0 6px;}
+.series-summary { border-inline-start: 3px solid var(--teal); }

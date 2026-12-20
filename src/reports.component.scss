@@ -121,7 +121,8 @@
   padding: 2px 8px;
 }
 .report-filters {
-  font-size: 12px;
+  font-size:12px;
+  margin-top:6px;
   max-inline-size: 100%;
   overflow-wrap: anywhere;
 }
@@ -235,4 +236,13 @@
   color: var(--negative);
   font-size: 13px;
   overflow-wrap: anywhere;
+}
+
+.report-quick {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  gap: 4px;
+  background: var(--mat-sys-surface-container);
+  border-radius: 12px;
 }

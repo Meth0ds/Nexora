@@ -51,11 +51,12 @@ import {
   `,
   template: `
     <mat-form-field appearance="outline" subscriptSizing="dynamic">
-      <mat-label>Mes</mat-label>
+      <mat-label>{{ label() }}</mat-label>
       <input
         #field
         matInput
         readonly
+        [disabled]="disabled()"
         [matDatepicker]="picker"
         [value]="date()"
         [min]="min"
@@ -79,6 +80,8 @@ import {
   `,
 })
 export class MonthFieldComponent {
+  readonly label = input("Mes");
+  readonly disabled = input(false);
   readonly month = input.required<string>();
   readonly monthChange = output<string>();
   protected readonly layout = inject(CalendarLayout);
@@ -91,6 +94,7 @@ export class MonthFieldComponent {
     viewChild.required<MatDatepicker<Date>>(MatDatepicker);
 
   open(event?: Event) {
+    if (this.disabled()) return;
     event?.preventDefault();
     this.field().nativeElement.focus();
     this.picker().open();

@@ -198,7 +198,7 @@ test("la jornada lee SQLite, separa saldos y filtros y vuelve a la consulta apli
 
   const reportRequest = page.waitForRequest("**/bridge/report_snapshot");
   await page
-    .getByRole("button", { name: "Preparar informe", exact: true })
+    .getByRole("button", { name: "Informes de la vista actual", exact: true })
     .click();
   expect((await reportRequest).postDataJSON()).toMatchObject({
     query: { from: leapDay, to: leapDay, boxes: ["1"] },
@@ -333,7 +333,7 @@ test("el cambio rápido aplica la última fecha y un fallo conserva la jornada c
     page.getByRole("button", { name: "Entrada", exact: true }),
   ).toBeDisabled();
   await expect(
-    page.getByRole("button", { name: "Preparar informe" }),
+    page.getByRole("button", { name: "Informes de la vista actual" }),
   ).toBeDisabled();
   await next.press("Enter");
   await next.press("Enter");
@@ -489,11 +489,20 @@ test("calendario, controles y lista se adaptan desde 1920 × 1080 hasta 320 × 4
   await expect(dayTitle(page)).toHaveAttribute("datetime", leapDay);
   await calendar.press("Enter");
   await popup.getByRole("button", { name: "Elegir mes y año" }).press("Enter");
-  await popup.getByRole("button", { name: "2025", exact: true }).press("Enter");
-  await popup.getByRole("button", { name: /enero de 2025/i }).press("Enter");
-  await popup
-    .getByRole("button", { name: /^1 de enero de 2025/i })
-    .press("Enter");
+  // Material selects the active cell. Move it with the keyboard and wait for
+  // each view to put focus on that cell before confirming the selection.
+  await expect(popup.getByRole("button", { name: "2024", exact: true })).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect(popup.getByRole("button", { name: "2025", exact: true })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(popup.getByRole("button", { name: /febrero de 2025/i })).toBeFocused();
+  await page.keyboard.press("Home");
+  await expect(popup.getByRole("button", { name: /enero de 2025/i })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(popup.getByRole("button", { name: /de enero de 2025/i }).and(page.locator(":focus"))).toBeVisible();
+  await page.keyboard.press("Home");
+  await expect(popup.getByRole("button", { name: /^1 de enero de 2025/i })).toBeFocused();
+  await page.keyboard.press("Enter");
   await expect(dayTitle(page)).toHaveAttribute("datetime", "2025-01-01");
   await page.getByRole("button", { name: "Día anterior" }).press("Enter");
   await expect(dayTitle(page)).toHaveAttribute("datetime", "2024-12-31");

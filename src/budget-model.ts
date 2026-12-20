@@ -48,10 +48,22 @@ export function budgetTotals(row: BudgetRow) {
     const limit = row.input.trim() ? BigInt(parseMoney(row.input, true)) : null;
     return {
       limit,
+      usage: budgetUsage(row.spent, limit),
       remaining: limit === null ? null : limit - row.spent,
       invalid: false,
     };
   } catch {
-    return { limit: null, remaining: null, invalid: true };
+    return { limit: null, remaining: null, usage: null, invalid: true };
   }
+}
+
+// Keep the bar within its domain. The row shows the exact excess in euros.
+export function budgetUsage(
+  spent: bigint,
+  limit: bigint | null,
+): number | null {
+  if (limit === null) return null;
+  if (spent <= 0n) return 0;
+  if (spent >= limit) return 100;
+  return Number((spent * 10000n) / limit) / 100;
 }

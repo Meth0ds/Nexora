@@ -1,0 +1,315 @@
+@use "@angular/material" as mat;
+:host {
+  display: block;
+  min-width: 0;
+}
+mat-stepper {
+  @include mat.stepper-overrides(
+    (
+      container-color: var(--surface),
+      header-selected-state-label-text-color: var(--teal),
+      header-selected-state-label-text-weight: 650,
+      header-focus-state-layer-color: var(--selected),
+    )
+  );
+  border-radius: var(--radius-surface);
+  border: 1px solid var(--panel-edge);
+  box-shadow: var(--panel-shadow);
+  overflow: hidden;
+}
+.stage {
+  display: grid;
+  container-type: inline-size;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  max-width: 1030px;
+  margin: auto;
+  padding: 12px 0 0;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  font: var(--mat-sys-body-medium);
+}
+.stage-heading,
+.period,
+.file-tools,
+.step-actions,
+.attachment,
+dl div,
+.cover span {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.stage-heading,
+.step-actions,
+.attachment,
+dl div {
+  justify-content: space-between;
+}
+.stage-heading,
+.file-tools,
+.step-actions {
+  flex-wrap: wrap;
+}
+.stage-heading small {
+  color: var(--teal);
+  font: var(--mat-sys-label-large);
+}
+.stage-heading h2 {
+  margin: 4px 0 0;
+  font: var(--mat-sys-headline-small);
+  font-weight: 600;
+  scroll-margin-top: 12px;
+}
+.stage-heading h2:focus {
+  outline: none;
+}
+.period {
+  font: var(--mat-sys-label-large);
+  color: var(--muted);
+}
+.period nx-icon {
+  width: 18px;
+  height: 18px;
+}
+.layout,
+.breakdown {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.cover,
+.panel,
+.breakdown > div {
+  box-shadow: none;
+  padding: clamp(16px, 2.1cqw, 26px);
+  border: 1px solid var(--panel-edge);
+  border-radius: 16px;
+  min-width: 0;
+}
+.cover {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 16px;
+  background: var(--selected);
+  color: var(--teal);
+  border-color: transparent;
+}
+.cover span {
+  font: var(--mat-sys-title-medium);
+}
+.cover strong {
+  color: var(--navy);
+  font: var(--mat-sys-headline-small);
+  font-weight: 600;
+  letter-spacing: -0.4px;
+}
+.cover .archive {
+  font: var(--mat-sys-title-large);
+  font-weight: 600;
+}
+.cover p,
+.stage p {
+  color: var(--muted);
+  margin: 0;
+  line-height: 1.55;
+}
+.stage h3 {
+  color: var(--navy);
+  margin: 0 0 10px;
+}
+dl {
+  margin: 0;
+}
+dl div,
+.part {
+  padding: 10px 0;
+}
+dt {
+  color: var(--muted);
+}
+dd {
+  margin: 0;
+  text-align: end;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  min-width: 4ch;
+}
+dl div + div,
+.part + .part,
+.attachment,
+.issue {
+  border-top: 1px solid var(--row-divider);
+}
+dl div:last-child,
+.part:last-child {
+  padding-bottom: 0;
+}
+.part,
+.notice,
+.warning {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.format {
+  min-width: 54px;
+  font: var(--mat-sys-label-medium);
+  font-weight: 600;
+  color: var(--navy);
+  background: var(--surface-subtle);
+  text-align: center;
+  border-radius: 6px;
+  padding: 4px;
+}
+.notice {
+  padding: 14px 18px;
+  background: var(--surface-subtle);
+  color: var(--muted);
+  border-radius: 12px;
+}
+.notice nx-icon,
+.warning nx-icon {
+  flex: none;
+  color: var(--teal);
+}
+.warning,
+.warning nx-icon {
+  color: var(--warning-text);
+}
+.warning.notice {
+  background: var(--warning-surface);
+}
+.option,
+.finish {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.option .warning {
+  margin-top: auto;
+}
+.file-tools {
+  margin-bottom: 14px;
+}
+.file-tools mat-form-field:first-child {
+  flex: 1 1 220px;
+}
+.file-tools h3 {
+  margin: 0;
+}
+.attachment,
+.issue {
+  padding: 10px 0;
+}
+.attachment mat-checkbox {
+  min-width: 0;
+}
+.attachment small {
+  display: block;
+}
+.attachment > small {
+  white-space: nowrap;
+}
+.issue {
+  display: grid;
+  grid-template-columns: minmax(96px, 0.7fr) minmax(0, 2fr) minmax(0, 1.3fr);
+  gap: 10px;
+  align-items: center;
+}
+.issue .state {
+  justify-self: end;
+}
+.breakdown {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.breakdown > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  background: var(--surface-subtle);
+  border-color: transparent;
+  padding-block: 16px;
+}
+.breakdown span {
+  color: var(--muted);
+}
+.breakdown strong {
+  font: var(--mat-sys-title-large);
+  font-weight: 600;
+  color: var(--navy);
+  font-variant-numeric: tabular-nums;
+}
+.totals > div {
+  flex-direction: column;
+  align-items: flex-start;
+}
+.totals > div:last-child {
+  background: #0b354c;
+  color: white;
+}
+.totals > div:last-child :is(strong, span) {
+  color: inherit;
+}
+.step-actions {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+.step-actions button[mat-flat-button] {
+  min-width: 142px;
+}
+.step-actions button nx-icon:last-child {
+  margin-inline: 8px 0;
+}
+@container (max-width:680px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .breakdown {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+  .breakdown > div {
+    flex-direction: row;
+    align-items: center;
+    padding: 10px 12px;
+  }
+  .breakdown strong,
+  .cover strong,
+  .stage-heading h2 {
+    font: var(--mat-sys-title-medium);
+    font-weight: 600;
+  }
+  .issue {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+  .issue .state {
+    justify-self: start;
+  }
+  .step-actions button[mat-flat-button] {
+    min-width: 0;
+  }
+  .step-actions {
+    gap: 4px;
+  }
+  .step-actions button nx-icon {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  .stage {
+    gap: 12px;
+    padding: 0 0 14px;
+  }
+  .stage-heading h2 {
+    scroll-margin-top: 64px;
+  }
+}
+.file-tools mat-form-field:last-child {
+  flex: 0 1 264px;
+}

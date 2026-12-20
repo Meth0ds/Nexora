@@ -254,7 +254,33 @@ async fn saved_query_and_import_batch_survive_restore_and_reversal_is_atomic() {
     store.mutate(Action::ReopenDay { credentials: Default::default(), operation: Uuid::new_v4(), date: "2026-11-07".into(), revision: 1, reason: "Verificar anulación".into() }).await.unwrap();
     store.mutate(reverse.clone()).await.unwrap();
     store.mutate(reverse).await.unwrap();
-    assert!(store.entries().await.unwrap().iter().all(|entry| entry.voided));
+    assert!(store
+        .entries()
+        .await
+        .unwrap()
+        .iter()
+        .all(|entry| entry.voided));
+    let batches = serde_json::to_value(store.import_batches().await.unwrap()).unwrap();
+    let recover = Action::RecoverBatch {
+        operation: Uuid::new_v4(),
+        id: batch,
+        reversed_at: batches[0]["reversed_at"].as_str().unwrap().into(),
+    };
+    store.mutate(recover.clone()).await.unwrap();
+    store.mutate(recover).await.unwrap();
+    assert!(store
+        .entries()
+        .await
+        .unwrap()
+        .iter()
+        .all(|entry| !entry.voided));
+    store
+        .mutate(Action::ReverseImport {
+            operation: Uuid::new_v4(),
+            id: batch,
+        })
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
@@ -273,12 +299,50 @@ async fn balanced_import_and_reversal_preserve_a_later_closure() {
     };
     let (preview, _, _) = store.prepare_import(ImportTable::read(&source).unwrap(), mapping.clone(), false).await.unwrap();
     assert_eq!(preview.valid, 2);
+    assert_eq!(preview.income_cents, "1000");
+    assert_eq!(preview.outgoing_cents, "1000");
     let hash = serde_json::to_value(preview).unwrap()["fingerprint"].as_str().unwrap().to_owned();
     let id = Uuid::new_v4();
-    store.commit_import(id, ImportTable::read(&source).unwrap(), mapping, hash, false, false).await.unwrap();
-    assert_eq!(store.view(Query::default()).await.unwrap().closed_days[day], "closed");
-    store.mutate(Action::ReverseImport { operation: Uuid::new_v4(), id }).await.unwrap();
-    assert_eq!(store.view(Query::default()).await.unwrap().closed_days[day], "closed");
+    store
+        .commit_import(
+            id,
+            ImportTable::read(&source).unwrap(),
+            mapping,
+            hash,
+            false,
+            false,
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        store.view(Query::default()).await.unwrap().closed_days[day],
+        "closed"
+    );
+    store
+        .mutate(Action::ReverseImport {
+            operation: Uuid::new_v4(),
+            id,
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        store.view(Query::default()).await.unwrap().closed_days[day],
+        "closed"
+    );
+    let batches = serde_json::to_value(store.import_batches().await.unwrap()).unwrap();
+    let reversed_at = batches[0]["reversed_at"].as_str().unwrap().to_string();
+    store
+        .mutate(Action::RecoverBatch {
+            operation: Uuid::new_v4(),
+            id,
+            reversed_at,
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        store.view(Query::default()).await.unwrap().closed_days[day],
+        "closed"
+    );
 }
 
 #[tokio::test]
@@ -397,7 +461,17 @@ async fn receipt_round_trip_and_comparison_respect_accounting_state() {
     let receipt_id = store.mutate(add.clone()).await.unwrap();
     assert_eq!(store.mutate(add).await.unwrap(), receipt_id);
     let receipt_id = Uuid::parse_str(&receipt_id).unwrap();
-    let copy = store.backup(dir.path().join("manual"), false).await.unwrap();
+    let copy = store
+        .backup(dir.path().join("manual"), false)
+        .await
+        .unwrap();
+    let candidate = PreparedRestore::new(&store.data_dir, std::path::Path::new(&copy.path))
+        .await
+        .unwrap();
+    let report = serde_json::to_value(candidate.preview()).unwrap();
+    assert_eq!(report["rehearsal"]["attachments"], 1);
+    assert_eq!(report["rehearsal"]["balance"], "41900");
+    drop(candidate);
     store.mutate(Action::RemoveAttachment { operation: Uuid::new_v4(), id: receipt_id }).await.unwrap();
     assert!(store.movement_attachments(&id).await.unwrap().is_empty());
     store.restore(copy.path.into()).await.unwrap();
@@ -3643,6 +3717,11 @@ async fn closing_day_needs_no_note_even_with_a_pending_collection_and_an_adjustm
     assert_eq!(review["reason"], "");
     assert_eq!(review["pending_count"], 1);
     assert_eq!(review["saved_cents"], "74900");
+    let health = store.book_control(None, true).await.unwrap();
+    assert_eq!(health["integrity"], true);
+    assert_eq!(health["days"][0]["expected"], "75000");
+    assert_eq!(health["days"][0]["adjusted"], true);
+    assert_eq!(health["days"][0]["closing"], "74900");
     let counts = store.cash_count_history(None).await.unwrap();
     assert!(counts.items[0].adjustment_entry_id.is_some());
     assert_eq!(
@@ -3650,3 +3729,122 @@ async fn closing_day_needs_no_note_even_with_a_pending_collection_and_an_adjustm
         Some("Diferencia del recuento de cierre")
     );
 }
+
+#[tokio::test]
+async fn control_pair_decisions_are_versioned_and_do_not_change_cash() {
+    let (_dir, mut store) = setup().await;
+    let a = save(&mut store, entry("2026-11-06", Kind::OtherIncome, "500")).await;
+    let b = save(&mut store, entry("2026-11-06", Kind::OtherIncome, "500")).await;
+    let get = |rows: Vec<ReviewItem>| rows.into_iter().filter(|r| r.peer.is_some()).count();
+    assert_eq!(get(store.review_items(Query::default()).await.unwrap()), 2);
+    let pair = store
+        .book_control(Some([a.clone(), b.clone()]), false)
+        .await
+        .unwrap();
+    assert_eq!(pair[0]["version"], 1);
+    let resolve = |versions, reason: &str| Action::ResolvePair {
+        operation: Uuid::new_v4(),
+        left: a.clone(),
+        right: b.clone(),
+        versions,
+        reason: reason.into(),
+    };
+    assert!(store.mutate(resolve([2, 1], "Distintas")).await.is_err());
+    assert!(store.mutate(resolve([1, 1], " ")).await.is_err());
+    let action = resolve([1, 1], "Dos tickets independientes");
+    store.mutate(action.clone()).await.unwrap();
+    store.mutate(action).await.unwrap();
+    assert_eq!(get(store.review_items(Query::default()).await.unwrap()), 0);
+    assert_eq!(store.entries().await.unwrap().len(), 2);
+    store
+        .mutate(Action::VoidEntry {
+            id: a.clone(),
+            version: 1,
+            voided: true,
+        })
+        .await
+        .unwrap();
+    store
+        .mutate(Action::VoidEntry {
+            id: a.clone(),
+            version: 2,
+            voided: false,
+        })
+        .await
+        .unwrap();
+    assert_eq!(get(store.review_items(Query::default()).await.unwrap()), 2);
+    save(&mut store, entry("2026-11-06", Kind::OtherIncome, "500")).await;
+    assert_eq!(get(store.review_items(Query::default()).await.unwrap()), 3);
+}
+
+#[tokio::test]
+async fn control_import_only_accepts_the_chosen_duplicate() {
+    let (dir, mut store) = setup().await;
+    let path = dir.path().join("compensados.csv");
+    std::fs::write(
+        &path,
+        "Fecha;Concepto;Importe\n06/11/2026;Ingreso;10,00\n06/11/2026;Gasto;-10,00\n",
+    )
+    .unwrap();
+    let source = ImportSource {
+        path: path.to_string_lossy().into(),
+        sheet: None,
+        separator: None,
+    };
+    let mapping = ImportMapping {
+        date: 0,
+        concept: 1,
+        amount: Some(2),
+        debit: None,
+        credit: None,
+        kind: None,
+        category: None,
+        notes: None,
+        cash_box: None,
+        reference: None,
+        cents: false,
+        decimal_comma: true,
+        date_format: ImportDateFormat::DayFirst,
+    };
+    std::fs::write(&path,"Fecha;Concepto;Importe\n06/11/2026;Venta;10,00\n06/11/2026;Venta;10,00\n06/11/2026;Venta;10,00\n").unwrap();
+    let (preview, _, _) = store
+        .prepare_import(
+            ImportTable::read(&source).unwrap(),
+            mapping.clone(),
+            vec![3usize],
+        )
+        .await
+        .unwrap();
+    assert_eq!((preview.duplicates, preview.valid), (2, 2));
+    assert_eq!(preview.income_cents, "2000");
+    let hash = serde_json::to_value(preview).unwrap()["fingerprint"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(store
+        .commit_import(
+            Uuid::new_v4(),
+            ImportTable::read(&source).unwrap(),
+            mapping.clone(),
+            hash.clone(),
+            vec![4usize],
+            false
+        )
+        .await
+        .is_err());
+    store
+        .commit_import(
+            Uuid::new_v4(),
+            ImportTable::read(&source).unwrap(),
+            mapping,
+            hash,
+            vec![3usize],
+            false,
+        )
+        .await
+        .unwrap();
+    assert_eq!(store.entries().await.unwrap().len(), 2);
+}
+
+#[path = "accounting/operations.rs"]
+mod operations;

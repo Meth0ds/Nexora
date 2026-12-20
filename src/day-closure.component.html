@@ -18,7 +18,14 @@
 }
 @if (review(); as record) {
   <header class="day-header">
-    <strong>{{ fullDate() }}</strong>
+    <div>
+      <strong>{{ fullDate() }}</strong>
+      @if (record.state !== "closed" && (step() === "edit" || step() === "confirm")) {
+        <div class="closure-stage" role="status">
+          {{ step() === "edit" ? "1 de 2 · Comprobar el efectivo" : "2 de 2 · Revisar y confirmar" }}
+        </div>
+      }
+    </div>
     <div class="day-status">
       <span>{{
         record.state === "review"
@@ -98,6 +105,12 @@
                 }}
               </dd>
             </div>
+            @if (record.state === "closed" && record.original_expected && record.saved_counted_cents && record.saved_cents) {
+              <div><dt>Esperado antes de ajustar</dt><dd>{{money(record.original_expected)}}</dd></div>
+              <div><dt>Diferencia inicial</dt><dd>{{money(delta(record.saved_counted_cents,record.original_expected))}}</dd></div>
+              <div><dt>Ajuste del cierre</dt><dd>{{money(delta(record.saved_cents,record.original_expected))}}</dd></div>
+              <div><dt>Diferencia pendiente</dt><dd>{{money(delta(record.saved_counted_cents,record.saved_cents))}}</dd></div>
+            }
             @if (record.state !== "closed" && difference() !== null) {
               <div
                 role="status"
@@ -108,8 +121,8 @@
               </div>
             }
           </dl>
-          <details class="day-section">
-            <summary>Cómo se calcula el saldo</summary>
+          <mat-expansion-panel class="day-section nx-disclosure">
+            <mat-expansion-panel-header><mat-panel-title>Cómo se calcula el saldo</mat-panel-title></mat-expansion-panel-header>
             <dl class="day-amounts">
               <div>
                 <dt>Saldo inicial</dt>
@@ -128,14 +141,14 @@
                 <dd>{{ money(record.adjustment_cents) }}</dd>
               </div>
             </dl>
-          </details>
+          </mat-expansion-panel>
           @if (record.state === "closed") {
             @if (record.reason) {
               <p>{{ record.reason }}</p>
             }
             @if (record.box_count?.length) {
-              <details class="day-section">
-                <summary>Desglose guardado por caja</summary>
+              <mat-expansion-panel class="day-section nx-disclosure">
+                <mat-expansion-panel-header><mat-panel-title>Desglose guardado por caja</mat-panel-title></mat-expansion-panel-header>
                 <dl class="day-amounts">
                   @for (box of record.box_count; track box.box_id) {
                     <div>
@@ -144,7 +157,7 @@
                     </div>
                   }
                 </dl>
-              </details>
+              </mat-expansion-panel>
             }
           }
           @if (record.pending_count) {
@@ -216,8 +229,8 @@
                 [disabled]="busy()"
               ></textarea>
             </mat-form-field>
-            <details class="day-section">
-              <summary>Desglose por caja · opcional</summary>
+            <mat-expansion-panel class="day-section nx-disclosure">
+              <mat-expansion-panel-header><mat-panel-title>Desglose por caja · opcional</mat-panel-title></mat-expansion-panel-header>
               <p>
                 Indica qué parte del efectivo contado corresponde a cada caja.
                 Puedes dejar cualquier importe vacío.
@@ -279,12 +292,12 @@
                   Quitar desglose
                 </button>
               }
-            </details>
-            <details class="day-section">
-              <summary>
+            </mat-expansion-panel>
+            <mat-expansion-panel class="day-section nx-disclosure">
+              <mat-expansion-panel-header><mat-panel-title>
                 Protección de la jornada ·
                 {{ record.protected ? "activada" : "opcional" }}
-              </summary>
+              </mat-panel-title></mat-expansion-panel-header>
               <mat-form-field appearance="outline" subscriptSizing="dynamic">
                 <mat-label>Protección al cerrar</mat-label>
                 <mat-select
@@ -307,7 +320,7 @@
                 La clave autoriza la reapertura y la revisión del cierre. La
                 consulta permanece disponible.
               </p>
-            </details>
+            </mat-expansion-panel>
             <button
               mat-flat-button
               type="button"
@@ -543,8 +556,8 @@
         (reveal)="reveal.emit($event)"
       />
       @if (record.access_log?.length) {
-        <details class="day-section">
-          <summary>Seguridad de la jornada</summary>
+        <mat-expansion-panel class="day-section nx-disclosure">
+          <mat-expansion-panel-header><mat-panel-title>Seguridad de la jornada</mat-panel-title></mat-expansion-panel-header>
           <ol class="day-access-log">
             @for (attempt of record.access_log; track $index) {
               <li>
@@ -560,7 +573,7 @@
               </li>
             }
           </ol>
-        </details>
+        </mat-expansion-panel>
       }
     </aside>
   </div>

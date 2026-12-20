@@ -47,6 +47,7 @@ pub struct DayReview {
     pending_count: usize,
     saved_cents: Option<String>,
     saved_counted_cents: Option<String>,
+    original_expected: Option<String>,
     closed_at: Option<String>,
     reason: Option<String>,
     book_revision: Option<String>,
@@ -104,7 +105,9 @@ impl Store {
                 ..Query::default()
             })
             .await?;
-        let old = sqlx::query("SELECT status,revision,closing_cents,counted_cents,closed_at,reason,box_count_json,password_verifier IS NOT NULL AS protected FROM day_closures WHERE date=?")
+        let old = sqlx::query("SELECT status,revision,closing_cents,counted_cents,closed_at,reason,box_count_json,password_verifier IS NOT NULL AS protected,
+            (SELECT CASE WHEN json_valid(details) THEN details->>'$.expected_cents' END FROM cash_counts WHERE id=day_closures.cash_count_id) AS original_expected
+            FROM day_closures WHERE date=?")
             .bind(day).fetch_optional(&mut self.conn).await.map_err(err)?;
         let totals = view.totals;
         let access_log = self.day_access_log(day).await?;
@@ -128,6 +131,7 @@ impl Store {
             saved_cents: old
                 .as_ref()
                 .map(|r| r.get::<i64, _>("closing_cents").to_string()),
+            original_expected: old.as_ref().and_then(|r| r.get("original_expected")),
             saved_counted_cents: old
                 .as_ref()
                 .map(|r| r.get::<i64, _>("counted_cents").to_string()),

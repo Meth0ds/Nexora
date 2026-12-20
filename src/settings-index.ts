@@ -1,3 +1,4 @@
+import { normalizeSearch } from "./search-text";
 export const settingsIndex = {
   general: [
     "Negocio y apertura",
@@ -28,7 +29,7 @@ export const settingsIndex = {
     "Aplicación",
     "settings",
     "Preferencias",
-    "visualización apariencia tema oscuro claro sistema densidad compacta tamaño color actualizaciones",
+    "visualización apariencia tema oscuro claro sistema densidad compacta tamaño color acento perfiles letra grande cómodo actualizaciones",
   ],
   workspace: [
     "Espacio de trabajo",
@@ -63,9 +64,6 @@ export const settingsIndex = {
   license: ["Licencia", "check", "Protección", "activación equipo"],
 } as const;
 export type SettingsSection = keyof typeof settingsIndex;
-export function normalizeSearch(value: string) {
-  return value.trim().toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
-}
 export function settingsMatches(section: SettingsSection, value: string) {
   const text = normalizeSearch(settingsIndex[section].join(" "));
   return normalizeSearch(value)

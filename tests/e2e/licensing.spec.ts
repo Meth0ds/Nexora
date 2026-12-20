@@ -1,3 +1,4 @@
+import {checkReportAccess} from "./report-navigation";
 import { expect, test, type Page } from "@playwright/test";
 import { preview } from "../../src/preview";
 import { monthRange } from "../../src/money";
@@ -187,9 +188,7 @@ test("activar, conservar acceso con una caída de red y trasladar una plaza con 
 
   const bookEntry = page.getByRole("button", { name: "Entrada", exact: true });
   await expect(bookEntry).toBeDisabled();
-  await expect(
-    page.getByRole("button", { name: "Preparar informe" }),
-  ).toBeEnabled();
+  await checkReportAccess(page);
   await page.getByRole("button", { name: "Gestionar licencia" }).press("Enter");
   const settings = page.getByRole("dialog", { name: "Ajustes", exact: true });
   const activation = settings.getByLabel("Código de activación", {
@@ -245,9 +244,7 @@ test("activar, conservar acceso con una caída de red y trasladar una plaza con 
     .getByRole("button", { name: "Cerrar ventana", exact: true })
     .press("Enter");
   await expect(bookEntry).toBeDisabled();
-  await expect(
-    page.getByRole("button", { name: "Preparar informe" }),
-  ).toBeEnabled();
+  await checkReportAccess(page);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
     390,
   );
@@ -281,7 +278,7 @@ test("la vigencia aparece en el libro y tras caducar se mantiene la consulta", a
   await page.evaluate(() => (window as unknown as { expireLicenseFixture(): void }).expireLicenseFixture());
   await expect(licenseNotice).toContainText("La licencia caducó el");
   await expect(page.getByRole("button", { name: "Entrada", exact: true })).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Preparar informe" })).toBeEnabled();
+  await checkReportAccess(page);
   await page.getByRole("button", { name: "Gestionar licencia" }).click();
   const settings = page.getByRole("dialog", { name: "Ajustes", exact: true });
   await expect(settings.getByRole("heading", { name: "Licencia caducada" })).toBeVisible();
@@ -413,14 +410,14 @@ test("licencia comercial distingue edición, permiso local y plazas en dos tama�
     await view.screenshot({
       path: testInfo.outputPath("license-" + width + ".png"),
     });
-    await view.locator("summary").click();
+    await view.getByRole("button", { name: "Datos para soporte" }).click();
     const support = view.getByText("Clave protegida por hardware");
     await support.scrollIntoViewIfNeeded();
     await expect(support).toBeInViewport();
     await expect(
       view.getByRole("button", { name: "Copiar licencia" }),
     ).toBeVisible();
-    await view.locator("summary").click();
+    await view.getByRole("button", { name: "Datos para soporte" }).click();
   }
   const transition = (state: "suspended" | "revoked") =>
     page.evaluate(

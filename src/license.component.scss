@@ -144,25 +144,7 @@ dd {
   margin-inline-start: auto;
 }
 .device {
-  padding: 0 16px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-control);
-  background: var(--surface-subtle);
-}
-summary {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  cursor: pointer;
-  font: var(--mat-sys-label-large);
-  padding: 14px 0;
-  list-style: none;
-}
-summary::-webkit-details-marker {
-  display: none;
-}
-.device[open] summary nx-icon {
-  transform: rotate(90deg);
+  min-width: 0;
 }
 .device dl {
   margin: 0 0 16px;

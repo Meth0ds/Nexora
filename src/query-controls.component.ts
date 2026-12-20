@@ -1,3 +1,5 @@
+import { normalizeSearch } from "./search-text";
+import { MatAutocompleteModule } from "@angular/material/autocomplete";
 import { MatBadgeModule } from "@angular/material/badge";
 import { DeferredLoad } from "./deferred-load";
 import { DateRangeComponent } from "./date-range.component";
@@ -54,7 +56,7 @@ import type { Query } from "./types";
     MoneyInputDirective,
     DateRangeComponent,
     MonthFieldComponent,
-    MatButtonModule, MatBadgeModule,
+    MatButtonModule, MatBadgeModule, MatAutocompleteModule,
     MatCheckboxModule,
     MatFormFieldModule,
     MatInputModule,
@@ -140,6 +142,9 @@ import type { Query } from "./types";
             [formControl]="form.controls.text"
             placeholder="Concepto u observaciones"
           />
+          @if (!store.error() && form.controls.text.value.trim() !== store.query().text.trim()) {
+            <mat-hint role="status">{{ store.loading() ? "Buscando…" : "Búsqueda pendiente" }}</mat-hint>
+          }
           @if (form.controls.text.value) {
             <button
               mat-icon-button
@@ -240,13 +245,16 @@ import type { Query } from "./types";
             ><input
               matInput
               formControlName="category"
-              list="filter-categories" /></mat-form-field
-          ><datalist id="filter-categories">
-            @for (c of categoryNames(); track c) {
-              <option [value]="c"></option>
-            }</datalist>
+              autocomplete="off"
+              [matAutocomplete]="categoryOptions" />
+            <mat-autocomplete #categoryOptions="matAutocomplete">
+              @for (category of suggestions(form.controls.category.value); track category) {
+                <mat-option [value]="category">{{ category }}</mat-option>
+              }
+            </mat-autocomplete>
+          </mat-form-field>
           @if (store.book()?.category_settings?.items?.length || form.controls.category_group.value) {
-            <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-form-field class="category-group" appearance="outline" subscriptSizing="dynamic">
               <mat-label>Filtro de categoría</mat-label>
               <mat-select formControlName="category_group">
                 <mat-option [value]="false">Categoría exacta</mat-option>
@@ -329,9 +337,17 @@ export class QueryControlsComponent {
     if (applied === "range") return "Rango de fechas";
     return this.presets.find((p) => p[0] === applied)?.[1] ?? "Periodo";
   }
-  categoryNames() {
-    const book = this.store.book()!;
-    return Array.from(new Set([...(book.category_settings?.items ?? []).flatMap(item => [item.name, ...item.aliases]), ...book.categories]));
+  private readonly categoryNames = computed(() => {
+    const book = this.store.book();
+    const names = new Set([
+      ...(book?.category_settings?.items ?? []).flatMap(item => [item.name, ...item.aliases]),
+      ...(book?.categories ?? []),
+    ]);
+    return [...names].map(name => ({ name, search: normalizeSearch(name) }));
+  });
+  suggestions(value: string) {
+    const search = normalizeSearch(value);
+    return this.categoryNames().filter(item => item.search.includes(search)).map(item => item.name);
   }
   filterCount() {
     const q = this.store.query();

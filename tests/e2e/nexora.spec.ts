@@ -81,7 +81,7 @@ test("configuración, recaudación agrupada, gasto, informe y recuperación", as
     .getByLabel("Seleccionar Material de limpieza", { exact: true })
     .check();
   await page
-    .getByRole("button", { name: "Preparar informe", exact: true })
+    .getByRole("button", { name: "Informes de la vista actual", exact: true })
     .click();
   await expect(page.getByRole("combobox", { name: "Contenido" })).toHaveText(
     "Consulta completa",
@@ -847,7 +847,7 @@ test("la vista previa se actualiza automáticamente y bloquea documentos obsolet
   await page.route("**/bridge/mutate", (route) => route.fulfill({ json: "" }));
   await page.goto("/");
   await page
-    .getByRole("button", { name: "Preparar informe", exact: true })
+    .getByRole("button", { name: "Informes de la vista actual", exact: true })
     .click();
   await expect(reportCanvas(page)).toBeVisible({
     timeout: 60000,
@@ -965,7 +965,7 @@ test("las preferencias tardías no pisan opciones de informe ya elegidas", async
   });
   await page.goto("/");
   await page
-    .getByRole("button", { name: "Preparar informe", exact: true })
+    .getByRole("button", { name: "Informes de la vista actual", exact: true })
     .click();
   const report = page.getByRole("dialog").filter({
     has: page.getByRole("heading", { name: "Preparar informe", exact: true }),
