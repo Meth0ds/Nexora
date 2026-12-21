@@ -146,26 +146,25 @@ test("cierra con clave y desglose parcial y reabre con motivo en el libro real",
     .getByRole("textbox", { name: "Caja 1", exact: true })
     .fill("250");
   await expect(dialog.getByText("Sin asignar en el desglose")).toBeVisible();
-  await dialog
-    .getByText("Protección de la jornada · opcional", { exact: true })
-    .click();
-  await dialog.getByRole("combobox", { name: "Protección al cerrar" }).click();
-  await page.getByRole("option", { name: "Proteger con clave" }).click();
+  await dialog.getByRole("switch", { name: "Proteger con clave" }).click();
   await dialog
     .getByRole("button", { name: "Revisar cierre", exact: true })
     .click();
 
   const key = "clave ficticia de la jornada";
   await dialog.getByLabel("Nueva clave de jornada", { exact: true }).fill(key);
-  await dialog
-    .getByLabel("Repite la clave de jornada", { exact: true })
-    .fill(key);
-  await dialog
-    .getByRole("button", { name: "Generar clave de recuperación" })
-    .click();
-  await dialog
-    .getByRole("checkbox", { name: "He guardado la clave de recuperación" })
-    .check();
+  const repeat = dialog.getByLabel("Repite la clave de jornada", {
+    exact: true,
+  });
+  await expect(
+    dialog.getByText("Si olvidas la clave, no podrás reabrir la jornada."),
+  ).toBeVisible();
+  await expect(dialog.getByText(/clave de recuperación/i)).toHaveCount(0);
+  await repeat.fill(key + "x");
+  await expect(
+    dialog.getByRole("button", { name: "Cerrar y proteger" }),
+  ).toBeDisabled();
+  await repeat.fill(key);
   await dialog.getByRole("button", { name: "Cerrar y proteger" }).click();
   await expect(
     dialog.getByText("Cierre guardado", { exact: true }),
@@ -177,6 +176,7 @@ test("cierra con clave y desglose parcial y reabre con motivo en el libro real",
   await dialog
     .getByRole("button", { name: "Reabrir jornada", exact: true })
     .click();
+  await expect(dialog.getByText(/Restablecer clave/i)).toHaveCount(0);
   const reopen = dialog.getByRole("button", { name: "Confirmar reapertura" });
   await expect(reopen).toBeDisabled();
   await dialog
@@ -228,4 +228,77 @@ test("cierra con clave y desglose parcial y reabre con motivo en el libro real",
       .getByRole("dialog", { name: "Cierre de jornada" })
       .getByText("Revisar un apunte del turno", { exact: true }),
   ).toBeVisible();
+});
+
+test("cierra sin clave ni motivo y permite revisar el ajuste antes de reabrir", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.goto("http://127.0.0.1:1422");
+  await page.getByRole("radio", { name: "Vista por día" }).click();
+  await page
+    .locator("nx-day-view header")
+    .getByRole("button", { name: "Cerrar jornada" })
+    .press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Cierre de jornada" });
+  const button = (name: string) =>
+    dialog.getByRole("button", { name, exact: true });
+  await expect(button("Revisar cierre")).toBeDisabled();
+  await dialog.getByText("Billetes y monedas", { exact: true }).click();
+  const units = dialog.getByLabel("Cantidad de 5,00 €", { exact: true });
+  await units.fill("1,2");
+  await expect(button("Revisar cierre")).toBeDisabled();
+  await units.fill("99");
+  await expect(dialog.getByRole("status")).toContainText("Faltan 5,00 €");
+  await dialog
+    .getByText("Desglose por caja · opcional", { exact: true })
+    .click();
+  await dialog.getByLabel("Caja 1", { exact: true }).fill("496");
+  await expect(dialog.getByRole("alert")).toContainText("supera el efectivo");
+  await expect(button("Revisar cierre")).toBeDisabled();
+  await button("Quitar desglose").click();
+  await expect(button("Revisar cierre")).toBeEnabled();
+  await button("Revisar cierre").press("Enter");
+  await expect(
+    dialog.getByRole("heading", { name: "Revisar el cierre" }),
+  ).toBeFocused();
+  const balance = dialog.locator(".receipt .figure");
+  await expect(balance).toContainText("500,00 €");
+  await expect(dialog.getByText("Sin ajuste", { exact: true })).toBeVisible();
+  await button("Volver al recuento").click();
+  await expect(units).toHaveValue("99");
+  await dialog
+    .getByRole("checkbox", { name: "Registrar un ajuste por la diferencia" })
+    .check();
+  await button("Revisar cierre").click();
+  await expect(balance).toContainText("495,00 €");
+  await expect(
+    dialog.getByText("Cierre sin clave", { exact: true }),
+  ).toBeVisible();
+  await button("Confirmar cierre").click();
+  await expect(
+    dialog.getByText("Cierre guardado", { exact: true }),
+  ).toBeVisible();
+  await expect(balance).toContainText("495,00 €");
+  await expect(dialog.getByText("Ajuste registrado")).toBeVisible();
+  await button("Reabrir jornada").click();
+  const reason = dialog.getByLabel("Motivo de reapertura");
+  await expect(reason).toBeFocused();
+  await reason.fill("  ");
+  await expect(button("Confirmar reapertura")).toBeDisabled();
+  await reason.fill("Borrador");
+  await button("Cancelar reapertura").click();
+  await expect(button("Reabrir jornada")).toBeFocused();
+  await button("Reabrir jornada").click();
+  await expect(reason).toBeEmpty();
+  await reason.fill("Corregir un gasto duplicado");
+  await button("Confirmar reapertura").click();
+  await expect(
+    dialog.getByText("Jornada reabierta", { exact: true }),
+  ).toBeVisible();
+  await button("Ver historial de la jornada").click();
+  await expect(dialog.getByText("Corregir un gasto duplicado")).toBeVisible();
+  await expect(dialog.getByText("Borrador")).toHaveCount(0);
+  await button("Volver al cierre").click();
+  await expect(button("Ver historial de la jornada")).toBeFocused();
 });

@@ -34,7 +34,6 @@ export function newPasswordIssue(password: string, repeated: string) {
   selector: "nx-security-credential",
   imports: [MatButtonModule, MatFormFieldModule, MatInputModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { style: "display:block;min-width:0" },
   template: `
     <mat-form-field appearance="outline" subscriptSizing="dynamic">
       <mat-label>{{ label() }}</mat-label>
@@ -71,7 +70,7 @@ export function newPasswordIssue(password: string, repeated: string) {
     </mat-form-field>
   `,
   styles: [
-    "mat-form-field { width: 100%; } button { margin-inline-end: 4px; }",
+    ":host { display: block; min-width: 0; } mat-form-field { width: 100%; } button { margin-inline-end: 4px; }",
   ],
 })
 export class SecurityCredentialComponent {

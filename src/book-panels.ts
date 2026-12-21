@@ -18,6 +18,7 @@ export class BookPanels {
     private readonly protectedScreen: Signal<boolean>,
     private readonly workflows: BookDialogs,
     private readonly resetView: () => void,
+    private readonly openVoided: () => void,
   ) {}
 
   private canOpen(session: string | null) {
@@ -33,9 +34,10 @@ export class BookPanels {
       if (!this.canOpen(session)) return;
       const ref = this.dialogs.open(SettingsComponent, {
         ariaLabelledBy: "settings-title",
-        autoFocus: !section && window.matchMedia("(max-width: 599px)").matches ? ".settings-nav button" : "#settings-section-title",
+        autoFocus: !section && window.matchMedia("(max-width: 599px)").matches ? ".settings-nav nav button" : "#settings-section-title",
         data: {
           section,
+          openVoided: () => { if(this.canOpen(session))this.openVoided(); },
           setDensity: (value: string) => this.views.setDensity(value),
           revealHistoryEntry: (entry: Entry) => this.views.revealFromHistory(entry),
           importBookCopy: (checkedCopy: RestorePreview) => this.workflows.openWorkflow({ mode: "catalog", checkedCopy }),
@@ -46,7 +48,7 @@ export class BookPanels {
           },
         },
         panelClass: "settings-overlay",
-        width: "1040px",
+        width: "1100px",
         maxWidth: "calc(100vw - var(--settings-inset, 32px))",
         height: "min(812px, calc(100dvh - var(--settings-inset, 32px)))",
         maxHeight: "calc(100dvh - var(--settings-inset, 32px))",

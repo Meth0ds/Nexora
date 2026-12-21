@@ -26,15 +26,22 @@ export type WorkflowDialogData = { mode: "catalog"; checkedCopy?: RestorePreview
 export type WorkflowDialogResult = { refresh: true } | { query: Query } | { pendingDate: string } | { movement: string; refresh: boolean };
 
 @Component({
+  host: { "[class.day-dialog]": "data.mode === 'day'" },
   imports: [DayClosureComponent, FormsModule, MatButtonModule, MatCheckboxModule, MatDialogModule, MatFormFieldModule, MatInputModule, MatProgressBarModule, MatSelectModule, ErrorMessage, Icon, SecurityCredentialComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
+    @if (data.mode === "day") {
+          <nx-day-closure [day]="data.date" [historyOnly]="data.historyOnly ?? false"
+            [canReveal]="data.canReveal ?? false" [readOnly]="readOnly()"
+            (changed)="recordChange()" (pending)="ref.close({pendingDate: $event})"
+            (reveal)="revealDayMovement($event)" (busyChange)="dayBusy($event)" (dismiss)="finish()" />
+    } @else {
     <h2 mat-dialog-title id="workflow-title">{{ title() }}</h2>
     <mat-dialog-content>
       @if (security.switchingBook(); as name) {
         <p class="catalog-progress-label" role="status">Abriendo {{ name }}…</p>
         <mat-progress-bar mode="indeterminate" aria-label="Cambio de libro" />
-      } @else if (busy() && data.mode !== "day") { <mat-progress-bar mode="indeterminate" [aria-label]="title()" /> }
+      } @else if (busy()) { <mat-progress-bar mode="indeterminate" [aria-label]="title()" /> }
       <nx-error [message]="error()" />
       @switch (data.mode) {
         @case ("catalog") {
@@ -119,12 +126,6 @@ export type WorkflowDialogResult = { refresh: true } | { query: Query } | { pend
             }
           }
         }
-        @case ("day") {
-          <nx-day-closure [day]="data.date" [historyOnly]="data.historyOnly ?? false"
-            [canReveal]="data.canReveal ?? false" [readOnly]="readOnly()"
-            (changed)="recordChange()" (pending)="ref.close({pendingDate: $event})"
-            (reveal)="revealDayMovement($event)" (busyChange)="dayBusy($event)" />
-        }
         @case ("queries") {
           @if (!queries().length && !busy() && !error()) { <p class="hint">Guarda los filtros actuales para volver a usarlos aquí.</p> }
           <ul class="workflow-list" id="saved-query-list" tabindex="-1" aria-label="Consultas guardadas">
@@ -179,6 +180,7 @@ export type WorkflowDialogResult = { refresh: true } | { query: Query } | { pend
     <mat-dialog-actions align="end">
       <button mat-button [disabled]="busy() || switching()" (click)="finish()">Cerrar</button>
     </mat-dialog-actions>
+    }
   `,
   styleUrl: "./book-workflows.scss",
 })

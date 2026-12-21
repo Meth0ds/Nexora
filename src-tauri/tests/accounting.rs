@@ -3628,17 +3628,30 @@ async fn protected_day_preserves_optional_counts_and_requires_authorization_on_e
     let current = "frase de prueba para cierre";
     let next = "otra frase de prueba para cierre";
     let recovery = "88F2-E72C-D323-4034-8ABD-287F-18C2-5301-ED1E-525C";
-    let replacement = "6F00-91A1-B00C-4CB7-FC06-80A4-CB90-1B9F-4509-0A00";
     let decode = |payload: serde_json::Value| serde_json::from_value::<Action>(payload).unwrap();
     let mut close = serde_json::to_value(close_fixture_day(&mut store, day).await).unwrap();
     close["draft"]["protection"] = "set".into();
     close["draft"]["box_count"] = serde_json::json!([{"box_id":"1","cents":"0"}, {"box_id":"2","cents":"2500"}]);
-    close["credentials"] = serde_json::json!({"next":current,"new_recovery":recovery});
+    close["credentials"] = serde_json::json!({"next":current});
     let action = decode(close);
     let public = serde_json::to_string(&action).unwrap();
     assert!(!public.contains(current) && !public.contains(recovery));
     store.mutate(action.clone()).await.unwrap();
     store.mutate(action).await.unwrap();
+
+    // A new closure stores only the password. Simulate a pre-existing row with
+    // legacy recovery data and check that only its normal password is consulted.
+    let recovery_is_null = "SELECT recovery_verifier IS NULL FROM day_closures WHERE date=?";
+    assert!(sqlx::query_scalar::<_, bool>(recovery_is_null)
+        .bind(day)
+        .fetch_one(&mut store.conn)
+        .await
+        .unwrap());
+    sqlx::query("UPDATE day_closures SET recovery_verifier='legacy-unused' WHERE date=?")
+        .bind(day)
+        .execute(&mut store.conn)
+        .await
+        .unwrap();
 
     let reopen = |revision, key: Option<&str>, reason: &str| decode(serde_json::json!({
         "type":"reopen_day","operation":Uuid::new_v4(),"date":day,"revision":revision,
@@ -3656,25 +3669,31 @@ async fn protected_day_preserves_optional_counts_and_requires_authorization_on_e
     let correction = decode(serde_json::json!({"type":"correct_movement","operation":Uuid::new_v4(),"draft":draft,"preview":preview}));
     assert!(store.mutate(correction).await.unwrap_err().starts_with("NEXORA_DAY_CREDENTIAL"));
 
-    let reset = |revision, used: &str, generated: &str| decode(serde_json::json!({
-        "type":"reset_day_protection","operation":Uuid::new_v4(),"date":day,"revision":revision,"reason":"Se perdió la clave anterior",
-        "credentials":{"current":used,"next":next,"new_recovery":generated}
-    }));
-    store.mutate(reset(1, recovery, replacement)).await.unwrap();
-    assert!(store.mutate(reset(2, recovery, replacement)).await.unwrap_err().starts_with("NEXORA_DAY_CREDENTIAL"));
-    assert!(store.mutate(reopen(2, Some(next), "")).await.is_err());
-    store.mutate(reopen(2, Some(next), "Volver a contar antes de cerrar")).await.unwrap();
-    let draft = close_fixture_day(&mut store, day).await;
-    let closed = store.mutate(draft).await;
-    assert!(closed.is_ok());
+    assert!(serde_json::from_value::<Action>(serde_json::json!({
+        "type":"reset_day_protection","operation":Uuid::new_v4(),"date":day,"revision":1,
+        "reason":"Intento con código antiguo","credentials":{"current":recovery,"next":next}
+    })).is_err());
+    assert!(store.mutate(reopen(1, Some(current), "")).await.is_err());
+    store.mutate(reopen(1, Some(current), "Volver a contar antes de cerrar")).await.unwrap();
+    let mut change = serde_json::to_value(close_fixture_day(&mut store, day).await).unwrap();
+    change["draft"]["protection"] = "set".into();
+    change["credentials"] = serde_json::json!({"next":next});
+    assert!(store.mutate(decode(change.clone())).await.unwrap_err().starts_with("NEXORA_DAY_CREDENTIAL"));
+    change["credentials"]["current"] = current.into();
+    store.mutate(decode(change)).await.unwrap();
+    assert!(sqlx::query_scalar::<_, bool>(recovery_is_null)
+        .bind(day)
+        .fetch_one(&mut store.conn)
+        .await
+        .unwrap());
     let review = serde_json::to_value(store.day_review(day).await.unwrap()).unwrap();
     assert_eq!(review["protected"], true);
     assert_eq!(review["box_count"], serde_json::Value::Null);
     let page = store.query_history(HistoryQuery { accounting_date: Some(day.into()),
         day_events_only: true, ..Default::default() }).await.unwrap();
-    assert_eq!(page.items.len(), 4);
+    assert_eq!(page.items.len(), 3);
     let serialized = serde_json::to_string(&page).unwrap();
-    for secret in [current, next, recovery, replacement] {
+    for secret in [current, next, recovery] {
         assert!(!serialized.contains(secret));
     }
     let initial: serde_json::Value = serde_json::from_str(page.items.last().unwrap().event.after_json.as_deref().unwrap()).unwrap();
@@ -3689,7 +3708,7 @@ async fn protected_day_preserves_optional_counts_and_requires_authorization_on_e
     let review = serde_json::to_value(restored.day_review(day).await.unwrap()).unwrap();
     let revision = review["revision"].as_i64().unwrap();
     assert_eq!(review["protected"], true);
-    assert_eq!(review["access_log"].as_array().unwrap().len(), 2);
+    assert_eq!(review["access_log"].as_array().unwrap().len(), 1);
     for _ in 0..3 {
         assert!(restored.mutate(reopen(revision, Some(current), "Revisión protegida")).await
             .unwrap_err().starts_with("NEXORA_DAY_CREDENTIAL"));

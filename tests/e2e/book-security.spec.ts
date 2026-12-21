@@ -237,6 +237,7 @@ test("muestra la hora exacta de Seguridad y permite reintentar y comprobar copia
   await confirmation.getByRole("button", { name: "Enviar a la papelera" }).click();
   await expect(legacy).toHaveCount(0);
   await expect(settings.getByText("Nexora-diciembre.sqlite se ha enviado a la papelera.")).toBeVisible();
+  await settings.getByRole("radio",{name:"Restaurar",exact:true}).click();
   await page.getByRole("button", { name: "Ver copias recientes" }).click();
   const copies = page.getByRole("dialog", {
     name: "Copias recientes del equipo",
@@ -294,6 +295,7 @@ test("muestra la hora exacta de Seguridad y permite reintentar y comprobar copia
   await expect(verified).toHaveCount(0);
   await page.keyboard.press("Enter");
   await expect(verified.getByRole("heading", { name: "Copia comprobada" })).toBeFocused();
+  await settings.getByRole("radio", { name: "Copias", exact: true }).click();
   await settings.getByRole("button", { name: "Reintentar copia", exact: true }).press("Enter");
   await expect(external.getByText("Al día", { exact: true })).toBeVisible();
   await expect(settings.getByRole("button", { name: "Comprobar copias", exact: true })).toBeFocused();
@@ -853,7 +855,7 @@ test("cifra desde Ajustes y bloquea el libro sin mostrar datos ni aceptar evento
   const sections = settings.getByRole("navigation").getByRole("button");
   await expect(sections).toHaveText([
     "Negocio y apertura", "Cajas", "Categorías y reglas", "Presupuestos", "Avisos",
-    "Aplicación", "Espacio de trabajo", "Restablecer", "Papelera", "Copias de seguridad", "Seguridad",
+    "Apariencia", "Espacio de trabajo", "Atajos de teclado", "Copias de seguridad", "Seguridad", "Papelera", "Actualizaciones", "Restablecer",
   ]);
   for (const item of await sections.all()) {
     await item.scrollIntoViewIfNeeded();

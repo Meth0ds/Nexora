@@ -1,5 +1,10 @@
 import { MatExpansionModule } from "@angular/material/expansion";
-import { NgTemplateOutlet } from "@angular/common";
+import { MatDialogModule } from "@angular/material/dialog";
+import { MatButtonToggleModule } from "@angular/material/button-toggle";
+import { MatSlideToggleModule } from "@angular/material/slide-toggle";
+import { MatTooltipModule } from "@angular/material/tooltip";
+import { normalizeSearch } from "./search-text";
+import { DeviceSettings } from "./device-preferences";
 import {
   afterNextRender,
   ChangeDetectionStrategy,
@@ -41,15 +46,20 @@ import {
   SecurityCredentialComponent,
 } from "./security-credential.component";
 import { changeDay, changeTime } from "./history-model";
-import { ErrorMessage } from "./ui";
+import { ErrorMessage, Icon } from "./ui";
 
-type Step = "edit" | "confirm" | "reopen" | "recover" | "history";
+type Step = "edit" | "confirm" | "reopen" | "history";
 type Protection = "keep" | "set" | "remove";
 
 @Component({
   selector: "nx-day-closure",
-  imports: [MatExpansionModule,
-    NgTemplateOutlet,
+  imports: [
+    MatExpansionModule,
+    MatDialogModule,
+    MatButtonToggleModule,
+    MatSlideToggleModule,
+    MatTooltipModule,
+    Icon,
     FormsModule,
     MatButtonModule,
     MatCheckboxModule,
@@ -69,13 +79,16 @@ type Protection = "keep" | "set" | "remove";
 })
 export class DayClosureComponent implements OnInit {
   readonly day = input.required<string>();
-  delta(left:string,right:string){return BigInt(left)-BigInt(right)}
+  delta(left: string, right: string) {
+    return BigInt(left) - BigInt(right);
+  }
   readonly readOnly = input(false);
   readonly historyOnly = input(false);
   readonly changed = output<void>();
   readonly pending = output<string>();
   readonly canReveal = input(false);
   readonly reveal = output<string>();
+  readonly dismiss = output<void>();
   readonly busyChange = output<boolean>();
 
   private readonly store = inject(BookService);
@@ -91,7 +104,6 @@ export class DayClosureComponent implements OnInit {
   readonly conflict = signal(false);
   readonly error = signal("");
   readonly notice = signal("");
-  readonly historyRevision = signal(0);
   readonly counted = signal("");
   readonly byUnits = signal(false);
   readonly quantities = signal<Record<number, string>>({});
@@ -103,9 +115,9 @@ export class DayClosureComponent implements OnInit {
   readonly boxes = computed(() => this.store.book()?.boxes ?? []);
   readonly boxSearch = signal("");
   readonly visibleBoxes = computed(() => {
-    const query = this.boxSearch().trim().toLocaleLowerCase("es");
+    const query = normalizeSearch(this.boxSearch().trim());
     return this.boxes().filter((box) =>
-      box.name.toLocaleLowerCase("es").includes(query),
+      normalizeSearch(box.name).includes(query),
     );
   });
   readonly fullDate = computed(() =>
@@ -116,14 +128,56 @@ export class DayClosureComponent implements OnInit {
       year: "numeric",
     }),
   );
-  readonly money = money;
+  private readonly device = inject(DeviceSettings);
+  readonly hideTotals = computed(() => this.device.value().privacy);
+  readonly money = (value: string | bigint | null | undefined) =>
+    value != null && this.hideTotals() ? "••••" : money(value);
+  readonly entered = computed(() =>
+    this.byUnits()
+      ? Object.values(this.quantities()).some((value) => value.trim())
+      : !!this.counted().trim(),
+  );
+  readonly countError = computed(() => {
+    if (this.byUnits()) return this.cash().error ?? "";
+    if (!this.entered()) return "";
+    try {
+      parseMoney(this.counted(), true);
+      return "";
+    } catch (error) {
+      return errorText(error);
+    }
+  });
+  readonly reopenReason = signal("");
+  readonly finalBalance = computed(() =>
+    this.adjust() && this.canAdjust()
+      ? this.countedCents()
+      : this.review()?.expected_cents,
+  );
+  readonly pendingDifference = computed(() => {
+    const day = this.review();
+    if (!day?.saved_cents || !day.saved_counted_cents) return null;
+    return this.delta(day.saved_counted_cents, day.saved_cents);
+  });
+  readonly savedRemainder = computed(() => {
+    const day = this.review();
+    if (!day?.box_count?.length || !day.saved_counted_cents) return null;
+    return day.box_count.reduce(
+      (sum, box) => sum - BigInt(box.cents),
+      BigInt(day.saved_counted_cents),
+    );
+  });
+  readonly boxDetails = computed(() => {
+    const names = new Map(this.boxes().map((box) => [box.id, box.name]));
+    return this.boxCount().rows.map((row) => ({
+      ...row,
+      name: names.get(row.box_id) ?? row.box_id,
+    }));
+  });
   readonly zero = 0n;
 
   currentKey = "";
   newKey = "";
   repeatKey = "";
-  recovery = "";
-  savedRecovery = false;
 
   readonly countedCents = computed(() => {
     if (this.byUnits()) return this.cash().cents;
@@ -231,9 +285,18 @@ export class DayClosureComponent implements OnInit {
     if (!this.active()) return;
     const previous = this.review();
     this.review.set(day);
+    if (previous && !!previous.protected !== !!day.protected)
+      this.selectProtection("keep");
     this.conflict.set(false);
     this.adjust.set(false);
     if (previous?.state !== day.state) {
+      this.byUnits.set(false);
+      this.quantities.set({});
+      this.boxValues.set({});
+      this.boxSearch.set("");
+      this.protection.set("keep");
+      this.reason.set("");
+      this.reopenReason.set("");
       this.counted.set(
         day.saved_counted_cents ? inputMoney(day.saved_counted_cents) : "",
       );
@@ -292,59 +355,70 @@ export class DayClosureComponent implements OnInit {
       !this.conflict() &&
       day.state !== "closed" &&
       this.countedCents() !== null &&
+      !this.countError() &&
       !this.boxCount().error
     );
   }
 
   validReason() {
-    const value = this.reason().trim();
+    const value = this.reopenReason().trim();
     return value.length > 0 && [...value].length <= 500;
   }
 
   keyIssue() {
-    return newPasswordIssue(this.newKey, this.repeatKey)?.message ?? "";
+    if (!this.newKey.trim())
+      return "Introduce una clave de al menos 15 caracteres.";
+    const issue = newPasswordIssue(this.newKey, this.repeatKey);
+    if (!issue) return "";
+    return issue.field === "confirm-password"
+      ? "Las claves no coinciden."
+      : "Usa al menos 15 caracteres y un máximo de 1024 bytes.";
   }
 
-  generateRecovery() {
-    const bytes = crypto.getRandomValues(new Uint8Array(20));
-    const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0"))
-      .join("")
-      .toUpperCase();
-    this.recovery = hex.match(/.{4}/g)!.join("-");
-    this.savedRecovery = false;
+  canConfirm(day: DayReview) {
+    return (
+      this.canReview(day) &&
+      (!this.needsKey(day) || !!this.currentKey) &&
+      (this.protection() !== "set" || !this.keyIssue())
+    );
   }
 
-  canSaveKey() {
-    return !this.keyIssue() && this.savedRecovery && !!this.recovery;
+  canReopen(day: DayReview) {
+    return (
+      !this.readOnly() &&
+      !this.busy() &&
+      !this.conflict() &&
+      day.state !== "open" &&
+      this.validReason() &&
+      (!day.protected || !!this.currentKey)
+    );
   }
 
   go(step: Step, selector = "#day-step-title") {
+    if (step !== "edit") this.notice.set("");
     this.step.set(step);
+    this.host.nativeElement.querySelector("mat-dialog-content")?.scrollTo(0, 0);
     this.focus(selector);
   }
 
   startReopen() {
-    this.reason.set("");
+    this.reopenReason.set("");
     this.clearCredentials();
-    this.go("reopen");
-  }
-
-  startRecovery() {
-    this.reason.set("");
-    this.clearCredentials();
-    this.go("recover");
+    this.go("reopen", "#reopen-reason");
   }
 
   back() {
     const previous = this.step();
     this.error.set("");
     this.clearCredentials();
-    const compact = matchMedia("(max-width: 760px)").matches;
+    this.reopenReason.set("");
     this.go(
       "edit",
-      previous === "history" && compact
+      previous === "history"
         ? "#show-day-history"
-        : "#day-step-title",
+        : previous === "reopen"
+          ? "#start-reopen"
+          : "#day-step-title",
     );
   }
 
@@ -352,8 +426,6 @@ export class DayClosureComponent implements OnInit {
     this.currentKey = "";
     this.newKey = "";
     this.repeatKey = "";
-    this.recovery = "";
-    this.savedRecovery = false;
   }
 
   private identity(payload: object) {
@@ -365,13 +437,7 @@ export class DayClosureComponent implements OnInit {
   }
 
   async confirmClose(day: DayReview) {
-    if (
-      !this.canReview(day) ||
-      this.step() !== "confirm" ||
-      (this.needsKey(day) && !this.currentKey) ||
-      (this.protection() === "set" && !this.canSaveKey())
-    )
-      return;
+    if (this.step() !== "confirm" || !this.canConfirm(day)) return;
     const count = {
       date: day.date,
       expected_cents: day.expected_cents,
@@ -400,47 +466,16 @@ export class DayClosureComponent implements OnInit {
   }
 
   async reopen(day: DayReview) {
-    if (
-      this.readOnly() ||
-      this.conflict() ||
-      day.state === "open" ||
-      !this.validReason() ||
-      this.step() !== "reopen" ||
-      (day.protected && !this.currentKey)
-    )
-      return;
+    if (this.step() !== "reopen" || !this.canReopen(day)) return;
     const payload = {
       type: "reopen_day",
       date: day.date,
       revision: day.revision,
-      reason: this.reason(),
+      reason: this.reopenReason().trim(),
     };
     await this.submit(
       { ...payload, operation: this.identity(payload) },
       "Jornada reabierta",
-    );
-  }
-
-  async recover(day: DayReview) {
-    if (
-      this.readOnly() ||
-      this.conflict() ||
-      !day.protected ||
-      !this.validReason() ||
-      this.step() !== "recover" ||
-      !this.currentKey ||
-      !this.canSaveKey()
-    )
-      return;
-    const payload = {
-      type: "reset_day_protection",
-      date: day.date,
-      revision: day.revision,
-      reason: this.reason(),
-    };
-    await this.submit(
-      { ...payload, operation: this.identity(payload) },
-      "Clave restablecida",
     );
   }
 
@@ -453,7 +488,6 @@ export class DayClosureComponent implements OnInit {
             credentials: {
               current: this.currentKey || null,
               next: this.newKey || null,
-              new_recovery: this.recovery || null,
             },
           },
         });
@@ -466,11 +500,12 @@ export class DayClosureComponent implements OnInit {
       this.clearCredentials();
       this.changed.emit();
       this.notice.set(message);
-      this.historyRevision.update((value) => value + 1);
       this.protection.set("keep");
       this.boxValues.set({});
       this.reason.set("");
-      this.go("edit");
+      this.reopenReason.set("");
+      this.boxSearch.set("");
+      this.go("edit", "#day-notice");
       try {
         await this.readReview();
       } catch {

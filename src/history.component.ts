@@ -1,3 +1,4 @@
+import { dayDialogSize } from "./book-workflows";
 import { MovementSummaryComponent } from "./movement-summary.component";
 import { firstValueFrom } from "rxjs";
 import { FormsModule } from "@angular/forms";
@@ -269,7 +270,7 @@ export class HistoryComponent {
       if (this.destroy.destroyed || session !== currentBookSession() || this.dialogs.openDialogs.at(-1) !== this.ref) return;
       const ref = this.dialogs.open(BookWorkflowsComponent, {
         data: { mode: "day", date, historyOnly: true, canReveal: !!this.data.reveal },
-        ariaLabelledBy: "workflow-title", width: "1040px", maxWidth: "calc(100vw - 24px)",
+        ariaLabelledBy: "workflow-title", ...dayDialogSize, autoFocus: "first-heading", delayFocusTrap: false,
       });
       const result = await firstValueFrom(ref.afterClosed());
       if (!result || this.destroy.destroyed || session !== currentBookSession()) return;

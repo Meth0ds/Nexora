@@ -35,6 +35,7 @@ export class SettingsPreferences {
   readonly appearance = inject(AppearanceService);
   readonly device = inject(DeviceSettings);
   readonly value = this.device.value;
+  readonly undoLabel = signal("Apariencia");
   readonly undo = signal<(() => void) | null>(null);
   readonly temporary = computed(
     () =>
@@ -47,10 +48,18 @@ export class SettingsPreferences {
   );
   readonly minimum = signal(this.displayMinimum());
   readonly time = signal(this.alerts().closing_time);
+  readonly minimumEnabled = signal(!!this.minimum());
+  readonly closingEnabled = signal(!!this.time());
+  readonly incomplete = computed(
+    () =>
+      (this.minimumEnabled() && !this.minimum().trim()) ||
+      (this.closingEnabled() && !this.time()),
+  );
   readonly dirty = computed(
     () =>
-      this.minimum() !== this.displayMinimum() ||
-      this.time() !== this.alerts().closing_time,
+      this.incomplete() ||
+      (this.minimumEnabled() ? this.minimum() : "") !== this.displayMinimum() ||
+      (this.closingEnabled() ? this.time() : "") !== this.alerts().closing_time,
   );
   readonly retry = signal<"device" | "book" | null>(null);
 
@@ -66,16 +75,23 @@ export class SettingsPreferences {
   discardAlerts() {
     this.minimum.set(this.displayMinimum());
     this.time.set(this.alerts().closing_time);
+    this.minimumEnabled.set(!!this.minimum());
+    this.closingEnabled.set(!!this.time());
   }
   async saveAlerts() {
+    if (this.incomplete()) return;
     let minimum: string;
     try {
-      minimum = this.minimum().trim() ? parseMoney(this.minimum(), true) : "";
+      minimum = this.minimumEnabled() ? parseMoney(this.minimum(), true) : "";
     } catch (error) {
       this.operations.error.set((error as Error).message);
       return;
     }
-    const alerts = { ...this.alerts(), minimum, closing_time: this.time() };
+    const alerts = {
+      ...this.alerts(),
+      minimum,
+      closing_time: this.closingEnabled() ? this.time() : "",
+    };
     await this.operations.run(async () => {
       await api.mutate({ type: "save_alerts", alerts, reset: false });
       this.accept(alerts);
@@ -91,10 +107,11 @@ export class SettingsPreferences {
   theme(value: ThemePreference, trigger: HTMLElement) {
     const old = this.appearance.preference();
     this.appearance.setPreference(value, trigger);
+    this.undoLabel.set("Apariencia");
     this.undo.set(() => this.appearance.setPreference(old));
   }
   readonly activeLayout = computed(() => {
-    const {scale, width} = this.value();
+    const { scale, width } = this.value();
     if (this.store.density() === "compact")
       return scale === 100 && width === "narrow" ? "compact" : null;
     if (width !== "auto") return null;
@@ -109,6 +126,7 @@ export class SettingsPreferences {
       width: mode === "compact" ? "narrow" : "auto",
     });
     this.density(mode === "compact" ? "compact" : "comfortable");
+    this.undoLabel.set("Perfil de lectura");
     this.undo.set(() => {
       this.device.update(previous);
       this.density(density);
@@ -117,11 +135,19 @@ export class SettingsPreferences {
   changeDensity(value: string) {
     const old = this.store.density();
     this.density(value);
+    this.undoLabel.set("Densidad del libro");
     this.undo.set(() => this.density(old));
   }
   change(patch: Partial<DevicePreferences>) {
     const old = this.value();
     this.device.update(patch);
+    this.undoLabel.set(
+      "incomeKey" in patch || "expenseKey" in patch
+        ? "Atajos de teclado"
+        : "accent" in patch || "scale" in patch
+          ? "Apariencia"
+          : "Espacio de trabajo",
+    );
     this.undo.set(() => this.device.update(old));
   }
   revert() {
@@ -138,8 +164,15 @@ export class SettingsPreferences {
       this.appearance.setPreference("system");
       this.device.update({ accent: defaults.accent, scale: defaults.scale });
     } else {
-      this.device.update({ ...defaults, accent: old.accent, scale: old.scale });
+      this.device.update({
+        ...defaults,
+        accent: old.accent,
+        scale: old.scale,
+        incomeKey: old.incomeKey,
+        expenseKey: old.expenseKey,
+      });
     }
+    this.undoLabel.set(visual ? "Apariencia" : "Espacio de trabajo");
     this.undo.set(() => {
       if (visual) {
         this.density(density);
@@ -148,20 +181,27 @@ export class SettingsPreferences {
       this.device.update(old);
     });
   }
-  async resetAll(book: boolean, pending = this.retry()) {
+  resetShortcuts() {
+    const { incomeKey, expenseKey } = decodePreferences({});
+    this.change({ incomeKey, expenseKey });
+  }
+  async resetAll(book: boolean, pending = this.retry(), device = true) {
     if (!pending) {
       this.undo.set(null);
       this.reset.set({
         device: this.value(),
+        localRecovered: !device,
         theme: this.appearance.preference(),
         density: this.store.density(),
         operation: crypto.randomUUID(),
         recovery: crypto.randomUUID(),
         revision: this.alerts().revision,
       });
-      this.device.update(decodePreferences({}));
-      this.appearance.setPreference("system");
-      this.density("comfortable");
+      if (device) {
+        this.device.update(decodePreferences({}));
+        this.appearance.setPreference("system");
+        this.density("comfortable");
+      }
     } else if (pending === "device") {
       // Retry the current values, including edits made since the first attempt.
       this.device.update(this.value());
@@ -198,9 +238,11 @@ export class SettingsPreferences {
         });
         this.discardAlerts();
         this.draft.resetUpdates();
-        this.retry.set(this.temporary() ? "device" : null);
+        this.retry.set(
+          !state.localRecovered && this.temporary() ? "device" : null,
+        );
       },
-      this.temporary()
+      !state.localRecovered && this.temporary()
         ? "Libro restablecido. Falta guardar las preferencias del equipo."
         : "Preferencias restablecidas.",
     );

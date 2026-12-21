@@ -56,7 +56,7 @@ async function observeThemeReveal(page: Page) {
 async function showAppearance(page: Page) {
   await page.getByRole("button", { name: "Ajustes", exact: true }).click();
   await settings(page)
-    .getByRole("button", { name: "Aplicación", exact: true })
+    .getByRole("button", { name: "Apariencia", exact: true })
     .click();
   await expect(picker(page)).toBeVisible();
 }
@@ -589,7 +589,7 @@ test("todas las secciones de Ajustes caben sin desplazamiento horizontal", async
     await page.emulateMedia({ colorScheme: width === 320 ? "dark" : "light" });
     await page.getByRole("button", { name: "Ajustes", exact: true }).click();
     const sections = panel.getByRole("navigation").getByRole("button");
-    await expect(sections).toHaveCount(11);
+    await expect(sections).toHaveCount(13);
     for (const [index, section] of (await sections.all()).entries()) {
       const title = (await section.innerText()).trim();
       await section.click();
@@ -686,6 +686,11 @@ test("Presupuestos distingue meses, límites y excesos sin perder el borrador", 
   await expect(bar).toHaveAttribute("aria-valuenow", "100");
   await expect(panel.getByText("Exceso", { exact: true })).toBeVisible();
   await expect(panel.locator(".remaining").first()).toContainText("2,00");
+  await panel.getByRole("button", { name: "Solo excesos" }).click();
+  await limit.fill("120");
+  await expect(limit).toBeVisible();
+  await expect(panel.getByText("Disponible", { exact: true })).toBeVisible();
+  await panel.getByRole("button", { name: "Ver todas", exact: true }).click();
   await limit.fill("0");
   await expect(panel.locator(".remaining").first()).toContainText("82,00");
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
@@ -764,6 +769,14 @@ test("Categorías muestra el siguiente paso y distingue editar, fusionar y guard
   await panel.getByRole("combobox", { name: "Sugerir categoría" }).click();
   await page.getByRole("option", { name: "Envíos" }).click();
   await panel.getByRole("button", { name: "Añadir regla" }).click();
+  const tester = panel.getByRole("button", { name: "Probar las reglas" });
+  await tester.click();
+  const example = panel.getByLabel("Concepto de ejemplo");
+  await example.fill("Servicio de MENSAJERÍA");
+  await expect(panel.getByText("Categoría sugerida · Envíos")).toBeVisible();
+  await example.fill("Alquiler");
+  await expect(panel.getByText("Ninguna regla coincide")).toBeVisible();
+  await tester.click();
   await expect(
     panel.getByRole("button", { name: "Guardar categorías y reglas" }),
   ).toBeEnabled();
@@ -777,4 +790,156 @@ test("Categorías muestra el siguiente paso y distingue editar, fusionar y guard
   });
   await panel.getByRole("button", { name: "Descartar cambios" }).click();
   await expect(search).toHaveCount(0);
+});
+
+test("Ajustes localiza controles concretos y conserva los borradores entre secciones", async ({ page }) => {
+  await installBook(page);
+  await page.goto(origin);
+  await page.getByRole("button", { name: "Ajustes", exact: true }).click();
+  const panel = settings(page);
+  const search = panel.getByRole("searchbox", { name: "Buscar ajustes" });
+  await expect(panel.locator("#settings-section-title")).toBeFocused();
+  const locate = async (term: string) => {
+    await page.keyboard.press("Control+f");
+    await expect(search).toBeFocused();
+    await search.fill(term);
+    await search.press("Enter");
+  };
+  await locate("saldo mínimo");
+  const minimum = panel.getByRole("switch", { name: "Saldo mínimo" });
+  await expect(minimum).toBeFocused();
+  await minimum.click();
+  const save = panel.getByRole("button", { name: "Guardar avisos" });
+  await expect(save).toBeDisabled();
+  const amount = panel.getByLabel("Saldo mínimo (€)");
+  await amount.fill("200");
+  await expect(save).toBeEnabled();
+  await locate("carpeta de copias");
+  const folder = panel.locator("#backup-folder");
+  await expect(folder).toBeFocused();
+  await folder.fill("Copias de diciembre");
+  await locate("restaurar");
+  await expect(panel.locator("#restore-section-title")).toBeFocused();
+  await locate("confirmar");
+  await expect(panel.locator("#category-limit")).toBeFocused();
+  const pending = panel.getByRole("button", { name: "Revisar cambios pendientes" });
+  await pending.click();
+  await page.getByRole("menuitem", { name: "Copias de seguridad" }).click();
+  await expect(folder).toBeVisible();
+  await expect(folder).toHaveValue("Copias de diciembre");
+  await pending.click();
+  await page.getByRole("menuitem", { name: "Avisos" }).click();
+  await expect(amount).toHaveValue(/^200(,00)?$/);
+  await panel.getByRole("button", { name: "Descartar cambios" }).click();
+  await expect(minimum).not.toBeChecked();
+  await pending.click();
+  await expect(page.getByRole("menuitem")).toHaveCount(1);
+  await expect(page.getByRole("menuitem", { name: "Copias de seguridad" })).toBeVisible();
+});
+
+test("Ajustes ofrece destinos concretos y navegación con flechas desde el buscador", async ({
+  page,
+}) => {
+  await installBook(page);
+  await page.goto(origin);
+  await page.getByRole("button", { name: "Ajustes", exact: true }).click();
+  const panel = settings(page);
+  const search = panel.getByRole("searchbox", { name: "Buscar ajustes" });
+  const index = panel.getByRole("navigation");
+  await search.fill("seguridad");
+  await expect(index.getByRole("button").first()).toContainText("Seguridad");
+  await search.press("ArrowDown");
+  await expect(index.getByRole("button").first()).toBeFocused();
+  await page.keyboard.press("End");
+  await expect(index.getByRole("button").last()).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue("");
+  await search.fill("haber");
+  await expect(index.getByText("Orden de Debe y Haber")).toBeVisible();
+  await search.press("Enter");
+  const order = panel.getByRole("switch", {
+    name: "Mostrar Haber antes de Debe",
+  });
+  await expect(order).toBeFocused();
+  const sample = panel.locator("nx-settings-ledger-preview");
+  await expect(sample.locator(".labels .num").first()).toHaveText("Debe");
+  await order.click();
+  await expect(sample.locator(".labels .num").first()).toHaveText("Haber");
+  await panel.getByRole("switch", { name: "Mostrar columna de saldo" }).click();
+  await expect(sample.locator(".labels .num")).toHaveCount(2);
+  await panel.getByRole("switch", { name: /Ocultar importes/ }).click();
+  await expect(sample).not.toContainText("€");
+  await expect(sample).toContainText("••••");
+  await panel.getByRole("button", { name: "Apariencia", exact: true }).click();
+  await expect(sample).not.toContainText("€");
+  await expect(sample).toContainText("Importes ocultos");
+});
+
+test("el menú de categorías y la prioridad de las reglas actualizan el borrador y la simulación", async ({
+  page,
+}) => {
+  await installBook(page);
+  await page.goto(origin);
+  await page.getByRole("button", { name: "Ajustes", exact: true }).click();
+  const panel = settings(page);
+  const button = (name: string) =>
+    panel.getByRole("button", { name, exact: true });
+  await button("Categorías y reglas").click();
+  for (const name of ["Gastos", "Gasolina", "Luz"]) {
+    await button("Nueva categoría").click();
+    await panel.getByLabel("Nombre de categoría").fill(name);
+    await button("Océano").click();
+    await expect(button("Océano")).toHaveAttribute("aria-pressed", "true");
+    await button("Aplicar al borrador").click();
+  }
+  await button("Ordenar Luz").click();
+  await page.getByRole("menuitem", { name: "Mover al principio" }).click();
+  await expect(panel.locator(".items li strong")).toHaveText([
+    "Luz",
+    "Gastos",
+    "Gasolina",
+  ]);
+  for (const [term, category] of [
+    ["Gas", "Gastos"],
+    ["Gasolina", "Gasolina"],
+  ]) {
+    await panel.getByLabel("Si el concepto contiene").fill(term);
+    await panel.getByRole("combobox", { name: "Sugerir categoría" }).click();
+    await page.getByRole("option", { name: category, exact: true }).click();
+    await button("Añadir regla").click();
+  }
+  await button("Probar las reglas").click();
+  await panel.getByLabel("Concepto de ejemplo").fill("Gasolina de diciembre");
+  await expect(panel.getByText("Categoría sugerida · Gastos")).toBeVisible();
+  await button("Prioridad de Gasolina").click();
+  await page.getByRole("menuitem", { name: "Subir una posición" }).click();
+  await expect(panel.getByText("Categoría sugerida · Gasolina")).toBeVisible();
+  await button("Descartar cambios").click();
+  await expect(panel.getByText("Aún no tienes categorías")).toBeVisible();
+});
+
+test("los atajos impiden duplicados y la guía muestra la combinación restaurada", async ({
+  page,
+}) => {
+  await installBook(page);
+  await page.goto(origin);
+  await page.getByRole("button", { name: "Ajustes", exact: true }).click();
+  const panel = settings(page);
+  await panel
+    .getByRole("button", { name: "Atajos de teclado", exact: true })
+    .click();
+  const income = panel.getByRole("combobox", { name: "Nueva entrada" });
+  const guide = panel
+    .locator("dt")
+    .filter({ hasText: "Nueva entrada" })
+    .locator("xpath=following-sibling::dd");
+  await income.click();
+  await expect(page.getByRole("option", { name: /\+ S$/ })).toBeDisabled();
+  await page.getByRole("option", { name: /\+ I$/ }).click();
+  await expect(guide.locator("kbd").last()).toHaveText("I");
+  await panel.getByRole("button", { name: "Restablecer atajos" }).click();
+  await expect(guide.locator("kbd").last()).toHaveText("E");
+  await panel.getByRole("button", { name: "Deshacer" }).click();
+  await expect(guide.locator("kbd").last()).toHaveText("I");
 });

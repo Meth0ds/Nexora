@@ -82,7 +82,6 @@ pub enum Action {
     CorrectMovement { operation: Uuid, draft: Correction, preview: CorrectionPreview, #[serde(default, skip_serializing)] credentials: DayCredentials },
     CloseDay { operation: Uuid, draft: CloseDay, #[serde(default, skip_serializing)] credentials: DayCredentials },
     ReopenDay { operation: Uuid, date: String, revision: i64, reason: String, #[serde(default, skip_serializing)] credentials: DayCredentials },
-    ResetDayProtection { operation: Uuid, date: String, revision: i64, reason: String, #[serde(default, skip_serializing)] credentials: DayCredentials },
     SaveQuery { operation: Uuid, item: SavedQuery },
     DeleteQuery { operation: Uuid, id: Uuid, revision: i64 },
     SaveRecurrence { operation: Uuid, id: Uuid, template: Uuid, revision: i64, schedule: RecurrenceSchedule },
@@ -166,7 +165,7 @@ impl Action {
             Self::ResetPreferences { operation, .. } | Self::UndoPreferences { operation, .. } |
             Self::SaveCategorySettings { operation, .. } | Self::SaveMonthlyBudget { operation, .. } |
             Self::SaveNamedReports { operation, .. } | Self::CorrectMovement { operation, .. } |
-            Self::RecoverItem { operation, .. } | Self::CloseDay { operation, .. } | Self::ReopenDay { operation, .. } | Self::ResetDayProtection { operation, .. } |
+            Self::RecoverItem { operation, .. } | Self::CloseDay { operation, .. } | Self::ReopenDay { operation, .. } |
             Self::SaveQuery { operation, .. } | Self::DeleteQuery { operation, .. } |
             Self::SaveRecurrence { operation, .. } | Self::HandleOccurrence { operation, .. } |
             Self::AddAttachment { operation, .. } | Self::RemoveAttachment { operation, .. } |

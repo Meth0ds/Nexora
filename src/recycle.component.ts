@@ -1,4 +1,5 @@
 import { Component, computed, DestroyRef, inject, signal } from "@angular/core";
+import { Icon } from "./ui";
 import { MatButtonModule } from "@angular/material/button";
 import { MatDialog } from "@angular/material/dialog";
 import { MatFormFieldModule } from "@angular/material/form-field";
@@ -22,9 +23,35 @@ interface RecycleList {
 
 @Component({
   selector: "nx-recycle",
-  imports: [MatButtonModule, MatFormFieldModule, MatInputModule],
+  imports: [Icon, MatButtonModule, MatFormFieldModule, MatInputModule],
   styles: [
     `
+      h4 {
+        margin: 24px 0 12px;
+        color: var(--navy);
+        font: var(--mat-sys-title-small);
+      }
+      .empty {
+        background: var(--surface-subtle);
+        border-radius: 16px;
+        text-align: center;
+        padding: 28px 16px;
+        color: var(--muted);
+      }
+      .empty nx-icon,
+      .row nx-icon {
+        color: var(--teal);
+        background: var(--nav-selected);
+        border-radius: 50%;
+        padding: 10px;
+        box-sizing: content-box;
+      }
+      .empty h4 {
+        margin: 8px 0 0;
+      }
+      .empty p {
+        margin: 4px 0 0;
+      }
       .row {
         display: flex;
         align-items: center;
@@ -52,10 +79,6 @@ interface RecycleList {
     `,
   ],
   template: `
-    <p>
-      Recupera consultas y plantillas eliminadas. Los movimientos anulados no caducan.
-      Para recuperarlos, abre «Más acciones del libro» y elige «Movimientos anulados».
-    </p>
     @if (error()) {
       <p role="alert">{{ error() }}</p>
       <button mat-button [disabled]="busy()" (click)="load()">
@@ -66,10 +89,33 @@ interface RecycleList {
       <p role="status">{{ message() }}</p>
     }
     @if (list(); as page) {
+      @for (item of page.items; track item.token) {
+        <div class="row">
+          <nx-icon [name]="item.kind === 'template' ? 'file' : 'search'" />
+          <div>
+            <strong>{{ item.name }}</strong
+            ><small
+              >{{ item.kind === "template" ? "Plantilla" : "Consulta" }} ·
+              {{ date(item.removed_at) }}</small
+            >
+          </div>
+          <button mat-button [disabled]="blocked()" (click)="update(item)">
+            Recuperar
+          </button>
+        </div>
+      } @empty {
+        <div class="empty">
+          <nx-icon name="check" />
+          <h4>La papelera está vacía</h4>
+          <p>No hay elementos pendientes de recuperar.</p>
+        </div>
+      }
+      <h4>Conservación</h4>
       <div class="row">
         <mat-form-field appearance="outline" subscriptSizing="dynamic"
           ><mat-label>Días de conservación</mat-label>
           <input
+            id="trash-retention"
             #days
             matInput
             type="number"
@@ -91,22 +137,6 @@ interface RecycleList {
           Guardar plazo
         </button>
       </div>
-      @for (item of page.items; track item.token) {
-        <div class="row">
-          <div>
-            <strong>{{ item.name }}</strong
-            ><small
-              >{{ item.kind === "template" ? "Plantilla" : "Consulta" }} ·
-              {{ date(item.removed_at) }}</small
-            >
-          </div>
-          <button mat-button [disabled]="blocked()" (click)="update(item)">
-            Recuperar
-          </button>
-        </div>
-      } @empty {
-        <p>No hay elementos pendientes de recuperar.</p>
-      }
     }
   `,
 })

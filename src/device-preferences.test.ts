@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { decodePreferences } from "./device-preferences";
-import { settingsMatches } from "./settings-index";
+import { settingsDestination, settingsMatches } from "./settings-index";
 import { movementShortcut } from "./platform";
 
 it("recupera valores válidos sin confiar en datos locales incompatibles", () => {
@@ -41,6 +41,11 @@ it("encuentra opciones de Ajustes por alias, acentos y varias palabras", () => {
   expect(settingsMatches("security", "BLOQUEO automatico")).toBe(true);
   expect(settingsMatches("alerts", "minimo")).toBe(true);
   expect(settingsMatches("app", "carpeta")).toBe(false);
+  expect(settingsMatches("workspace", "view")).toBe(false);
+  expect(settingsDestination("app", "tamaño")).toBe("#settings-scale");
+  expect(settingsDestination("categories", "LÍMITE")).toBe("#category-limit");
+  expect(settingsDestination("backups","carpeta de copias")).toBe("#backup-folder");
+  expect(settingsDestination("backups","Restaurar")).toBe("#restore-section-title");
 });
 
 it("abre por las jornadas recientes sin cambiar las columnas de Debe y Haber", () => {

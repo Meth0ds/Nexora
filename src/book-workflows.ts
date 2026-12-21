@@ -14,6 +14,13 @@ export interface SavedQueryResult {
   resolved: Query;
   missing_boxes: string[];
 }
+export const dayDialogSize = {
+  width: "736px",
+  height: "744px",
+  maxWidth: "calc(100vw - 24px)",
+  maxHeight: "calc(100dvh - 24px)",
+};
+
 export interface DayReview {
   date: string;
   state: "open" | "closed" | "review";

@@ -1,13 +1,16 @@
+import { MatRadioModule } from "@angular/material/radio";
+import { MatMenuModule } from "@angular/material/menu";
+import { MatCheckboxModule } from "@angular/material/checkbox";
 import { MatExpansionModule } from "@angular/material/expansion";
 import { UpdateCenterComponent } from "./update-center.component";
 import { RecycleComponent } from "./recycle.component";
 import { CategorySettingsComponent } from "./category-settings.component";
 import { BudgetSettingsComponent } from "./budget-settings.component";
 import { DateFieldComponent } from "./date-field.component";
-import { money } from "./money";
+import { dateLabel, money } from "./money";
 import { MoneyInputDirective } from "./money-input.directive";
 import { MatButtonModule } from "@angular/material/button";
-import { MatCheckboxModule } from "@angular/material/checkbox";
+import { BoxListComponent } from "./settings-box-list.component";
 import { MatFormFieldModule } from "@angular/material/form-field";
 import { MatInputModule } from "@angular/material/input";
 import { MatProgressBarModule } from "@angular/material/progress-bar";
@@ -51,15 +54,30 @@ import { SettingsOperations } from "./settings-operations";
 import { SettingsProtection } from "./settings-protection";
 import { SettingsBoxes } from "./settings-boxes";
 import { SettingsCopyInspection } from "./settings-copy-inspection";
-import { backupFileName, backupReviewDetails, backupTimestamp } from "./backup-display";
+import {
+  backupFileName,
+  backupReviewDetails,
+  backupTimestamp,
+} from "./backup-display";
 import { normalizeSearch } from "./search-text";
-import { settingsIndex, settingsMatches, type SettingsSection } from "./settings-index";
+import {
+  backupViewFor,
+  settingsHint,
+  settingsDestination,
+  settingsIndex,
+  settingsMatches,
+  type SettingsSection,
+} from "./settings-index";
+import { SettingsShortcuts } from "./settings-shortcuts.component";
+import { SettingsSectionArt } from "./settings-section-art.component";
+import { SettingsLedgerPreview } from "./settings-ledger-preview.component";
 import { SettingsPreferences } from "./settings-preferences";
 import { MatButtonToggleModule } from "@angular/material/button-toggle";
 import { BreakpointObserver } from "@angular/cdk/layout";
 import { deviceOptions } from "./device-preferences";
 interface SettingsDialogData {
   section?: SettingsSection;
+  openVoided?: () => void;
   setDensity: (value: string) => void;
   revealHistoryEntry?: (entry: Entry) => void;
   restoredBook?: () => void;
@@ -68,12 +86,22 @@ interface SettingsDialogData {
 
 @Component({
   standalone: true,
-  imports: [MatExpansionModule, MatButtonToggleModule,
-    RecycleComponent, CategorySettingsComponent, BudgetSettingsComponent,
+  imports: [
+    SettingsShortcuts,
+    SettingsSectionArt,
+    SettingsLedgerPreview,
+    MatExpansionModule,
+    MatButtonToggleModule,
+    RecycleComponent,
+    CategorySettingsComponent,
+    BudgetSettingsComponent,
     DateFieldComponent,
     MoneyInputDirective,
     MatButtonModule,
+    BoxListComponent,
     MatCheckboxModule,
+    MatMenuModule,
+    MatRadioModule,
     MatFormFieldModule,
     MatInputModule,
     MatProgressBarModule,
@@ -92,7 +120,7 @@ interface SettingsDialogData {
   styleUrl: "./settings.component.scss",
 })
 export class SettingsComponent {
-  readonly rehearsalMoney=money;
+  readonly rehearsalMoney = money;
   private host = inject<ElementRef<HTMLElement>>(ElementRef);
   private injector = inject(Injector);
   private readonly destroyRef = inject(DestroyRef);
@@ -107,6 +135,7 @@ export class SettingsComponent {
   private readonly data = inject<SettingsDialogData | null>(MAT_DIALOG_DATA);
   readonly tab = signal<SettingsSection>(this.data?.section ?? "general");
   readonly showIndex = signal(!this.data?.section);
+  readonly backupTab = signal<"status" | "options" | "restore">("status");
   readonly recentCopy = signal<BackupInfo | null>(null);
   private readonly operations = new SettingsOperations();
   readonly error = this.operations.error;
@@ -114,10 +143,20 @@ export class SettingsComponent {
   readonly trash = viewChild(RecycleComponent);
   readonly categoryPanel = viewChild(CategorySettingsComponent);
   readonly budgetPanel = viewChild(BudgetSettingsComponent);
-  readonly visited = signal(new Set<SettingsSection>());
-  readonly busy = computed(() => this.operations.busy() || !!this.trash()?.busy() || !!this.categoryPanel()?.busy() || !!this.budgetPanel()?.busy());
-  readonly bookWriteBlocked = computed(() =>
-    this.busy() || this.updater.locked() || this.store.refreshRequired() || this.licensing.readOnly(),
+  readonly visited = signal(new Set<SettingsSection>([this.tab()]));
+  readonly busy = computed(
+    () =>
+      this.operations.busy() ||
+      !!this.trash()?.busy() ||
+      !!this.categoryPanel()?.busy() ||
+      !!this.budgetPanel()?.busy(),
+  );
+  readonly bookWriteBlocked = computed(
+    () =>
+      this.busy() ||
+      this.updater.locked() ||
+      this.store.refreshRequired() ||
+      this.licensing.readOnly(),
   );
   readonly copies = new SettingsCopyInspection(
     this.dialogs,
@@ -129,23 +168,43 @@ export class SettingsComponent {
     },
     (selector) => this.focusRestoreResult(selector),
   );
-  readonly protection = new SettingsProtection(this.operations, () => this.copies.clearCandidate());
+  readonly protection = new SettingsProtection(this.operations, () =>
+    this.copies.clearCandidate(),
+  );
   readonly backupDestinations = computed(() => {
     const health = this.store.book()?.backup_health;
-    return health ? [
-      { label: "Copia local", at: health.local_at, current: health.local_current, error: health.local_error },
-      { label: "Copia en la carpeta configurada", at: health.external_at, current: health.external_current, error: health.external_error },
-    ] : [];
+    return health
+      ? [
+          {
+            label: "Copia local",
+            at: health.local_at,
+            current: health.local_current,
+            error: health.local_error,
+          },
+          {
+            label: "Copia en la carpeta configurada",
+            at: health.external_at,
+            current: health.external_current,
+            error: health.external_error,
+          },
+        ]
+      : [];
   });
-  readonly backupCheckBlocked = computed(() =>
-    this.store.backupRepairing() || this.busy() || this.store.saving() || this.updater.locked(),
+  readonly backupCheckBlocked = computed(
+    () =>
+      this.store.backupRepairing() ||
+      this.busy() ||
+      this.store.saving() ||
+      this.updater.locked(),
   );
   readonly otherBookCopy = computed(() => {
     const active = this.store.book()?.book_id;
     const source = this.copies.candidate()?.book_id;
     return !!active && !!source && active !== source;
   });
-  readonly currentBusiness = computed(() => this.store.book()?.settings?.business ?? "");
+  readonly currentBusiness = computed(
+    () => this.store.book()?.settings?.business ?? "",
+  );
   desktop = desktop;
   mac = isMacPlatform();
   constructor() {
@@ -155,27 +214,50 @@ export class SettingsComponent {
       if (current?.closest(".settings-body")) this.showIndex.set(false);
       if (current?.closest(".settings-nav")) this.showIndex.set(true);
       if (!narrow.matches && current?.closest(".back-to-settings"))
-        this.host.nativeElement.querySelector<HTMLElement>("#settings-section-title")?.focus();
+        this.host.nativeElement
+          .querySelector<HTMLElement>("#settings-section-title")
+          ?.focus();
     };
     narrow.addEventListener("change", adapt);
-    this.destroyRef.onDestroy(() => narrow.removeEventListener("change", adapt));
+    this.destroyRef.onDestroy(() =>
+      narrow.removeEventListener("change", adapt),
+    );
     this.ref
       .keydownEvents()
       .pipe(takeUntilDestroyed())
       .subscribe((event) => {
-        if(event.defaultPrevented||event.isComposing||this.dialogs.openDialogs.at(-1)!==this.ref)return;
-        if(!this.restorePending() && !this.busy() && !this.updater.locked()){
-          if((event.ctrlKey||event.metaKey)&&!event.altKey&&!event.shiftKey&&event.key.toLowerCase()==="f"){
+        if (
+          event.defaultPrevented ||
+          event.isComposing ||
+          this.dialogs.openDialogs.at(-1) !== this.ref
+        )
+          return;
+        if (!this.restorePending() && !this.busy() && !this.updater.locked()) {
+          if (
+            (event.ctrlKey || event.metaKey) &&
+            !event.altKey &&
+            !event.shiftKey &&
+            event.key.toLowerCase() === "f"
+          ) {
             event.preventDefault();
             this.showIndex.set(true);
-            afterNextRender(()=>{
-              const input = this.host.nativeElement.querySelector<HTMLInputElement>(".settings-search input");
-              input?.focus();
-              input?.select();
-            },{injector:this.injector});
+            afterNextRender(
+              () => {
+                const input =
+                  this.host.nativeElement.querySelector<HTMLInputElement>(
+                    ".settings-search input",
+                  );
+                input?.focus();
+                input?.select();
+              },
+              { injector: this.injector },
+            );
             return;
           }
-          if(event.key==="Escape" && this.search()){
+          if (event.key === "Escape" && this.search()) {
+            this.host.nativeElement
+              .querySelector<HTMLInputElement>(".settings-search input")
+              ?.focus();
             event.preventDefault();
             this.search.set("");
             return;
@@ -203,37 +285,165 @@ export class SettingsComponent {
     this.store.book()!.boxes,
     () => this.busy() || this.updater.locked() || this.store.refreshRequired(),
   );
-  readonly preferences = new SettingsPreferences(this.operations, this.draft, value =>
-    this.data ? this.data.setDensity(value) : this.store.setDensity(value));
+  readonly preferences = new SettingsPreferences(
+    this.operations,
+    this.draft,
+    (value) =>
+      this.data ? this.data.setDensity(value) : this.store.setDensity(value),
+  );
   readonly options = deviceOptions;
-  readonly compactProfiles = toSignal(inject(BreakpointObserver).observe("(max-width: 860px)"));
+  readonly compactProfiles = toSignal(
+    inject(BreakpointObserver).observe("(max-width: 860px)"),
+  );
   readonly accentLabels = {
-    teal: "Verde Nexora", blue: "Azul tinta", violet: "Violeta", clay: "Terracota",
+    teal: "Verde Nexora",
+    blue: "Azul tinta",
+    violet: "Violeta",
+    clay: "Terracota",
   } as const;
   readonly search = signal("");
-  readonly tabs = computed(() => (Object.keys(settingsIndex) as SettingsSection[])
+  readonly section = computed(() => settingsIndex[this.tab()]);
+  readonly resetScope = signal<"device" | "book" | "both">(
+    this.licensing.readOnly() ? "device" : "both",
+  );
+  readonly canOpenVoided = !!this.data?.openVoided;
+  showVoided() {
+    return this.close(this.data?.openVoided);
+  }
 
-    .filter(id => id !== "security" || desktop)
-    .filter(id => id !== "license" || this.licensing.status()?.required)
-    .map(id => [id, ...settingsIndex[id]] as const));
-  readonly results = computed(() => this.tabs().filter(([id]) => settingsMatches(id, this.search())));
+  jump(selector: string) {
+    const target = this.host.nativeElement.querySelector<HTMLElement>(
+      ".settings-body " + selector,
+    );
+    if (
+      !target ||
+      !target.getClientRects().length ||
+      target.matches(":disabled")
+    )
+      return false;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: "center" });
+    return true;
+  }
+  showThreshold() {
+    this.selectSection("categories", "#category-limit");
+  }
+  readonly pendingSections = () =>
+    this.tabs().filter(([key]) => this.hasSectionChanges(key));
+
+  readonly tabs = computed(() =>
+    (Object.keys(settingsIndex) as SettingsSection[])
+
+      .filter((id) => id !== "security" || desktop)
+      .filter((id) => id !== "license" || this.licensing.status()?.required)
+      .map((id) => [id, ...settingsIndex[id]] as const),
+  );
+  readonly hint = settingsHint;
+  readonly results = computed(() => {
+    const term = normalizeSearch(this.search());
+    if (!term) return this.tabs();
+    // An exact section title takes precedence over an incidental keyword.
+    const rank = (title: string) =>
+      normalizeSearch(title) === term
+        ? 0
+        : normalizeSearch(title).startsWith(term)
+          ? 1
+          : 2;
+    return this.tabs()
+      .filter(([id]) => settingsMatches(id, term))
+      .sort((a, b) => rank(a[1]) - rank(b[1]));
+  });
+
+  moveInIndex(event: KeyboardEvent) {
+    if (
+      event.isComposing ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey
+    )
+      return;
+    if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
+    const host = this.host.nativeElement;
+    const search = host.querySelector<HTMLInputElement>(
+      ".settings-search input",
+    );
+    const fromSearch = event.target === search;
+    if (fromSearch && (event.key === "Home" || event.key === "End")) return;
+    const options = Array.from(
+      host.querySelectorAll<HTMLButtonElement>(
+        ".settings-nav nav button:enabled",
+      ),
+    );
+    if (!options.length) return;
+    const i = options.findIndex((button) => button === event.target);
+    if (!fromSearch && i < 0) return;
+    event.preventDefault();
+    const last = options.length - 1;
+    const next =
+      event.key === "Home"
+        ? 0
+        : event.key === "End"
+          ? last
+          : event.key === "ArrowUp"
+            ? fromSearch
+              ? last
+              : i - 1
+            : i + 1;
+    (options[next] ?? search)?.focus();
+  }
   readonly discard = (section: SaveSection) => this.draft.discard(section);
   async resetPreferences() {
-    const book = !this.bookWriteBlocked() && this.preferences.retry() !== "device";
-    if (this.busy() || this.updater.locked() || this.store.refreshRequired()) return;
-    if (book && (this.preferences.dirty() || this.hasSectionChanges("app"))) {
-      this.error.set("Guarda o descarta los cambios pendientes en Avisos y Aplicación antes de restablecer.");
+    const group = this.preferences.retry();
+    const book = group ? group === "book" : this.resetScope() !== "device";
+    const device = group ? group === "device" : this.resetScope() !== "book";
+    if (book && this.bookWriteBlocked()) return;
+    if (this.busy() || this.updater.locked() || this.store.refreshRequired())
+      return;
+    if (
+      book &&
+      (this.preferences.dirty() || this.hasSectionChanges("updates"))
+    ) {
+      this.error.set(
+        "Guarda o descarta los cambios pendientes en Avisos y Actualizaciones antes de restablecer.",
+      );
       return;
     }
-    const group = this.preferences.retry();
-    if (group === "book" && !book) return;
-    const action = group ? "Reintentar pendientes" : book ? "Restablecer preferencias" : "Restablecer equipo";
-    if (!(await this.confirm("¿" + action + "?", "Se conservarán los datos del negocio, los movimientos, las copias y la seguridad.", action, [
-      ...(group === "book" ? [] : [{label:"Este equipo",value:"Apariencia, columnas, inicio, privacidad y atajos."}]),
-      ...(book ? [{label:"Este libro",value:"Avisos, búsqueda de actualizaciones y opciones del último informe."}] : []),
-    ]))) return;
+
+    const action = group
+      ? "Reintentar pendientes"
+      : book
+        ? "Restablecer preferencias"
+        : "Restablecer equipo";
+    if (
+      !(await this.confirm(
+        "¿" + action + "?",
+        "Se conservarán los datos del negocio, los movimientos, las copias y la seguridad.",
+        action,
+        [
+          ...(!device
+            ? []
+            : [
+                {
+                  label: "Este equipo",
+                  value: "Apariencia, columnas, inicio, privacidad y atajos.",
+                },
+              ]),
+          ...(book
+            ? [
+                {
+                  label: "Este libro",
+                  value:
+                    "Avisos, búsqueda de actualizaciones y opciones del último informe.",
+                },
+              ]
+            : []),
+        ],
+      ))
+    )
+      return;
     if (this.destroyRef.destroyed || (book && this.bookWriteBlocked())) return;
-    await this.preferences.resetAll(book);
+    await this.preferences.resetAll(book, group, device);
   }
 
   sectionTitle() {
@@ -242,9 +452,18 @@ export class SettingsComponent {
     );
   }
 
-  selectSection(section: SettingsSection) {
-    this.visited.update(old => new Set(old).add(section));
+  reviewPending(section: SettingsSection) {
+    if (section === "backups") this.backupTab.set("options");
+    this.search.set("");
+    this.selectSection(section);
+  }
+
+  selectSection(section: SettingsSection, selector?: string) {
+    this.visited.update((old) => new Set(old).add(section));
     const term = normalizeSearch(this.search());
+    const destination = selector ?? settingsDestination(section, term);
+    if (section === "backups" && (term || selector))
+      this.backupTab.set(backupViewFor(destination));
     this.search.set("");
     this.showIndex.set(false);
     if (this.tab() !== section) {
@@ -257,13 +476,23 @@ export class SettingsComponent {
         const panel =
           this.host.nativeElement.querySelector<HTMLElement>(".settings-body");
         if (panel) panel.scrollTop = 0;
+        this.host.nativeElement
+          .querySelector<HTMLElement>(".settings-nav nav .active")
+          ?.scrollIntoView({ block: "nearest" });
+
+        if (destination && this.jump(destination)) return;
         if (panel && term) {
-          const field = Array.from(panel.querySelectorAll("mat-form-field, mat-checkbox, mat-slide-toggle"))
-            .find(el => normalizeSearch(el.textContent ?? "").includes(term))
+          const field = Array.from(
+            panel.querySelectorAll<HTMLElement>(
+              "mat-form-field, mat-checkbox, mat-slide-toggle",
+            ),
+          )
+            .filter((el) => el.getClientRects().length)
+            .find((el) => normalizeSearch(el.textContent ?? "").includes(term))
             ?.querySelector<HTMLElement>("input, mat-select, button");
           if (field && !field.matches(":disabled")) {
             field.focus();
-            field.scrollIntoView({block:"center"});
+            field.scrollIntoView({ block: "center" });
             return;
           }
         }
@@ -277,7 +506,13 @@ export class SettingsComponent {
 
   backToIndex() {
     this.showIndex.set(true);
-    afterNextRender(() => this.host.nativeElement.querySelector<HTMLElement>(".settings-nav .active")?.focus(), { injector: this.injector });
+    afterNextRender(
+      () =>
+        this.host.nativeElement
+          .querySelector<HTMLElement>(".settings-nav nav .active")
+          ?.focus(),
+      { injector: this.injector },
+    );
   }
 
   async confirm(
@@ -310,6 +545,10 @@ export class SettingsComponent {
         "¿Descartar los cambios?",
         "Hay ajustes que todavía no has guardado.",
         "Descartar",
+        this.pendingSections().map(([, label]) => ({
+          label,
+          value: "Sin guardar",
+        })),
       ))
     )
       return;
@@ -325,16 +564,23 @@ export class SettingsComponent {
     switch (section) {
       case "general":
       case "backups":
-      case "app":
         return this.changes()[section];
+      case "updates":
+        return this.changes().app;
       case "boxes":
         return this.boxEditor.hasChanges();
-      case "security": return this.protection.hasChanges();
-      case "trash": return !!this.trash()?.hasChanges();
-      case "categories": return !!this.categoryPanel()?.hasChanges();
-      case "budgets": return !!this.budgetPanel()?.hasChanges();
-      case "alerts": return this.preferences.dirty();
-      default: return false;
+      case "security":
+        return this.protection.hasChanges();
+      case "trash":
+        return !!this.trash()?.hasChanges();
+      case "categories":
+        return !!this.categoryPanel()?.hasChanges();
+      case "budgets":
+        return !!this.budgetPanel()?.hasChanges();
+      case "alerts":
+        return this.preferences.dirty();
+      default:
+        return false;
     }
   }
 
@@ -366,14 +612,15 @@ export class SettingsComponent {
     afterNextRender(
       () =>
         this.host.nativeElement
-          .querySelector<HTMLElement>(`[formControlName="${name}"]${name === "opening_date" ? " input" : ""}`)
+          .querySelector<HTMLElement>(
+            `[formControlName="${name}"]${name === "opening_date" ? " input" : ""}`,
+          )
           ?.focus(),
       { injector: this.injector },
     );
   }
   async save(section: SaveSection) {
-    if (this.busy() || this.updater.locked() || this.store.refreshRequired())
-      return;
+    if (this.bookWriteBlocked()) return;
     this.error.set("");
     this.message.set("");
     const submission = this.draft.prepare(section);
@@ -382,11 +629,37 @@ export class SettingsComponent {
     if (submission.openingChanged) {
       this.operations.busy.set(true);
       try {
-        if (!(await this.confirm(
-          "¿Modificar la apertura?",
-          "Se recalcularán los saldos. Se conservarán una copia previa y el historial.",
-          "Guardar apertura",
-        ))) return;
+        if (
+          !(await this.confirm(
+            "¿Modificar la apertura?",
+            "Se recalcularán los saldos. Se conservarán una copia previa y el historial.",
+            "Guardar apertura",
+            [
+              {
+                label: "Fecha de apertura",
+                value:
+                  dateLabel(this.original().opening_date) +
+                  " → " +
+                  dateLabel(submission.settings.opening_date),
+              },
+              {
+                label: "Efectivo inicial",
+                value:
+                  money(this.original().opening_cents) +
+                  " → " +
+                  money(submission.settings.opening_cents),
+              },
+              {
+                label: "Variación del efectivo inicial",
+                value: money(
+                  BigInt(submission.settings.opening_cents) -
+                    BigInt(this.original().opening_cents),
+                ),
+              },
+            ],
+          ))
+        )
+          return;
       } finally {
         this.operations.busy.set(false);
       }
@@ -402,7 +675,9 @@ export class SettingsComponent {
       persistBook ? "write" : "none",
     );
     if (saved && this.changes()[section])
-      this.message.set("Se guardaron los ajustes enviados. Quedan cambios sin guardar.");
+      this.message.set(
+        "Se guardaron los ajustes enviados. Quedan cambios sin guardar.",
+      );
   }
 
   async choose() {
@@ -417,7 +692,7 @@ export class SettingsComponent {
     }
   }
   async saveBox(input: CashBox) {
-    if (!this.boxEditor.canSaveBox(input)) return;
+    if (this.bookWriteBlocked() || !this.boxEditor.canSaveBox(input)) return;
     const box = { ...input, name: input.name.trim() };
     if (this.boxEditor.matchesSaved(box)) {
       this.boxEditor.updateBox(box.id, box);
@@ -471,20 +746,26 @@ export class SettingsComponent {
       ))
     )
       return;
+    this.backupTab.set("restore");
     this.copies.path.setValue(recent.path);
     await this.copies.inspect();
   }
 
   private focusRestoreResult(selector: string) {
-    afterNextRender(() => {
-      if (this.dialogs.openDialogs.at(-1) === this.ref)
-        this.host.nativeElement.querySelector<HTMLElement>(selector)?.focus();
-    }, { injector: this.injector });
+    afterNextRender(
+      () => {
+        if (this.dialogs.openDialogs.at(-1) === this.ref)
+          this.host.nativeElement.querySelector<HTMLElement>(selector)?.focus();
+      },
+      { injector: this.injector },
+    );
   }
   async restore() {
     const c = this.copies.candidate();
     if (
-      !c || this.otherBookCopy() || this.bookWriteBlocked() ||
+      !c ||
+      this.otherBookCopy() ||
+      this.bookWriteBlocked() ||
       c.path !== this.copies.path.value ||
       !(await this.confirm(
         "¿Restaurar esta copia?",
@@ -492,7 +773,9 @@ export class SettingsComponent {
           (c.encrypted && !this.security.state()?.protected
             ? " El libro restaurado quedará sin cifrar porque el cifrado está desactivado en este equipo."
             : "") +
-          (this.hasChanges() ? " Se descartarán los ajustes que aún no hayas guardado." : ""),
+          (this.hasChanges()
+            ? " Se descartarán los ajustes que aún no hayas guardado."
+            : ""),
         "Restaurar copia",
         backupReviewDetails(c),
       ))
@@ -530,12 +813,21 @@ export class SettingsComponent {
   async importBookCopy() {
     const copy = this.copies.candidate();
     if (!copy || !this.data?.importBookCopy || this.bookWriteBlocked()) return;
-    if (this.hasChanges() && !(await this.confirm(
-      "¿Descartar los cambios?",
-      "Hay ajustes que todavía no has guardado.",
-      "Descartar",
-    ))) return;
-    if (this.destroyRef.destroyed || this.bookWriteBlocked() || this.copies.candidate()?.token !== copy.token) return;
+    if (
+      this.hasChanges() &&
+      !(await this.confirm(
+        "¿Descartar los cambios?",
+        "Hay ajustes que todavía no has guardado.",
+        "Descartar",
+      ))
+    )
+      return;
+    if (
+      this.destroyRef.destroyed ||
+      this.bookWriteBlocked() ||
+      this.copies.candidate()?.token !== copy.token
+    )
+      return;
     const open = this.data.importBookCopy;
     this.copies.candidate.set(null);
     this.ref.afterClosed().subscribe(() => open(copy));
@@ -548,7 +840,8 @@ export class SettingsComponent {
       data: {
         id: null,
         reveal: this.data?.revealHistoryEntry
-          ? (entry: Entry) => this.close(() => this.data?.revealHistoryEntry?.(entry))
+          ? (entry: Entry) =>
+              this.close(() => this.data?.revealHistoryEntry?.(entry))
           : undefined,
       },
       ariaLabelledBy: "history-title",

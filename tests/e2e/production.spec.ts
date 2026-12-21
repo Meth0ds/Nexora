@@ -51,7 +51,7 @@ test("estilos Material y paneles diferidos funcionan en producción con CSP y no
   await page.getByRole("button", { name: "Ajustes", exact: true }).click();
   const settings = page.getByRole("dialog", { name: "Ajustes", exact: true });
   await settings
-    .getByRole("button", { name: "Aplicación", exact: true })
+    .getByRole("button", { name: "Actualizaciones", exact: true })
     .click();
   await expect(
     settings.getByRole("button", {
@@ -146,7 +146,7 @@ test("los controles de los paneles caben en ventanas de 320 y 390 px", async ({
     const sections = settings.getByRole("navigation").getByRole("button");
     await expect(sections).toHaveText([
       "Negocio y apertura", "Cajas", "Categorías y reglas", "Presupuestos", "Avisos",
-      "Aplicación", "Espacio de trabajo", "Restablecer", "Papelera", "Copias de seguridad",
+      "Apariencia", "Espacio de trabajo", "Atajos de teclado", "Copias de seguridad", "Papelera", "Actualizaciones", "Restablecer",
     ]);
     for (const item of await sections.all()) {
       await item.scrollIntoViewIfNeeded();
@@ -212,6 +212,10 @@ test("Ajustes deja espacio entre los campos y sus etiquetas flotantes", async ({
       await settings
         .getByRole("button", { name: section, exact: true })
         .click();
+      if (section === "Copias de seguridad") {
+        await settings.getByRole("radio", { name: "Configurar", exact: true }).click();
+        await expect(settings.locator("#backup-folder")).toBeVisible();
+      }
       const fields = settings.locator(".settings-form mat-form-field");
       await expect(fields).toHaveCount(
         section === "Negocio y apertura" ? 3 : 2,
@@ -224,6 +228,7 @@ test("Ajustes deja espacio entre los campos y sus etiquetas flotantes", async ({
       });
       for (const gap of gaps) expect(gap).toBeGreaterThanOrEqual(11);
       if (section === "Copias de seguridad") {
+        await settings.getByRole("radio",{name:"Restaurar",exact:true}).click();
         await expect(settings.getByLabel("Ruta de copia", { exact: true })).toBeVisible();
         await expect(settings.getByRole("button", { name: "Comprobar copia", exact: true })).toBeDisabled();
       }

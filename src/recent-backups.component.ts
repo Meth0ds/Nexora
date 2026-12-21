@@ -14,13 +14,24 @@ import { api } from "./api";
 import { errorText } from "./ipc-error";
 import { backupFileName, backupTimestamp } from "./backup-display";
 import type { RecentBackup } from "./types";
-import { ErrorMessage } from "./ui";
+import { ErrorMessage, Icon } from "./ui";
 
 @Component({
-  imports: [MatButtonModule, MatDialogModule, MatProgressBarModule, ErrorMessage],
+  imports: [
+    MatButtonModule,
+    MatDialogModule,
+    MatProgressBarModule,
+    ErrorMessage,
+    Icon,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <h2 mat-dialog-title class="dialog-heading" id="recent-backups-title" tabindex="-1">
+    <h2
+      mat-dialog-title
+      class="dialog-heading"
+      id="recent-backups-title"
+      tabindex="-1"
+    >
       Copias recientes del equipo
     </h2>
     <mat-dialog-content>
@@ -34,9 +45,20 @@ import { ErrorMessage } from "./ui";
           aria-label="Consultando copias recientes"
         />
       }
+      @if (copies().length) {
+        <p class="hint">
+          Comprueba una copia para revisar el negocio, la fecha y los
+          movimientos antes de restaurar.
+        </p>
+      }
       @if (hasMigrationCopies()) {
-        <button mat-stroked-button class="backup-filter" type="button" [attr.aria-pressed]="onlyBeforeMigration()"
-          (click)="onlyBeforeMigration.set(!onlyBeforeMigration())">
+        <button
+          mat-stroked-button
+          class="backup-filter"
+          type="button"
+          [attr.aria-pressed]="onlyBeforeMigration()"
+          (click)="onlyBeforeMigration.set(!onlyBeforeMigration())"
+        >
           Solo copias anteriores a actualizaciones
         </button>
       }
@@ -44,16 +66,29 @@ import { ErrorMessage } from "./ui";
         @for (copy of visibleCopies(); track copy.path) {
           <li>
             <div>
-              <strong [title]="copy.path">{{ copy.before_migration ? "Copia anterior a la actualización" : fileName(copy.path) }}</strong>
+              <strong [title]="copy.path">{{
+                copy.before_migration
+                  ? "Copia anterior a la actualización"
+                  : fileName(copy.path)
+              }}</strong>
               <time [attr.datetime]="copy.created_at">{{
                 date(copy.created_at)
               }}</time>
-              <small>{{ copy.encrypted ? "Cifrada" : "Sin cifrar" }}</small>
+              <small [class.protected]="copy.encrypted"
+                ><nx-icon [name]="copy.encrypted ? 'lock' : 'folder'" />{{
+                  copy.encrypted ? "Cifrada" : "Sin cifrar"
+                }}</small
+              >
             </div>
             <button
               mat-stroked-button
               type="button"
-              [aria-label]="copy.before_migration ? 'Comprobar copia anterior a la actualización del ' + date(copy.created_at) : 'Comprobar ' + fileName(copy.path)"
+              [aria-label]="
+                copy.before_migration
+                  ? 'Comprobar copia anterior a la actualización del ' +
+                    date(copy.created_at)
+                  : 'Comprobar ' + fileName(copy.path)
+              "
               [mat-dialog-close]="copy.path"
             >
               Comprobar
@@ -92,10 +127,18 @@ import { ErrorMessage } from "./ui";
         padding: 0;
         margin: 0;
       }
+      .hint {
+        margin: 0 0 16px;
+        font: var(--mat-sys-body-medium);
+        color: var(--muted);
+      }
       .backup-filter {
+        height: auto;
+        min-height: 40px;
+        white-space: normal;
         margin-block-end: 8px;
       }
-      .backup-filter[aria-pressed='true'] {
+      .backup-filter[aria-pressed="true"] {
         background: var(--selected);
         color: var(--selected-text);
       }
@@ -108,7 +151,7 @@ import { ErrorMessage } from "./ui";
         color: var(--navy);
       }
       li {
-        padding: 8px 0;
+        padding: 16px 0;
         border-top: 1px solid var(--line);
         display: flex;
         flex-wrap: wrap;
@@ -116,12 +159,30 @@ import { ErrorMessage } from "./ui";
         justify-content: space-between;
         gap: 8px;
       }
-      time,
-      small {
+      time {
         display: block;
+        margin-block: 4px;
+        color: var(--muted);
+        font: var(--mat-sys-body-medium);
+        font-variant-numeric: tabular-nums;
       }
       small {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 3px 9px;
+        border-radius: 12px;
+        background: var(--surface-subtle);
         color: var(--muted);
+        font: var(--mat-sys-label-medium);
+      }
+      small.protected {
+        background: var(--selected);
+        color: var(--selected-text);
+      }
+      small nx-icon {
+        width: 15px;
+        height: 15px;
       }
       mat-dialog-actions {
         flex-shrink: 0;
@@ -136,9 +197,14 @@ export class RecentBackupsComponent {
   private readonly destroy = inject(DestroyRef);
   readonly copies = signal<RecentBackup[]>([]);
   readonly onlyBeforeMigration = signal(false);
-  readonly hasMigrationCopies = computed(() => this.copies().some((copy) => copy.before_migration));
-  readonly visibleCopies = computed(() => this.onlyBeforeMigration()
-    ? this.copies().filter((copy) => copy.before_migration) : this.copies());
+  readonly hasMigrationCopies = computed(() =>
+    this.copies().some((copy) => copy.before_migration),
+  );
+  readonly visibleCopies = computed(() =>
+    this.onlyBeforeMigration()
+      ? this.copies().filter((copy) => copy.before_migration)
+      : this.copies(),
+  );
   readonly error = signal("");
   readonly loading = signal(false);
   readonly date = backupTimestamp;

@@ -40,7 +40,9 @@ span {
 .summary {
   grid-template-columns: 1.4fr 1fr 1fr;
   padding: 18px;
-  background: var(--selected);
+  background: var(--canvas);
+  border-color: var(--hairline);
+  border-radius: 16px;
 }
 .summary div,
 .budget-row div {
@@ -57,7 +59,15 @@ span {
 .remaining {
   color: var(--teal);
 }
+.options button[aria-pressed="true"] {
+  background: var(--nav-selected);
+}
+.options h4 {
+  margin-inline-end: auto;
+  color: var(--navy);
+}
 .options {
+  justify-content: flex-start;
   margin: 16px 0 4px;
   min-height: 40px;
 }
@@ -80,6 +90,11 @@ mat-form-field {
 }
 .remaining {
   text-align: end;
+}
+.over .remaining {
+  padding: 8px 12px;
+  background: var(--warning-surface);
+  border-radius: 12px;
 }
 .problem,
 .problem span {
@@ -143,4 +158,16 @@ mat-form-field {
   .actions span {
     width: 100%;
   }
+}
+.blank {
+  padding: 24px 16px;
+  text-align: center;
+  border-radius: 16px;
+  background: var(--surface-subtle);
+  color: var(--navy);
+}
+.blank p {
+  font: var(--mat-sys-body-medium);
+  color: var(--muted);
+  margin: 8px 0 18px;
 }

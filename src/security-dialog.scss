@@ -1,6 +1,10 @@
 .security-content {
   display: grid;
-  gap: 14px;
+  gap: 18px;
+  min-height: 0;
+  overscroll-behavior: contain;
+  color: var(--muted);
+  font: var(--mat-sys-body-medium);
   overflow-wrap: anywhere;
 }
 .security-content p {
@@ -8,7 +12,8 @@
 }
 .fields {
   display: grid;
-  gap: 12px;
+  gap: 18px;
+  min-width: 0;
 }
 .hint {
   font-size: 0.875rem;
@@ -18,16 +23,25 @@
   padding: 0.875rem 1rem;
   border: 1px solid var(--mat-sys-outline-variant);
   border-radius: 12px;
-  background: var(--mat-sys-surface-container);
+  background: var(--surface-subtle);
   color: var(--mat-sys-on-surface);
 }
 .recovery-code {
+  color: var(--navy);
+  border-inline-start: 4px solid var(--teal);
   font: 600 1rem/1.65 monospace;
   letter-spacing: 0.06em;
   overflow-wrap: anywhere;
   user-select: text;
 }
+.security-title nx-icon {
+  flex: none;
+  color: var(--teal);
+}
 .security-actions {
+  flex-shrink: 0;
+  border-block-start: 1px solid var(--line);
+  padding: 14px clamp(14px, 4vw, 24px);
   gap: 8px;
   flex-wrap: wrap;
 }

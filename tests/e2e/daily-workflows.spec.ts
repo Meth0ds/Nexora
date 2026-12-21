@@ -1642,11 +1642,14 @@ test("añadir y editar cajas funciona con teclado sin cerrar Ajustes ni sobrescr
   const create = settings.getByRole("form", { name: "Añadir una caja", exact: true });
   const newName = create.getByRole("textbox", { name: "Nueva caja", exact: true });
   await expect(newName).toBeInViewport({ ratio: 1 });
+  await settings.getByRole("button",{name:/^Caja 1 Activa$/}).click();
+  await settings.getByRole("button",{name:/^Caja 2 Activa$/}).click();
   const old = settings.getByRole("form", { name: "Editar Caja 1", exact: true });
   const other = settings.getByRole("form", { name: "Editar Caja 2", exact: true });
   await expect(old.getByRole("button", { name: "Guardar", exact: true })).toBeDisabled();
   await newName.fill("Caja externa");
   await newName.press("Enter");
+  await settings.getByRole("button",{name:/^Caja externa Activa$/}).click();
   await expect(settings.getByRole("form", { name: "Editar Caja externa", exact: true })).toBeVisible();
   await expect(newName).toHaveValue("");
   await other.getByRole("textbox").fill("Borrador de Caja 2");

@@ -26,7 +26,6 @@ impl fmt::Debug for DaySecret {
 pub struct DayCredentials {
     pub current: Option<DaySecret>,
     pub next: Option<DaySecret>,
-    pub new_recovery: Option<DaySecret>,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
@@ -47,7 +46,7 @@ impl DayProtectionMode {
 #[derive(Debug)]
 pub(super) enum DayProtectionChange {
     Keep,
-    Replace { password: String, recovery: String },
+    Replace { password: String },
     Remove,
 }
 
@@ -63,34 +62,19 @@ struct DayAccessAttempt {
     retry_after: i64,
 }
 
-fn normalise(secret: &DaySecret, recovery: bool) -> Option<Zeroizing<String>> {
+fn normalise(secret: &DaySecret) -> Option<Zeroizing<String>> {
     let value = secret.0.as_str();
     if value.len() > 4096 {
         return None;
     }
-    let value: Zeroizing<String> = Zeroizing::new(if recovery {
-        value
-            .chars()
-            .filter(|c| !c.is_ascii_whitespace() && *c != '-')
-            .map(|c| c.to_ascii_uppercase())
-            .collect()
-    } else {
-        value.nfc().collect()
-    });
-    let valid = if recovery {
-        value.len() == 40 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
-    } else {
-        value.chars().count() >= 15 && value.len() <= 1024 && !value.trim().is_empty()
-    };
-    valid.then_some(value)
+    let value = Zeroizing::new(value.nfc().collect::<String>());
+    (value.chars().count() >= 15 && value.len() <= 1024 && !value.trim().is_empty())
+        .then_some(value)
 }
 
-fn hash(secret: &DaySecret, recovery: bool) -> Result<String> {
-    let phrase = normalise(secret, recovery).ok_or(if recovery {
-        "Genera y guarda la clave de recuperación de esta jornada."
-    } else {
-        "Usa una clave de al menos 15 caracteres y hasta 1024 bytes."
-    })?;
+fn hash(secret: &DaySecret) -> Result<String> {
+    let phrase =
+        normalise(secret).ok_or("Usa una clave de al menos 15 caracteres y hasta 1024 bytes.")?;
     let mut random = [0; 16];
     getrandom::fill(&mut random).map_err(err)?;
     let salt = SaltString::encode_b64(&random).map_err(err)?;
@@ -100,10 +84,10 @@ fn hash(secret: &DaySecret, recovery: bool) -> Result<String> {
         .map_err(err)
 }
 
-fn verify(secret: &DaySecret, recovery: bool, encoded: &str) -> Result<bool> {
+fn verify(secret: &DaySecret, encoded: &str) -> Result<bool> {
     let parsed =
         PasswordHash::new(encoded).map_err(|_| "La protección de la jornada no se puede leer.")?;
-    Ok(normalise(secret, recovery).is_some_and(|phrase| {
+    Ok(normalise(secret).is_some_and(|phrase| {
         Argon2::default()
             .verify_password(phrase.as_bytes(), &parsed)
             .is_ok()
@@ -185,7 +169,6 @@ impl Store {
         &mut self,
         day: &str,
         secret: Option<&DaySecret>,
-        recovery: bool,
         verifier: &str,
     ) -> Result<()> {
         let secret = secret.ok_or(CREDENTIAL)?;
@@ -209,7 +192,7 @@ impl Store {
         }
         let secret = secret.clone();
         let verifier = verifier.to_owned();
-        if tokio::task::spawn_blocking(move || verify(&secret, recovery, &verifier))
+        if tokio::task::spawn_blocking(move || verify(&secret, &verifier))
             .await
             .map_err(err)??
         {
@@ -231,7 +214,7 @@ impl Store {
         &mut self,
         action: &Action,
     ) -> Result<DayProtectionChange> {
-        let (day, revision, credentials, mode, recovery, require_if_protected) = match action {
+        let (day, revision, credentials, mode, require_if_protected) = match action {
             Action::CloseDay {
                 draft, credentials, ..
             } => (
@@ -239,7 +222,6 @@ impl Store {
                 draft.expected_revision,
                 credentials,
                 draft.protection,
-                false,
                 false,
             ),
             Action::ReopenDay {
@@ -252,26 +234,8 @@ impl Store {
                 *revision,
                 credentials,
                 DayProtectionMode::Keep,
-                false,
                 true,
             ),
-            Action::ResetDayProtection {
-                date,
-                revision,
-                credentials,
-                reason,
-                ..
-            } => {
-                super::workflows::validate_reopening_reason(reason)?;
-                (
-                    date.clone(),
-                    *revision,
-                    credentials,
-                    DayProtectionMode::Set,
-                    true,
-                    true,
-                )
-            }
             Action::CorrectMovement {
                 draft,
                 preview,
@@ -284,38 +248,27 @@ impl Store {
                     preview.closure_revision,
                     credentials,
                     DayProtectionMode::Keep,
-                    false,
                     true,
                 )
             }
             _ => return Ok(DayProtectionChange::Keep),
         };
         date(&day)?;
-        let row = sqlx::query("SELECT revision,status,password_verifier,recovery_verifier FROM day_closures WHERE date=?")
-            .bind(&day).fetch_optional(&mut self.conn).await.map_err(err)?;
+        let row =
+            sqlx::query("SELECT revision,status,password_verifier FROM day_closures WHERE date=?")
+                .bind(&day)
+                .fetch_optional(&mut self.conn)
+                .await
+                .map_err(err)?;
         if row.as_ref().map_or(0, |row| row.get::<i64, _>("revision")) != revision {
             return Err(STALE.into());
-        }
-        if recovery
-            && row
-                .as_ref()
-                .is_none_or(|row| row.get::<Option<String>, _>("password_verifier").is_none())
-        {
-            return Err("Esta jornada no está protegida con clave.".into());
         }
         if let Some(row) = &row {
             if require_if_protected || !mode.is_keep() || row.get::<String, _>("status") == "review"
             {
-                let field = if recovery {
-                    "recovery_verifier"
-                } else {
-                    "password_verifier"
-                };
-                if let Some(verifier) = row.get::<Option<String>, _>(field) {
-                    self.attempt_day_key(&day, credentials.current.as_ref(), recovery, &verifier)
+                if let Some(verifier) = row.get::<Option<String>, _>("password_verifier") {
+                    self.attempt_day_key(&day, credentials.current.as_ref(), &verifier)
                         .await?;
-                } else if recovery {
-                    return Err("La jornada no tiene una clave de recuperación disponible.".into());
                 }
             }
         }
@@ -327,27 +280,9 @@ impl Store {
                     .next
                     .clone()
                     .ok_or("Introduce la nueva clave de la jornada.")?;
-                let recovery = credentials
-                    .new_recovery
-                    .clone()
-                    .ok_or("Genera y guarda la clave de recuperación.")?;
-                if let Some(previous) =
-                    row.and_then(|row| row.get::<Option<String>, _>("recovery_verifier"))
-                {
-                    let candidate = recovery.clone();
-                    if tokio::task::spawn_blocking(move || verify(&candidate, true, &previous))
-                        .await
-                        .map_err(err)??
-                    {
-                        return Err(
-                            "Genera una nueva clave de recuperación para esta jornada.".into()
-                        );
-                    }
-                }
                 tokio::task::spawn_blocking(move || {
                     Ok(DayProtectionChange::Replace {
-                        password: hash(&password, false)?,
-                        recovery: hash(&recovery, true)?,
+                        password: hash(&password)?,
                     })
                 })
                 .await
@@ -361,18 +296,19 @@ impl Store {
         day: &str,
         change: DayProtectionChange,
     ) -> Result<()> {
-        let (password, recovery) = match change {
+        let password = match change {
             DayProtectionChange::Keep => return Ok(()),
-            DayProtectionChange::Replace { password, recovery } => (Some(password), Some(recovery)),
-            DayProtectionChange::Remove => (None, None),
+            DayProtectionChange::Replace { password } => Some(password),
+            DayProtectionChange::Remove => None,
         };
-        sqlx::query("UPDATE day_closures SET password_verifier=?,recovery_verifier=? WHERE date=?")
-            .bind(password)
-            .bind(recovery)
-            .bind(day)
-            .execute(&mut self.conn)
-            .await
-            .map_err(err)?;
+        sqlx::query(
+            "UPDATE day_closures SET password_verifier=?,recovery_verifier=NULL WHERE date=?",
+        )
+        .bind(password)
+        .bind(day)
+        .execute(&mut self.conn)
+        .await
+        .map_err(err)?;
         self.reset_day_attempts(day).await
     }
 }

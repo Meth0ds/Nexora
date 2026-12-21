@@ -606,7 +606,7 @@ test("interfaz legible con escalado, diálogo adaptable y preferencias persisten
   await page.getByRole("button", { name: "Ajustes", exact: true }).click();
   await page
     .getByRole("dialog")
-    .getByRole("button", { name: "Aplicación", exact: true })
+    .getByRole("button", { name: "Actualizaciones", exact: true })
     .click();
   await page
     .getByRole("button", { name: "Buscar actualizaciones", exact: true })
@@ -840,6 +840,7 @@ test("formulario adaptable, selección revisable y ajustes sin cambios reales", 
   await settings.getByRole("button", { name: "Cajas", exact: true }).click();
   const newBox = settings.getByLabel("Nueva caja", { exact: true });
   await newBox.fill("Caja pendiente de crear");
+  await settings.getByRole("button",{name:/^Caja 1 Activa$/}).click();
   const existingBox = settings.locator(".box-row").first();
   await existingBox.getByRole("textbox").fill("  Caja 1  ");
   await existingBox

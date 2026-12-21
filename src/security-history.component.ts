@@ -97,9 +97,9 @@ import type {
             {{ methods[attempt.method] }}
           </p>
           <mat-expansion-panel class="nx-disclosure">
-          <mat-expansion-panel-header>
-            <mat-panel-title>Detalles</mat-panel-title>
-          </mat-expansion-panel-header>
+            <mat-expansion-panel-header>
+              <mat-panel-title>Detalles</mat-panel-title>
+            </mat-expansion-panel-header>
             <dl>
               <dt>Hora UTC</dt>
               <dd>{{ attempt.occurred_at }}</dd>
@@ -141,8 +141,8 @@ import type {
       .security-filters {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 12px;
-        margin-bottom: 12px;
+        gap: 18px 14px;
+        margin-bottom: 18px;
       }
       .attempts {
         list-style: none;
@@ -155,6 +155,23 @@ import type {
         padding: 12px;
         border: 1px solid var(--line);
         border-radius: var(--radius-surface);
+      }
+      .security-empty {
+        color: var(--muted);
+        background: var(--surface-subtle);
+        font: var(--mat-sys-body-medium);
+      }
+      .attempt-heading strong {
+        color: var(--navy);
+        font: var(--mat-sys-title-small);
+      }
+      time,
+      dt {
+        color: var(--muted);
+        font: var(--mat-sys-label-medium);
+      }
+      .attempts .nx-disclosure {
+        margin-top: 12px;
       }
       .attempt-heading {
         display: flex;
@@ -180,7 +197,7 @@ import type {
       dd {
         margin: 0;
       }
-      @media (max-width: 390px) {
+      @media (max-width: 480px) {
         .security-filters {
           grid-template-columns: 1fr;
         }
@@ -242,7 +259,9 @@ export class SecurityHistoryComponent {
   }
   exactTime(value: string) {
     const date = new Date(value);
-    return Number.isNaN(date.valueOf()) ? "Fecha desconocida" : this.formatter.format(date);
+    return Number.isNaN(date.valueOf())
+      ? "Fecha desconocida"
+      : this.formatter.format(date);
   }
   private apply() {
     const filter = this.filters.getRawValue();

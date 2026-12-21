@@ -136,7 +136,6 @@ impl Store {
             Action::CorrectMovement { operation, draft, preview, .. } => self.correct_movement(operation, draft, preview).await,
             Action::CloseDay { operation, draft, .. } => self.close_day(operation, draft, day_protection).await,
             Action::ReopenDay { operation, date, revision, reason, .. } => self.reopen_day(operation, date, revision, reason, None).await,
-            Action::ResetDayProtection { operation, date, revision, reason, .. } => self.reset_day_protection(operation, date, revision, reason, day_protection).await,
             Action::SaveQuery { item, .. } => self.save_query(item).await,
             Action::DeleteQuery { id, revision, .. } => self.delete_query(id, revision).await,
             Action::SaveRecurrence { id, template, revision, schedule, .. } => self.save_recurrence(id, template, revision, schedule).await,

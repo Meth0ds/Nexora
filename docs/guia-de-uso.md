@@ -99,9 +99,13 @@ Los importes del resumen superior corresponden al fondo real en el periodo. La b
 
 Comprueba la fecha junto a **Jornada**, **Ver cierre** o **Revisar cierre**. Puedes abrir el cierre de un día anterior desde su vista por día. **Cuadrar hoy** corresponde al efectivo actual, aunque estés leyendo otra fecha.
 
-En **Vista por día → Cerrar jornada**, revisa el saldo esperado e introduce el efectivo contado. El motivo del cierre es opcional, incluso si hay un descuadre o recaudaciones pendientes. Puedes registrar un ajuste como parte del cierre. **Desglose por caja** es opcional. Puedes dejarlo vacío, anotar una parte del efectivo por caja o desglosar todo el recuento.
+1. En **Vista por día → Cerrar jornada**, comprueba la fecha y el saldo esperado. Introduce el **Importe total** o cuenta los **Billetes y monedas**. Si falta o sobra efectivo, puedes registrar un ajuste. Sin ajuste, el libro conserva el saldo esperado y deja constancia de la diferencia.
+2. Tanto el motivo del cierre como el **Desglose por caja** son opcionales, incluso con un descuadre o recaudaciones pendientes. Puedes repartir todo el recuento, solo una parte o dejar el desglose vacío.
+3. Pulsa **Revisar cierre** y comprueba el saldo que quedará en el libro antes de confirmar.
 
-En **Protección de la jornada**, puedes elegir una clave para autorizar la reapertura o la revisión de ese cierre. Guarda la clave de recuperación que muestra Nexora al activar la protección. Si se pierde la clave habitual, **Restablecer clave de jornada** usa el código de recuperación una sola vez. **Reabrir jornada** siempre pide un motivo.
+Si activas **Proteger con clave**, elige una clave de al menos 15 caracteres en el segundo paso y guárdala en un lugar seguro. La necesitarás para reabrir o revisar la jornada. **Sin esa clave no podrás reabrirla.** Ya no se generan ni se aceptan códigos de recuperación de jornada. Las jornadas protegidas en versiones anteriores conservan su clave habitual. La clave de emergencia del libro es independiente.
+
+Para corregir movimientos, abre **Ver cierre → Reabrir jornada**, indica el motivo obligatorio e introduce la clave si hay protección. Pulsa **Confirmar reapertura**. Cuando termines las correcciones, vuelve a cerrar la jornada.
 
 **Historial de esta jornada** permite consultar cada cierre o reapertura, con sus cifras, ajustes, motivos y el desglose que se guardó. Si una corrección anterior cambia el saldo de un cierre posterior, se señala como pendiente de revisión y se conserva la versión previa.
 
@@ -143,6 +147,21 @@ En la aplicación de escritorio, **Guardar PDF → Guardar con contraseña** pro
 
 Al pulsar **Imprimir** en un libro cifrado, Nexora avisa de que la impresora recibirá los datos del informe. Si eliges imprimir a PDF en el sistema, el archivo podrá abrirse sin contraseña. Puedes elegir **Guardar con contraseña** en el mismo aviso para guardar un PDF protegido.
 
+## Encontrar y guardar ajustes
+
+Abre **Ajustes** y pulsa Ctrl + F o ⌘ + F. Escribe, por ejemplo, «saldo mínimo», «densidad» o «carpeta de copias» y pulsa Intro para ir al primer resultado. También puedes recorrerlos con ↑ y ↓. Esc borra la búsqueda y devuelve el foco al buscador. En ventanas estrechas, **Volver a Ajustes** recupera el índice sin perder lo que estás editando.
+
+- **Este libro** reúne el negocio, las cajas, las categorías, los presupuestos y los avisos. En **Cajas**, despliega una fila para editarla. Puedes filtrar por **Sin guardar**. Desde **Avisos → Configurar importe** se accede al límite de confirmación, que se guarda junto con las reglas de registro.
+- **Este equipo** incluye Apariencia, Espacio de trabajo y Atajos de teclado. Los cambios se aplican al momento. **Deshacer** revierte el último cambio indicado.
+- **Protección** agrupa Copias de seguridad, Seguridad y Papelera. Desde Papelera también puedes abrir los movimientos anulados.
+- **Nexora** incluye Actualizaciones, Licencia cuando corresponde y Restablecer. Puedes restablecer las preferencias del equipo, del libro o de ambos. Puedes recuperar los valores anteriores mientras Ajustes siga abierto.
+
+En **Categorías y reglas**, el menú de cada categoría permite cambiar su posición. Las reglas se aplican de arriba abajo. Si hay varias, cambia su prioridad desde el menú de la regla y usa **Probar las reglas** para comprobar qué categoría se sugiere. La prueba no crea movimientos. Pulsa **Guardar categorías y reglas** para confirmar los cambios del borrador.
+
+**Apariencia** y **Espacio de trabajo** comparten una vista previa con importes de ejemplo. En **Atajos de teclado**, la guía refleja las teclas seleccionadas. La tecla que ya usa una acción queda desactivada para la otra.
+
+Pulsa **Cambios sin guardar** para ver qué apartados tienen borradores y volver a ellos. Guardar un apartado conserva los borradores de los demás.
+
 ## Copias y restauración
 
 **Salud del libro** reúne las cifras del libro y el estado de las copias. **Comprobar integridad** revisa la estructura de la base y las referencias. Al comprobar una copia desde Ajustes, el simulacro calcula el fondo en un archivo temporal y revisa los cierres y adjuntos. Con **Terminar sin restaurar** puedes salir sin sustituir el libro. En **Rescate**, distingue la última fecha registrada de la última fecha con movimientos vigentes. Una anulación puede hacer que sean distintas. Ninguna de las dos indica cuándo se creó la copia.
@@ -155,7 +174,9 @@ En **Ajustes → Copias de seguridad** puedes revisar la última copia local y l
 
 Si aparece **Último cambio guardado · Copia pendiente**, el movimiento ya está en el libro. Usa **Reintentar copia**, elige una carpeta accesible o crea una copia manual. Cuando exista una copia verificada de ese cambio, Nexora permitirá registrar movimientos otra vez.
 
-Para restaurar, elige un archivo o abre **Ver copias recientes**. Nexora muestra el nombre del archivo, el negocio, la fecha y el número de movimientos de la copia comprobada. Al confirmar, Nexora guarda primero una copia de recuperación en la carpeta de datos del programa y luego sustituye el contenido actual. Una copia corrupta o incompatible se rechaza.
+En **Configurar** puedes cambiar la carpeta y cuántas copias se conservarán. Guarda los cambios antes de crear una copia en la nueva ubicación.
+
+En **Restaurar**, elige un archivo o abre **Ver copias recientes**. Nexora muestra el nombre del archivo, el negocio, la fecha y el número de movimientos de la copia comprobada. Al confirmar, Nexora guarda primero una copia de recuperación en la carpeta de datos del programa y luego sustituye el contenido actual. Una copia corrupta o incompatible se rechaza.
 
 Si un problema del libro impide abrir Nexora, el programa ofrecerá seleccionar una copia antes del inicio. La copia se comprobará y los archivos anteriores se conservarán en la carpeta de recuperación.
 
@@ -189,7 +210,7 @@ Antes de usar el libro con datos reales, introduce tus saldos iniciales correcto
 
 ## Columnas del libro
 
-Abre **Opciones de visualización** para ajustar las columnas o el tamaño. En **Ajustes → Aplicación → Visualización**, elige el tema y el color de acento. Los perfiles **Cómodo**, **Compacto** y **Letra grande** combinan texto, densidad y ancho de importes. Si la combinación queda fuera de estos perfiles, se indica **Personalizado**. **Deshacer** recupera los valores anteriores al último cambio en este equipo.
+Abre **Opciones de visualización** para ajustar las columnas o el tamaño. En **Ajustes → Apariencia**, elige el tema y el color de acento. Los perfiles **Cómodo**, **Compacto** y **Letra grande** combinan texto, densidad y ancho de importes. Si la combinación queda fuera de estos perfiles, se indica **Personalizado**. **Deshacer** recupera los valores anteriores al último cambio en este equipo.
 
 **Debe** muestra las salidas de efectivo y **Haber** las entradas. Esta correspondencia se utiliza en pantalla, PDF, Excel y CSV. Los ajustes se identifican por su clase y el saldo mantiene su cálculo habitual.
 

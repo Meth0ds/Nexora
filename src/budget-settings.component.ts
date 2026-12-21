@@ -6,6 +6,7 @@ import {
   DestroyRef,
   inject,
   signal,
+  output,
 } from "@angular/core";
 import { MatButtonModule } from "@angular/material/button";
 import { MatFormFieldModule } from "@angular/material/form-field";
@@ -49,6 +50,17 @@ import { MoneyInputDirective } from "./money-input.directive";
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class BudgetSettingsComponent {
+  readonly createCategory = output<void>();
+  readonly excessOnly = signal(false);
+  readonly filteredRows = computed(() =>
+    this.excessOnly()
+      ? this.rows().filter(
+          (row) =>
+            row.input !== row.saved ||
+            (row.remaining !== null && row.remaining < 0n),
+        )
+      : this.rows(),
+  );
   private readonly store = inject(BookService);
   private readonly license = inject(LicensingService);
   private readonly destroy = inject(DestroyRef);

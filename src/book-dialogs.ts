@@ -1,3 +1,4 @@
+import { dayDialogSize } from "./book-workflows";
 import { DestroyRef, inject, type Signal } from "@angular/core";
 import { MatDialog } from "@angular/material/dialog";
 import { MatSnackBar } from "@angular/material/snack-bar";
@@ -29,8 +30,9 @@ export class BookDialogs {
       const ref = this.dialogs.open<InstanceType<typeof BookWorkflowsComponent>, WorkflowDialogData, WorkflowDialogResult>(
         BookWorkflowsComponent, {
           data: data.mode === "day" ? { ...data, canReveal: true } : data,
-          ariaLabelledBy: "workflow-title", width: data.mode === "day" ? "1040px" : "620px",
-          maxWidth: "calc(100vw - 24px)", maxHeight: "calc(100dvh - 24px)",
+          ariaLabelledBy: "workflow-title", ...(data.mode === "day" ? dayDialogSize : {
+            width: "620px", maxWidth: "calc(100vw - 24px)", maxHeight: "calc(100dvh - 24px)",
+          }),
           autoFocus: "first-heading", delayFocusTrap: false,
         },
       );

@@ -11,6 +11,8 @@ import {
   signal,
 } from "@angular/core";
 import { MatButtonModule } from "@angular/material/button";
+import { DeviceSettings } from "./device-preferences";
+import { Icon } from "./ui";
 import { api } from "./api";
 import { errorText } from "./book.service";
 import {
@@ -42,7 +44,7 @@ const amounts = [
 
 @Component({
   selector: "nx-day-history",
-  imports: [MatExpansionModule,MatButtonModule],
+  imports: [MatExpansionModule, MatButtonModule, Icon],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <h3>Historial de esta jornada</h3>
@@ -59,16 +61,26 @@ const amounts = [
       @for (event of events(); track event.item.id) {
         <li>
           <mat-expansion-panel class="nx-disclosure event-panel">
-            <mat-expansion-panel-header><mat-panel-title>
-              <time [attr.datetime]="event.item.occurred_at"
-                >{{ dayLabel(event.item.occurred_at) }} ·
-                {{ timeLabel(event.item.occurred_at) }}</time
-              >
-              <strong>{{ event.title }}</strong>
-              @if (event.reason) {
-                <span>{{ event.reason }}</span>
-              }
-            </mat-panel-title></mat-expansion-panel-header>
+            <mat-expansion-panel-header
+              ><mat-panel-title>
+                <span class="marker" [class.closed]="event.closing">
+                  <nx-icon [name]="event.icon" />
+                </span>
+                <span class="summary">
+                  <strong>{{ event.title }}</strong>
+                  <time [attr.datetime]="event.item.occurred_at"
+                    >{{ dayLabel(event.item.occurred_at) }} ·
+                    {{ timeLabel(event.item.occurred_at) }}</time
+                  >
+                  @if (event.reason) {
+                    <span class="reason">{{ event.reason }}</span>
+                  }
+                </span>
+              </mat-panel-title></mat-expansion-panel-header
+            >
+            @if (event.reopening && event.amounts.length) {
+              <h4>Datos del cierre anterior</h4>
+            }
             @if (event.amounts.length) {
               <dl class="facts">
                 @for (row of event.amounts; track row.label) {
@@ -113,11 +125,15 @@ const amounts = [
             }
             @if (event.cashCount) {
               <mat-expansion-panel class="count-reference nx-disclosure">
-                <mat-expansion-panel-header><mat-panel-title>Ver recuento guardado</mat-panel-title></mat-expansion-panel-header>
-                <p class="meta">Arqueo {{ event.cashCount }}</p>
+                <mat-expansion-panel-header
+                  ><mat-panel-title
+                    >Ver recuento guardado</mat-panel-title
+                  ></mat-expansion-panel-header
+                >
+
                 @if (event.denominations.length) {
                   <dl class="facts">
-                    @for (row of event.denominations; track row.value) {
+                    @for (row of event.denominations; track $index) {
                       <div>
                         <dt>{{ row.value }}</dt>
                         <dd>{{ row.quantity }}</dd>
@@ -150,8 +166,18 @@ const amounts = [
                 Ver {{ event.adjustment ? "ajuste" : "movimiento corregido" }}
               </button>
             }
-            @if (event.operation) {
-              <p class="meta">Operación {{ event.operation }}</p>
+            @if (event.operation || event.cashCount) {
+              <mat-expansion-panel class="nx-disclosure">
+                <mat-expansion-panel-header>
+                  <mat-panel-title>Referencias de auditoría</mat-panel-title>
+                </mat-expansion-panel-header>
+                @if (event.operation) {
+                  <p class="meta">Operación {{ event.operation }}</p>
+                }
+                @if (event.cashCount) {
+                  <p class="meta">Arqueo {{ event.cashCount }}</p>
+                }
+              </mat-expansion-panel>
             }
           </mat-expansion-panel>
         </li>
@@ -178,52 +204,97 @@ const amounts = [
       min-width: 0;
       overflow-wrap: anywhere;
     }
-    .count-reference {
-      margin: 0.4rem 0;
-      border-top: 1px solid var(--line);
-    }
     h3,
     h4 {
-      margin: 0 0 0.45rem;
+      margin: 0 0 10px;
+      color: var(--navy);
+      font: var(--mat-sys-title-medium);
+    }
+    h4 {
+      font: var(--mat-sys-title-small);
     }
     .day-events {
       margin: 0;
       padding: 0;
       list-style: none;
     }
-    .day-events li {margin:10px 0}
+    .day-events li,
+    .event-panel .nx-disclosure {
+      margin: 10px 0;
+    }
     .event-panel > mat-expansion-panel-header mat-panel-title {
-      display:grid;
-      gap:4px;
-      min-width:0;
-      overflow-wrap:anywhere;
+      display: flex;
+      gap: 12px;
+      align-items: flex-start;
+    }
+    .marker {
+      display: grid;
+      place-items: center;
+      flex: 0 0 36px;
+      height: 36px;
+      border-radius: 50%;
+      color: var(--navy);
+      background: var(--surface-subtle);
+    }
+    .marker.closed {
+      background: var(--tint);
+      color: var(--teal);
+    }
+    .summary {
+      display: grid;
+      min-width: 0;
+      gap: 2px;
+    }
+    .summary strong {
+      font: var(--mat-sys-title-small);
+      color: var(--navy);
+    }
+    .reason {
+      font: var(--mat-sys-body-medium);
+      white-space: pre-wrap;
     }
     time,
     .meta {
       color: var(--muted);
-      font-size: 0.86rem;
+      font: var(--mat-sys-body-small);
       font-variant-numeric: tabular-nums;
     }
-    .event-panel p {margin:0.4rem 0}
+    .event-panel p {
+      margin: 8px 0;
+      font-size: 14px;
+    }
     .facts {
-      margin: 0 0 0.6rem;
+      margin: 0 0 14px;
+      font: var(--mat-sys-body-medium);
     }
     .facts div {
       display: flex;
-      justify-content: space-between;
-      gap: 0.6rem;
-      padding: 0.22rem 0;
+      flex-wrap: wrap;
+      gap: 4px 12px;
+      padding: 6px 0;
+      border-top: 1px solid var(--line);
+    }
+    dt {
+      color: var(--muted);
     }
     dd {
-      margin: 0;
-      text-align: end;
+      margin: 0 0 0 auto;
+      color: var(--navy);
+      font: var(--mat-sys-title-small);
       font-variant-numeric: tabular-nums;
+    }
+    @container (max-width:380px) {
+      .marker {
+        display: none;
+      }
+      time {
+        letter-spacing: normal;
+      }
     }
   `,
 })
 export class DayHistoryComponent {
   readonly day = input.required<string>();
-  readonly revision = input(0);
   readonly canReveal = input(false);
   readonly reveal = output<string>();
   readonly items = signal<HistoryItem[]>([]);
@@ -235,6 +306,10 @@ export class DayHistoryComponent {
   readonly timeLabel = changeTime;
   private readonly destroy = inject(DestroyRef);
   private request = 0;
+  private readonly device = inject(DeviceSettings);
+  private amount(value: string | bigint) {
+    return this.device.value().privacy ? "••••" : money(value);
+  }
 
   readonly events = computed(() =>
     this.items().map((item) => {
@@ -244,15 +319,26 @@ export class DayHistoryComponent {
       const closing =
         item.action === "cierre de jornada" ||
         item.action === "cierre revisado";
-      const snapshot = item.action === "reapertura de jornada" ? before : after;
+      const reopening = item.action === "reapertura de jornada";
+      const snapshot = reopening ? before : after;
       return {
         item,
         title: eventTitle(item, []),
         reason: text(after["reason"]),
         closing,
+        reopening,
+        icon: closing
+          ? "check"
+          : reopening
+            ? "restore"
+            : after["adjustment_id"]
+              ? "chart"
+              : "history",
         amounts: amounts.flatMap(([key, label]) => {
           const cents = text(snapshot[key]);
-          return /^-?\d+$/.test(cents) ? [{ label, value: money(cents) }] : [];
+          return /^-?\d+$/.test(cents)
+            ? [{ label, value: this.amount(cents) }]
+            : [];
         }),
         boxes: Array.isArray(snapshot["box_count"])
           ? snapshot["box_count"].flatMap((row) =>
@@ -264,7 +350,7 @@ export class DayHistoryComponent {
                     {
                       id: row.box_id as string,
                       name: row.name as string,
-                      value: money(row.cents),
+                      value: this.amount(row.cents),
                     },
                   ]
                 : [],
@@ -296,7 +382,7 @@ export class DayHistoryComponent {
               row.quantity > 0
                 ? [
                     {
-                      value: money(BigInt(row.cents)),
+                      value: this.amount(BigInt(row.cents)),
                       quantity: row.quantity as number,
                     },
                   ]
@@ -315,7 +401,6 @@ export class DayHistoryComponent {
   constructor() {
     effect(() => {
       const day = this.day();
-      this.revision();
       void this.load(null, day);
     });
   }

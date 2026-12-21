@@ -364,24 +364,6 @@ impl Store {
         Ok(day)
     }
 
-    pub(super) async fn reset_day_protection(
-        &mut self, operation: Uuid, day: String, revision: i64, reason: String, change: DayProtectionChange,
-    ) -> Result<String> {
-        validate_reopening_reason(&reason)?;
-        let before = self.day_closure_snapshot(&day).await?;
-        if sqlx::query("UPDATE day_closures SET revision=revision+1 WHERE date=? AND revision=? AND password_verifier IS NOT NULL")
-            .bind(&day).bind(revision).execute(&mut self.conn).await.map_err(err)?.rows_affected() != 1
-        {
-            return Err("NEXORA_CONFLICT:La protección de la jornada ha cambiado.".into());
-        }
-        self.apply_day_protection(&day, change).await?;
-        self.audit(None, "clave de jornada recuperada", before.map(|value| value.to_string()),
-            Some(serde_json::json!({"date":day,"revision":revision+1,"operation":operation,
-                "reason":reason.trim(),"protected":true,"authorization":"Clave de recuperación"}).to_string())
-        ).await?;
-        Ok(day)
-    }
-
     pub async fn saved_queries(&mut self) -> Result<Vec<SavedQueryResult>> {
         let values: Vec<String> =
             sqlx::query_scalar("SELECT value FROM saved_queries ORDER BY name_key")

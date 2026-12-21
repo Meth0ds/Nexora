@@ -216,7 +216,7 @@ export class AppComponent {
     reveal: (entry) => this.views.revealFromHistory(entry),
   });
   readonly workflows = new BookDialogs(this.views, this.protectedScreen, () => this.editor.reviewPending());
-  readonly panels = new BookPanels(this.views, this.protectedScreen, this.workflows, () => this.resetBookView());
+  readonly panels = new BookPanels(this.views, this.protectedScreen, this.workflows, () => this.resetBookView(), () => this.execute("voided"));
   readonly reportDialogs = new ReportDialogs(this.views, this.protectedScreen, this.chips);
   readonly movements = new MovementActions(
     this.ledger, this.writesBlocked, this.queryUnconfirmed, () => this.currentBookGuard(),

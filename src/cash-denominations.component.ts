@@ -26,7 +26,7 @@ import { money } from "./money";
                   ? "Revisar cantidades"
                   : group.cents === null
                     ? "—"
-                    : money(group.cents)
+                    : hideTotals() ? "••••" : money(group.cents)
               }}</strong>
             </span>
           </legend>
@@ -84,6 +84,7 @@ export class CashDenominationsComponent {
   });
   readonly quantities = model.required<Record<number, string>>();
   readonly busy = input(false);
+  readonly hideTotals = input(false);
   readonly money = money;
   setQuantity(cents: number, value: string) {
     this.quantities.update((old) => ({ ...old, [cents]: value }));

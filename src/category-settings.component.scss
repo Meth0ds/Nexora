@@ -26,11 +26,9 @@ small {
   display: block;
   font-size: 12px;
 }
-.intro {
-  margin-block: 0 18px;
-}
 .actions,
-.color,
+.colors,
+.item-actions,
 li {
   display: flex;
   flex-wrap: wrap;
@@ -57,6 +55,9 @@ ul {
   margin: 0;
 }
 .items {
+  border-radius: 16px;
+  border: 1px solid var(--hairline);
+  padding-inline: 12px;
   max-block-size: 304px;
   overflow: auto;
 }
@@ -71,10 +72,13 @@ li {
 .symbol {
   display: grid;
   place-items: center;
-  border: 2px solid;
-  border-radius: var(--radius-control);
-  inline-size: 32px;
-  block-size: 32px;
+  background: color-mix(in srgb, var(--tag) 14%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--tag) 44%, var(--surface));
+  border-radius: 12px;
+  inline-size: 38px;
+  block-size: 38px;
+  font-size: 18px;
+  color: color-mix(in srgb, var(--tag) 40%, var(--text));
 }
 fieldset :is(input, button, mat-select) {
   scroll-margin-block-end: 128px;
@@ -112,11 +116,141 @@ fieldset :is(input, button, mat-select) {
   width: 32px;
   height: 32px;
 }
-.up {
-  transform: rotate(-90deg);
+li:last-child {
+  border: 0;
 }
-.down {
-  transform: rotate(90deg);
+.editor-heading,
+.custom,
+.colors,
+.archive {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.editor-heading {
+  padding: 14px 18px;
+  background: var(--canvas);
+  border-radius: 16px;
+  margin-bottom: 4px;
+}
+.editor-heading > div {
+  flex: 1;
+  min-width: 0;
+}
+.editor-heading h4 {
+  margin: 0;
+}
+.colors {
+  gap: 4px;
+}
+.colors strong {
+  margin-right: 12px;
+}
+.colors button {
+  display: inline-grid;
+  place-content: center;
+}
+.swatch {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: white;
+}
+.colors button[aria-pressed="true"] .swatch {
+  outline: 2px solid var(--teal);
+  outline-offset: 3px;
+}
+.colors button:disabled {
+  opacity: 0.55;
+}
+.custom {
+  margin-left: auto;
+  font: var(--mat-sys-label-large);
+  color: var(--muted);
+}
+.custom input {
+  height: 36px;
+  width: 44px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 3px;
+  cursor: pointer;
+}
+.archive {
+  justify-content: space-between;
+  border-top: 1px solid var(--hairline);
+  padding-block: 14px 0;
+}
+.archive small {
+  max-width: 45ch;
+}
+.edit-hint {
+  font: var(--mat-sys-body-small);
+}
+.rules,
+.merge-info {
+  padding: 6px 14px;
+  margin: 0;
+  background: var(--canvas);
+  border-radius: 14px;
+}
+.merge-info {
+  padding: 14px;
+}
+.rank {
+  color: var(--teal);
+  background: var(--nav-selected);
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  font: var(--mat-sys-label-medium);
+}
+.rules nx-icon,
+.item-actions button[mat-button] nx-icon {
+  width: 16px;
+  height: 16px;
+  margin-inline: 3px;
+}
+.item-actions {
+  gap: 0;
+  margin-inline-start: auto;
+}
+.menu-title {
+  color: var(--muted);
+  font: var(--mat-sys-label-medium);
+  padding: 6px 16px;
+}
+button[mat-menu-item] nx-icon,
+mat-panel-title nx-icon {
+  color: var(--teal);
+  margin-inline-end: 12px;
+}
+button[mat-menu-item]:disabled nx-icon {
+  color: inherit;
+}
+.end {
+  transform: rotate(180deg);
+}
+@container (min-width:650px) {
+  .category-fields {
+    grid-template-columns: 1.6fr 1.2fr 0.65fr;
+  }
+}
+@container (max-width:495px) {
+  .custom {
+    margin: 8px 0;
+    width: 100%;
+  }
+  .colors strong {
+    width: 100%;
+    margin-bottom: 5px;
+  }
 }
 button nx-icon[name="plus"] {
   margin-inline-end: 6px;
@@ -125,5 +259,13 @@ nx-icon[matPrefix] {
   margin-inline: 12px 0;
 }
 mat-expansion-panel mat-form-field {
+  margin-block: 10px;
+}
+#category-rules,
+h4:has(+ mat-form-field) {
+  border-top: 1px solid var(--line);
+  padding-top: 20px;
+}
+.nx-disclosure mat-form-field {
   margin-block: 10px;
 }

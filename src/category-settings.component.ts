@@ -1,3 +1,5 @@
+import { MatMenuModule } from "@angular/material/menu";
+import { MatTooltipModule } from "@angular/material/tooltip";
 import { MatCardModule } from "@angular/material/card";
 import { MatExpansionModule } from "@angular/material/expansion";
 import { MatSlideToggleModule } from "@angular/material/slide-toggle";
@@ -24,6 +26,7 @@ import { BookService, errorText, SavedRefreshError } from "./book.service";
 import { LicensingService } from "./licensing.service";
 import { UpdaterService } from "./updater.service";
 import {
+  suggestedCategory,
   categoryDraft,
   newCategory,
   saveCategory,
@@ -36,6 +39,8 @@ import { inputMoney, parseMoney } from "./money";
   imports: [
     FormsModule,
     MatCardModule,
+    MatMenuModule,
+    MatTooltipModule,
     MatExpansionModule,
     MatSlideToggleModule,
     Icon,
@@ -69,6 +74,14 @@ export class CategorySettingsComponent {
   readonly draft = signal(categoryDraft(this.store.book()!));
   private baseline = this.draft();
   readonly search = signal("");
+  readonly tones = [
+    ["Verde Nexora", "#006f68"],
+    ["Océano", "#1e6cab"],
+    ["Violeta", "#715398"],
+    ["Frambuesa", "#af3b69"],
+    ["Terracota", "#ae4b29"],
+    ["Ámbar", "#966500"],
+  ] as const;
   readonly icons = [
     "◆",
     "⚡",
@@ -101,6 +114,10 @@ export class CategorySettingsComponent {
   readonly original = signal("");
   readonly target = signal("");
   readonly limit = signal(this.savedLimit());
+  readonly example = signal("");
+  readonly suggestion = computed(() =>
+    suggestedCategory(this.example(), this.draft()),
+  );
   readonly match = signal("");
   readonly destination = signal("");
   readonly error = signal("");
@@ -167,13 +184,21 @@ export class CategorySettingsComponent {
     }
   }
 
-  move(item: Category, step: number) {
-    const items = [...this.draft().items];
-    const index = items.indexOf(item);
-    const other = index + step;
-    if (index < 0 || !items[other]) return;
-    [items[index], items[other]] = [items[other], items[index]];
-    this.draft.update((d) => ({ ...d, items }));
+  reorder(kind: "items" | "rules", from: number, to: number) {
+    if (this.blocked() || from === to) return;
+    const draft = this.draft();
+    if (!draft[kind][from] || !draft[kind][to]) return;
+    const moved = <T>(values: T[]) => {
+      const list = [...values];
+      const [picked] = list.splice(from, 1);
+      list.splice(to, 0, picked);
+      return list;
+    };
+    this.draft.set(
+      kind === "items"
+        ? { ...draft, items: moved(draft.items) }
+        : { ...draft, rules: moved(draft.rules) },
+    );
     this.message.set("");
   }
 
@@ -211,6 +236,7 @@ export class CategorySettingsComponent {
   discard() {
     this.baseline = categoryDraft(this.store.book()!);
     this.draft.set(this.baseline);
+    this.example.set("");
     this.limit.set(this.savedLimit());
     this.editor.set(null);
     this.match.set("");

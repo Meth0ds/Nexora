@@ -75,6 +75,16 @@
   }
   <div class="options">
     <h4>Límites por categoría</h4>
+    @if (rows().length) {
+      <button
+        mat-button
+        [attr.aria-pressed]="excessOnly()"
+        (click)="excessOnly.set(!excessOnly())"
+      >
+        <nx-icon name="filter" />
+        {{ excessOnly() ? "Ver todas" : "Solo excesos" }}
+      </button>
+    }
     @if (!monthLocked()) {
       <button mat-button type="button" (click)="load(month())">
         Actualizar
@@ -89,7 +99,7 @@
       marcará como exceso.
     </p>
   }
-  @for (row of rows(); track row.category) {
+  @for (row of filteredRows(); track row.category) {
     @let label =
       row.category === "Sin categoría"
         ? "Categoría «Sin categoría»"
@@ -134,7 +144,21 @@
       </div>
     </div>
   } @empty {
-    <p>Crea una categoría o registra un gasto para empezar a presupuestar.</p>
+    @if (rows().length) {
+      <p role="status">No hay categorías con exceso este mes.</p>
+    } @else {
+      <div class="blank">
+        <strong>Aún no hay categorías con gastos</strong>
+        <p>
+          Crea una categoría o registra un gasto para empezar a presupuestar.
+        </p>
+        @if (!readOnly()) {
+          <button mat-flat-button (click)="createCategory.emit()">
+            Ir a categorías
+          </button>
+        }
+      </div>
+    }
   }
 }
 @if (error()) {

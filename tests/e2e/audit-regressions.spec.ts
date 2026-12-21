@@ -144,6 +144,7 @@ test("copiar detalles anuncia el resultado y permite reintentar", async ({
   await page.getByRole("button", { name: "Ajustes", exact: true }).click();
   const settings = page.getByRole("dialog", { name: "Ajustes", exact: true });
   await settings.getByRole("button", { name: "Copias de seguridad" }).click();
+  await settings.getByRole("radio",{name:"Restaurar",exact:true}).click();
   await settings.getByLabel("Ruta de copia").fill("/tmp/copia.sqlite");
   await settings.getByRole("button", { name: "Comprobar copia" }).click();
   const alert = settings.getByRole("alert");
@@ -657,6 +658,7 @@ test("una inspección anterior no reaparece al cambiar la ruta de copia", async 
   const settings = page.getByRole("dialog");
   const backups = settings.getByRole("button", { name: "Copias de seguridad" });
   await backups.click();
+  await settings.getByRole("radio",{name:"Restaurar",exact:true}).click();
   const path = settings.getByLabel("Ruta de copia");
   const inspect = settings.getByRole("button", { name: "Comprobar copia" });
   await path.fill("/tmp/anterior.sqlite");
@@ -696,6 +698,7 @@ test("reintentar la comprobación de una copia conserva el foco hasta mostrar el
   await page.getByRole("button", { name: "Ajustes", exact: true }).press("Enter");
   const settings = page.getByRole("dialog", { name: "Ajustes", exact: true });
   await settings.getByRole("button", { name: "Copias de seguridad", exact: true }).press("Enter");
+  await settings.getByRole("radio",{name:"Restaurar",exact:true}).click();
   await settings.getByLabel("Ruta de copia").fill(path);
   await settings.getByRole("button", { name: "Comprobar copia", exact: true }).press("Enter");
   await expect(settings.getByRole("alert")).toContainText("La copia está temporalmente ocupada.");
@@ -829,6 +832,7 @@ test("una restauración confirmada conserva el resultado si falla la recarga", a
   await settings.getByLabel("Nombre del negocio", { exact: true }).fill("Nombre pendiente");
   await settings.getByRole("button", { name: "Volver a Ajustes", exact: true }).press("Enter");
   await settings.getByRole("button", { name: "Copias de seguridad" }).click();
+  await settings.getByRole("radio",{name:"Restaurar",exact:true}).click();
   await settings.getByLabel("Ruta de copia").fill("/tmp/recuperable.sqlite");
   await settings.getByRole("button", { name: "Comprobar copia" }).click();
   await settings.getByRole("button", { name: "Restaurar copia" }).click();
@@ -901,19 +905,24 @@ test("Ajustes guarda por sección y aplica la densidad sin escribir en el libro"
   await expect(
     dialog.getByRole("heading", { name: "Copias de seguridad", exact: true }),
   ).toBeFocused();
+  await dialog.getByRole("radio",{name:"Restaurar",exact:true}).click();
   const selectedCopy = dialog.getByLabel("Ruta de copia", { exact: true });
   await selectedCopy.fill("/tmp/restauracion-pendiente.sqlite");
+  await dialog.getByRole("radio",{name:"Configurar",exact:true}).click();
   const destination = dialog.getByLabel("Carpeta de copias automáticas");
   const newDestination = original.backup_dir + "/Nuevo destino";
   await destination.fill(newDestination);
+  await dialog.getByRole("radio",{name:"Copias",exact:true}).click();
   await dialog
     .getByRole("button", { name: "Crear copia ahora", exact: true })
     .click();
   await expect.poll(() => destinations).toEqual([original.backup_dir]);
+  await dialog.getByRole("radio",{name:"Restaurar",exact:true}).click();
   await expect(selectedCopy).toHaveValue("/tmp/restauracion-pendiente.sqlite");
   await expect(
     dialog.getByText("Copia de seguridad creada y comprobada."),
   ).toBeVisible();
+  await dialog.getByRole("radio",{name:"Configurar",exact:true}).click();
   await dialog.getByRole("button", { name: "Guardar ajustes de copias" }).click();
   await expect(dialog.getByText("Ajustes guardados.")).toBeVisible();
   expect(writes).toEqual([
@@ -922,6 +931,7 @@ test("Ajustes guarda por sección y aplica la densidad sin escribir en el libro"
       settings: { ...original, backup_dir: newDestination },
     },
   ]);
+  await dialog.getByRole("radio",{name:"Copias",exact:true}).click();
   await dialog
     .getByRole("button", { name: "Crear copia ahora", exact: true })
     .click();
@@ -929,7 +939,7 @@ test("Ajustes guarda por sección y aplica la densidad sin escribir en el libro"
     .poll(() => destinations)
     .toEqual([original.backup_dir, newDestination]);
 
-  await dialog.getByRole("button", { name: "Aplicación", exact: true }).click();
+  await dialog.getByRole("button", { name: "Apariencia", exact: true }).click();
   await dialog.getByRole("combobox", { name: "Densidad del libro" }).click();
   await page.getByRole("option", { name: "Compacta", exact: true }).click();
   await expect(page.locator(".app-shell")).toHaveClass(/compact/);
@@ -986,7 +996,7 @@ test("el restablecimiento reintenta solo el libro y mantiene los cambios locales
   await expect(panel.getByText(/No se ha confirmado el restablecimiento/)).toBeVisible();
   await section("Recuperar equipo");
   await expect(panel.getByText("Preferencias del equipo recuperadas.")).toBeVisible();
-  await section("Aplicación");
+  await section("Apariencia");
   await panel.getByRole("combobox",{name:"Densidad del libro"}).click();
   await page.getByRole("option",{name:"Compacta",exact:true}).click();
   await section("Restablecer");
@@ -1102,4 +1112,37 @@ test("el historial muestra ambos cambios y abre una versión fuera de la primera
   await page.keyboard.press("Escape");
   await expect(row).toBeFocused();
   expect(await dialog.evaluate((element) => element.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test("restablecer solo el libro o solo el equipo respeta el otro ámbito", async ({ page }) => {
+  const writes: string[] = [];
+  await page.route("**/bridge/get_book", route => route.fulfill({ json: preview(route.request().postDataJSON().query) }));
+  await page.route("**/bridge/mutate", route => {
+    writes.push(route.request().postDataJSON().action.type);
+    return route.fulfill({ json: JSON.stringify({ check_updates: false, alerts: { revision: 0, closing_time: "17:30", minimum: "1200" } }) });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Ajustes", exact: true }).click();
+  const panel = page.getByRole("dialog", { name: "Ajustes", exact: true });
+  const click = (name: string) => panel.getByRole("button", { name, exact: true }).click();
+  const reset = async (scope: string, name: string) => {
+    await panel.getByRole("radio", { name: scope }).check();
+    await click(name);
+    await page.getByRole("dialog", { name: "¿" + name + "?" }).getByRole("button", { name }).click();
+  };
+  await click("Apariencia");
+  await panel.getByRole("combobox", { name: "Densidad del libro" }).click();
+  await page.getByRole("option", { name: "Compacta", exact: true }).click();
+  const shell = page.locator(".app-shell");
+  await expect(shell).toHaveClass(/compact/);
+  await click("Restablecer");
+  await reset("Solo este equipo", "Restablecer equipo");
+  await expect(shell).not.toHaveClass(/compact/);
+  await click("Recuperar equipo");
+  await expect(shell).toHaveClass(/compact/);
+  expect(writes).toEqual([]);
+  await reset("Solo este libro", "Restablecer preferencias");
+  await expect(panel.getByText("Preferencias restablecidas.")).toBeVisible();
+  await expect(shell).toHaveClass(/compact/);
+  expect(writes).toEqual(["reset_preferences"]);
 });
