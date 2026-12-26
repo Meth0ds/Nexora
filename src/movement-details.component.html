@@ -127,7 +127,7 @@
           @for (box of boxes; track box.id) {
             <li>
               <span>{{ box.name }}</span>
-              @if (box.cents != null) {
+              @if (box.cents !== null && box.cents !== undefined) {
                 <strong>{{ money(box.cents) }}</strong>
               }
             </li>

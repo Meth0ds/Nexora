@@ -36,6 +36,8 @@ Los datos de desarrollo y de las pruebas se pueden validar con un libro temporal
 ```sh
 node scripts/npm.mjs run check:versions
 node scripts/npm.mjs run test:scripts
+node scripts/npm.mjs run lint
+node scripts/npm.mjs run format:check
 node scripts/npm.mjs test
 cargo test --manifest-path src-tauri/Cargo.toml --locked --no-default-features --lib --tests
 node scripts/npm.mjs exec -- playwright install chromium

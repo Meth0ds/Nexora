@@ -356,7 +356,6 @@ test("Ver movimiento enfoca la inserción exacta y Ajustes recupera una lectura 
 
 test("edición, desglose pendiente, errores, teclado y selección entre periodos", async ({
   page,
-  request,
 }, testInfo) => {
   await page.goto("/");
   await expect(
@@ -788,7 +787,7 @@ test("formulario adaptable, selección revisable y ajustes sin cambios reales", 
 }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Entrada", exact: true }).click();
-  let editor = page.getByRole("dialog", { name: "Nueva entrada" });
+  const editor = page.getByRole("dialog", { name: "Nueva entrada" });
   await expect(editor.getByLabel("Fecha", { exact: true })).toBeFocused();
   await editor.getByRole("checkbox", { name: "Caja 3", exact: true }).check();
   await editor.getByLabel("Importe", { exact: true }).fill("12,50");

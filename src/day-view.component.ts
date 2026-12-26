@@ -215,6 +215,7 @@ export class DayViewComponent {
     if (!this.calendarSelection) {
       // Anchor the Material popup to the visible button. An input hidden
       // from assistive technology would also hide the grid it owns.
+      // eslint-disable-next-line @typescript-eslint/no-this-alias -- the getters below have their own `this`
       const view = this;
       this.calendarSelection = calendar.registerInput({
         getStartValue: () => this.calendarDate(),

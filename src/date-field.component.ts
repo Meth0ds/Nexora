@@ -11,6 +11,8 @@ import {
   inject,
   input,
   viewChild,
+  type AfterViewInit,
+  type OnChanges,
   type SimpleChanges,
 } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
@@ -102,7 +104,9 @@ import { isBookDate, MAX_BOOK_DATE, MIN_BOOK_DATE } from "./money";
     </mat-form-field>
   `,
 })
-export class DateFieldComponent implements ControlValueAccessor, Validator {
+export class DateFieldComponent 
+  implements ControlValueAccessor, Validator, OnChanges, AfterViewInit
+{
   readonly label = input.required<string>();
   readonly min = input(MIN_BOOK_DATE);
   readonly max = input(MAX_BOOK_DATE);

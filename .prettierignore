@@ -1,0 +1,17 @@
+# Generated files
+dist/
+.angular/
+.tools/
+test-results/
+package-lock.json
+src-tauri/target/
+src-tauri/gen/
+rescue/target/
+rescue/dist/
+
+# Third-party notices and prose keep their own layout
+src-tauri/resources/
+public/
+*.md
+rescue/gen/
+docs/

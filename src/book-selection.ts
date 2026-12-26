@@ -52,7 +52,7 @@ export class BookSelection {
     }
     this.selected.update((old) => {
       const next = new Set(old);
-      next.has(id) ? next.delete(id) : next.add(id);
+      if (!next.delete(id)) next.add(id);
       return next;
     });
   }

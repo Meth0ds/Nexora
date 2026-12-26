@@ -9,6 +9,7 @@ import {
   input,
   signal,
   viewChild,
+  type OnInit,
 } from "@angular/core";
 import { MatButtonModule } from "@angular/material/button";
 
@@ -56,7 +57,7 @@ const features = {
     }
   `,
 })
-export class DeferredLoad {
+export class DeferredLoad implements OnInit {
   readonly feature = input.required<keyof typeof features>();
   readonly active = input(true);
   readonly ready = signal(false);
