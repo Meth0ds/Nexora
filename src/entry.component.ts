@@ -22,7 +22,11 @@ import { MatInputModule } from "@angular/material/input";
 import { MatFormFieldModule } from "@angular/material/form-field";
 import { MatCheckboxModule } from "@angular/material/checkbox";
 import { MatButtonToggleModule } from "@angular/material/button-toggle";
-import { MatTooltip, MatTooltipModule } from "@angular/material/tooltip";
+import {
+  MAT_TOOLTIP_DEFAULT_OPTIONS,
+  MatTooltip,
+  MatTooltipModule,
+} from "@angular/material/tooltip";
 import { MatButtonModule } from "@angular/material/button";
 import {
   Component,
@@ -120,6 +124,18 @@ export interface EntryData {
     ErrorMessage,
     NgTemplateOutlet,
     MovementAttachmentsComponent,
+  ],
+  providers: [
+    {
+      provide: MAT_TOOLTIP_DEFAULT_OPTIONS,
+      // In narrow windows a shortcut hint can cover the next button.
+      useValue: {
+        showDelay: 0,
+        hideDelay: 0,
+        touchendHideDelay: 1500,
+        disableTooltipInteractivity: true,
+      },
+    },
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrl: "./entry.component.scss",
