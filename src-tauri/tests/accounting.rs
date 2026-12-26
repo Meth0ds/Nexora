@@ -2951,6 +2951,41 @@ async fn setup_preserves_inactive_boxes_and_requires_one_active() {
 }
 
 #[tokio::test]
+async fn setup_accepts_any_number_of_boxes_and_rejects_invalid_lists() {
+    let list = |names: &[&str]| -> Vec<CashBox> {
+        names
+            .iter()
+            .enumerate()
+            .map(|(n, name)| CashBox {
+                id: format!("caja-{n}"),
+                name: name.to_string(),
+                active: true,
+            })
+            .collect()
+    };
+    for (names, valid) in [
+        (vec!["Barra"], true),
+        (vec!["A", "B", "C", "D", "E", "F", "G"], true),
+        (vec![], false),
+        (vec!["Barra", " barra "], false),
+        (vec!["Barra", " "], false),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open(dir.path().join("data")).await.unwrap();
+        let result = store
+            .mutate(Action::Initialize {
+                settings: settings(&dir),
+                boxes: list(&names),
+                confirm_zero: false,
+            })
+            .await;
+        assert_eq!(result.is_ok(), valid, "{names:?}: {result:?}");
+        let stored = store.boxes().await.unwrap();
+        assert_eq!(stored.len(), if valid { names.len() } else { 0 });
+    }
+}
+
+#[tokio::test]
 async fn settings_cannot_deactivate_the_last_active_box() {
     let (_dir, mut store) = setup().await;
     let boxes = store.boxes().await.unwrap();

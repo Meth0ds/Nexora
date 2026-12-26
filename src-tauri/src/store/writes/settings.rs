@@ -49,9 +49,6 @@ impl Store {
         if amount(&settings.opening_cents, true)? == 0 && !confirm_zero {
             return Err("apertura: Confirma que empiezas con cero euros.".into());
         }
-        if boxes.len() != 5 {
-            return Err("Confirma las cinco cajas iniciales.".into());
-        }
         validate_boxes(&boxes)?;
         prepare_backup_directory(Path::new(&settings.backup_dir)).await?;
         for b in boxes {
