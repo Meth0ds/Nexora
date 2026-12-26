@@ -1,6 +1,7 @@
 mod backups;
 mod cash_counts;
 mod corrections;
+use crate::error_code::ErrorCode;
 pub use corrections::{Correction, CorrectionPreview, CorrectionLink};
 mod categories;
 pub use categories::{Category, CategoryRule, CategorySettings, DuplicateCandidate};
@@ -70,7 +71,7 @@ fn err(e: impl std::fmt::Display) -> String {
     format!("No se ha guardado la operación: {e}")
 }
 fn invalid_book_data(error: impl std::fmt::Display) -> String {
-    format!("NEXORA_INVALID_DATA:{error}")
+    ErrorCode::InvalidData.message(error)
 }
 fn now() -> String {
     Utc::now().to_rfc3339()

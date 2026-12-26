@@ -1,3 +1,4 @@
+use crate::error_code::ErrorCode;
 use super::{
     catalog_digest, read_catalog, BookAlias, Catalog, CatalogBook, CATALOG, RECOVERY_REQUIRED,
     SNAPSHOT,
@@ -262,7 +263,7 @@ impl Recovery {
         }
         self.catalog.active = id;
         match self.catalog.save(root) {
-            Err(error) if !error.starts_with("NEXORA_WRITE_COMMITTED:") => Err(error),
+            Err(error) if !ErrorCode::WriteCommitted.is(&error) => Err(error),
             _ => Ok(()),
         }
     }

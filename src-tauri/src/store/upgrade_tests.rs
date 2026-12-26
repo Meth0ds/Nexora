@@ -1,3 +1,4 @@
+use crate::error_code::ErrorCode;
 use super::{protection::open_connection, *};
 use crate::security::Envelope;
 use crate::security::{self, Generation, Key};
@@ -370,7 +371,7 @@ async fn upgrade_stops_without_a_snapshot_and_rolls_back_if_a_later_migration_fa
     .unwrap();
     let invalid = legacy_rows(&mut original, &layout).await;
     let error = Store::open(directory.into()).await.err().unwrap();
-    assert!(error.starts_with("NEXORA_INVALID_DATA:"));
+    assert!(ErrorCode::InvalidData.is(&error));
     assert_eq!(schema(&mut original).await, RELEASE_1_6_1_SCHEMA);
     assert_eq!(legacy_rows(&mut original, &layout).await, invalid);
     sqlx::query("UPDATE settings SET value=? WHERE id=1")
@@ -404,7 +405,7 @@ async fn upgrade_stops_without_a_snapshot_and_rolls_back_if_a_later_migration_fa
     )
     .unwrap();
     let error = Store::open(directory.into()).await.err().unwrap();
-    assert!(error.starts_with("NEXORA_INVALID_DATA:"));
+    assert!(ErrorCode::InvalidData.is(&error));
     assert!(!path.exists());
 
     Store::recover_unopened(directory, &verified).await.unwrap();

@@ -1,3 +1,4 @@
+use crate::error_code::ErrorCode;
 use super::{err, Store};
 #[cfg(any(feature = "desktop", test))]
 use crate::security::Generation;
@@ -370,7 +371,7 @@ impl Store {
         if result
             .as_ref()
             .err()
-            .is_some_and(|e| !e.starts_with("NEXORA_WRITE_COMMITTED:"))
+            .is_some_and(|e| !ErrorCode::WriteCommitted.is(e))
         {
             generation.rollback(directory)?;
         }

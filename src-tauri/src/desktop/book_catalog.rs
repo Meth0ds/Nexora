@@ -1,3 +1,4 @@
+use crate::error_code::ErrorCode;
 use super::AppState;
 use crate::{
     domain::Result,
@@ -173,7 +174,7 @@ impl Catalog {
         }
         let previous = std::mem::replace(&mut self.active, target);
         if let Err(error) = self.save(root) {
-            if !error.starts_with("NEXORA_WRITE_COMMITTED:") {
+            if !ErrorCode::WriteCommitted.is(&error) {
                 self.active = previous;
                 closing.store(false, Ordering::SeqCst);
                 return Err(error);

@@ -1,3 +1,4 @@
+use crate::error_code::ErrorCode;
 use super::{Action, Store};
 use crate::domain::{validate_query, BookView, EntryView, Query, Result};
 
@@ -7,7 +8,7 @@ pub(super) struct MutationReceipt {
 }
 
 pub(super) fn after_commit(error: String) -> String {
-    format!("NEXORA_WRITE_COMMITTED:{error}")
+    ErrorCode::WriteCommitted.message(error)
 }
 
 impl Store {

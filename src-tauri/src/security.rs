@@ -1,3 +1,4 @@
+use crate::error_code::ErrorCode;
 use crate::domain::Result;
 use argon2::{Algorithm, Argon2, Block, Params, Version};
 use chacha20poly1305::{
@@ -63,11 +64,11 @@ pub(crate) fn io_error(error: io::Error) -> String {
         io::ErrorKind::NotFound => "Comprueba que el archivo y su carpeta siguen disponibles.",
         _ => "Comprueba el espacio libre, los permisos y la conexión con la unidad.",
     };
-    format!("NEXORA_SECURITY_IO:{hint} ({:?})", error.kind())
+    ErrorCode::SecurityIo.message(format_args!("{hint} ({:?})", error.kind()))
 }
 
 pub(crate) fn storage_error(error: String) -> String {
-    if error.starts_with("NEXORA_") {
+    if ErrorCode::split(&error).is_some() {
         return error;
     }
     match sqlite_primary_code(&error) {
@@ -89,7 +90,7 @@ fn sqlite_primary_code(error: &str) -> Option<u32> {
 #[cfg(feature = "desktop")]
 pub(crate) fn confirms_book_damage(error: &str) -> bool {
     error == DAMAGED
-        || error.starts_with("NEXORA_INVALID_DATA:")
+        || ErrorCode::InvalidData.is(error)
         || matches!(sqlite_primary_code(error), Some(11 | 26))
 }
 
@@ -423,7 +424,7 @@ impl Generation {
         }
         let bytes = serde_json::to_vec(&self.id).map_err(|_| DAMAGED)?;
         replace(directory, &directory.join(INTENT), &bytes).map_err(|error| {
-            if error.starts_with("NEXORA_WRITE_COMMITTED:") {
+            if ErrorCode::WriteCommitted.is(&error) {
                 "NEXORA_SECURITY_IO:No se ha podido confirmar el inicio del cambio. Vuelve a intentarlo.".into()
             } else {
                 error
@@ -994,7 +995,7 @@ mod tests {
         let full = storage_error("SQLite (code: 13)".into());
         assert!(full.contains("Libera espacio"));
         let read_only = storage_error("SQLite (code: 1544)".into());
-        assert!(read_only.starts_with("NEXORA_SECURITY_IO:"));
+        assert!(ErrorCode::SecurityIo.is(&read_only));
         assert_eq!(storage_error("SQLite (code: 26)".into()), DAMAGED);
         assert_eq!(storage_error(FORMAT.into()), FORMAT);
     }

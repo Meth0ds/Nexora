@@ -15,6 +15,7 @@ mod security_audit;
 mod system_lock;
 mod updates;
 
+use crate::error_code::ErrorCode;
 use super::{
     domain::Result,
     store::{PreparedRestore, Store},
@@ -102,10 +103,10 @@ impl AppState {
                 Store::open_plain_measured(directory.to_path_buf(), allow_create)
                     .await
                     .map_err(|error| {
-                        if error.starts_with("NEXORA_") {
+                        if ErrorCode::split(&error).is_some() {
                             error
                         } else {
-                            format!("NEXORA_INVALID_DATA:{error}")
+                            ErrorCode::InvalidData.message(error)
                         }
                     })?;
             let _ = tokio::fs::write(

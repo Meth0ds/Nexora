@@ -1,3 +1,4 @@
+use crate::error_code::ErrorCode;
 use super::{
     protection::{unlock_key, Phase},
     security_audit::Method,
@@ -71,7 +72,7 @@ pub async fn recover_book(
                 let publish = state.writable()
                     .and_then(|_| state.security.publishing(&app))
                     .and_then(|_| next.publish(&state.data_dir()));
-                if publish.as_ref().err().is_some_and(|e| !e.starts_with("NEXORA_WRITE_COMMITTED:")) {
+                if publish.as_ref().err().is_some_and(|e| !ErrorCode::WriteCommitted.is(e)) {
                     let _ = store.close().await;
                     return publish;
                 }
