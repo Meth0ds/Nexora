@@ -2,7 +2,15 @@
 
 ## Empezar
 
-Abre Nexora, escribe el nombre del negocio, confirma las cajas e indica el efectivo existente y su fecha de apertura. Si el saldo inicial es cero, marca su confirmación. Elige una carpeta de copias; una unidad independiente también protege frente a la avería del disco principal.
+Al abrir Nexora por primera vez, un asistente crea el libro en estos pasos:
+
+1. **Negocio:** nombre, fecha de apertura y efectivo que ya hay en el fondo. Si empiezas con cero euros, marca la confirmación.
+2. **Cajas:** cambia los nombres propuestos, añade las que falten y quita las que no uses. El libro necesita al menos una.
+3. **Copias:** acepta la carpeta propuesta o elige otra. Una unidad independiente también protege frente a la avería del disco principal.
+4. **Protección:** decide si quieres cifrar el libro con contraseña. Si lo cifras, guarda la clave de emergencia antes de continuar.
+5. **Revisar:** comprueba los datos. **Editar** vuelve al paso correspondiente y **Crear libro** termina.
+
+Pulsa un paso ya completado para volver a él. En la cabecera, **Cambiar libro** y **Recuperar copia** permiten usar un libro que ya tienes. En ventanas estrechas están en el menú de los tres puntos.
 
 ## Navegación y resumen
 

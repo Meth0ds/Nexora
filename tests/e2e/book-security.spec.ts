@@ -778,12 +778,11 @@ for (const setup of ["encrypted", "plain"] as const) {
     await page
       .getByLabel("Nombre del negocio o del libro")
       .fill("Libro de prueba");
+    await page.getByLabel("Efectivo inicial (€)").fill("25");
     await next.click();
     await expect(
       page.getByRole("heading", { name: "Tus cajas de venta" }),
     ).toBeFocused();
-    await next.click();
-    await page.getByLabel("Efectivo inicial (€)").fill("25");
     await next.click();
     await expect(page.getByLabel("Carpeta de copias")).toHaveValue(
       "C:\\Copias",
@@ -801,10 +800,13 @@ for (const setup of ["encrypted", "plain"] as const) {
     });
     await choice.press("Space");
     await expect(choice).toBeChecked();
+    const create = page.getByRole("button", {
+      name: "Crear libro",
+      exact: true,
+    });
     if (setup === "plain") {
-      await page
-        .getByRole("button", { name: "Abrir libro sin cifrar" })
-        .click();
+      await next.click();
+      await create.click();
       await expect(
         page.getByRole("heading", { name: "Libro de caja" }),
       ).toBeVisible();
@@ -840,32 +842,44 @@ for (const setup of ["encrypted", "plain"] as const) {
     await expect(
       page.getByLabel("Clave de emergencia", { exact: true }),
     ).toHaveText(recovery);
-    const create = page.getByRole("button", { name: "Crear libro cifrado" });
     const confirmation = page.getByLabel(
       "Introduce la clave que has guardado",
       { exact: true },
     );
-    await expect(create).toBeDisabled();
+    await expect(next).toBeDisabled();
     await confirmation.fill("clave equivocada");
-    await create.click();
+    await next.click();
     await expect(
-      page.getByText("La clave de emergencia no coincide."),
+      page.getByText("La clave de emergencia no coincide con la que"),
     ).toBeVisible();
-    await expect(confirmation).toHaveValue("");
     await expect(confirmation).toBeFocused();
     expect(await probe()).toMatchObject({ writes: 0, generated: 1 });
     await page.getByRole("button", { name: "Generar otra clave" }).click();
     await expect(
       page.getByLabel("Clave de emergencia", { exact: true }),
     ).toHaveText(replacementRecovery);
-    await expect(create).toBeDisabled();
+    await expect(next).toBeDisabled();
     await confirmation.fill(recovery);
-    await create.click();
+    await next.click();
     await expect(
-      page.getByText("La clave de emergencia no coincide."),
+      page.getByText("La clave de emergencia no coincide con la que"),
     ).toBeVisible();
     expect(await probe()).toMatchObject({ writes: 0, generated: 2 });
+    await confirmation.fill(replacementRecovery.toLowerCase());
+    await next.click();
+    await expect(
+      page.getByRole("heading", { name: "Revisa tu libro" }),
+    ).toBeFocused();
+    // The engine has the last word about the key.
+    await create.click();
+    await expect(
+      page.getByText("La clave de emergencia no coincide.", { exact: true }),
+    ).toBeVisible();
+    await expect(confirmation).toBeFocused();
+    await expect(confirmation).toHaveValue("");
+    expect(await probe()).toMatchObject({ writes: 0, generated: 2 });
     await confirmation.fill(replacementRecovery);
+    await next.click();
     await create.click();
     const refresh = page.getByRole("button", { name: "Actualizar libro" });
     await expect(refresh).toBeEnabled();

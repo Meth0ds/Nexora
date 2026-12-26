@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import "@angular/compiler";
 import { ElementRef, Injector, runInInjectionContext } from "@angular/core";
+import { BreakpointObserver } from "@angular/cdk/layout";
+import { NEVER } from "rxjs";
 import { afterEach, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   mutate: vi.fn(),
@@ -32,6 +34,7 @@ function setupFixture() {
         provide: BookSecurity,
         useValue: { state: () => ({ phase: "unlocked" }), run, sync },
       },
+      { provide: BreakpointObserver, useValue: { observe: () => NEVER } },
       {
         provide: ElementRef,
         useValue: new ElementRef(document.createElement("nx-setup")),
@@ -39,7 +42,12 @@ function setupFixture() {
     ],
   });
   const setup = runInInjectionContext(injector, () => new SetupComponent());
-  setup.step.set(4);
+  setup.step.set("review");
+  // Focus needs a rendered view. The end-to-end tests cover it.
+  vi.spyOn(
+    setup as unknown as { focusAfterRender: () => void },
+    "focusAfterRender",
+  ).mockImplementation(() => undefined);
   setup.form.patchValue({
     business: "Prueba",
     amount: "1,00",
@@ -64,7 +72,6 @@ it("reintenta solo la lectura tras una inicialización confirmada", async () => 
 
 it("no repite una creación cifrada confirmada aunque falle la respuesta y la primera lectura", async () => {
   const { setup, injector, refresh, run } = setupFixture();
-  setup.step.set(5);
   const protection = setup.protection;
   protection.choice.set("encrypted");
   protection.stage.set("recovery");
@@ -89,7 +96,7 @@ it("no repite una creación cifrada confirmada aunque falle la respuesta y la pr
         business: "Prueba",
         opening_cents: "100",
       }),
-      boxes: setup.boxes,
+      boxes: setup.draft.prepare().boxes,
       confirmZero: false,
       password: "una contraseña de prueba",
       recovery: "clave generada",
@@ -137,7 +144,6 @@ it("la carpeta elegida prevalece sobre una respuesta tardía de la carpeta prede
 
 it("evita una segunda sincronización tras abrir la sesión cifrada y bloquea dobles envíos", async () => {
   const { setup, injector, refresh, run, sync } = setupFixture();
-  setup.step.set(5);
   setup.protection.choice.set("encrypted");
   setup.protection.stage.set("recovery");
   setup.protection.password.set("una contraseña de prueba");
@@ -149,5 +155,25 @@ it("evita una segunda sincronización tras abrir la sesión cifrada y bloquea do
   expect(refresh).toHaveBeenCalledOnce();
   expect(setup.initialized()).toBe(true);
   expect(setup.error()).toBe("");
+  injector.destroy();
+});
+
+it("no crea el libro si un paso editado después ha dejado de ser válido", async () => {
+  const { setup, injector } = setupFixture();
+  setup.form.patchValue({ business: " " });
+  await setup.next();
+  expect(setup.step()).toBe("business");
+  expect(mocks.mutate).not.toHaveBeenCalled();
+  injector.destroy();
+});
+
+it("solo da un paso por completado mientras sus datos siguen siendo válidos", async () => {
+  const { setup, injector } = setupFixture();
+  setup.step.set("business");
+  await setup.next();
+  expect(setup.step()).toBe("boxes");
+  expect([...setup.completed()]).toEqual(["business"]);
+  setup.form.patchValue({ business: "" });
+  expect([...setup.completed()]).toEqual([]);
   injector.destroy();
 });

@@ -1,263 +1,302 @@
+@use "@angular/material" as mat;
+
 :host {
   display: block;
+  @include mat.toolbar-overrides(
+    (
+      container-background-color: var(--header),
+      container-text-color: var(--on-header),
+      standard-height: 56px,
+      mobile-height: 56px,
+    )
+  );
+  @include mat.stepper-overrides(
+    (
+      container-color: transparent,
+      line-color: var(--line),
+      header-icon-background-color: var(--mat-sys-surface-container-highest),
+      header-icon-foreground-color: var(--muted),
+      header-selected-state-icon-background-color: var(--teal),
+      header-selected-state-icon-foreground-color: var(--mat-sys-on-primary),
+      header-selected-state-label-text-color: var(--text),
+      header-edit-state-icon-background-color: var(--selected),
+      header-edit-state-icon-foreground-color: var(--teal),
+      header-done-state-icon-background-color: var(--selected),
+      header-done-state-icon-foreground-color: var(--teal),
+    )
+  );
 }
-.setup-shell {
-  min-height: 100dvh;
+.setup {
   display: grid;
-  grid-template-columns: 36% 64%;
-  background: var(--surface);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  height: 100dvh;
+  background: var(--page);
 }
-.setup-story {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: var(--space-8);
-  padding: 48px;
-  background: var(--header);
-  color: var(--on-header);
-  border-right: 3px solid var(--brand);
-}
-.setup-story > img {
-  width: 56px;
-  height: 56px;
-  object-fit: contain;
-  background: #fff;
-  border-radius: var(--radius-surface);
-  padding: 6px;
-}
-.setup-story h1 {
-  font-size: 32px;
-  line-height: 1.25;
-  letter-spacing: -0.6px;
-  margin: 16px 0;
-}
-.setup-story .eyebrow,
-.setup-story p {
-  color: var(--header-muted);
-}
-.setup-story > p {
-  display: flex;
-  align-items: center;
+.setup-bar {
   gap: var(--space-2);
-  font-size: 12px;
-  margin: 0;
+  padding-inline: var(--space-6);
+  position: relative;
+  border-block-end: 2px solid
+    color-mix(in srgb, var(--brand) 26%, var(--header));
+  @include mat.button-overrides(
+    (
+      text-label-text-color: var(--header-icons),
+      text-state-layer-color: var(--on-header),
+    )
+  );
+  @include mat.icon-button-overrides(
+    (
+      icon-color: var(--header-icons),
+      state-layer-color: var(--on-header),
+    )
+  );
 }
-.setup-content {
-  width: 100%;
-  max-width: 600px;
-  padding: 40px 48px;
-  margin: auto;
+// The brand line of the header fills up as the book takes shape.
+.setup-progress {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: -2px;
+  height: 2px;
+  background: var(--brand);
+  transform-origin: left;
 }
-.setup-logo {
-  width: 140px;
-  display: block;
-  margin-bottom: var(--space-6);
-}
-.step-track {
-  display: flex;
-  gap: var(--space-3);
-  margin-bottom: var(--space-6);
-}
-.step-track > span {
+.brand-symbol {
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
-  border: 1px solid var(--line);
-  border-radius: 50%;
-  color: var(--muted);
-  font-size: 12px;
+  width: 36px;
+  height: 36px;
+  padding: 3px;
+  border-radius: var(--radius-control);
+  // The logo is drawn for a white background in both themes.
+  background: #fff;
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
 }
-.step-track > span.active {
-  background: var(--selected);
-  border-color: var(--success-border);
-  color: var(--teal);
+.brand-name {
+  font-size: 21px;
+  font-weight: 600;
+  letter-spacing: -0.6px;
 }
-.step-track > span[aria-current="step"] {
-  outline: 2px solid var(--teal);
-  outline-offset: 3px;
+.spacer {
+  flex: 1;
 }
-.setup-content > h2 {
-  margin: 8px 0 12px;
-  font-size: 24px;
+.setup-body {
+  overflow: hidden auto;
+  overscroll-behavior: contain;
 }
-.setup-content > .muted {
-  font-size: 14px;
-  margin-bottom: var(--space-6);
-}
-.setup-boxes {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  margin-bottom: var(--space-4);
-}
-.setup-protection,
-.protection-options {
+.setup-layout {
+  --summary-width: 320px;
   display: grid;
-  gap: var(--space-3);
+  max-width: 1120px;
+  margin-inline: auto;
+  padding-block: var(--space-4) var(--space-8);
 }
-.setup-protection > p {
-  margin: 0;
-  line-height: 1.5;
-}
-.protection-options mat-radio-button {
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--mat-sys-outline-variant);
-  border-radius: var(--radius-surface);
+mat-stepper,
+aside {
+  grid-area: 1 / 1;
   min-width: 0;
 }
-.protection-options mat-radio-button:has(input:checked) {
-  border-color: var(--teal);
-  background: var(--selected);
+// The summary sits beside the content, below the full-width step headers.
+aside {
+  align-self: start;
+  justify-self: end;
+  width: var(--summary-width);
+  // Same inset that the stepper gives to its content.
+  margin-inline-end: var(--space-6);
+  margin-block-start: 72px;
 }
-.protection-options mat-radio-button:has(input:focus-visible) {
-  outline: 2px solid var(--teal);
-  outline-offset: 2px;
+.setup-step {
+  min-height: 312px;
+  padding: var(--space-8);
+  border: 1px solid var(--panel-edge);
+  border-radius: var(--radius-dialog);
+  background: var(--surface);
 }
-.protection-options strong,
-.protection-options span {
-  display: block;
-  line-height: 1.5;
+.with-summary .setup-step {
+  margin-inline-end: calc(var(--summary-width) + var(--space-6));
 }
-.protection-options span {
-  color: var(--muted);
+h1 {
+  margin: 0 0 var(--space-2);
+  font: var(--mat-sys-headline-medium);
+  outline: none;
 }
-.setup-recovery-code {
-  padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--mat-sys-outline-variant);
-  border-radius: var(--radius-surface);
-  background: var(--surface-subtle);
-  color: var(--mat-sys-on-surface);
-  font: 600 1rem/1.65 monospace;
-  letter-spacing: 0.06em;
-  overflow-wrap: anywhere;
-  user-select: text;
-}
-.setup-recovery-actions {
+.intro {
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
+  align-items: center;
+  gap: var(--space-6);
+  margin-block-end: var(--space-6);
+  > div {
+    flex: 1;
+    min-width: 0;
+  }
+  nx-settings-art {
+    flex: none;
+    width: 136px;
+    margin-block: calc(-1 * var(--space-3));
+  }
 }
-.setup-protection > [role="status"]:empty {
+.lead {
+  max-width: 72ch;
+  margin: 0;
+  color: var(--muted);
+  font: var(--mat-sys-body-large);
+  text-wrap: pretty;
+}
+.fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-5) var(--space-4);
+}
+.wide {
+  grid-column: 1 / -1;
+}
+.field-error {
+  margin: 0 var(--space-3);
+}
+.field-error:empty {
   display: none;
 }
-.setup-review {
-  padding: var(--space-4);
-  background: var(--surface-subtle);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-surface);
-  margin: 20px 0;
-}
-.setup-review h3 {
-  font-size: 14px;
-}
-.setup-review dl {
-  display: grid;
-  grid-template-columns: 110px 1fr;
-  gap: var(--space-2);
-  margin: 0;
-  font-size: 14px;
-}
-.setup-review dt {
-  color: var(--muted);
-}
-.setup-review dd {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-.form-footer {
+.folder {
   display: flex;
-  justify-content: space-between;
+  align-items: flex-start;
   gap: var(--space-3);
-  margin-top: var(--space-6);
-}
-.form-footer nx-icon {
-  margin-left: var(--space-2);
-}
-@media (max-width: 400px) {
-  .form-footer {
-    flex-wrap: wrap;
+  mat-form-field {
+    flex: 1;
+    min-width: 0;
+  }
+  button {
+    height: 56px;
   }
 }
-@media (max-width: 1000px) {
-  .setup-story {
-    padding: var(--space-8);
+.note {
+  display: flex;
+  gap: var(--space-2);
+  margin-block-start: var(--space-6);
+  color: var(--muted);
+  font: var(--mat-sys-body-medium);
+}
+.setup-actions {
+  position: relative;
+  border-block-start: 1px solid var(--line);
+  background: var(--surface);
+  mat-progress-bar {
+    position: absolute;
+    inset-block-start: -1px;
   }
-  .setup-story h1 {
-    font-size: 28px;
+  > div {
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+    max-width: 1120px;
+    margin-inline: auto;
+    padding: var(--space-3) var(--space-6);
   }
-  .setup-content {
-    padding: var(--space-8);
+  // The label of the text button lines up with the panel above.
+  button:not([type="submit"]) {
+    margin-inline-start: calc(-1 * var(--space-3));
+  }
+  p {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    color: var(--muted);
+    font: var(--mat-sys-body-medium);
+    text-align: end;
   }
 }
-@media (max-width: 760px) {
-  .setup-shell {
-    display: block;
+@media (max-width: 599.98px) {
+  .setup-bar,
+  .setup-actions > div {
+    padding-inline: var(--space-4);
   }
-  .setup-story {
-    display: none;
+  .setup-layout {
+    padding-block: var(--space-2);
   }
-  .setup-content {
-    padding: var(--space-6);
-    max-width: 520px;
+  // The connecting line of the vertical steps already frames the content.
+  .setup-step {
+    min-height: 0;
+    padding: 0 0 var(--space-2);
+    border: 0;
+    background: none;
   }
-}
-@media (max-width: 400px) {
-  .setup-content {
-    padding: var(--space-4);
+  h1 {
+    font: var(--mat-sys-headline-small);
   }
-  .setup-review dl {
-    grid-template-columns: 1fr;
-    gap: var(--space-1);
+  .intro {
+    margin-block-end: var(--space-5);
   }
-  .setup-review dd {
-    margin-bottom: var(--space-2);
+  .lead {
+    font: var(--mat-sys-body-medium);
   }
-}
-@media (max-width: 760px) and (max-height: 560px) {
-  .setup-logo {
-    width: 104px;
-    margin-bottom: var(--space-4);
+  .fields {
+    grid-template-columns: minmax(0, 1fr);
   }
-  .step-track,
-  .setup-content > .muted {
-    margin-bottom: var(--space-3);
-  }
-  .form-footer {
-    margin-top: var(--space-4);
-  }
-}
-@media (forced-colors: active) {
-  .setup-story {
-    background: Canvas;
-    color: CanvasText;
-  }
-  .setup-story p,
-  .setup-story .eyebrow {
-    color: CanvasText;
-  }
-  .step-track > span.active {
-    background: Canvas;
-    color: CanvasText;
-    border-color: Highlight;
-  }
-  .protection-options mat-radio-button:has(input:checked),
-  .protection-options mat-radio-button:has(input:focus-visible) {
-    border-color: Highlight;
-    outline-color: Highlight;
+  .folder {
+    flex-direction: column;
+    align-items: stretch;
+    button {
+      height: 40px;
+    }
   }
 }
 
-.opening-choices {
-  display: flex;
-  gap: 4px;
-  align-items: center;
-  flex-wrap: wrap;
-  padding: 8px 12px;
-  border-radius: 12px;
-  background: var(--surface-subtle);
-  strong {
-    margin-inline-end: auto;
-    font: var(--mat-sys-title-small);
+@media (prefers-reduced-motion: no-preference) {
+  .setup-progress {
+    transition: transform 600ms var(--motion-emphasized);
+  }
+  // Opening of the assistant.
+  mat-stepper {
+    animation: rise 560ms var(--motion-emphasized);
+  }
+  aside {
+    animation: rise 560ms var(--motion-emphasized) 90ms backwards;
+  }
+  // Material shared axis: each part follows the previous one.
+  .view {
+    --from: 40px;
+    > * {
+      animation: arrive 440ms var(--motion-emphasized) backwards;
+    }
+    > :nth-child(n + 2) {
+      animation-delay: 50ms;
+    }
+    > :nth-child(n + 4) {
+      animation-delay: 100ms;
+    }
+    nx-settings-art {
+      animation: settle 620ms var(--motion-emphasized) 60ms backwards;
+    }
+  }
+  .view.backward {
+    --from: -40px;
+  }
+  .done {
+    animation: pop 420ms cubic-bezier(0.3, 1.8, 0.5, 1);
+  }
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(24px);
+    }
+  }
+  @keyframes arrive {
+    from {
+      opacity: 0;
+      transform: translateX(var(--from));
+    }
+  }
+  @keyframes settle {
+    from {
+      opacity: 0;
+      transform: translateX(var(--from)) rotate(8deg) scale(0.8);
+    }
+  }
+  @keyframes pop {
+    from {
+      transform: scale(0) rotate(-45deg);
+    }
   }
 }

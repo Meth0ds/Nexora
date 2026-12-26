@@ -560,7 +560,11 @@ test("el asistente y el libro bloqueado reciben el tema del sistema", async ({
   browser,
 }) => {
   for (const locked of [false, true]) {
-    const context = await browser.newContext({ colorScheme: "dark" });
+    const context = await browser.newContext({
+      colorScheme: "dark",
+      // Contrast is measured on the settled view, not while it fades in.
+      reducedMotion: "reduce",
+    });
     const page = await context.newPage();
     try {
       await installBook(page, { locked, uninitialized: !locked });

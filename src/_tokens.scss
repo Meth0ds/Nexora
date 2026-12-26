@@ -52,6 +52,7 @@
   --motion-panel: 180ms;
   --motion-theme: 420ms;
   --motion-ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --motion-emphasized: cubic-bezier(0.05, 0.7, 0.1, 1);
 }
 
 :root[data-theme="dark"] {

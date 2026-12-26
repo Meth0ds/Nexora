@@ -1,6 +1,9 @@
 import { computed, DestroyRef, inject, signal } from "@angular/core";
 import { call } from "./api";
 
+// Same separators and letter case that the engine ignores in a key.
+const recoveryKey = (code: string) => code.replace(/[-\s]/g, "").toLowerCase();
+
 export class SetupProtection {
   private readonly destroy = inject(DestroyRef);
   readonly choice = signal<"encrypted" | "plain" | null>(null);
@@ -15,8 +18,24 @@ export class SetupProtection {
     return this.stage() === "recovery" && !this.confirmation().trim();
   });
 
+  readonly confirmed = computed(
+    () =>
+      !!this.recovery() &&
+      recoveryKey(this.confirmation()) === recoveryKey(this.recovery()),
+  );
+  readonly ready = computed(() =>
+    this.stage() === "choice"
+      ? this.choice() === "plain"
+      : this.stage() === "recovery" && this.confirmed(),
+  );
+
   constructor() {
     this.destroy.onDestroy(() => this.clearCredentials());
+  }
+
+  choose(choice: "encrypted" | "plain") {
+    if (choice === "plain") this.clearCredentials();
+    this.choice.set(choice);
   }
 
   private clearRecovery() {

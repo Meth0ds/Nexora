@@ -133,16 +133,20 @@
     </div>
   </main>
 } @else if (!store.book()!.settings) {
-  @if (desktop) {
-    <button
-      mat-button
-      class="protected-books"
-      (click)="workflows.openWorkflow({ mode: 'catalog' })"
-    >
-      Cambiar libro
-    </button>
-  }
+  <!-- The setup assistant offers this action in its own header. -->
+  <ng-template #otherBook>
+    @if (desktop) {
+      <button
+        mat-button
+        class="protected-books"
+        (click)="workflows.openWorkflow({ mode: 'catalog' })"
+      >
+        Cambiar libro
+      </button>
+    }
+  </ng-template>
   @if (licensing.startupCheck() || licensing.readOnly()) {
+    <ng-container [ngTemplateOutlet]="otherBook" />
     <main class="boot-screen">
       <section class="boot-panel" aria-labelledby="license-opening-title">
         <div class="boot-brand">
@@ -209,6 +213,9 @@
     </main>
   } @else {
     <nx-deferred-load #setupLoad feature="setup" />
+    @if (setupLoad.failed()) {
+      <ng-container [ngTemplateOutlet]="otherBook" />
+    }
     @defer (when setupLoad.ready()) {
       <nx-setup
         (chooseBook)="workflows.openWorkflow({ mode: 'catalog' })"

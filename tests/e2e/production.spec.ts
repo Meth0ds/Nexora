@@ -3010,25 +3010,18 @@ test("crear desde Libros conserva el nombre y empieza en la configuración de ca
   const catalog = page.getByRole("dialog", { name: "Libros de Nexora" });
   await catalog.getByLabel("Nombre del libro").fill("Tienda del Mercado");
   await catalog.getByRole("button", { name: "Crear libro" }).click();
-  await expect(
-    page.getByRole("heading", { name: "Tus cajas de venta" }),
-  ).toBeVisible();
-  await expect(page.getByLabel("Nombre del negocio o del libro")).toHaveCount(
-    0,
-  );
-  await page.getByRole("button", { name: "Atrás" }).click();
   await expect(page.getByLabel("Nombre del negocio o del libro")).toHaveValue(
     "Tienda del Mercado",
   );
   const next = page.getByRole("button", { name: "Continuar", exact: true });
-  await next.click();
-  await next.click();
   await page.getByLabel("Efectivo inicial (€)").fill("25");
+  await next.click();
   await next.click();
   await expect(page.getByLabel("Carpeta de copias")).toHaveValue("C:\\Copias");
   await next.click();
   await page.getByRole("radio", { name: /Continuar sin cifrar/ }).click();
-  await page.getByRole("button", { name: "Abrir libro sin cifrar" }).click();
+  await next.click();
+  await page.getByRole("button", { name: "Crear libro", exact: true }).click();
   await expect(
     page.getByRole("heading", { name: "Libro de caja" }),
   ).toBeVisible();

@@ -19,18 +19,18 @@ test("configuración, recaudación agrupada, gasto, informe y recuperación", as
   await page
     .getByLabel("Nombre del negocio o del libro")
     .fill("Nexora · Prueba de negocio");
-  await page.getByRole("button", { name: "Continuar", exact: true }).click();
-  await page.getByRole("button", { name: "Continuar", exact: true }).click();
   await page
     .getByLabel("Fecha de apertura", { exact: true })
     .fill(today().slice(0, 7) + "-01");
   await page.getByLabel("Efectivo inicial (€)").fill("450,00");
   await page.getByRole("button", { name: "Continuar", exact: true }).click();
+  await page.getByRole("button", { name: "Continuar", exact: true }).click();
   // The bridge resolves the default directory independently of the wizard steps.
   await expect(
     page.getByRole("textbox", { name: "Carpeta de copias" }),
   ).toHaveValue(/\S/);
-  await page.getByRole("button", { name: "Abrir mi libro" }).click();
+  await page.getByRole("button", { name: "Continuar", exact: true }).click();
+  await page.getByRole("button", { name: "Crear libro" }).click();
   await expect(
     page.getByRole("heading", { name: "Libro de caja", exact: true }),
   ).toBeVisible();

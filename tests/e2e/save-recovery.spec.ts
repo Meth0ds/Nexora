@@ -513,17 +513,17 @@ test("registra diez salidas seguidas con teclado y conserva fecha, foco y saldo"
   });
   await page.goto("/");
   await page.getByLabel("Nombre del negocio").fill("Caja de prueba");
+  await page.getByLabel("Efectivo inicial (€)").fill("100");
   await page.getByRole("button", { name: "Continuar" }).press("Enter");
   await expect(
     page.getByRole("heading", { name: "Tus cajas de venta" }),
   ).toBeFocused();
   await page.getByRole("button", { name: "Continuar" }).press("Enter");
-  await page.getByLabel("Efectivo inicial (€)").fill("100");
-  await page.getByRole("button", { name: "Continuar" }).press("Enter");
   await expect(
-    page.getByRole("heading", { name: "Protege tu información" }),
+    page.getByRole("heading", { name: "Copias de seguridad" }),
   ).toBeFocused();
-  await page.getByRole("button", { name: "Abrir mi libro" }).press("Enter");
+  await page.getByRole("button", { name: "Continuar" }).press("Enter");
+  await page.getByRole("button", { name: "Crear libro" }).press("Enter");
   await page
     .getByRole("button", { name: "Salida", exact: true })
     .press("Enter");

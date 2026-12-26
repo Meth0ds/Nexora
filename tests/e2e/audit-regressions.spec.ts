@@ -262,11 +262,6 @@ test("el asistente reintenta la lectura sin volver a inicializar el libro", asyn
     page.getByRole("button", { name: "Continuar", exact: true }),
   ).toBeInViewport({ ratio: 0.98 });
   await business.fill("Prueba aislada");
-  await page.getByRole("button", { name: "Continuar", exact: true }).click();
-  await expect(
-    page.getByRole("heading", { name: "Tus cajas de venta" }),
-  ).toBeFocused();
-  await page.getByRole("button", { name: "Continuar", exact: true }).click();
   const amount = page.getByLabel("Efectivo inicial (€)");
   const date = page.getByLabel("Fecha de apertura", { exact: true });
   const originalDate = await date.inputValue();
@@ -283,9 +278,12 @@ test("el asistente reintenta la lectura sin volver a inicializar el libro", asyn
   await expect(amount).toHaveAttribute("aria-invalid", "true");
   await amount.fill("1,00");
   await page.getByRole("button", { name: "Continuar", exact: true }).click();
-  await page
-    .getByRole("button", { name: "Abrir mi libro", exact: true })
-    .click();
+  await expect(
+    page.getByRole("heading", { name: "Tus cajas de venta" }),
+  ).toBeFocused();
+  await page.getByRole("button", { name: "Continuar", exact: true }).click();
+  await page.getByRole("button", { name: "Continuar", exact: true }).click();
+  await page.getByRole("button", { name: "Crear libro", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("ya está configurado");
   await page
     .getByRole("button", { name: "Actualizar libro", exact: true })

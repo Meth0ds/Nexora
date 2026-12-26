@@ -207,6 +207,7 @@ $accents: (
   width: min(272px, calc(100vw - 24px));
 }
 .app-shell,
+nx-setup,
 mat-dialog-container {
   @include mat.form-field-overrides(
     (

@@ -48,7 +48,9 @@ body {
     :where(
       body,
       .app-header,
-      .setup-story,
+      .setup-bar,
+      .setup-step,
+      .setup-actions,
       .boot-panel,
       .restore-card,
       .ledger-surface,
@@ -435,6 +437,18 @@ kbd {
   }
   .restore-card {
     animation: nexora-content-in var(--motion-panel) var(--motion-ease-out);
+  }
+}
+// First sight of a book that the assistant has just created.
+@media (prefers-reduced-motion: no-preference) {
+  .book-created .app-shell .workspace {
+    animation: book-created 700ms var(--motion-emphasized);
+  }
+  @keyframes book-created {
+    from {
+      opacity: 0;
+      transform: translateY(40px) scale(0.98);
+    }
   }
 }
 @keyframes nexora-workspace-in {

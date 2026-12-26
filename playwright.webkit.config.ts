@@ -12,6 +12,7 @@ export default defineConfig({
     "daily-workflows.spec.ts",
     "deferred.spec.ts",
     "corrections.spec.ts",
+    "setup.spec.ts",
   ],
   timeout: 90_000,
   expect: { timeout: 15_000 },
