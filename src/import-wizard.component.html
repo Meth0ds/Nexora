@@ -1,0 +1,426 @@
+<h2 mat-dialog-title id="workflow-title">Importar movimientos</h2>
+<mat-dialog-content>
+  @if (busy()) {
+    <mat-progress-bar
+      mode="indeterminate"
+      aria-label="Procesando importación"
+    />
+  }
+  <nx-error [message]="error()" />
+  <div class="workflow-actions">
+    @if (!readOnly()) {
+      <button mat-flat-button [disabled]="busy()" (click)="choose()">
+        Elegir archivo CSV o Excel
+      </button>
+    }
+    <button mat-button [disabled]="busy()" (click)="showHistory()">
+      Historial de importación
+    </button>
+  </div>
+  @if (history(); as batches) {
+    <ul class="workflow-list">
+      @for (batch of batches; track batch.id) {
+        <li>
+          <span
+            ><strong>{{ batch.label }}</strong>
+            <small
+              >{{ batch.movements }} movimientos ·
+              {{
+                batch.reversed_at ? "Revertido" : date(batch.created_at)
+              }}</small
+            >
+          </span>
+          @if (batch.reversed_at && !readOnly()) {
+            <button
+              mat-stroked-button
+              [disabled]="busy()"
+              (click)="remove.set(batch)"
+            >
+              Revisar recuperación
+            </button>
+          }
+          @if (!batch.reversed_at && !readOnly()) {
+            <button
+              mat-stroked-button
+              [disabled]="busy()"
+              (click)="remove.set(batch)"
+            >
+              Revertir lote
+            </button>
+          }
+        </li>
+      } @empty {
+        <li>Aún no hay importaciones.</li>
+      }
+    </ul>
+    @if (remove(); as batch) {
+      @if (batch.reversed_at) {
+        <p>
+          Volverán a tener efecto los {{ batch.movements }} movimientos
+          originales de {{ batch.label }}. Se comprobarán sus versiones,
+          compensaciones y jornadas antes de recuperarlos.
+        </p>
+      } @else {
+        <p>
+          Se anularán los {{ batch.movements }} movimientos de
+          {{ batch.label }}. La reversión quedará en el historial.
+        </p>
+      }
+      <div class="workflow-actions">
+        <button mat-button [disabled]="busy()" (click)="remove.set(null)">
+          Cancelar
+        </button>
+        <button
+          mat-flat-button
+          [disabled]="busy()"
+          (click)="reverse(batch)"
+        >
+          {{ batch.reversed_at ? "Recuperar lote" : "Confirmar reversión" }}
+        </button>
+      </div>
+    }
+  } @else if (sheet(); as file) {
+    <div class="workflow-heading">
+      <strong>{{ filename() }}</strong
+      ><span
+        >{{ file.rows }} {{ file.rows === 1 ? "fila" : "filas" }} de
+        datos</span
+      >
+    </div>
+    @if (!review()) {
+      <div class="workflow-grid" [attr.inert]="busy() ? '' : null">
+        @if (file.sheets.length) {
+          <mat-form-field appearance="outline">
+            <mat-label>Hoja</mat-label>
+            <mat-select
+              [value]="file.sheet"
+              (selectionChange)="changeSource('sheet', $event)"
+            >
+              @for (value of file.sheets; track value) {
+                <mat-option [value]="value">{{ value }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+        } @else {
+          <mat-form-field appearance="outline">
+            <mat-label>Separador de columnas</mat-label>
+            <mat-select
+              [value]="source?.separator ?? ''"
+              (selectionChange)="changeSource('separator', $event)"
+            >
+              <mat-option value="">Detectar</mat-option>
+              <mat-option value=";">Punto y coma</mat-option>
+              <mat-option value=",">Coma</mat-option>
+              <mat-option [value]="'	'">Tabulador</mat-option>
+            </mat-select>
+            @if (file.separator_ambiguous) {
+              <mat-hint>Elige el separador del archivo.</mat-hint>
+            } @else if (file.separator && !source?.separator) {
+              <mat-hint
+                >Detectado · {{ separatorName(file.separator) }}</mat-hint
+              >
+            }
+          </mat-form-field>
+        }
+        <mat-form-field appearance="outline">
+          <mat-label>Formato de fecha</mat-label>
+          <mat-select [(ngModel)]="mapping.date_format">
+            <mat-option value="auto">Detectar</mat-option>
+            <mat-option value="iso">AAAA-MM-DD</mat-option>
+            <mat-option value="day_first">Día/mes/año</mat-option>
+            <mat-option value="month_first">Mes/día/año</mat-option>
+          </mat-select>
+        </mat-form-field>
+        @for (field of fields; track field.key) {
+          <mat-form-field appearance="outline">
+            <mat-label>{{ field.label }}</mat-label>
+            <mat-select [(ngModel)]="mapping[field.key]">
+              <mat-option [value]="undefined">Sin asignar</mat-option>
+              @for (header of file.headers; track $index) {
+                <mat-option [value]="$index"
+                  >{{ code($index) }} · {{ header
+                  }}{{
+                    file.samples?.[$index]
+                      ? " · " + file.samples[$index]
+                      : ""
+                  }}</mat-option
+                >
+              }
+            </mat-select>
+          </mat-form-field>
+        }
+      </div>
+      @if (ambiguous().length) {
+        <p class="import-notice" role="status">
+          Hay cabeceras repetidas en {{ ambiguous().join(", ") }}. Comprueba
+          los ejemplos y elige la columna que representa el efectivo.
+        </p>
+      }
+      @if (profileKey) {
+        <div class="workflow-actions">
+          <button
+            mat-button
+            [disabled]="busy() || !mappingComplete()"
+            (click)="saveProfile()"
+          >
+            Guardar formato en este equipo
+          </button>
+          @if (savedProfile()) {
+            <button
+              mat-button
+              [disabled]="busy() || ambiguous().length > 0"
+              (click)="mapping = copyProfile()"
+            >
+              Aplicar formato guardado
+            </button>
+            <button
+              mat-button
+              [disabled]="busy()"
+              (click)="saveProfile(true)"
+            >
+              Olvidar formato
+            </button>
+          }
+        </div>
+        <p role="status" class="hint">{{ profileNote() }}</p>
+      }
+      <mat-checkbox [(ngModel)]="mapping.cents" [disabled]="busy()"
+        >El archivo expresa importes en céntimos</mat-checkbox
+      >
+      <mat-checkbox [(ngModel)]="mapping.decimal_comma" [disabled]="busy()"
+        >El texto usa coma decimal</mat-checkbox
+      >
+      <p class="hint">
+        Asigna fecha, concepto y una columna de importe, o bien Debe y
+        Haber. Las recaudaciones necesitan una caja activa.
+      </p>
+      <button
+        mat-flat-button
+        id="import-review-button"
+        [disabled]="
+          busy() || file.separator_ambiguous || !mappingComplete()
+        "
+        (click)="preview()"
+      >
+        Revisar filas
+      </button>
+    } @else if (review(); as result) {
+      <h3 id="import-review-heading" class="hint" tabindex="-1">
+        Revisión de movimientos
+      </h3>
+      <p class="hint">
+        @if (file.separator) {
+          {{ separatorName(file.separator) }} ·
+        }
+        @if (mapping.cents) {
+          Importes en céntimos
+        } @else if (mapping.decimal_comma) {
+          Coma decimal en texto
+        } @else {
+          Punto decimal en texto
+        }
+      </p>
+      @if (
+        mapping.date_format === "auto" &&
+          dateDetection[result.detected_dates];
+        as detection
+      ) {
+        <p class="hint" role="status">{{ detection }}</p>
+      } @else if (mapping.date_format !== "auto") {
+        <p class="hint">
+          Formato de fecha ·
+          {{ dateFormats[mapping.date_format ?? "auto"] }}
+        </p>
+      }
+      <dl class="workflow-totals import-totals">
+        <div>
+          <dt>Para importar</dt>
+          <dd>{{ result.valid }}</dd>
+        </div>
+        <div>
+          <dt>Excluidas</dt>
+          <dd>{{ result.rows.length - result.valid }}</dd>
+        </div>
+        @if (result.income_cents && result.outgoing_cents) {
+          <div>
+            <dt>Entradas incluidas</dt>
+            <dd>{{ money(result.income_cents) }}</dd>
+          </div>
+          <div>
+            <dt>Salidas incluidas</dt>
+            <dd>{{ money(result.outgoing_cents) }}</dd>
+          </div>
+        }
+        @if (result.before_cents && result.after_cents) {
+          <div>
+            <dt>Fondo actual</dt>
+            <dd>{{ money(result.before_cents) }}</dd>
+          </div>
+          <div>
+            <dt>Variación neta</dt>
+            <dd>{{ money(net(result)) }}</dd>
+          </div>
+          <div>
+            <dt>Fondo previsto</dt>
+            <dd>{{ money(result.after_cents) }}</dd>
+          </div>
+        }
+        <div>
+          <dt>Incidencias</dt>
+          <dd>{{ result.invalid }}</dd>
+        </div>
+        <div>
+          <dt>Posibles duplicados</dt>
+          <dd>{{ result.duplicates }}</dd>
+        </div>
+        <div>
+          <dt>Ya importadas desde este archivo</dt>
+          <dd>{{ result.previously_imported }}</dd>
+        </div>
+      </dl>
+      @if (result.duplicates || result.previously_imported) {
+        <p class="import-notice">
+          Las coincidencias se omiten salvo que confirmes cada venta. Las
+          filas ya importadas solo se pueden recuperar desde su lote.
+        </p>
+      }
+      @if (result.invalid) {
+        <mat-checkbox
+          [(ngModel)]="skipInvalid"
+          [disabled]="busy() || staleReview()"
+          >Excluir las filas con incidencias</mat-checkbox
+        >
+      }
+      @if (limitCount(); as count) {
+        <mat-checkbox
+          [(ngModel)]="approveLimit"
+          [disabled]="busy() || staleReview()"
+          >Confirmo los importes superiores al límite ({{
+            count
+          }})</mat-checkbox
+        >
+      }
+      <mat-form-field appearance="outline">
+        <mat-label>Filtrar vista previa</mat-label>
+        <mat-select
+          [value]="subset()"
+          (selectionChange)="subset.set($event.value); page.set(0)"
+        >
+          <mat-option value="all">Todas las filas</mat-option>
+          <mat-option value="in">Incluidas</mat-option>
+          <mat-option value="out">Excluidas</mat-option>
+          <mat-option value="issues">Incidencias y duplicados</mat-option>
+          <mat-option value="limit">Superan el límite</mat-option>
+        </mat-select>
+        <mat-hint
+          >{{ visibleRows().length }}
+          {{ visibleRows().length === 1 ? "fila" : "filas" }} · El filtro
+          solo cambia la vista.</mat-hint
+        >
+      </mat-form-field>
+      <ul
+        class="workflow-list workflow-reveal"
+        aria-label="Vista previa de movimientos"
+      >
+        @for (
+          row of visibleRows().slice(page() * 20, page() * 20 + 20);
+          track row.row
+        ) {
+          <li>
+            <span
+              ><strong
+                >Fila {{ row.row
+                }}{{ row.concept ? " · " + row.concept : "" }}</strong
+              >
+              <small
+                >{{ row.date }}
+                {{ row.cents ? money(row.cents) : "" }}</small
+              >
+              @if (row.category_change; as change) {
+                <small>Categoría · {{ change[0] }} → {{ change[1] }}</small>
+              }
+              @if (row.above_limit) {
+                <small>Supera el límite configurado</small>
+              }
+              @if (row.problem) {
+                <small>{{ row.problem }}</small>
+              }
+              @if (row.matched) {
+                <small>{{ row.matched }}</small>
+              }
+              @if (row.duplicate) {
+                <mat-checkbox
+                  [id]="'sale-' + row.row"
+                  [checked]="!!row.included"
+                  [disabled]="busy() || staleReview() || readOnly()"
+                  (change)="decide(row, $event)"
+                  >Es otra venta · incluir fila {{ row.row }}</mat-checkbox
+                >
+              }
+              <small>{{ row.included ? "Incluida" : "Excluida" }}</small>
+            </span>
+          </li>
+        }
+      </ul>
+      <div class="workflow-actions">
+        <button
+          mat-button
+          [disabled]="busy() || page() === 0"
+          (click)="page.update(previous)"
+        >
+          Anterior
+        </button>
+        <button
+          mat-button
+          [disabled]="busy() || (page() + 1) * 20 >= visibleRows().length"
+          (click)="page.update(next)"
+        >
+          Siguiente
+        </button>
+        <span role="status"
+          >Página {{ page() + 1 }} de
+          {{ Math.ceil(visibleRows().length / 20) || 1 }}</span
+        >
+      </div>
+      <div class="workflow-actions">
+        @if (staleReview()) {
+          <button
+            mat-flat-button
+            id="import-recheck"
+            [disabled]="busy()"
+            (click)="reloadColumns()"
+          >
+            Volver a comprobar el archivo
+          </button>
+        } @else {
+          <button mat-button [disabled]="busy()" (click)="backToColumns()">
+            Volver a las columnas
+          </button>
+          <button
+            mat-flat-button
+            [disabled]="
+              busy() ||
+              readOnly() ||
+              !result.valid ||
+              (result.invalid > 0 && !skipInvalid) ||
+              (limitCount() > 0 && !approveLimit)
+            "
+            (click)="commit(result)"
+          >
+            Importar {{ result.valid }}
+            {{ result.valid === 1 ? "movimiento" : "movimientos" }}
+          </button>
+        }
+      </div>
+    }
+  }
+</mat-dialog-content>
+<mat-dialog-actions align="end">
+  <button
+    mat-button
+    [disabled]="busy() && !cancellable()"
+    (click)="ref.close(changed())"
+  >
+    {{ cancellable() ? "Cancelar preparación" : "Cerrar" }}
+  </button>
+</mat-dialog-actions>
