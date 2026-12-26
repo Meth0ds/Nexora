@@ -2,6 +2,7 @@
 import type { Book } from "./types";
 import type { ReportOptions } from "./report-model";
 import type { ComparisonDocument } from "./comparison-model";
+import type { ExportJob } from "./operations/export-job";
 
 type FileFormat = "pdf" | "csv" | "xlsx";
 export type ReportJob = {
@@ -11,10 +12,17 @@ export type ReportJob = {
 } | { comparison: ComparisonDocument; format: FileFormat };
 type PagedJob = Extract<ReportJob, { snapshot: Book }> & { pages: MessagePort; chunks: number };
 
-addEventListener("message", async ({ data }: MessageEvent<ReportJob | PagedJob>) => {
+type DocumentsJob = { documents: ExportJob };
+
+addEventListener("message", async ({ data }: MessageEvent<ReportJob | PagedJob | DocumentsJob>) => {
+  // Attachments requested by a documents job arrive as messages too.
+  if (!("documents" in data || "comparison" in data || "snapshot" in data)) return;
   try {
     let bytes: Uint8Array;
-    if ("comparison" in data) {
+    if ("documents" in data) {
+      const { buildInWorker } = await import("./operations/export-job");
+      bytes = new Uint8Array(await buildInWorker(data.documents));
+    } else if ("comparison" in data) {
       if (data.format === "pdf") {
         const { generateComparisonPdf } = await import("./reportDocument");
         bytes = new Uint8Array(await (await generateComparisonPdf(data.comparison)).arrayBuffer());

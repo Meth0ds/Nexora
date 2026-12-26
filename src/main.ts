@@ -7,17 +7,7 @@ import { CSP_NONCE, inject, provideAppInitializer } from "@angular/core";
 import { AppearanceService } from "./appearance.service";
 import { bookCalendarProviders } from "./calendar";
 
-if (environment.development && location.pathname === "/__tests/reports") {
-  void Promise.all([
-    import("./reportDocument"),
-    import("./preview"),
-    import("./report-data"),
-  ]).then(([reports, fixtures, data]) =>
-    Object.assign(window, {
-      __reportTest: { ...reports, ...fixtures, ...data },
-    }),
-  );
-} else {
+if (!environment.openTestPage()) {
   // Tauri assigns a fresh nonce to bundled style elements. Angular must reuse it
   // for component styles inserted at runtime (including lazy Material overlays).
   const nonce =

@@ -1,4 +1,5 @@
-import { EXCEL_CURRENCY, spreadsheetAmount } from "../report-xlsx";
+import { spreadsheetAmount } from "../report-workbook";
+import { EXCEL_CURRENCY } from "../report-xlsx";
 import { encodeCsvRow } from "../report-csv";
 import {
   table,

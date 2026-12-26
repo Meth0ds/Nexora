@@ -1,4 +1,4 @@
-import type { ExportJob } from "./export.worker";
+import type { ExportJob } from "./export-job";
 // A single outstanding read keeps attachment payloads out of the webview heap.
 export function generate(
   job: ExportJob,
@@ -6,7 +6,7 @@ export function generate(
   signal: AbortSignal,
 ) {
   return new Promise<Uint8Array<ArrayBuffer>>((resolve, reject) => {
-    const worker = new Worker(new URL("./export.worker", import.meta.url), {
+    const worker = new Worker(new URL("../report.worker", import.meta.url), {
       type: "module",
     });
     const stop = () => {
@@ -43,7 +43,7 @@ export function generate(
     worker.onmessageerror = () =>
       fail(new Error("No se pudo recibir el documento."));
     try {
-      worker.postMessage(job);
+      worker.postMessage({ documents: job });
     } catch (e) {
       fail(e);
     }

@@ -1,7 +1,8 @@
 import type { ComparisonDocument } from "./comparison-model";
 import { money } from "./money";
 import { encodeCsvRow } from "./report-csv";
-import { EXCEL_CURRENCY, spreadsheetAmount } from "./report-xlsx";
+import { spreadsheetAmount } from "./report-workbook";
+import { EXCEL_CURRENCY } from "./report-xlsx";
 
 export async function generateComparisonData(data: ComparisonDocument, format: "csv" | "xlsx") {
   const info = [["Comparación de periodos", data.business], ["Perspectiva y fecha de cálculo", data.perspective], ["Periodo A", data.first], ["Periodo B", data.second]];

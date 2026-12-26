@@ -26,19 +26,20 @@ export async function build(
     options,
   );
 }
-self.onmessage = async ({ data }: MessageEvent<ExportJob>) => {
-  const read = (id: string) =>
+
+/** Build a document inside the report worker, asking the page for one attachment at a time. */
+export function buildInWorker(job: ExportJob) {
+  return build(job, (id) =>
     new Promise<ArrayBuffer>((resolve, reject) => {
-      self.onmessage = ({ data }) =>
-        data.error ? reject(new Error(data.error)) : resolve(data.content);
+      addEventListener(
+        "message",
+        ({ data }: MessageEvent<{ content?: ArrayBuffer; error?: string }>) =>
+          data.content
+            ? resolve(data.content)
+            : reject(new Error(data.error ?? "Falta un comprobante.")),
+        { once: true },
+      );
       postMessage({ id });
-    });
-  try {
-    const bytes = new Uint8Array(await build(data, read));
-    postMessage({ bytes: bytes.buffer }, { transfer: [bytes.buffer] });
-  } catch (e) {
-    postMessage({
-      error: e instanceof Error ? e.message : "No se pudo preparar el archivo.",
-    });
-  }
-};
+    }),
+  );
+}

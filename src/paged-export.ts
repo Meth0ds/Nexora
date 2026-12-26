@@ -1,5 +1,6 @@
 import { api, call, callBinary, currentBookSession, exportPath } from "./api";
-import { pagedCsv, pagedWorkbook } from "./report-data";
+import { pagedCsv } from "./report-csv";
+import { pagedWorkbook } from "./report-workbook";
 import type { PreparedReport } from "./reports.service";
 
 const EXCEL_ROWS = 1_048_576;
