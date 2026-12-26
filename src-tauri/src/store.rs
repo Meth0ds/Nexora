@@ -44,8 +44,11 @@ mod day_protection;
 pub use day_protection::{DayCredentials, DayProtectionMode};
 mod recurrence;
 mod comparison;
+mod attachment_vault;
 mod attachments;
 mod imports;
+#[cfg(test)]
+mod shared_attachment_tests;
 #[cfg(test)]
 mod upgrade_tests;
 pub use imports::{

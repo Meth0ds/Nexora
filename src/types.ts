@@ -216,6 +216,8 @@ export interface BackupHealth {
   blocked: boolean;
   local_error: string | null;
   external_error: string | null;
+  local_bytes?: number;
+  low_space?: boolean;
 }
 export interface RecentBackup {
   path: string;

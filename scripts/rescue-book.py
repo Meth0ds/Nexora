@@ -1,6 +1,7 @@
 """Rescate local de copias de Nexora. Python 3.10+, sin conexión ni escritura sobre el perfil."""
 import argparse
 import hashlib
+import json
 import os
 from pathlib import Path
 import shutil
@@ -58,9 +59,24 @@ def digest(path):
     return result.digest()
 
 
+def receipts(source):
+    """Comprobantes que una copia reciente comparte con otras. Las copias completas no tienen lista."""
+    listing = source.with_suffix(".adjuntos")
+    if not listing.is_file():
+        return []
+    files = []
+    for name in json.loads(listing.read_text(encoding="utf-8")):
+        path = source.parent / "adjuntos" / name
+        if Path(name).name != name or path.is_symlink() or not path.is_file():
+            raise ValueError("Faltan comprobantes de esta copia. Elige otra copia.")
+        files.append(path)
+    return files
+
+
 def rescue(source, destination):
     status = inspect(source)
     fingerprint = digest(source)
+    shared = receipts(source)
     folder = Path(tempfile.mkdtemp(prefix="Rescate-Nexora-", dir=destination))
     try:
         target = folder / ("copia" + source.suffix)
@@ -70,6 +86,13 @@ def rescue(source, destination):
             os.fsync(writer.fileno())
         if digest(target) != fingerprint or inspect(target) != status:
             raise ValueError("La copia no coincide con el original.")
+        if shared:
+            folder.joinpath("adjuntos").mkdir()
+        for path in shared:
+            copy = folder / "adjuntos" / path.name
+            shutil.copyfile(path, copy)
+            if digest(copy) != digest(path):
+                raise ValueError("Un comprobante no coincide con el original.")
         return target
     except BaseException:
         shutil.rmtree(folder)

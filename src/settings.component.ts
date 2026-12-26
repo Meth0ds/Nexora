@@ -1,3 +1,4 @@
+import { attachmentSize } from "./movement-attachment";
 import { MatRadioModule } from "@angular/material/radio";
 import { MatMenuModule } from "@angular/material/menu";
 import { MatCheckboxModule } from "@angular/material/checkbox";
@@ -171,6 +172,7 @@ export class SettingsComponent {
   readonly protection = new SettingsProtection(this.operations, () =>
     this.copies.clearCandidate(),
   );
+  protected readonly storedSize = attachmentSize;
   readonly backupDestinations = computed(() => {
     const health = this.store.book()?.backup_health;
     return health

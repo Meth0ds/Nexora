@@ -1,3 +1,4 @@
+mod disk;
 pub mod domain;
 mod error_code;
 pub mod exports;

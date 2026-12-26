@@ -346,6 +346,11 @@
           <button error-actions mat-button type="button" (click)="panels.settings('backups')">Revisar copias</button>
         </nx-error>
       }
+      @if (store.book()!.backup_health?.low_space && !store.backupBlocked()) {
+        <p class="notice" role="status">
+          Queda poco espacio en el disco del libro. Libera espacio para que Nexora pueda seguir creando copias.
+        </p>
+      }
       @if (store.book()!.backup_status_warning; as warning) {
         <p class="notice" role="status">{{ warning }}</p>
       }

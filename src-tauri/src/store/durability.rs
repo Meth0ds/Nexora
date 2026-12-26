@@ -1,5 +1,8 @@
-use super::{backups, err, Store};
-use crate::domain::Result;
+use super::{
+    attachment_vault::{self, Vault},
+    backups, err, Store,
+};
+use crate::{domain::Result, security::Key};
 use chrono::{DateTime, Duration, SecondsFormat, Utc};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -17,6 +20,9 @@ const RECENT: &str = "recent-backups";
 const LOCAL_PREFIX: &str = "nexora-local-";
 const LOCAL_COUNT: usize = 30;
 const DAILY_DAYS: i64 = 7;
+/// Older copies are removed earlier when together they take more than this.
+const LOCAL_BYTES: u64 = 1024 * 1024 * 1024;
+const LOW_SPACE: u64 = 512 * 1024 * 1024;
 const MIRROR_CHECK_INTERVAL: std::time::Duration = std::time::Duration::from_secs(120);
 pub(super) const BACKUP_PAUSED: &str = "NEXORA_BACKUP_PENDING:El último cambio está guardado. Crea una copia reciente o corrige el destino antes de guardar más cambios.";
 
@@ -30,6 +36,9 @@ pub struct BackupHealth {
     pub blocked: bool,
     pub local_error: Option<String>,
     pub external_error: Option<String>,
+    /// Space used by the recent local copies and their receipts.
+    pub local_bytes: u64,
+    pub low_space: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -60,6 +69,10 @@ pub(super) struct Durability {
     pending_since: Option<DateTime<Utc>>,
     failed_at: Option<DateTime<Utc>>,
     #[serde(skip)]
+    local_bytes: u64,
+    #[serde(skip)]
+    low_space: bool,
+    #[serde(skip)]
     external_checked_at: Option<Instant>,
     local_error: Option<String>,
     external_error: Option<String>,
@@ -85,6 +98,8 @@ impl Durability {
                 && !self.matches(self.manual.as_ref()),
             local_error: self.local_error.clone(),
             external_error: self.external_error.clone(),
+            local_bytes: self.local_bytes,
+            low_space: self.low_space,
         }
     }
 }
@@ -97,6 +112,7 @@ pub(crate) struct MirrorJob {
     destination: PathBuf,
     prefix: String,
     retention: usize,
+    key: Option<Key>,
 }
 
 pub(crate) struct MirrorResult {
@@ -136,7 +152,10 @@ async fn validate_receipt(copy: &mut Option<VerifiedCopy>, revision: Option<Uuid
     let path = record.path.clone();
     let hash = record.hash.clone();
     let verified =
-        tokio::task::spawn_blocking(move || file_hash(&path).is_ok_and(|actual| actual == hash));
+        tokio::task::spawn_blocking(move || {
+            file_hash(&path).is_ok_and(|actual| actual == hash)
+                && attachment_vault::receipts_present(&path)
+        });
     if !matches!(
         tokio::time::timeout(std::time::Duration::from_secs(3), verified).await,
         Ok(Ok(true)),
@@ -190,7 +209,17 @@ fn local_files(root: &Path) -> Vec<(DateTime<Utc>, PathBuf)> {
     copies
 }
 
-fn trim_local(root: &Path, book: Uuid, newest: &Path) {
+fn size(path: &Path) -> u64 {
+    fs::metadata(path).map_or(0, |file| file.len())
+}
+
+/// Warn while there is still room for several more copies.
+fn is_low(free: u64, copy: u64) -> bool {
+    free < LOW_SPACE.max(copy.saturating_mul(10))
+}
+
+/// The newest copy and one per day are always kept, whatever they take.
+fn trim_local(root: &Path, book: Uuid, newest: &Path, budget: u64) {
     let limit = Utc::now().date_naive() - Duration::days(DAILY_DAYS - 1);
     let mut retained_days = HashSet::new();
     let copies = local_files(root).into_iter().filter(|(_, file)| {
@@ -199,47 +228,59 @@ fn trim_local(root: &Path, book: Uuid, newest: &Path) {
             .and_then(|name| name.strip_prefix(LOCAL_PREFIX)?.get(25..61))
             .is_some_and(|id| Uuid::parse_str(id).ok() == Some(book))
     });
+    let mut used = 0_u64;
     for (index, (at, file)) in copies.enumerate() {
         let daily = at.date_naive() >= limit && retained_days.insert(at.date_naive());
-        if file != newest && index >= LOCAL_COUNT && !daily {
-            let _ = fs::remove_file(file);
+        let bytes = size(&file);
+        let fits = index < LOCAL_COUNT && used.saturating_add(bytes) <= budget;
+        if file != newest && !daily && !fits {
+            // Delete the copy first: a list without its copy is harmless.
+            if fs::remove_file(&file).is_ok() {
+                let _ = fs::remove_file(attachment_vault::list_path(&file));
+            }
+        } else {
+            used = used.saturating_add(bytes);
         }
     }
+    let remaining: Vec<_> = local_files(root).into_iter().map(|(_, file)| file).collect();
+    attachment_vault::collect(&root.join(RECENT), &remaining);
+}
+
+fn local_usage(root: &Path) -> u64 {
+    let copies: u64 = local_files(root).iter().map(|(_, file)| size(file)).sum();
+    copies.saturating_add(attachment_vault::used(&root.join(RECENT)))
 }
 
 impl MirrorJob {
     pub(crate) async fn execute(self) -> MirrorResult {
         let revision = self.source.revision;
         let previous = self.recheck.as_ref().map(|copy| copy.path.clone());
-        let result = tokio::task::spawn_blocking(move || {
-            if let Some(copy) = self.recheck {
-                if file_hash(&copy.path).is_ok_and(|hash| hash == copy.hash) {
-                    return Ok((copy, Vec::new()));
-                }
+        MirrorResult {
+            revision,
+            previous,
+            result: self.publish().await,
+        }
+    }
+
+    async fn publish(mut self) -> Result<(VerifiedCopy, Vec<PathBuf>)> {
+        if let Some(copy) = self.recheck.take() {
+            let (copy, intact) = tokio::task::spawn_blocking(move || {
+                let intact = file_hash(&copy.path).is_ok_and(|hash| hash == copy.hash);
+                (copy, intact)
+            })
+            .await
+            .map_err(err)?;
+            if intact {
+                return Ok((copy, Vec::new()));
             }
+        }
+        if attachment_vault::list_path(&self.source.path).is_file() {
+            return self.publish_complete().await;
+        }
+        tokio::task::spawn_blocking(move || {
             fs::create_dir_all(&self.destination).map_err(err)?;
-            // Only consider files that existed before this publication. A later
-            // backup must remain safe even if deletion starts after a new write.
-            let mut expired = backups::backup_paths(&self.destination, &self.prefix);
-            expired.truncate(
-                expired
-                    .len()
-                    .saturating_add(1)
-                    .saturating_sub(self.retention),
-            );
-            let extension = self
-                .source
-                .path
-                .extension()
-                .and_then(|s| s.to_str())
-                .ok_or("La copia local no tiene un formato reconocido.")?;
-            let path = self.destination.join(format!(
-                "{}{}-{}.{}",
-                self.prefix,
-                timestamp(),
-                Uuid::new_v4(),
-                extension
-            ));
+            let expired = self.expired();
+            let path = self.target()?;
             let mut input = fs::File::open(&self.source.path).map_err(err)?;
             let mut temp = tempfile::NamedTempFile::new_in(&self.destination).map_err(err)?;
             std::io::copy(&mut input, &mut temp).map_err(err)?;
@@ -252,20 +293,81 @@ impl MirrorJob {
             }
             temp.persist_noclobber(&path).map_err(err)?;
             crate::security::sync_directory(&self.destination).map_err(err)?;
-            let published = stored_copy(path, revision)?;
+            let published = stored_copy(path, self.source.revision)?;
             if published.hash != self.source.hash {
                 return Err("La copia publicada no coincide con la copia local verificada.".into());
             }
             Ok((published, expired))
         })
         .await
-        .map_err(err)
-        .and_then(|result| result);
-        MirrorResult {
-            revision,
-            previous,
-            result,
+        .map_err(err)?
+    }
+
+    /// The external copy must not depend on this computer, so the receipts
+    /// shared by the local copies are put back into it.
+    async fn publish_complete(self) -> Result<(VerifiedCopy, Vec<PathBuf>)> {
+        tokio::fs::create_dir_all(&self.destination).await.map_err(err)?;
+        let expired = self.expired();
+        let path = self.target()?;
+        let source = self.source.clone();
+        let unchanged = tokio::task::spawn_blocking(move || {
+            file_hash(&source.path).is_ok_and(|hash| hash == source.hash)
+        })
+        .await
+        .map_err(err)?;
+        if !unchanged {
+            return Err("La copia local ha cambiado desde que se verificó.".into());
         }
+        let (stage, envelope) =
+            attachment_vault::assemble(&self.source.path, &self.destination, self.key.as_ref())
+                .await?;
+        tokio::task::spawn_blocking(move || {
+            let snapshot = stage.path().join("snapshot.sqlite");
+            match envelope {
+                Some(envelope) => crate::security::pack_backup(stage, &path, &envelope)?,
+                None => {
+                    fs::File::options()
+                        .write(true)
+                        .open(&snapshot)
+                        .and_then(|file| crate::security::sync_file_durable(&file))
+                        .map_err(err)?;
+                    crate::security::move_file(&snapshot, &path)?;
+                    crate::security::sync_directory(&self.destination).map_err(err)?;
+                }
+            }
+            Ok((stored_copy(path, self.source.revision)?, expired))
+        })
+        .await
+        .map_err(err)?
+    }
+
+    // Only consider files that existed before this publication. A later
+    // backup must remain safe even if deletion starts after a new write.
+    fn expired(&self) -> Vec<PathBuf> {
+        let mut expired = backups::backup_paths(&self.destination, &self.prefix);
+        expired.truncate(
+            expired
+                .len()
+                .saturating_add(1)
+                .saturating_sub(self.retention),
+        );
+        expired
+    }
+
+    fn target(&self) -> Result<PathBuf> {
+        let extension = self
+            .source
+            .path
+            .extension()
+            .and_then(|s| s.to_str())
+            .ok_or("La copia local no tiene un formato reconocido.")?;
+        Ok(self.destination.join(format!(
+            "{}{}-{}.{}",
+            self.prefix,
+            timestamp(),
+            Uuid::new_v4(),
+            extension
+        )))
     }
 }
 
@@ -319,6 +421,16 @@ impl Store {
     pub(crate) async fn repair_backup(&mut self) {
         if let Some(state) = &mut self.durability {
             validate_receipt(&mut state.local, state.revision).await;
+        }
+        let vault = Vault::new(
+            &self.data_dir.join(RECENT),
+            self.protection.as_ref().map(|protection| &protection.key),
+        );
+        // A copy is only as good as its receipts. Write a new one if any was damaged.
+        if !matches!(vault.discard_damaged(&mut self.conn).await, Ok(false)) {
+            if let Some(state) = &mut self.durability {
+                state.local = None;
+            }
         }
         self.protect_current_revision().await;
     }
@@ -377,8 +489,9 @@ impl Store {
         &mut self,
         path: PathBuf,
         revision: Uuid,
+        share_receipts: bool,
     ) -> Result<VerifiedCopy> {
-        self.verified_snapshot(&path).await?;
+        self.verified_snapshot(&path, share_receipts).await?;
         tokio::task::spawn_blocking(move || stored_copy(path, revision))
             .await
             .map_err(err)?
@@ -403,7 +516,25 @@ impl Store {
             // A failure reading snapshot metadata must never release the barrier.
             state.revision = Some(Uuid::nil());
         }
+        let root = self.data_dir.clone();
+        let latest = self.last_local_size();
+        let measured = tokio::task::spawn_blocking(move || {
+            let low = crate::disk::available(&root).is_some_and(|free| is_low(free, latest));
+            (local_usage(&root), low)
+        })
+        .await;
+        if let (Ok((bytes, low)), Some(state)) = (measured, &mut self.durability) {
+            state.local_bytes = bytes;
+            state.low_space = low;
+        }
         self.persist_durability();
+    }
+
+    fn last_local_size(&self) -> u64 {
+        self.durability
+            .as_ref()
+            .and_then(|state| state.local.as_ref())
+            .map_or_else(|| size(&self.book_path), |copy| size(&copy.path))
     }
 
     async fn protect_revision(&mut self) -> Result<()> {
@@ -443,14 +574,31 @@ impl Store {
             "{LOCAL_PREFIX}{}-{book}-{revision}.{ext}",
             timestamp()
         ));
-        match self.write_revision_snapshot(local, revision).await {
+        let root = self.data_dir.clone();
+        let expected = self.last_local_size().saturating_mul(2);
+        let previous = self
+            .durability
+            .as_ref()
+            .and_then(|state| state.local.as_ref())
+            .map(|copy| copy.path.clone());
+        // Make room before writing instead of failing with a full disk.
+        let _ = tokio::task::spawn_blocking(move || {
+            if crate::disk::available(&root).is_some_and(|free| free < expected) {
+                trim_local(&root, book, &previous.unwrap_or_default(), 0);
+            }
+        })
+        .await;
+        match self.write_revision_snapshot(local, revision, true).await {
             Ok(copy) => {
                 let root = self.data_dir.clone();
                 let newest = copy.path.clone();
                 let state = self.durability.as_mut().expect("backup enabled");
                 state.local = Some(copy);
                 state.local_error = None;
-                let _ = tokio::task::spawn_blocking(move || trim_local(&root, book, &newest)).await;
+                let _ = tokio::task::spawn_blocking(move || {
+                    trim_local(&root, book, &newest, LOCAL_BYTES);
+                })
+                .await;
             }
             Err(local_error) => {
                 let state = self.durability.as_mut().expect("backup enabled");
@@ -468,7 +616,7 @@ impl Store {
                         timestamp(),
                         Uuid::new_v4()
                     ));
-                    let external = self.write_revision_snapshot(path, revision).await;
+                    let external = self.write_revision_snapshot(path, revision, false).await;
                     let state = self.durability.as_mut().expect("backup enabled");
                     match external {
                         Ok(copy) => {
@@ -546,6 +694,7 @@ impl Store {
             destination: settings.backup_dir.into(),
             prefix,
             retention: settings.retention,
+            key: self.protection.as_ref().map(|protection| protection.key.clone()),
         })
     }
 
@@ -625,6 +774,7 @@ impl Store {
 mod tests {
     use super::*;
     use crate::{
+        error_code::ErrorCode,
         domain::{default_boxes, Entry, Kind, Settings},
         security::{self, Envelope, Generation},
         store::Action,
@@ -658,10 +808,46 @@ mod tests {
             copy(current, now - Duration::milliseconds(i));
         }
         let newest = copy(current, now);
-        trim_local(root.path(), current, &newest);
+        trim_local(root.path(), current, &newest, LOCAL_BYTES);
         assert!(newest.is_file() && daily.is_file() && foreign.is_file());
         assert!(!old.exists());
         assert_eq!(Store::recent_backups(root.path()).len(), 32);
+    }
+
+    #[test]
+    fn a_size_limit_removes_the_oldest_copies_but_never_the_newest_or_the_daily_ones() {
+        let root = tempfile::tempdir().unwrap();
+        let recent = root.path().join(RECENT);
+        fs::create_dir(&recent).unwrap();
+        let book = Uuid::new_v4();
+        let now = Utc::now().date_naive().and_hms_opt(12, 0, 0).unwrap().and_utc();
+        let copy = |at: DateTime<Utc>| {
+            let path = recent.join(format!(
+                "{LOCAL_PREFIX}{}-{book}-{}.sqlite",
+                at.format("%Y%m%d-%H%M%S%f"),
+                Uuid::new_v4()
+            ));
+            fs::write(&path, [0; 1000]).unwrap();
+            path
+        };
+        let yesterday = copy(now - Duration::days(1));
+        let today: Vec<_> = (0..5).map(|i| copy(now - Duration::minutes(i))).collect();
+        trim_local(root.path(), book, &today[0], 3000);
+        let kept: Vec<_> = today.iter().map(|path| path.exists()).collect();
+        assert_eq!(kept, [true, true, true, false, false]);
+        assert!(yesterday.exists());
+        trim_local(root.path(), book, &today[0], 0);
+        assert_eq!(Store::recent_backups(root.path()).len(), 2);
+        assert_eq!(local_usage(root.path()), 2000);
+    }
+
+    #[test]
+    fn low_space_leaves_room_for_several_copies() {
+        const MIB: u64 = 1024 * 1024;
+        assert!(is_low(511 * MIB, MIB));
+        assert!(!is_low(513 * MIB, MIB));
+        assert!(is_low(1999 * MIB, 200 * MIB));
+        assert!(!is_low(2001 * MIB, 200 * MIB));
     }
 
     fn movement(cents: &str) -> Action {
@@ -722,7 +908,7 @@ mod tests {
         let Err(error) = Store::open(data.clone()).await else {
             panic!("Abrir un libro perdido debe ofrecer la recuperación");
         };
-        assert!(error.starts_with("NEXORA_INVALID_DATA:"));
+        assert!(ErrorCode::InvalidData.is(&error));
         assert!(!book.exists());
 
         let candidate = backups::PreparedRestore::new(&data, &source).await.unwrap();
@@ -754,7 +940,7 @@ mod tests {
         let blocked_marker = data.join("restore-local-backup.json");
         fs::create_dir(&blocked_marker).unwrap();
         let failure = Store::recover_startup(&data, candidate).await.unwrap_err();
-        assert!(failure.starts_with("NEXORA_WRITE_COMMITTED:"));
+        assert!(ErrorCode::WriteCommitted.is(&failure));
         let installed = data.join("nexora.sqlite");
         let restored_bytes = fs::read(&installed).unwrap();
         assert!(data.join("startup-recovery.json").is_file());
@@ -786,7 +972,7 @@ mod tests {
         let Err(error) = Store::open(data.clone()).await else {
             panic!("Debe ofrecer recuperación incluso antes de activar las copias continuas");
         };
-        assert!(error.starts_with("NEXORA_INVALID_DATA:"));
+        assert!(ErrorCode::InvalidData.is(&error));
         assert!(!book.exists());
     }
 
@@ -806,7 +992,7 @@ mod tests {
         let Err(error) = Store::open(data).await else {
             panic!("Un libro con movimientos requiere recuperación si faltan sus ajustes");
         };
-        assert!(error.starts_with("NEXORA_INVALID_DATA:"));
+        assert!(ErrorCode::InvalidData.is(&error));
     }
 
     #[tokio::test]

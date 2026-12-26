@@ -83,41 +83,11 @@ pub fn verified(dir: &Path, name: &str, update: &Update) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 pub fn space(dir: &Path, required: u64) -> Result<()> {
-    #[cfg(target_os = "macos")]
-    let free = {
-        use std::{ffi::CString, os::unix::ffi::OsStrExt};
-        let path = CString::new(dir.as_os_str().as_bytes()).map_err(|_| DISK)?;
-        // SAFETY: path is NUL terminated and stats is initialized on success.
-        unsafe {
-            let mut stats = std::mem::MaybeUninit::<libc::statvfs>::uninit();
-            if libc::statvfs(path.as_ptr(), stats.as_mut_ptr()) != 0 {
-                return Err(DISK.into());
-            }
-            let stats = stats.assume_init();
-            (stats.f_bavail as u64).saturating_mul(stats.f_frsize)
-        }
+    let free = if cfg!(any(windows, target_os = "macos")) {
+        crate::disk::available(dir).ok_or(DISK)?
+    } else {
+        u64::MAX
     };
-    #[cfg(windows)]
-    let free = {
-        use std::os::windows::ffi::OsStrExt;
-        let path: Vec<u16> = dir.as_os_str().encode_wide().chain(Some(0)).collect();
-        let mut available = 0;
-        // SAFETY: path is terminated and the output pointer is valid for this call.
-        if unsafe {
-            windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(
-                path.as_ptr(),
-                &mut available,
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-            )
-        } == 0
-        {
-            return Err(DISK.into());
-        }
-        available
-    };
-    #[cfg(not(any(windows, target_os = "macos")))]
-    let free = u64::MAX;
     if free < required {
         return Err(
             "Espacio insuficiente para la actualización. Libera espacio y vuelve a intentarlo."

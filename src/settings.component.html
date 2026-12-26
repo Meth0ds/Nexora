@@ -715,6 +715,19 @@
                   movimientos, se necesita una copia verificada que lo incluya.
                 </p>
               }
+              @if (health.low_space) {
+                <p class="notice" role="status">
+                  Queda poco espacio en el disco del libro. Libera espacio para
+                  que Nexora pueda seguir creando copias.
+                </p>
+              }
+              @if (health.local_bytes) {
+                <p class="help">
+                  Las copias recientes ocupan
+                  {{ storedSize(health.local_bytes) }} en este equipo. Nexora
+                  retira las más antiguas automáticamente.
+                </p>
+              }
               <nx-error
                 heading="No se ha podido reintentar la copia"
                 [message]="store.backupRetryError()"

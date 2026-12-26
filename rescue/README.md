@@ -10,6 +10,7 @@ Apple Silicon usa WebKit del sistema.
 1. Cierra Nexora. Selecciona una de las copias detectadas o usa **Abrir archivo de copia** para localizar un archivo externo.
 2. Pulsa **Comprobar copia**. En SQLite revisa la integridad, las relaciones y la estructura básica de Nexora. Para un archivo cifrado solo comprueba la estructura de la cabecera. La validación del contenido requiere desbloquear la copia en Nexora.
 3. Pulsa **Guardar copia en…** y elige una ubicación privada, preferiblemente en otra unidad. Rescate crea un directorio nuevo, compara las huellas SHA-256 y vuelve a comprobar el archivo guardado.
+   Si la copia es reciente, Rescate guarda también sus comprobantes en la carpeta `adjuntos`. Mantén esa carpeta junto a la copia.
 4. Abre esa carpeta y conserva el original. En Nexora, usa **Libros → Importar copia → Importar como libro nuevo**. Revisa los últimos movimientos antes de seguir trabajando.
 
 Rescate no sustituye el libro activo ni repara bases dañadas. Si se detectan archivos de trabajo de SQLite, conserva juntos el libro y sus archivos auxiliares. No los borres. Usa otra copia terminada.

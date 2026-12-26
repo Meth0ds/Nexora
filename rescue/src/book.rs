@@ -15,6 +15,8 @@ const INVALID: &str =
     "No se ha podido verificar el libro. Selecciona otra copia completa de Nexora.";
 const BUSY: &str =
     "Hay archivos de trabajo junto al libro. Cierra Nexora y elige una copia terminada.";
+const RECEIPTS: &str =
+    "Faltan comprobantes de esta copia. Elige otra, o una copia guardada en tu carpeta de copias.";
 fn io_error(e: io::Error) -> String {
     format!("No se pudo acceder al archivo. Comprueba los permisos y el espacio disponible. ({e})")
 }
@@ -268,6 +270,41 @@ pub fn inspect(path: &Path) -> Outcome<Report> {
     }
     Ok(report)
 }
+/// Recent copies keep their receipts once, in a folder they share. The list
+/// next to the copy names the ones it needs. Complete copies have no list.
+fn receipts(path: &Path) -> Outcome<Vec<PathBuf>> {
+    let list = path.with_extension("adjuntos");
+    let data = match fs::read(&list) {
+        Ok(data) => data,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(vec![]),
+        Err(e) => return Err(io_error(e)),
+    };
+    let names: Vec<String> = serde_json::from_slice(&data).map_err(|_| RECEIPTS)?;
+    let folder = path.parent().ok_or(INVALID)?.join("adjuntos");
+    names
+        .into_iter()
+        .map(|name| {
+            let file = folder.join(&name);
+            let plain = name.ends_with(".adjunto")
+                && name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'.');
+            if plain && fs::symlink_metadata(&file).is_ok_and(|m| m.is_file()) {
+                Ok(file)
+            } else {
+                Err(RECEIPTS.to_owned())
+            }
+        })
+        .collect()
+}
+fn duplicate(from: &Path, to: &Path) -> Outcome<()> {
+    let mut input = File::open(from).map_err(io_error)?;
+    let mut output = OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .open(to)
+        .map_err(io_error)?;
+    io::copy(&mut input, &mut output).map_err(io_error)?;
+    output.sync_all().map_err(io_error)
+}
 pub fn export(path: &Path, expected: &Report, dir: &Path, profile: &Path) -> Outcome<PathBuf> {
     let dest = dir.canonicalize().map_err(io_error)?;
     if profile.try_exists().map_err(io_error)?
@@ -276,6 +313,7 @@ pub fn export(path: &Path, expected: &Report, dir: &Path, profile: &Path) -> Out
         return Err("Elige una carpeta fuera del perfil de Nexora, por ejemplo Documentos.".into());
     }
     ready(path)?;
+    let receipts = receipts(path)?;
     let mut builder = tempfile::Builder::new();
     #[cfg(unix)]
     {
@@ -292,15 +330,18 @@ pub fn export(path: &Path, expected: &Report, dir: &Path, profile: &Path) -> Out
         "copia.sqlite"
     };
     let target = folder.path().join(filename);
-    let mut input = File::open(path).map_err(io_error)?;
-    let mut output = OpenOptions::new()
-        .create_new(true)
-        .write(true)
-        .open(&target)
-        .map_err(io_error)?;
-    io::copy(&mut input, &mut output).map_err(io_error)?;
-    output.sync_all().map_err(io_error)?;
-    drop(output);
+    duplicate(path, &target)?;
+    if !receipts.is_empty() {
+        let shared = folder.path().join("adjuntos");
+        fs::create_dir(&shared).map_err(io_error)?;
+        for file in &receipts {
+            let copy = shared.join(file.file_name().ok_or(INVALID)?);
+            duplicate(file, &copy)?;
+            if hash(file)? != hash(&copy)? {
+                return Err(CHANGED.into());
+            }
+        }
+    }
     ready(path)?;
     if hash(path)? != expected.hash || inspect(&target)? != *expected {
         return Err(CHANGED.into());
@@ -345,6 +386,31 @@ mod tests {
         for p in [a, b, src] {
             assert_eq!(fs::read(p).unwrap(), pre)
         }
+    }
+    #[test]
+    fn a_recent_copy_is_exported_with_its_receipts() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("perfil");
+        let recent = root.join("recent-backups");
+        fs::create_dir_all(recent.join("adjuntos")).unwrap();
+        let src = recent.join("nexora-local-1.sqlite");
+        seed(&src);
+        fs::write(recent.join("adjuntos/a.adjunto"), "uno").unwrap();
+        fs::write(recent.join("adjuntos/b.adjunto"), "de otra copia").unwrap();
+        let list = recent.join("nexora-local-1.adjuntos");
+        fs::write(&list, r#"["a.adjunto"]"#).unwrap();
+        let report = inspect(&src).unwrap();
+        let out = export(&src, &report, tmp.path(), &root).unwrap();
+        let receipts = out.parent().unwrap().join("adjuntos");
+        assert_eq!(fs::read_to_string(receipts.join("a.adjunto")).unwrap(), "uno");
+        assert_eq!(receipts.read_dir().unwrap().count(), 1);
+        assert_eq!(scan(&root).entries.len(), 1);
+        for broken in [r#"["falta.adjunto"]"#, r#"["../nexora-local-1.sqlite"]"#, "roto"] {
+            fs::write(&list, broken).unwrap();
+            assert!(export(&src, &report, tmp.path(), &root).is_err(), "{broken}");
+        }
+        // Failed exports leave nothing behind.
+        assert_eq!(tmp.path().read_dir().unwrap().count(), 2);
     }
     #[test]
     fn distinguishes_voided_and_legacy_rows() {
