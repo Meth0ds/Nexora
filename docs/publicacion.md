@@ -74,7 +74,7 @@ Los clientes anteriores a la 1.7.3 solo entienden la firma del paquete. No uses 
 
 ## Rescate sin iniciar Nexora
 
-Con Python 3.10 o posterior, ejecuta `python3 scripts/rescue-book.py` para localizar copias del perfil estable. Usa `--perfil` para otra carpeta de datos. Con `--copia ARCHIVO --destino CARPETA` se crea una carpeta independiente con una réplica verificada byte a byte. Selecciona solo copias terminadas. Para SQLite se comprueban integridad y referencias. Para una copia cifrada se reconoce el contenedor y la validación del contenido se hace en Nexora al desbloquearla. Reinstala una versión compatible y ensaya la recuperación en otro perfil. Conserva los archivos actuales y contrasta movimientos posteriores antes de sustituir ningún libro.
+Con Python 3.10 o posterior, ejecuta `python3 scripts/rescue-book.py` para localizar copias del perfil estable. Usa `--perfil` para otra carpeta de datos. Con `--copia ARCHIVO --destino CARPETA` se crea una carpeta independiente con una réplica verificada byte a byte y, si la copia es reciente, la carpeta `adjuntos` con sus comprobantes. Selecciona solo copias terminadas. Para SQLite se comprueban integridad y referencias. Para una copia cifrada se reconoce el contenedor y la validación del contenido se hace en Nexora al desbloquearla. Reinstala una versión compatible y ensaya la recuperación en otro perfil. Conserva los archivos actuales y contrasta movimientos posteriores antes de sustituir ningún libro.
 
 ## Rescate desde la versión 1.7.4
 
