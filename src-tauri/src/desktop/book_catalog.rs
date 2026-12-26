@@ -1,9 +1,6 @@
-use crate::error_code::ErrorCode;
 use super::AppState;
-use crate::{
-    domain::Result,
-    CommandError, CommandResult,
-};
+use crate::error_code::ErrorCode;
+use crate::{domain::Result, CommandError, CommandResult};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -49,13 +46,16 @@ impl Catalog {
     fn legacy() -> Self {
         Self {
             active: Uuid::nil(),
-            books: vec![BookAlias { id: Uuid::nil(), alias: "Libro principal".into() }],
+            books: vec![BookAlias {
+                id: Uuid::nil(),
+                alias: "Libro principal".into(),
+            }],
         }
     }
 
     fn decode(bytes: &[u8]) -> Result<Self> {
-        let value: Self = serde_json::from_slice(bytes)
-            .map_err(|_| "El catálogo de libros no es válido.")?;
+        let value: Self =
+            serde_json::from_slice(bytes).map_err(|_| "El catálogo de libros no es válido.")?;
         let unique: std::collections::HashSet<_> = value.books.iter().map(|book| book.id).collect();
         if unique.len() != value.books.len()
             || !unique.contains(&value.active)
@@ -85,8 +85,12 @@ impl Catalog {
         let catalog = Self::load(root)?;
         catalog.check_location(root, catalog.active)?;
         let directory = catalog.data_dir(root);
-        let alias = catalog.books.into_iter()
-            .find(|book| book.id == catalog.active && (!book.id.is_nil() || book.alias != "Libro principal"))
+        let alias = catalog
+            .books
+            .into_iter()
+            .find(|book| {
+                book.id == catalog.active && (!book.id.is_nil() || book.alias != "Libro principal")
+            })
             .map(|book| book.alias);
         Ok((directory, alias))
     }
@@ -125,11 +129,14 @@ impl Catalog {
     fn save_snapshot(root: &Path, bytes: &[u8]) -> Result<()> {
         let catalog = Self::decode(bytes)?;
         let canonical = serde_json::to_vec(&catalog).map_err(|error| error.to_string())?;
-        let snapshot = CatalogSnapshot { sha256: catalog_digest(&canonical), catalog };
+        let snapshot = CatalogSnapshot {
+            sha256: catalog_digest(&canonical),
+            catalog,
+        };
         let payload = serde_json::to_vec(&snapshot).map_err(|error| error.to_string())?;
         crate::security::replace(root, &root.join(SNAPSHOT), &payload)?;
-        let saved = read_catalog(root, SNAPSHOT)?
-            .ok_or("No se encuentra la copia del catálogo.")?;
+        let saved =
+            read_catalog(root, SNAPSHOT)?.ok_or("No se encuentra la copia del catálogo.")?;
         Self::decode_snapshot(&saved)?;
         if saved != payload {
             return Err("La copia del catálogo no coincide con los datos guardados.".into());
@@ -138,8 +145,8 @@ impl Catalog {
     }
 
     fn decode_snapshot(payload: &[u8]) -> Result<Self> {
-        let snapshot: CatalogSnapshot = serde_json::from_slice(payload)
-            .map_err(|_| "La copia del catálogo no es válida.")?;
+        let snapshot: CatalogSnapshot =
+            serde_json::from_slice(payload).map_err(|_| "La copia del catálogo no es válida.")?;
         let bytes = serde_json::to_vec(&snapshot.catalog).map_err(|error| error.to_string())?;
         if snapshot.sha256 != catalog_digest(&bytes) {
             return Err("La copia del catálogo no supera la comprobación de integridad.".into());
@@ -158,17 +165,14 @@ impl Catalog {
         std::fs::read_dir(Self::location(root, id))
             .map(|_| ())
             .map_err(|error| match error.kind() {
-                ErrorKind::NotFound | ErrorKind::NotADirectory => "No se encuentra la carpeta del libro.".into(),
+                ErrorKind::NotFound | ErrorKind::NotADirectory => {
+                    "No se encuentra la carpeta del libro.".into()
+                }
                 _ => "No se puede acceder a la carpeta del libro. Revisa sus permisos.".into(),
             })
     }
 
-    fn select_book(
-        &mut self,
-        root: &Path,
-        target: Uuid,
-        closing: &AtomicBool,
-    ) -> Result<()> {
+    fn select_book(&mut self, root: &Path, target: Uuid, closing: &AtomicBool) -> Result<()> {
         if closing.swap(true, Ordering::SeqCst) {
             return Err("Nexora está cerrando el libro.".into());
         }
@@ -220,10 +224,14 @@ pub(super) fn book_catalog(app: AppHandle) -> CommandResult<CatalogView> {
     };
     Ok(CatalogView {
         active: catalog.active,
-        books: catalog.books.into_iter().map(|book| CatalogBook {
-            issue: Catalog::check_directory(&root, book.id).err(),
-            book,
-        }).collect(),
+        books: catalog
+            .books
+            .into_iter()
+            .map(|book| CatalogBook {
+                issue: Catalog::check_directory(&root, book.id).err(),
+                book,
+            })
+            .collect(),
         candidates,
         scan_issue,
     })
@@ -275,8 +283,8 @@ pub(super) async fn new_book_recovery_code(
 
 #[cfg(test)]
 mod tests {
-    use crate::store::{PreparedRestore, Store};
     use super::*;
+    use crate::store::{PreparedRestore, Store};
     use crate::{
         domain::{default_boxes, Query, Settings},
         store::Action,
@@ -315,15 +323,11 @@ mod tests {
         let closing = AtomicBool::new(false);
         // A directory at the catalog path prevents publishing the replacement.
         std::fs::create_dir(root.path().join(CATALOG)).unwrap();
-        assert!(catalog
-            .select_book(root.path(), target, &closing)
-            .is_err());
+        assert!(catalog.select_book(root.path(), target, &closing).is_err());
         assert!(!closing.load(Ordering::SeqCst));
         assert_eq!(catalog.active, Uuid::nil());
         std::fs::remove_dir(root.path().join(CATALOG)).unwrap();
-        catalog
-            .select_book(root.path(), target, &closing)
-            .unwrap();
+        catalog.select_book(root.path(), target, &closing).unwrap();
         assert!(closing.load(Ordering::SeqCst));
         assert_eq!(Catalog::load(root.path()).unwrap().active, target);
     }
@@ -356,9 +360,19 @@ mod tests {
             let (directory, _) = Catalog::startup_book(root).unwrap();
             let allow_create = Catalog::can_initialize_primary(root, &directory).unwrap();
             assert!(!allow_create);
-            let mut store = AppState::open_plain_book(&directory, allow_create).await.unwrap();
+            let mut store = AppState::open_plain_book(&directory, allow_create)
+                .await
+                .unwrap();
             assert_eq!(store.settings().await.unwrap().unwrap().business, name);
-            assert_eq!(store.view(Query::default()).await.unwrap().totals.closing_cents, "48050");
+            assert_eq!(
+                store
+                    .view(Query::default())
+                    .await
+                    .unwrap()
+                    .totals
+                    .closing_cents,
+                "48050"
+            );
             store.close().await.unwrap();
             assert_eq!(file(other), untouched);
             assert_eq!(std::fs::read(root.join(CATALOG)).unwrap(), before);
@@ -391,18 +405,25 @@ mod tests {
         let active = Uuid::new_v4();
         let folder = Catalog::location(root, active);
         std::fs::create_dir_all(&folder).unwrap();
-        catalog.books.push(BookAlias { id: active, alias: "Secundario".into() });
+        catalog.books.push(BookAlias {
+            id: active,
+            alias: "Secundario".into(),
+        });
         catalog.active = active;
         catalog.save(root).unwrap();
         let (directory, _) = Catalog::startup_book(root).unwrap();
         let allow_create = Catalog::can_initialize_primary(root, &directory).unwrap();
         assert!(!allow_create);
         let database = folder.join("nexora.sqlite");
-        assert!(AppState::open_plain_book(&directory, allow_create).await.is_err());
+        assert!(AppState::open_plain_book(&directory, allow_create)
+            .await
+            .is_err());
         assert!(!database.exists());
 
         std::fs::write(&database, []).unwrap();
-        assert!(AppState::open_plain_book(&directory, allow_create).await.is_err());
+        assert!(AppState::open_plain_book(&directory, allow_create)
+            .await
+            .is_err());
         assert_eq!(std::fs::metadata(database).unwrap().len(), 0);
         assert_eq!(Catalog::load(root).unwrap().active, active);
         assert_eq!(std::fs::read(main_file).unwrap(), main_before);
@@ -469,5 +490,7 @@ pub(super) async fn change_book(
     state: State<'_, AppState>,
     action: CatalogAction,
 ) -> CommandResult<()> {
-    switching::change_book(&app, &state, action).await.map_err(CommandError::from)
+    switching::change_book(&app, &state, action)
+        .await
+        .map_err(CommandError::from)
 }

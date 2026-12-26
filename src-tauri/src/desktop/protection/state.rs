@@ -63,7 +63,10 @@ impl Security {
         self.current.lock().unwrap().clone()
     }
 
-    pub(in crate::desktop) fn prepare_book(directory: &Path, alias: Option<String>) -> Result<Snapshot> {
+    pub(in crate::desktop) fn prepare_book(
+        directory: &Path,
+        alias: Option<String>,
+    ) -> Result<Snapshot> {
         let next = Self::new(directory, alias).snapshot();
         if next.phase == Phase::Recovery {
             return Err(security::DAMAGED.into());
@@ -157,7 +160,11 @@ impl Security {
         });
     }
 
-    pub(super) fn update_if(&self, app: &AppHandle, apply: impl FnOnce(&mut Snapshot) -> bool) -> bool {
+    pub(super) fn update_if(
+        &self,
+        app: &AppHandle,
+        apply: impl FnOnce(&mut Snapshot) -> bool,
+    ) -> bool {
         let mut state = self.current.lock().unwrap();
         if !apply(&mut state) {
             return false;
@@ -172,7 +179,12 @@ impl Security {
         self.update(app, |s| self.start_transition(s, phase, step));
     }
 
-    pub(super) fn start_transition(&self, snapshot: &mut Snapshot, phase: Phase, step: &'static str) {
+    pub(super) fn start_transition(
+        &self,
+        snapshot: &mut Snapshot,
+        phase: Phase,
+        step: &'static str,
+    ) {
         self.cancelled.store(false, Ordering::SeqCst);
         if phase == Phase::Locking {
             // Preserve the boundary even when the WebView misses the locked snapshot.

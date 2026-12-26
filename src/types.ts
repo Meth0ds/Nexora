@@ -41,7 +41,10 @@ export interface EntryView extends Entry {
   query_cents: string | null;
   pending: boolean;
 }
-export type TemplateKind = Exclude<Kind, "adjustment_positive" | "adjustment_negative">;
+export type TemplateKind = Exclude<
+  Kind,
+  "adjustment_positive" | "adjustment_negative"
+>;
 export interface MovementTemplateDraft {
   name: string;
   kind: TemplateKind;
@@ -97,7 +100,11 @@ export interface Query {
   include_voided: boolean;
   show_empty: boolean;
 }
-export interface BookAlerts { revision: number; minimum: string; closing_time: string }
+export interface BookAlerts {
+  revision: number;
+  minimum: string;
+  closing_time: string;
+}
 export interface Book {
   alerts?: BookAlerts;
   below_minimum?: boolean;
@@ -266,7 +273,8 @@ export interface HistoryQuery {
   actions: string[];
 }
 export type HistorySide = "before" | "after";
-export type HistoryField = "date" | "concept" | "amount" | "cash" | "category" | "notes";
+export type HistoryField =
+  "date" | "concept" | "amount" | "cash" | "category" | "notes";
 export interface HistoryRecoverySelection {
   entry_id: string;
   event_id: number;
@@ -288,18 +296,58 @@ export interface BackupInfo {
   opening_date: string;
 }
 export interface RestorePreview extends BackupInfo {
-  rehearsal?:{active:number;closed:number;review:number;attachments:number;balance:string};
+  rehearsal?: {
+    active: number;
+    closed: number;
+    review: number;
+    attachments: number;
+    balance: string;
+  };
   token: string;
   encrypted?: boolean;
 }
 export type Action =
-  | {type:"add_attachment";entry:string;operation:string;path:string}
-  | { type:"record_document";operation:string;id:string;revision:string;note:import("./operations/model").DocumentNote }
-  | {type:"resolve_pair";operation:string;left:string;right:string;versions:[number,number];reason:string}
-  | { type: "correct_movement"; operation: string; draft: import("./correction-model").CorrectionDraft; preview: import("./correction-model").CorrectionPreview; credentials?: { current: string } }
-  | { type: "save_category_settings"; operation: string; settings: import("./category-model").CategorySettings }
-  | { type: "save_monthly_budget"; operation: string; month: string; revision: number; items: { category: string; cents: string }[] }
-  | { type: "save_named_reports"; operation: string; revision: number; items: import("./report-model").ReportPreset[] }
+  | { type: "add_attachment"; entry: string; operation: string; path: string }
+  | {
+      type: "record_document";
+      operation: string;
+      id: string;
+      revision: string;
+      note: import("./operations/model").DocumentNote;
+    }
+  | {
+      type: "resolve_pair";
+      operation: string;
+      left: string;
+      right: string;
+      versions: [number, number];
+      reason: string;
+    }
+  | {
+      type: "correct_movement";
+      operation: string;
+      draft: import("./correction-model").CorrectionDraft;
+      preview: import("./correction-model").CorrectionPreview;
+      credentials?: { current: string };
+    }
+  | {
+      type: "save_category_settings";
+      operation: string;
+      settings: import("./category-model").CategorySettings;
+    }
+  | {
+      type: "save_monthly_budget";
+      operation: string;
+      month: string;
+      revision: number;
+      items: { category: string; cents: string }[];
+    }
+  | {
+      type: "save_named_reports";
+      operation: string;
+      revision: number;
+      items: import("./report-model").ReportPreset[];
+    }
   | {
       type: "initialize";
       settings: Settings;
@@ -309,7 +357,12 @@ export type Action =
   | { type: "recover_item"; operation: string; token: string }
   | { type: "recycle_days"; days: number }
   | { type: "reset_preferences"; operation: string; revision: number }
-  | { type: "undo_preferences"; operation: string; reset: string; revision: number }
+  | {
+      type: "undo_preferences";
+      operation: string;
+      reset: string;
+      revision: number;
+    }
   | { type: "save_alerts"; alerts: BookAlerts; reset: boolean }
   | { type: "save_settings"; settings: Settings }
   | { type: "save_box"; cash_box: CashBox }
@@ -328,9 +381,19 @@ export type Action =
       after_id: string | null;
       attachments: string[];
     }
-  | { type: "complete_allocation"; id: string; version: number; allocations: Entry["allocations"] }
+  | {
+      type: "complete_allocation";
+      id: string;
+      version: number;
+      allocations: Entry["allocations"];
+    }
   | { type: "record_cash_count"; draft: CashCountDraft }
-  | { type: "save_movement_template"; id: string | null; version: number | null; draft: MovementTemplateDraft }
+  | {
+      type: "save_movement_template";
+      id: string | null;
+      version: number | null;
+      draft: MovementTemplateDraft;
+    }
   | { type: "delete_movement_template"; id: string; version: number }
   | {
       type: "recover_history";

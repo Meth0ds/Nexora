@@ -63,8 +63,15 @@ export class ReportsComponent implements OnDestroy {
   private readonly ref = inject(MatDialogRef<ReportsComponent>);
   private readonly snack = inject(MatSnackBar);
   private readonly licensing = inject(LicensingService);
-  protected readonly data = inject<{ scope: ReportScope; filters?: string[]; day?: boolean }>(MAT_DIALOG_DATA);
-  private readonly query = { ...this.store.query(), boxes: [...this.store.query().boxes] };
+  protected readonly data = inject<{
+    scope: ReportScope;
+    filters?: string[];
+    day?: boolean;
+  }>(MAT_DIALOG_DATA);
+  private readonly query = {
+    ...this.store.query(),
+    boxes: [...this.store.query().boxes],
+  };
   private readonly nativeSelection = this.store.nativeSelection();
   private readonly selectedOutside = this.store.selectedOutside();
   readonly selectedCount = this.store.selectedCount();
@@ -72,20 +79,35 @@ export class ReportsComponent implements OnDestroy {
   readonly kinds = Object.keys(reportLabels) as ReportKind[];
   readonly mobileSection = signal<"options" | "preview">("options");
   readonly session = new ReportSession(this.service, inject(DomSanitizer));
-  private readonly preferences = new ReportPreferences(this.data.scope, this.session);
+  private readonly preferences = new ReportPreferences(
+    this.data.scope,
+    this.session,
+  );
   readonly form = this.preferences.form;
   readonly previewOnly = previewOnly;
-  readonly profiles = new ReportProfiles(this.preferences, this.session,
-    () => previewOnly || this.licensing.readOnly() || this.store.refreshRequired() || this.store.backupBlocked());
+  readonly profiles = new ReportProfiles(
+    this.preferences,
+    this.session,
+    () =>
+      previewOnly ||
+      this.licensing.readOnly() ||
+      this.store.refreshRequired() ||
+      this.store.backupBlocked(),
+  );
   readonly deleting = signal(false);
   readonly report = this.session.report;
-  readonly generation = new ReportGeneration(this.session, this.service, this.preferences, {
-    query: this.query,
-    selected: Array.from(this.store.selected()),
-    selectionVersion: this.nativeSelection?.version,
-    paged: !!this.store.ledgerPage() && this.store.movementCount() >= 1_000,
-    scopeText: () => this.scopeText(),
-  });
+  readonly generation = new ReportGeneration(
+    this.session,
+    this.service,
+    this.preferences,
+    {
+      query: this.query,
+      selected: Array.from(this.store.selected()),
+      selectionVersion: this.nativeSelection?.version,
+      paged: !!this.store.ledgerPage() && this.store.movementCount() >= 1_000,
+      scopeText: () => this.scopeText(),
+    },
+  );
   readonly exports = new ReportExport(this.session, this.generation);
 
   get activeFilters() {
@@ -103,7 +125,10 @@ export class ReportsComponent implements OnDestroy {
     const report = this.report();
     const first = report?.pages?.first_date;
     const last = report?.pages?.last_date;
-    if (first && last) return first === last ? dateLabel(first) : dateLabel(first) + " — " + dateLabel(last);
+    if (first && last)
+      return first === last
+        ? dateLabel(first)
+        : dateLabel(first) + " — " + dateLabel(last);
     const entries = report?.snapshot.entries ?? [];
     if (!entries.length) return "Sin movimientos en este alcance";
     let from = entries[0].date;
@@ -116,18 +141,25 @@ export class ReportsComponent implements OnDestroy {
       ? dateLabel(from)
       : dateLabel(from) + " — " + dateLabel(to);
   });
-  readonly reportOutsideCount = computed(
-    () => {
-      const report = this.report();
-      if (report?.pages) return report.pages.count === this.nativeSelection?.total ? this.nativeSelection.outside : 0;
-      return report?.snapshot.entries.filter(({ id }) => this.selectedOutside.has(id)).length ?? 0;
-    },
-  );
-  quickReport(kind: ReportKind, scope: ReportScope = this.form.controls.scope.value) {
+  readonly reportOutsideCount = computed(() => {
+    const report = this.report();
+    if (report?.pages)
+      return report.pages.count === this.nativeSelection?.total
+        ? this.nativeSelection.outside
+        : 0;
+    return (
+      report?.snapshot.entries.filter(({ id }) => this.selectedOutside.has(id))
+        .length ?? 0
+    );
+  });
+  quickReport(
+    kind: ReportKind,
+    scope: ReportScope = this.form.controls.scope.value,
+  ) {
     if (this.session.closing() || this.session.exporting()) return;
     this.form.controls.scope.markAsDirty();
     this.form.controls.kind.markAsDirty();
-    this.form.patchValue({scope, kind});
+    this.form.patchValue({ scope, kind });
   }
 
   scopeText() {
@@ -138,7 +170,9 @@ export class ReportsComponent implements OnDestroy {
         : `Movimientos seleccionados · ${this.selectedCount} registros seleccionados`;
     if (this.data.day)
       return `Consulta de la jornada · ${dateLabel(q.from, {
-        day: "numeric", month: "long", year: "numeric",
+        day: "numeric",
+        month: "long",
+        year: "numeric",
       })}`;
     return `Consulta completa · ${q.from ? dateLabel(q.from) : "Inicio del libro"} — ${q.to ? dateLabel(q.to) : "Último movimiento"}`;
   }
@@ -155,14 +189,21 @@ export class ReportsComponent implements OnDestroy {
   }
 
   async close() {
-    if (this.session.exporting() || this.session.closing() || this.profiles.saving()) return;
+    if (
+      this.session.exporting() ||
+      this.session.closing() ||
+      this.profiles.saving()
+    )
+      return;
     const warning = await this.preferences.save(this.licensing.readOnly());
     if (!this.session.active) return;
     if (warning) this.snack.open(warning, "Cerrar", { duration: 6000 });
     this.ref.close();
   }
 
-  ngOnDestroy() { this.dispose(); }
+  ngOnDestroy() {
+    this.dispose();
+  }
 
   private dispose() {
     this.generation.dispose();

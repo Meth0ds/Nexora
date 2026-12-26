@@ -1,10 +1,18 @@
 import { MovementSummaryComponent } from "./movement-summary.component";
 import { entryKeys, saveKey } from "./platform";
 import { DeviceSettings, rememberChoice } from "./device-preferences";
-import { activeCategoryNames, categoryName, suggestedCategory } from "./category-model";
+import {
+  activeCategoryNames,
+  categoryName,
+  suggestedCategory,
+} from "./category-model";
 import { movementWarning } from "./movement-review";
 import { DeferredLoad } from "./deferred-load";
-import { amountAfterSplit, parseAllocations, validateEntryDraft } from "./entry-draft";
+import {
+  amountAfterSplit,
+  parseAllocations,
+  validateEntryDraft,
+} from "./entry-draft";
 import { EntryPositions } from "./entry-positions";
 import { DateFieldComponent } from "./date-field.component";
 import { MoneyInputDirective } from "./money-input.directive";
@@ -32,7 +40,12 @@ import {
   viewChildren,
 } from "@angular/core";
 import { NgTemplateOutlet } from "@angular/common";
-import { ReactiveFormsModule, FormControl, FormGroup, FormGroupDirective } from "@angular/forms";
+import {
+  ReactiveFormsModule,
+  FormControl,
+  FormGroup,
+  FormGroupDirective,
+} from "@angular/forms";
 import {
   MAT_DIALOG_DATA,
   MatDialog,
@@ -41,8 +54,14 @@ import {
 } from "@angular/material/dialog";
 import { MovementFeedback } from "./movement-feedback";
 import type { ErrorStateMatcher } from "@angular/material/core";
-import { MatAutocompleteModule, MatAutocompleteTrigger } from "@angular/material/autocomplete";
-import { MatExpansionModule, MatExpansionPanel } from "@angular/material/expansion";
+import {
+  MatAutocompleteModule,
+  MatAutocompleteTrigger,
+} from "@angular/material/autocomplete";
+import {
+  MatExpansionModule,
+  MatExpansionPanel,
+} from "@angular/material/expansion";
 import { firstValueFrom, Subscription } from "rxjs";
 import { Icon, ErrorMessage } from "./ui";
 import { ConfirmComponent } from "./confirm.component";
@@ -129,7 +148,9 @@ export class EntryComponent implements OnDestroy {
     this.store.book()?.boxes ?? [],
     !!this.data.initial,
   );
-  readonly inactiveBoxesAmount = signal(this.seed.reassign ? this.seed.amount : null);
+  readonly inactiveBoxesAmount = signal(
+    this.seed.reassign ? this.seed.amount : null,
+  );
   readonly appliedTemplate = signal(this.data.template?.name ?? "");
   readonly openingTemplatePicker = signal(false);
   private readonly feedback = inject(MovementFeedback);
@@ -176,10 +197,17 @@ export class EntryComponent implements OnDestroy {
     amount: new FormControl(this.seed.amount, {
       nonNullable: true,
     }),
-    category: new FormControl(this.data.initial ? this.seed.category :
-      categoryName(this.seed.category, this.store.book()?.category_settings), {
-      nonNullable: true,
-    }),
+    category: new FormControl(
+      this.data.initial
+        ? this.seed.category
+        : categoryName(
+            this.seed.category,
+            this.store.book()?.category_settings,
+          ),
+      {
+        nonNullable: true,
+      },
+    ),
     notes: new FormControl(this.seed.notes, {
       nonNullable: true,
     }),
@@ -194,7 +222,10 @@ export class EntryComponent implements OnDestroy {
   });
   today = today;
   readonly positions = new EntryPositions(
-    this.store, () => this.form.controls.date.value, () => this.form.controls.position.value, this.data.initial?.id,
+    this.store,
+    () => this.form.controls.date.value,
+    () => this.form.controls.position.value,
+    this.data.initial?.id,
   );
   dateLabel = dateLabel;
   allocationErrors = signal<Record<string, string>>({});
@@ -217,7 +248,9 @@ export class EntryComponent implements OnDestroy {
   positionReference() {
     const [where, id] = this.form.controls.position.value.split(":");
     if (!id) return;
-    const source = this.store.visibleMovement(id) ?? this.positions.sameDay().find(row => row.id === id);
+    const source =
+      this.store.visibleMovement(id) ??
+      this.positions.sameDay().find((row) => row.id === id);
     return source && { concept: source.concept, after: where === "after" };
   }
   attachmentName(path: string) {
@@ -226,18 +259,39 @@ export class EntryComponent implements OnDestroy {
   removeDraftAttachment(path: string) {
     if (this.busy() || this.choosingAttachment()) return;
     this.attachmentError.set("");
-    this.attachmentPaths.update((items) => items.filter((item) => item !== path));
+    this.attachmentPaths.update((items) =>
+      items.filter((item) => item !== path),
+    );
   }
   async chooseAttachment() {
-    if (this.busy() || this.choosingAttachment() || this.openingTemplatePicker() ||
-        this.updaterLocked() || this.attachmentPaths().length >= 5) return;
+    if (
+      this.busy() ||
+      this.choosingAttachment() ||
+      this.openingTemplatePicker() ||
+      this.updaterLocked() ||
+      this.attachmentPaths().length >= 5
+    )
+      return;
     this.attachmentError.set("");
     this.choosingAttachment.set(true);
     try {
       const { open } = await import("@tauri-apps/plugin-dialog");
-      const path = await open({ multiple: false, filters: [{ name: "PDF, PNG o JPEG", extensions: ["pdf", "png", "jpg", "jpeg"] }] });
-      if (typeof path !== "string" || this.destroy.destroyed || this.updaterLocked() ||
-          this.ref.getState() !== MatDialogState.OPEN) return;
+      const path = await open({
+        multiple: false,
+        filters: [
+          {
+            name: "PDF, PNG o JPEG",
+            extensions: ["pdf", "png", "jpg", "jpeg"],
+          },
+        ],
+      });
+      if (
+        typeof path !== "string" ||
+        this.destroy.destroyed ||
+        this.updaterLocked() ||
+        this.ref.getState() !== MatDialogState.OPEN
+      )
+        return;
       if (this.attachmentPaths().includes(path)) {
         this.attachmentError.set("Este archivo ya está adjunto al movimiento.");
         return;
@@ -245,13 +299,19 @@ export class EntryComponent implements OnDestroy {
       this.attachmentPaths.update((items) => [...items, path]);
     } catch (error) {
       if (!this.destroy.destroyed)
-        this.attachmentError.set("No se pudo adjuntar el archivo. " + errorText(error));
-    } finally { this.choosingAttachment.set(false); }
+        this.attachmentError.set(
+          "No se pudo adjuntar el archivo. " + errorText(error),
+        );
+    } finally {
+      this.choosingAttachment.set(false);
+    }
   }
   constructor() {
     if (this.startWithDate) {
       // Allow typing as soon as the form renders, without waiting for its animation.
-      afterNextRender(() => this.focusOpeningField(), { injector: this.injector });
+      afterNextRender(() => this.focusOpeningField(), {
+        injector: this.injector,
+      });
     }
     this.sub.add(
       this.ref.afterOpened().subscribe(() => {
@@ -284,37 +344,70 @@ export class EntryComponent implements OnDestroy {
     this.sub.unsubscribe();
   }
   canUseTemplate() {
-    return !previewOnly && !this.data.initial && !this.data.duplicate && !this.adjustment();
+    return (
+      !previewOnly &&
+      !this.data.initial &&
+      !this.data.duplicate &&
+      !this.adjustment()
+    );
   }
   async pickTemplate() {
-    if (!this.canUseTemplate() || this.choosingAttachment() || this.busy() || this.updaterLocked() || this.openingTemplatePicker()) return;
+    if (
+      !this.canUseTemplate() ||
+      this.choosingAttachment() ||
+      this.busy() ||
+      this.updaterLocked() ||
+      this.openingTemplatePicker()
+    )
+      return;
     this.openingTemplatePicker.set(true);
     try {
       const { MovementTemplatesComponent, movementTemplatesDialog } =
         await import("./movement-templates.component");
-      if (this.destroy.destroyed || this.dialogs.openDialogs.at(-1) !== this.ref) return;
+      if (
+        this.destroy.destroyed ||
+        this.dialogs.openDialogs.at(-1) !== this.ref
+      )
+        return;
       const picker = this.dialogs.open(MovementTemplatesComponent, {
         ...movementTemplatesDialog,
         data: { direction: this.outgoing() ? "out" : "in" },
       });
       const template = await firstValueFrom(picker.afterClosed());
-      if (!template || this.destroy.destroyed || this.updaterLocked() ||
-        this.dialogs.openDialogs.at(-1) !== this.ref) return;
+      if (
+        !template ||
+        this.destroy.destroyed ||
+        this.updaterLocked() ||
+        this.dialogs.openDialogs.at(-1) !== this.ref
+      )
+        return;
       const v = this.form.getRawValue();
-      const enteredValues = !!(v.concept || v.amount || v.category || v.notes || this.boxes().length);
-      if ((enteredValues || this.snapshot() !== this.baseline) &&
+      const enteredValues = !!(
+        v.concept ||
+        v.amount ||
+        v.category ||
+        v.notes ||
+        this.boxes().length
+      );
+      if (
+        (enteredValues || this.snapshot() !== this.baseline) &&
         !(await this.confirm(
           "¿Sustituir los datos del movimiento?",
           "Se aplicarán los datos de la plantilla. Se conservarán la fecha y la posición seleccionadas.",
           "Aplicar plantilla",
-        ))) return;
+        ))
+      )
+        return;
       if (this.destroy.destroyed || this.updaterLocked()) return;
       const seed = movementSeed(template, this.store.book()?.boxes ?? []);
       this.form.patchValue({
         kind: template.kind,
         concept: seed.concept,
         amount: seed.amount,
-        category: categoryName(seed.category, this.store.book()?.category_settings),
+        category: categoryName(
+          seed.category,
+          this.store.book()?.category_settings,
+        ),
         notes: seed.notes,
       });
       this.boxes.set(seed.boxes);
@@ -333,7 +426,10 @@ export class EntryComponent implements OnDestroy {
       afterNextRender(() => this.focusEntry(true), { injector: this.injector });
     } catch (error) {
       if (!this.destroy.destroyed)
-        this.feedback.failure("No se pudieron abrir las plantillas.", errorText(error));
+        this.feedback.failure(
+          "No se pudieron abrir las plantillas.",
+          errorText(error),
+        );
     } finally {
       this.openingTemplatePicker.set(false);
     }
@@ -365,7 +461,8 @@ export class EntryComponent implements OnDestroy {
   private focusEntry(reviewAmount: boolean) {
     if (this.dialogs.openDialogs.at(-1) !== this.ref) return;
     const selector =
-      this.data.allocationOnly || (reviewAmount && this.grouped() && this.split())
+      this.data.allocationOnly ||
+      (reviewAmount && this.grouped() && this.split())
         ? ".allocation-fields input"
         : reviewAmount && this.inactiveBoxesAmount() === null
           ? ".amount-field input"
@@ -383,17 +480,28 @@ export class EntryComponent implements OnDestroy {
           .includes(this.form.controls.concept.value.toLocaleLowerCase("es")),
       )
       .slice(0, 12);
-  private readonly categories = computed(() => activeCategoryNames(this.store.book()!));
+  private readonly categories = computed(() =>
+    activeCategoryNames(this.store.book()!),
+  );
   categorySuggestion() {
-    if (this.data.initial || this.adjustment() || this.form.controls.category.value.trim()) return "";
-    return suggestedCategory(this.form.controls.concept.value, this.store.book()?.category_settings);
+    if (
+      this.data.initial ||
+      this.adjustment() ||
+      this.form.controls.category.value.trim()
+    )
+      return "";
+    return suggestedCategory(
+      this.form.controls.concept.value,
+      this.store.book()?.category_settings,
+    );
   }
   useSuggestion(value: string) {
     this.form.controls.category.setValue(value);
     this.additionalOptions()?.open();
   }
   matchingCategories = () =>
-    this.categories().filter((c) =>
+    this.categories()
+      .filter((c) =>
         c
           .toLocaleLowerCase("es")
           .includes(this.form.controls.category.value.toLocaleLowerCase("es")),
@@ -421,7 +529,8 @@ export class EntryComponent implements OnDestroy {
   readonly availableBoxes = computed(() =>
     this.store
       .book()!
-      .boxes.filter((b) => b.active || this.data.initial?.boxes.includes(b.id)));
+      .boxes.filter((b) => b.active || this.data.initial?.boxes.includes(b.id)),
+  );
   readonly boxName = this.store.boxName;
   suggested = () =>
     this.collection()
@@ -432,7 +541,9 @@ export class EntryComponent implements OnDestroy {
   useCombinedAmount() {
     if (!this.split() || this.boxes().length < 2) return;
     const control = this.form.controls.amount;
-    control.setValue(amountAfterSplit(this.boxes(), this.amounts(), control.value));
+    control.setValue(
+      amountAfterSplit(this.boxes(), this.amounts(), control.value),
+    );
     this.allocationTotalError.set("");
     this.allocationErrors.set({});
   }
@@ -494,7 +605,12 @@ export class EntryComponent implements OnDestroy {
     return Object.keys(errors).length ? "—" : money(cents);
   });
 
-  private async confirm(title: string, message: string, action: string, destructive = false) {
+  private async confirm(
+    title: string,
+    message: string,
+    action: string,
+    destructive = false,
+  ) {
     return firstValueFrom(
       this.dialogs
         .open(ConfirmComponent, {
@@ -523,7 +639,12 @@ export class EntryComponent implements OnDestroy {
     this.ref.close();
   }
   async refreshSaved() {
-    if (this.refreshing() || this.store.loading() || (!this.committed() && !this.allocationConflict())) return;
+    if (
+      this.refreshing() ||
+      this.store.loading() ||
+      (!this.committed() && !this.allocationConflict())
+    )
+      return;
     this.refreshing.set(true);
     try {
       const refreshed = await this.store.load();
@@ -532,16 +653,23 @@ export class EntryComponent implements OnDestroy {
         this.ref.close();
         return;
       }
-      this.error.set(this.committed()
-        ? "El movimiento ya está guardado. No se ha podido actualizar la vista, vuelve a intentarlo."
-        : "No se ha podido actualizar la lista de pendientes. Vuelve a intentarlo.");
+      this.error.set(
+        this.committed()
+          ? "El movimiento ya está guardado. No se ha podido actualizar la vista, vuelve a intentarlo."
+          : "No se ha podido actualizar la lista de pendientes. Vuelve a intentarlo.",
+      );
     } finally {
       this.refreshing.set(false);
     }
   }
   onSuggestionEscape(event: Event, trigger: MatAutocompleteTrigger) {
-    if (!(event instanceof KeyboardEvent) || event.isComposing || event.repeat ||
-        this.dialogs.openDialogs.at(-1) !== this.ref) return;
+    if (
+      !(event instanceof KeyboardEvent) ||
+      event.isComposing ||
+      event.repeat ||
+      this.dialogs.openDialogs.at(-1) !== this.ref
+    )
+      return;
     // The active input owns Escape even when a tooltip is above the list.
     event.preventDefault();
     event.stopPropagation();
@@ -552,18 +680,41 @@ export class EntryComponent implements OnDestroy {
 
   onSaveKey(event: KeyboardEvent) {
     const intent = saveKey(event);
-    if (!intent || event.defaultPrevented || event.isComposing ||
-        this.dialogs.openDialogs.at(-1) !== this.ref) return;
+    if (
+      !intent ||
+      event.defaultPrevented ||
+      event.isComposing ||
+      this.dialogs.openDialogs.at(-1) !== this.ref
+    )
+      return;
     event.preventDefault();
-    if (event.repeat || this.suggestions().some(trigger => trigger.panelOpen) ||
-        this.host.nativeElement.querySelector('[aria-expanded="true"][aria-haspopup], [role="combobox"][aria-expanded="true"]')) return;
-    if (intent === "again" && !this.data.allocationOnly && (this.data.initial || this.data.duplicate)) return;
+    if (
+      event.repeat ||
+      this.suggestions().some((trigger) => trigger.panelOpen) ||
+      this.host.nativeElement.querySelector(
+        '[aria-expanded="true"][aria-haspopup], [role="combobox"][aria-expanded="true"]',
+      )
+    )
+      return;
+    if (
+      intent === "again" &&
+      !this.data.allocationOnly &&
+      (this.data.initial || this.data.duplicate)
+    )
+      return;
     void this.save(intent === "again");
   }
 
   async save(again: boolean) {
-    if (this.choosingAttachment() || this.openingTemplatePicker() ||
-        this.dialogs.openDialogs.at(-1) !== this.ref || this.busy() || this.updaterLocked() || this.ref.getState() !== MatDialogState.OPEN) return;
+    if (
+      this.choosingAttachment() ||
+      this.openingTemplatePicker() ||
+      this.dialogs.openDialogs.at(-1) !== this.ref ||
+      this.busy() ||
+      this.updaterLocked() ||
+      this.ref.getState() !== MatDialogState.OPEN
+    )
+      return;
     // A pointer can stay over Save while validation moves focus to a field.
     // Close its keyboard hint so the next Escape reaches the dialog.
     for (const tooltip of this.tooltips()) tooltip.hide(0);
@@ -575,15 +726,23 @@ export class EntryComponent implements OnDestroy {
     try {
       const old = this.data.initial;
       const result = validateEntryDraft({
-        ...v, initial: old, openingDate: this.store.book()!.settings!.opening_date,
-        boxes: this.boxes(), split: this.split(), amounts: this.amounts(),
-        suggested: this.suggested(), allocationOnly: this.data.allocationOnly,
+        ...v,
+        initial: old,
+        openingDate: this.store.book()!.settings!.opening_date,
+        boxes: this.boxes(),
+        split: this.split(),
+        amounts: this.amounts(),
+        suggested: this.suggested(),
+        allocationOnly: this.data.allocationOnly,
       });
       if (result.field !== "valid") this.focusIssue(result.field);
       switch (result.field) {
-        case "boxes": return this.boxError.set(true);
-        case "allocations": return this.allocationErrors.set(result.errors);
-        case "total": return this.allocationTotalError.set(result.message);
+        case "boxes":
+          return this.boxError.set(true);
+        case "allocations":
+          return this.allocationErrors.set(result.errors);
+        case "total":
+          return this.allocationTotalError.set(result.message);
         case "date":
           this.form.controls.date.setErrors({ field: result.message });
           return this.form.controls.date.markAsTouched();
@@ -603,17 +762,47 @@ export class EntryComponent implements OnDestroy {
           version: old.version,
           allocations: entry.allocations,
         });
-        if (this.destroy.destroyed || this.ref.getState() !== MatDialogState.OPEN) return;
+        if (
+          this.destroy.destroyed ||
+          this.ref.getState() !== MatDialogState.OPEN
+        )
+          return;
         this.feedback.success("Desglose guardado.");
         this.ref.close(again ? "next" : undefined);
         return;
       }
-      if (!old || old.date !== entry.date || old.kind !== entry.kind ||
-          old.cents !== entry.cents || old.concept !== entry.concept) {
-        const warning = await movementWarning(entry, this.store.book()?.category_settings);
-        if (this.destroy.destroyed || this.ref.getState() !== MatDialogState.OPEN || this.updaterLocked()) return;
-        if (warning && !(await this.confirm("¿Guardar este movimiento?", warning, "Guardar de todos modos"))) return;
-        if (this.destroy.destroyed || this.ref.getState() !== MatDialogState.OPEN || this.updaterLocked()) return;
+      if (
+        !old ||
+        old.date !== entry.date ||
+        old.kind !== entry.kind ||
+        old.cents !== entry.cents ||
+        old.concept !== entry.concept
+      ) {
+        const warning = await movementWarning(
+          entry,
+          this.store.book()?.category_settings,
+        );
+        if (
+          this.destroy.destroyed ||
+          this.ref.getState() !== MatDialogState.OPEN ||
+          this.updaterLocked()
+        )
+          return;
+        if (
+          warning &&
+          !(await this.confirm(
+            "¿Guardar este movimiento?",
+            warning,
+            "Guardar de todos modos",
+          ))
+        )
+          return;
+        if (
+          this.destroy.destroyed ||
+          this.ref.getState() !== MatDialogState.OPEN ||
+          this.updaterLocked()
+        )
+          return;
       }
       const [where, id] = v.position.split(":");
       const payload = {
@@ -625,21 +814,34 @@ export class EntryComponent implements OnDestroy {
       const key = JSON.stringify({ ...payload, attachments });
       if (attachments.length && this.attachmentOperation?.key !== key)
         this.attachmentOperation = { key, id: crypto.randomUUID() };
-      const book = await this.store.mutate(attachments.length
-        ? { type: "save_entry_with_attachments", ...payload, attachments, operation: this.attachmentOperation!.id }
-        : { type: "save_entry", ...payload });
-      if (this.destroy.destroyed || this.ref.getState() !== MatDialogState.OPEN) return;
+      const book = await this.store.mutate(
+        attachments.length
+          ? {
+              type: "save_entry_with_attachments",
+              ...payload,
+              attachments,
+              operation: this.attachmentOperation!.id,
+            }
+          : { type: "save_entry", ...payload },
+      );
+      if (this.destroy.destroyed || this.ref.getState() !== MatDialogState.OPEN)
+        return;
       if (!old) {
         rememberChoice(book.book_id, "date", entry.date);
-        if (book.book_id) this.device.recentEntry.set({book: book.book_id, date: entry.date});
+        if (book.book_id)
+          this.device.recentEntry.set({ book: book.book_id, date: entry.date });
       }
       const savedId = book.saved_id ?? old?.id;
       const location = await this.store.movementLocation(savedId);
-      if (this.destroy.destroyed || this.ref.getState() !== MatDialogState.OPEN) return;
+      if (this.destroy.destroyed || this.ref.getState() !== MatDialogState.OPEN)
+        return;
       const saved = this.store.visibleMovement(savedId);
       const postedBalance = saved?.balance_cents ?? book.saved_balance_cents;
       if (saved) this.store.highlight(saved.id);
-      const shown = !old && !!savedId && (location === "visible" || location === "in-query") &&
+      const shown =
+        !old &&
+        !!savedId &&
+        (location === "visible" || location === "in-query") &&
         !!this.data.created?.(entry.date, savedId);
       const reveal = !!savedId && !saved && !shown;
       const note = this.feedback.success(
@@ -659,8 +861,11 @@ export class EntryComponent implements OnDestroy {
       this.form.markAsPristine();
       if (again) {
         this.data.restoreReading?.();
-        this.lastSaved.set(dateLabel(entry.date) + " · " +
-          (this.device.value().privacy ? "••••" : money(entry.cents)));
+        this.lastSaved.set(
+          dateLabel(entry.date) +
+            " · " +
+            (this.device.value().privacy ? "••••" : money(entry.cents)),
+        );
         if (!this.retainBoxes() || !this.collection()) {
           this.boxes.set([]);
           this.split.set(false);
@@ -684,7 +889,9 @@ export class EntryComponent implements OnDestroy {
         this.appliedTemplate.set("");
         this.inactiveBoxesAmount.set(null);
         void this.positions.loadPositions();
-        afterNextRender(() => this.focusEntry(true), { injector: this.injector });
+        afterNextRender(() => this.focusEntry(true), {
+          injector: this.injector,
+        });
         this.baseline = this.snapshot();
       } else this.ref.close();
     } catch (e) {
@@ -693,22 +900,27 @@ export class EntryComponent implements OnDestroy {
       if (this.data.allocationOnly && errorCode(e) === "CONFLICT")
         this.allocationConflict.set(true);
       this.error.set(errorText(e));
-      afterNextRender(() => {
-        if (this.dialogs.openDialogs.at(-1) !== this.ref) return;
-        this.host.nativeElement
-          .querySelector<HTMLElement>(
-            this.committed() || this.allocationConflict()
-              ? "[data-refresh-action]"
-              : "[data-save-error]",
-          )
-          ?.focus();
-      }, { injector: this.injector });
+      afterNextRender(
+        () => {
+          if (this.dialogs.openDialogs.at(-1) !== this.ref) return;
+          this.host.nativeElement
+            .querySelector<HTMLElement>(
+              this.committed() || this.allocationConflict()
+                ? "[data-refresh-action]"
+                : "[data-save-error]",
+            )
+            ?.focus();
+        },
+        { injector: this.injector },
+      );
     } finally {
       this.busy.set(false);
     }
   }
 
-  private focusIssue(field: Exclude<ReturnType<typeof validateEntryDraft>["field"], "valid">) {
+  private focusIssue(
+    field: Exclude<ReturnType<typeof validateEntryDraft>["field"], "valid">,
+  ) {
     const targets = {
       boxes: ".box-choices input",
       date: "nx-date-field input",
@@ -717,9 +929,14 @@ export class EntryComponent implements OnDestroy {
       allocations: ".allocation-invalid input",
       total: ".allocation-fields input",
     };
-    afterNextRender(() => {
-      if (this.dialogs.openDialogs.at(-1) !== this.ref || this.busy()) return;
-      this.host.nativeElement.querySelector<HTMLElement>(targets[field])?.focus();
-    }, { injector: this.injector });
+    afterNextRender(
+      () => {
+        if (this.dialogs.openDialogs.at(-1) !== this.ref || this.busy()) return;
+        this.host.nativeElement
+          .querySelector<HTMLElement>(targets[field])
+          ?.focus();
+      },
+      { injector: this.injector },
+    );
   }
 }

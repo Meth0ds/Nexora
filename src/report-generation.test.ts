@@ -8,17 +8,33 @@ import { ReportPreferences } from "./report-preferences";
 import { ReportSession } from "./report-session";
 import type { PreparedReport, ReportsService } from "./reports.service";
 
-const api = vi.hoisted(() => ({ currentBookSession: vi.fn(), call: vi.fn(), mutate: vi.fn() }));
+const api = vi.hoisted(() => ({
+  currentBookSession: vi.fn(),
+  call: vi.fn(),
+  mutate: vi.fn(),
+}));
 vi.mock("./api", () => ({ ...api, api, previewOnly: false }));
 
 function createDialog() {
   const query = emptyQuery();
   const report: PreparedReport = {
     snapshot: preview(query),
-    pages: { id: "p1", count: 2, chunks: 1, first_date: query.from, last_date: query.to },
+    pages: {
+      id: "p1",
+      count: 2,
+      chunks: 1,
+      first_date: query.from,
+      last_date: query.to,
+    },
     options: {
-      kind: "custom", paper: "A4", landscape: false, corporate: true,
-      notes: false, breakdown: false, partial: true, scope: "Movimientos seleccionados",
+      kind: "custom",
+      paper: "A4",
+      landscape: false,
+      corporate: true,
+      notes: false,
+      breakdown: false,
+      partial: true,
+      scope: "Movimientos seleccionados",
     },
   };
   const service = {
@@ -26,10 +42,16 @@ function createDialog() {
     pdf: vi.fn<ReportsService["pdf"]>().mockResolvedValue(new Blob()),
     release: vi.fn<ReportsService["release"]>().mockResolvedValue(undefined),
   };
-  const session = new ReportSession(service, { bypassSecurityTrustResourceUrl: vi.fn(() => ({})) });
+  const session = new ReportSession(service, {
+    bypassSecurityTrustResourceUrl: vi.fn(() => ({})),
+  });
   const preferences = new ReportPreferences("selection", session);
   const generation = new ReportGeneration(session, service, preferences, {
-    query, selected: [], selectionVersion: "v1", paged: false, scopeText: () => report.options.scope,
+    query,
+    selected: [],
+    selectionVersion: "v1",
+    paged: false,
+    scopeText: () => report.options.scope,
   });
   const close = () => {
     generation.dispose();
@@ -41,14 +63,21 @@ function createDialog() {
 beforeEach(() => {
   vi.resetAllMocks();
   api.currentBookSession.mockReturnValue("original");
-  vi.stubGlobal("URL", { createObjectURL: vi.fn(() => "blob:pdf"), revokeObjectURL: vi.fn() });
+  vi.stubGlobal("URL", {
+    createObjectURL: vi.fn(() => "blob:pdf"),
+    revokeObjectURL: vi.fn(),
+  });
 });
 afterEach(() => vi.unstubAllGlobals());
 
 it("mantiene el PDF ya generado si las preferencias tardías no cambian las opciones", async () => {
   const { generation, service, session, close } = createDialog();
   let release!: () => void;
-  api.call.mockReturnValue(new Promise<void>((resolve) => { release = resolve; }));
+  api.call.mockReturnValue(
+    new Promise<void>((resolve) => {
+      release = resolve;
+    }),
+  );
   const initial = generation.initialize();
   await generation.generate();
   const preview = session.report();
@@ -66,7 +95,11 @@ it("actualiza una sola vez la vista previa si llegan preferencias distintas", as
   const { service, generation, close } = createDialog();
   try {
     let release!: () => void;
-    api.call.mockReturnValue(new Promise((resolve) => { release = () => resolve({ paper: "A3" }); }));
+    api.call.mockReturnValue(
+      new Promise((resolve) => {
+        release = () => resolve({ paper: "A3" });
+      }),
+    );
     const initial = generation.initialize();
     await generation.generate();
     release();
@@ -134,7 +167,10 @@ it("las opciones nuevas esperan a la exportación y solo se prepara la última v
   generation.resume();
   expect(service.release).toHaveBeenCalledTimes(1);
   expect(service.prepare).toHaveBeenCalledTimes(2);
-  expect(service.prepare.mock.calls[1][2]).toMatchObject({ notes: true, paper: "A3" });
+  expect(service.prepare.mock.calls[1][2]).toMatchObject({
+    notes: true,
+    paper: "A3",
+  });
   close();
 });
 
@@ -145,31 +181,51 @@ it("no restaura preferencias tardías sobre la selección ni sobre campos editad
   preferences.form.controls.paper.markAsDirty();
   preferences.form.controls.paper.setValue("A4");
   await pending;
-  expect(preferences.form.getRawValue()).toMatchObject({ kind: "custom", paper: "A4", notes: true });
+  expect(preferences.form.getRawValue()).toMatchObject({
+    kind: "custom",
+    paper: "A4",
+    notes: true,
+  });
   await preferences.save(false);
-  expect(api.mutate).toHaveBeenCalledExactlyOnceWith({ type: "save_report_preferences", preferences: { paper: "A4" } });
+  expect(api.mutate).toHaveBeenCalledExactlyOnceWith({
+    type: "save_report_preferences",
+    preferences: { paper: "A4" },
+  });
   close();
 });
 
 it("aplica el perfil sin modificar la selección y mantiene la vista corregida en la consulta", async () => {
-
   const { preferences, session, generation, service, close } = createDialog();
   try {
     const profiles = new ReportProfiles(preferences, session, () => false);
     api.call.mockResolvedValueOnce({ revision: 3, items: [] });
     await profiles.load();
-    preferences.form.patchValue({ corrected: true, notes: true, hide_balance: true, hide_provenance: true });
+    preferences.form.patchValue({
+      corrected: true,
+      notes: true,
+      hide_balance: true,
+      hide_provenance: true,
+    });
     profiles.name.set("Gestoría");
     api.mutate.mockResolvedValueOnce("4");
     await profiles.save();
     const saved = profiles.collection()!;
     expect(saved.revision).toBe(4);
     expect(saved.items[0].options).not.toHaveProperty("scope");
-    expect(api.mutate).toHaveBeenCalledWith(expect.objectContaining({
-      type:"save_named_reports", revision:3, items:saved.items,
-    }));
-    preferences.form.patchValue({ scope:"query", corrected:false, notes:false, hide_balance:false });
-    api.call.mockResolvedValueOnce({ paper:"A3", notes:false });
+    expect(api.mutate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "save_named_reports",
+        revision: 3,
+        items: saved.items,
+      }),
+    );
+    preferences.form.patchValue({
+      scope: "query",
+      corrected: false,
+      notes: false,
+      hide_balance: false,
+    });
+    api.call.mockResolvedValueOnce({ paper: "A3", notes: false });
     const pending = preferences.load();
     profiles.apply(saved.items[0]);
     await pending;
@@ -177,13 +233,21 @@ it("aplica el perfil sin modificar la selección y mantiene la vista corregida e
     const [query, ids, options] = service.prepare.mock.calls[0];
     expect(query.corrected).toBe(true);
     expect(ids).toBeNull();
-    expect(options).toMatchObject({ corrected:true, notes:true, paper:"A4", hide_balance:true, hide_provenance:true });
+    expect(options).toMatchObject({
+      corrected: true,
+      notes: true,
+      paper: "A4",
+      hide_balance: true,
+      hide_provenance: true,
+    });
     api.mutate.mockRejectedValueOnce(new Error("Revisión caducada"));
     await profiles.save(true);
     expect(profiles.error()).toContain("Revisión caducada");
     expect(profiles.collection()).toEqual(saved);
     api.mutate.mockResolvedValueOnce("5");
     await profiles.save(true);
-    expect(profiles.collection()).toEqual({ revision:5, items:[] });
-  } finally { close(); }
+    expect(profiles.collection()).toEqual({ revision: 5, items: [] });
+  } finally {
+    close();
+  }
 });

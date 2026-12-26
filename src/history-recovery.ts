@@ -1,9 +1,26 @@
-import { computed, DestroyRef, inject, signal, type Signal, type WritableSignal } from "@angular/core";
+import {
+  computed,
+  DestroyRef,
+  inject,
+  signal,
+  type Signal,
+  type WritableSignal,
+} from "@angular/core";
 import { api } from "./api";
 import { BookService, errorText, SavedRefreshError } from "./book.service";
-import { entrySnapshot, historyChanges, recoveryOptions } from "./history-model";
+import {
+  entrySnapshot,
+  historyChanges,
+  recoveryOptions,
+} from "./history-model";
 import type {
-  Audit, Entry, HistoryField, HistoryPage, HistoryRecoveryPreview, HistoryRecoverySelection, HistorySide,
+  Audit,
+  Entry,
+  HistoryField,
+  HistoryPage,
+  HistoryRecoveryPreview,
+  HistoryRecoverySelection,
+  HistorySide,
 } from "./types";
 
 const recoveryChangeKeys: Record<HistoryField, readonly string[]> = {
@@ -83,17 +100,22 @@ export class HistoryRecovery {
   );
   readonly comparison = computed(() => {
     const comparison = this.review();
-    return comparison ? this.compareEntries(comparison.current, comparison.proposed) : [];
+    return comparison
+      ? this.compareEntries(comparison.current, comparison.proposed)
+      : [];
   });
   private compareEntries(current: Entry, proposed: Entry) {
-    return historyChanges({
-      id: 0,
-      entry_id: current.id,
-      occurred_at: "",
-      action: "edición",
-      before_json: JSON.stringify(current),
-      after_json: JSON.stringify(proposed),
-    }, this.store.boxName);
+    return historyChanges(
+      {
+        id: 0,
+        entry_id: current.id,
+        occurred_at: "",
+        action: "edición",
+        before_json: JSON.stringify(current),
+        after_json: JSON.stringify(proposed),
+      },
+      this.store.boxName,
+    );
   }
 
   canRecover(item: Audit, side: HistorySide) {

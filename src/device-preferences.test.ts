@@ -44,12 +44,22 @@ it("encuentra opciones de Ajustes por alias, acentos y varias palabras", () => {
   expect(settingsMatches("workspace", "view")).toBe(false);
   expect(settingsDestination("app", "tamaño")).toBe("#settings-scale");
   expect(settingsDestination("categories", "LÍMITE")).toBe("#category-limit");
-  expect(settingsDestination("backups","carpeta de copias")).toBe("#backup-folder");
-  expect(settingsDestination("backups","Restaurar")).toBe("#restore-section-title");
+  expect(settingsDestination("backups", "carpeta de copias")).toBe(
+    "#backup-folder",
+  );
+  expect(settingsDestination("backups", "Restaurar")).toBe(
+    "#restore-section-title",
+  );
 });
 
 it("abre por las jornadas recientes sin cambiar las columnas de Debe y Haber", () => {
-  expect(decodePreferences({reverse:true})).toMatchObject({dayOrder:"newest",reverse:true});
-  expect(decodePreferences({dayOrder:"oldest"})).toMatchObject({dayOrder:"oldest",reverse:false});
-  expect(decodePreferences({dayOrder:"invalid"}).dayOrder).toBe("newest");
+  expect(decodePreferences({ reverse: true })).toMatchObject({
+    dayOrder: "newest",
+    reverse: true,
+  });
+  expect(decodePreferences({ dayOrder: "oldest" })).toMatchObject({
+    dayOrder: "oldest",
+    reverse: false,
+  });
+  expect(decodePreferences({ dayOrder: "invalid" }).dayOrder).toBe("newest");
 });

@@ -25,7 +25,11 @@ export async function savePagedReport(
       throw new Error("Se cerró la sesión antes de guardar el documento.");
   };
   checkSession();
-  const token = await call<string>("begin_stream_export", { id: pages.id, path, format });
+  const token = await call<string>("begin_stream_export", {
+    id: pages.id,
+    path,
+    format,
+  });
   let committed = false;
   const read = async (index: number) => {
     checkSession();
@@ -35,7 +39,12 @@ export async function savePagedReport(
   };
   try {
     if (format === "csv") {
-      for await (const bytes of pagedCsv(report.snapshot, report.options, pages.chunks, read)) {
+      for await (const bytes of pagedCsv(
+        report.snapshot,
+        report.options,
+        pages.chunks,
+        read,
+      )) {
         try {
           checkSession();
           await callBinary("write_csv_block", bytes, {
@@ -47,7 +56,13 @@ export async function savePagedReport(
         }
       }
     } else {
-      for (const { plan, rows } of pagedWorkbook(report.snapshot, report.options, pages.count, pages.chunks, read)) {
+      for (const { plan, rows } of pagedWorkbook(
+        report.snapshot,
+        report.options,
+        pages.count,
+        pages.chunks,
+        read,
+      )) {
         checkSession();
         await call("begin_xlsx_sheet", { token, plan });
         let sheet = 1;
@@ -63,7 +78,10 @@ export async function savePagedReport(
           if (rowCount === EXCEL_ROWS) {
             await flush();
             checkSession();
-            await call("begin_xlsx_sheet", { token, plan: { ...plan, name: `${plan.name} ${++sheet}` } });
+            await call("begin_xlsx_sheet", {
+              token,
+              plan: { ...plan, name: `${plan.name} ${++sheet}` },
+            });
             rowCount = plan.preamble.length;
           }
           rowCount++;
@@ -80,6 +98,8 @@ export async function savePagedReport(
     return true;
   } finally {
     if (!committed && session === currentBookSession())
-      await call("finish_stream_export", { token, commit: false }).catch(() => undefined);
+      await call("finish_stream_export", { token, commit: false }).catch(
+        () => undefined,
+      );
   }
 }

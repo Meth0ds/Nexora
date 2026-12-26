@@ -17,9 +17,17 @@ import {
 } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import type { MatButton } from "@angular/material/button";
-import { MatDatepicker, type MatDateSelectionModel } from "@angular/material/datepicker";
+import {
+  MatDatepicker,
+  type MatDateSelectionModel,
+} from "@angular/material/datepicker";
 import { EMPTY } from "rxjs";
-import { CalendarLayout, calendarDate, calendarIso, latestDate } from "./calendar";
+import {
+  CalendarLayout,
+  calendarDate,
+  calendarIso,
+  latestDate,
+} from "./calendar";
 import {
   dateLabel,
   debitMoney,
@@ -43,8 +51,16 @@ import { Icon } from "./ui";
           <time [attr.datetime]="date()">{{ label(date()) }}</time>
         </h2>
         @if (closure() === "closed" || closure() === "review") {
-          <span role="status" class="day-status" [class.review]="closure() === 'review'">
-            {{ closure() === "review" ? "Cierre pendiente de revisión" : "Jornada cerrada" }}
+          <span
+            role="status"
+            class="day-status"
+            [class.review]="closure() === 'review'"
+          >
+            {{
+              closure() === "review"
+                ? "Cierre pendiente de revisión"
+                : "Jornada cerrada"
+            }}
           </span>
         }
       </div>
@@ -180,18 +196,18 @@ export class DayViewComponent {
   };
   protected readonly today = today;
   private readonly destroy = inject(DestroyRef);
-  private readonly calendarButton = viewChild.required("calendarButton", { read: ElementRef<HTMLElement> });
+  private readonly calendarButton = viewChild.required("calendarButton", {
+    read: ElementRef<HTMLElement>,
+  });
   private calendarSelection?: MatDateSelectionModel<Date | null>;
-  protected readonly money = (value: Parameters<typeof money>[0]) => this.device.value().privacy ? "••••" : money(value);
-  protected readonly debitMoney = (value: Parameters<typeof debitMoney>[0]) => this.device.value().privacy ? "••••" : debitMoney(value);
+  protected readonly money = (value: Parameters<typeof money>[0]) =>
+    this.device.value().privacy ? "••••" : money(value);
+  protected readonly debitMoney = (value: Parameters<typeof debitMoney>[0]) =>
+    this.device.value().privacy ? "••••" : debitMoney(value);
   protected readonly isNegative = isNegative;
-  protected readonly calendarMin = computed(() =>
-    calendarDate(this.opening()),
-  );
+  protected readonly calendarMin = computed(() => calendarDate(this.opening()));
   protected readonly calendarMax = latestDate;
-  protected readonly calendarDate = computed(() =>
-    calendarDate(this.cursor()),
-  );
+  protected readonly calendarDate = computed(() => calendarDate(this.cursor()));
 
   protected label(date: string) {
     return dateLabel(date, {
@@ -207,10 +223,7 @@ export class DayViewComponent {
       this.chooseDay.emit(date);
   }
 
-  protected openCalendar(
-    calendar: MatDatepicker<Date>,
-    button: MatButton,
-  ) {
+  protected openCalendar(calendar: MatDatepicker<Date>, button: MatButton) {
     if (this.blocked()) return;
     if (!this.calendarSelection) {
       // Anchor the Material popup to the visible button. An input hidden
@@ -220,9 +233,13 @@ export class DayViewComponent {
       this.calendarSelection = calendar.registerInput({
         getStartValue: () => this.calendarDate(),
         getThemePalette: () => undefined,
-        get min() { return view.calendarMin(); },
+        get min() {
+          return view.calendarMin();
+        },
         max: this.calendarMax,
-        get disabled() { return view.blocked(); },
+        get disabled() {
+          return view.blocked();
+        },
         dateFilter: null,
         getConnectedOverlayOrigin: () => this.calendarButton(),
         getOverlayLabelId: () => "book-day-calendar-label",
@@ -245,5 +262,4 @@ export class DayViewComponent {
     if (this.document.activeElement === this.document.body)
       button.focus(undefined, { preventScroll: true });
   }
-
 }

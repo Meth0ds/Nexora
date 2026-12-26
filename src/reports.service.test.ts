@@ -44,11 +44,23 @@ it("cancela el trabajo y libera las páginas que Rust entrega tras la cancelaci�
   mocks.currentBookSession.mockReturnValue("original");
   mocks.cancelBookJob.mockResolvedValue(undefined);
   mocks.releaseReportPages.mockResolvedValue(undefined);
-  mocks.prepareReportPages.mockResolvedValue({ id: "p1", summary: preview(query) });
-  const pending = new ReportsService().prepare(query, [], options, false, controller.signal, "v1");
+  mocks.prepareReportPages.mockResolvedValue({
+    id: "p1",
+    summary: preview(query),
+  });
+  const pending = new ReportsService().prepare(
+    query,
+    [],
+    options,
+    false,
+    controller.signal,
+    "v1",
+  );
   controller.abort();
   await expect(pending).rejects.toMatchObject({ name: "AbortError" });
-  expect(mocks.cancelBookJob).toHaveBeenCalledExactlyOnceWith(mocks.prepareReportPages.mock.calls[0][3]);
+  expect(mocks.cancelBookJob).toHaveBeenCalledExactlyOnceWith(
+    mocks.prepareReportPages.mock.calls[0][3],
+  );
   expect(mocks.releaseReportPages).toHaveBeenCalledExactlyOnceWith("p1");
 });
 
@@ -70,7 +82,11 @@ it("captura el alcance y las cajas antes de esperar la instantánea", async () =
   const query = emptyQuery();
   const book = preview(query);
   let finish!: (value: typeof book) => void;
-  mocks.snapshot.mockReturnValue(new Promise<typeof book>((resolve) => { finish = resolve; }));
+  mocks.snapshot.mockReturnValue(
+    new Promise<typeof book>((resolve) => {
+      finish = resolve;
+    }),
+  );
   const preparing = new ReportsService().prepare(query, null, activeOptions);
   activeOptions.scope = "Nueva consulta";
   activeOptions.boxIds.push("2");

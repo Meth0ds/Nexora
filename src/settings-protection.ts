@@ -1,8 +1,18 @@
-import { afterNextRender, DestroyRef, ElementRef, inject, Injector } from "@angular/core";
+import {
+  afterNextRender,
+  DestroyRef,
+  ElementRef,
+  inject,
+  Injector,
+} from "@angular/core";
 import { FormControl, FormGroup } from "@angular/forms";
 import { MatDialog, MatDialogRef } from "@angular/material/dialog";
 import { firstValueFrom } from "rxjs";
-import { BookSecurity, defaultAutoLock, type ProtectionChange } from "./book-security.service";
+import {
+  BookSecurity,
+  defaultAutoLock,
+  type ProtectionChange,
+} from "./book-security.service";
 import { errorText } from "./ipc-error";
 import type { SettingsOperations } from "./settings-operations";
 import { UpdaterService } from "./updater.service";
@@ -17,9 +27,15 @@ export class SettingsProtection {
   private readonly ref = inject(MatDialogRef);
 
   readonly autoLockForm = new FormGroup({
-    enabled: new FormControl(this.savedAutoLock().enabled, { nonNullable: true }),
-    minutes: new FormControl<number | null>(this.savedAutoLock().minutes, ({ value }) =>
-      Number.isInteger(value) && value >= 1 && value <= 120 ? null : { minutes: true },
+    enabled: new FormControl(this.savedAutoLock().enabled, {
+      nonNullable: true,
+    }),
+    minutes: new FormControl<number | null>(
+      this.savedAutoLock().minutes,
+      ({ value }) =>
+        Number.isInteger(value) && value >= 1 && value <= 120
+          ? null
+          : { minutes: true },
     ),
   });
 
@@ -52,19 +68,25 @@ export class SettingsProtection {
     const control = this.autoLockForm.controls.minutes;
     if (enabled && (minutes === null || control.invalid)) {
       control.markAsTouched();
-      this.host.nativeElement.querySelector<HTMLInputElement>("#auto-lock-minutes")?.focus();
+      this.host.nativeElement
+        .querySelector<HTMLInputElement>("#auto-lock-minutes")
+        ?.focus();
       return;
     }
     const preference = {
       enabled,
-      minutes: control.valid && minutes !== null ? minutes : this.savedAutoLock().minutes,
+      minutes:
+        control.valid && minutes !== null
+          ? minutes
+          : this.savedAutoLock().minutes,
     };
     const saved = await this.operations.run(
       () => this.security.run("security_set_auto_lock", { preference }),
       "Bloqueo automático guardado.",
       "none",
     );
-    if (saved && !this.destroyRef.destroyed) this.autoLockForm.reset(preference);
+    if (saved && !this.destroyRef.destroyed)
+      this.autoLockForm.reset(preference);
   }
 
   async changeProtection(change: ProtectionChange, event: Event) {
@@ -72,8 +94,13 @@ export class SettingsProtection {
     const trigger = event.currentTarget as HTMLButtonElement;
     this.operations.busy.set(true);
     try {
-      const { SecurityChangeComponent } = await import("./security-change.component");
-      if (this.destroyRef.destroyed || this.dialogs.openDialogs.at(-1) !== this.ref) return;
+      const { SecurityChangeComponent } =
+        await import("./security-change.component");
+      if (
+        this.destroyRef.destroyed ||
+        this.dialogs.openDialogs.at(-1) !== this.ref
+      )
+        return;
       const updated = await firstValueFrom(
         this.dialogs
           .open(SecurityChangeComponent, {
@@ -91,11 +118,14 @@ export class SettingsProtection {
       if (updated && !this.destroyRef.destroyed) {
         this.clearCandidate();
         this.operations.message.set(
-          change === "disable" ? "Cifrado desactivado." : "Protección del libro actualizada.",
+          change === "disable"
+            ? "Cifrado desactivado."
+            : "Protección del libro actualizada.",
         );
       }
     } catch (error) {
-      if (!this.destroyRef.destroyed) this.operations.error.set(errorText(error));
+      if (!this.destroyRef.destroyed)
+        this.operations.error.set(errorText(error));
     } finally {
       this.operations.busy.set(false);
       if (!this.destroyRef.destroyed) {
@@ -103,7 +133,10 @@ export class SettingsProtection {
           () => {
             if (this.dialogs.openDialogs.at(-1) !== this.ref) return;
             if (trigger.isConnected && !trigger.disabled) trigger.focus();
-            else this.host.nativeElement.querySelector<HTMLElement>("#encryption-status")?.focus();
+            else
+              this.host.nativeElement
+                .querySelector<HTMLElement>("#encryption-status")
+                ?.focus();
           },
           { injector: this.injector },
         );

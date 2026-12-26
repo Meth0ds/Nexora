@@ -1,5 +1,10 @@
 import { money } from "./money";
-import { reportLabels, reportOpeningCash, reportScopeLabel, type ReportOptions } from "./report-model";
+import {
+  reportLabels,
+  reportOpeningCash,
+  reportScopeLabel,
+  type ReportOptions,
+} from "./report-model";
 import { isAggregateReport, reportTable } from "./report-table";
 import type { Book } from "./types";
 
@@ -12,24 +17,31 @@ export function csvCell(value: string): string {
 export const encodeCsvRow = (row: string[]) => row.map(csvCell).join(";");
 function csvPreamble(book: Book, options: ReportOptions, headers: string[]) {
   const opening = reportOpeningCash(book, options);
-  return "\uFEFF" + [
-    ["Negocio", book.settings?.business ?? ""],
-    ["Informe", reportLabels[options.kind]],
-    ["Alcance", reportScopeLabel(book, options)],
-    ["Generado", book.generated_at],
+  return (
+    "\uFEFF" +
     [
-      "Aviso",
-      options.partial
-        ? "INFORME PARCIAL: los totales no representan el efectivo disponible del fondo general."
-        : "Libro completo del fondo general",
-    ],
-    ...(opening ? [
-      ["Efectivo de apertura", opening.amount],
-      ["Fecha de apertura", opening.date],
-    ] : []),
-    [],
-    headers,
-  ].map(encodeCsvRow).join("\r\n");
+      ["Negocio", book.settings?.business ?? ""],
+      ["Informe", reportLabels[options.kind]],
+      ["Alcance", reportScopeLabel(book, options)],
+      ["Generado", book.generated_at],
+      [
+        "Aviso",
+        options.partial
+          ? "INFORME PARCIAL: los totales no representan el efectivo disponible del fondo general."
+          : "Libro completo del fondo general",
+      ],
+      ...(opening
+        ? [
+            ["Efectivo de apertura", opening.amount],
+            ["Fecha de apertura", opening.date],
+          ]
+        : []),
+      [],
+      headers,
+    ]
+      .map(encodeCsvRow)
+      .join("\r\n")
+  );
 }
 
 export function generateCsv(book: Book, options: ReportOptions): Uint8Array {
@@ -70,7 +82,14 @@ export async function* pagedCsv(
   const aggregated = isAggregateReport(options);
   const count = aggregated ? 1 : chunks;
   for (let index = 0; index < count; index++) {
-    const table = aggregated ? header : reportTable({ ...summary, entries: await read(index) }, options, money, false);
+    const table = aggregated
+      ? header
+      : reportTable(
+          { ...summary, entries: await read(index) },
+          options,
+          money,
+          false,
+        );
     for (const row of table.rows) {
       pending += "\r\n" + encodeCsvRow(row);
       if (pending.length >= CSV_BLOCK_CHARS) {

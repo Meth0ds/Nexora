@@ -1,5 +1,5 @@
-use crate::error_code::ErrorCode;
 use crate::domain::Result;
+use crate::error_code::ErrorCode;
 use argon2::{Algorithm, Argon2, Block, Params, Version};
 use chacha20poly1305::{
     aead::{AeadInPlace, KeyInit},

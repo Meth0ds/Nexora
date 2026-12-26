@@ -74,10 +74,17 @@ export function monthRange(month = today().slice(0, 7)): {
   to: string;
 } {
   const [y, m] = month.split("-").map(Number);
-  return { from: `${month}-01`, to: `${month}-${new Date(Date.UTC(y, m, 0)).getUTCDate()}` };
+  return {
+    from: `${month}-01`,
+    to: `${month}-${new Date(Date.UTC(y, m, 0)).getUTCDate()}`,
+  };
 }
 const dateFormats = new Map<string, Intl.DateTimeFormat>();
-const defaultDateFormat = { day: "2-digit", month: "short", year: "numeric" } as const;
+const defaultDateFormat = {
+  day: "2-digit",
+  month: "short",
+  year: "numeric",
+} as const;
 
 export function dateLabel(
   date: string,
@@ -85,9 +92,17 @@ export function dateLabel(
 ): string {
   const value = new Date(`${date}T00:00:00Z`);
   // Keep the native behavior for invalid dates and unusual option combinations.
-  if (!Number.isFinite(value.getTime()) || options.timeStyle ||
-      !(options.dateStyle || options.year || options.month || options.day ||
-        options.weekday)) {
+  if (
+    !Number.isFinite(value.getTime()) ||
+    options.timeStyle ||
+    !(
+      options.dateStyle ||
+      options.year ||
+      options.month ||
+      options.day ||
+      options.weekday
+    )
+  ) {
     return value.toLocaleDateString("es-ES", { ...options, timeZone: "UTC" });
   }
   const key = JSON.stringify(options);

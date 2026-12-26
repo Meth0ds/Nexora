@@ -35,24 +35,47 @@ import { sameDaySelectionTotals } from "./selection-totals";
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrl: "./selection.component.scss",
-  template: `<h2 class="dialog-heading" mat-dialog-title id="selection-title" tabindex="-1">Revisar selección</h2>
+  template: `<h2
+      class="dialog-heading"
+      mat-dialog-title
+      id="selection-title"
+      tabindex="-1"
+    >
+      Revisar selección
+    </h2>
     <mat-dialog-content
       ><div class="selection-summary" role="status">
         <strong>
           {{ store.selectedCount() }}
-          {{ store.selectedCount() === 1 ? "movimiento seleccionado" : "movimientos seleccionados" }}
+          {{
+            store.selectedCount() === 1
+              ? "movimiento seleccionado"
+              : "movimientos seleccionados"
+          }}
         </strong>
         @if (outsideCount(); as count) {
           <span>
             {{ count }} fuera de la consulta actual.
-            {{ count === 1 ? "Sigue en la selección." : "Siguen en la selección." }}
+            {{
+              count === 1 ? "Sigue en la selección." : "Siguen en la selección."
+            }}
           </span>
         }
       </div>
-      <nx-error [message]="error()" heading="No se ha podido actualizar la selección" />
+      <nx-error
+        [message]="error()"
+        heading="No se ha podido actualizar la selección"
+      />
       @if (error()) {
-        <button mat-stroked-button id="selection-retry" disabledInteractive
-          [disabled]="loading()" (click)="load()">Reintentar</button>
+        <button
+          mat-stroked-button
+          id="selection-retry"
+          disabledInteractive
+          [disabled]="loading()"
+          (click)="load()"
+        >
+          Reintentar
+        </button>
       }
       @if (loading()) {
         <mat-progress-bar
@@ -75,10 +98,13 @@ import { sameDaySelectionTotals } from "./selection-totals";
                 }}<small class="selection-kind"
                   >{{ labels[e.kind]
                   }}{{
-                      e.voided ? " · Anulado · Sin efecto en el fondo" : ""
+                    e.voided ? " · Anulado · Sin efecto en el fondo" : ""
                   }}</small
-                >@if (isOutside(e.id)) {
-                  <small class="selection-location">Fuera de la consulta actual</small>
+                >
+                @if (isOutside(e.id)) {
+                  <small class="selection-location"
+                    >Fuera de la consulta actual</small
+                  >
                 }</span
               ><strong
                 [class.negative]="!e.voided && sign(e.kind) < 0"
@@ -91,12 +117,26 @@ import { sameDaySelectionTotals } from "./selection-totals";
       }
       @if (!error() && store.ledgerPage() && (start() || hasNext())) {
         <nav aria-label="Páginas de la selección">
-          <button mat-button [disabled]="loading() || store.selectionPending() || !start()" (click)="loadPage(-1)">Anterior</button>
-          <button mat-button [disabled]="loading() || store.selectionPending() || !hasNext()" (click)="loadPage(1)">Siguiente</button>
+          <button
+            mat-button
+            [disabled]="loading() || store.selectionPending() || !start()"
+            (click)="loadPage(-1)"
+          >
+            Anterior
+          </button>
+          <button
+            mat-button
+            [disabled]="loading() || store.selectionPending() || !hasNext()"
+            (click)="loadPage(1)"
+          >
+            Siguiente
+          </button>
         </nav>
       }
       @if (!store.selectedCount()) {
-        <p class="selection-empty">Selecciona movimientos en el libro para preparar un informe.</p>
+        <p class="selection-empty">
+          Selecciona movimientos en el libro para preparar un informe.
+        </p>
       }
       @if (!loading() && !error() && unavailable()) {
         <p class="notice">
@@ -107,13 +147,19 @@ import { sameDaySelectionTotals } from "./selection-totals";
         </button>
       }</mat-dialog-content
     ><mat-dialog-actions align="end">
-      @if (totals(); as summary) { <nx-selection-totals [totals]="summary" /> }
+      @if (totals(); as summary) {
+        <nx-selection-totals [totals]="summary" />
+      }
       <button mat-button data-selection-return (click)="ref.close()">
         Volver al libro</button
       ><button
         mat-flat-button
         [disabled]="
-          loading() || store.selectionPending() || !!error() || !store.selectedCount() || !!unavailable()
+          loading() ||
+          store.selectionPending() ||
+          !!error() ||
+          !store.selectedCount() ||
+          !!unavailable()
         "
         (click)="ref.close('report')"
       >
@@ -135,7 +181,8 @@ export class SelectionComponent {
   readonly start = signal(0);
   readonly hasNext = signal(false);
   private readonly nativeOutside = signal(new Set<string>());
-  money = (value: Parameters<typeof money>[0]) => this.device.value().privacy ? "••••" : money(value);
+  money = (value: Parameters<typeof money>[0]) =>
+    this.device.value().privacy ? "••••" : money(value);
   labels = kindLabels;
   sign = sign;
   BigInt = BigInt;
@@ -143,7 +190,8 @@ export class SelectionComponent {
   groups = computed(() => {
     const map = new Map<string, EntryView[]>();
     for (const e of this.entries()) {
-      if (!this.store.ledgerPage() && !this.store.selected().has(e.id)) continue;
+      if (!this.store.ledgerPage() && !this.store.selected().has(e.id))
+        continue;
       const list = map.get(e.date) ?? [];
       list.push(e);
       map.set(e.date, list);
@@ -153,22 +201,32 @@ export class SelectionComponent {
       .map(([date, entries]) => ({ date, entries }));
   });
   availableIds = computed(() => new Set(this.entries().map((e) => e.id)));
-  readonly totals = computed(() => this.loading() || this.error() ? null : this.store.ledgerPage() ? this.store.selectedDayTotals() : sameDaySelectionTotals(
-    this.store.selected(),
-    new Map(this.entries().map((entry) => [entry.id, entry])),
-  ));
+  readonly totals = computed(() =>
+    this.loading() || this.error()
+      ? null
+      : this.store.ledgerPage()
+        ? this.store.selectedDayTotals()
+        : sameDaySelectionTotals(
+            this.store.selected(),
+            new Map(this.entries().map((entry) => [entry.id, entry])),
+          ),
+  );
   isOutside(id: string) {
-    return this.store.ledgerPage() ? this.nativeOutside().has(id) : this.store.selectedOutside().has(id);
+    return this.store.ledgerPage()
+      ? this.nativeOutside().has(id)
+      : this.store.selectedOutside().has(id);
   }
   outsideCount = computed(() => {
     if (this.store.ledgerPage()) return this.store.selectedOutsideCount();
     const available = this.availableIds();
-    return [...this.store.selectedOutside()].filter((id) => available.has(id)).length;
+    return [...this.store.selectedOutside()].filter((id) => available.has(id))
+      .length;
   });
-  unavailable = computed(
-    () => this.store.ledgerPage() ? 0 :
-      [...this.store.selected()].filter((id) => !this.availableIds().has(id))
-        .length,
+  unavailable = computed(() =>
+    this.store.ledgerPage()
+      ? 0
+      : [...this.store.selected()].filter((id) => !this.availableIds().has(id))
+          .length,
   );
   constructor() {
     void this.load();
@@ -183,7 +241,8 @@ export class SelectionComponent {
     if (this.destroy.destroyed || this.error()) return;
     this.nextFocus = (entries[index + 1] ?? entries[index - 1])?.id;
     if (this.store.ledgerPage()) {
-      if (this.start() >= this.store.selectedCount()) this.start.set(Math.max(0, this.start() - 200));
+      if (this.start() >= this.store.selectedCount())
+        this.start.set(Math.max(0, this.start() - 200));
       if (this.store.selectedCount()) return this.load(true);
       this.clearPage();
     }
@@ -199,18 +258,34 @@ export class SelectionComponent {
     // A previous page may include a movement that was already removed.
     this.clearPage();
     this.error.set(message);
-    afterNextRender(() => {
-      this.host.nativeElement.querySelector<HTMLElement>("#selection-retry")?.focus();
-    }, { injector: this.injector });
+    afterNextRender(
+      () => {
+        this.host.nativeElement
+          .querySelector<HTMLElement>("#selection-retry")
+          ?.focus();
+      },
+      { injector: this.injector },
+    );
   }
   private focusAfterLoad() {
     const id = this.nextFocus;
     this.nextFocus = undefined;
-    afterNextRender(() => {
-      const host = this.host.nativeElement;
-      const target = id ? host.querySelector<HTMLElement>(`[data-selection-id="${CSS.escape(id)}"] input`) : null;
-      (target ?? host.querySelector<HTMLElement>(".selection-row input") ?? this.returnButton())?.focus();
-    }, { injector: this.injector });
+    afterNextRender(
+      () => {
+        const host = this.host.nativeElement;
+        const target = id
+          ? host.querySelector<HTMLElement>(
+              `[data-selection-id="${CSS.escape(id)}"] input`,
+            )
+          : null;
+        (
+          target ??
+          host.querySelector<HTMLElement>(".selection-row input") ??
+          this.returnButton()
+        )?.focus();
+      },
+      { injector: this.injector },
+    );
   }
   async load(restoreFocus = false) {
     if (this.loading()) return;
@@ -220,7 +295,11 @@ export class SelectionComponent {
       const page = this.store.ledgerPage();
       const selection = this.store.nativeSelection();
       if (page && selection) {
-        const result = await api.reviewLedgerSelection(page.cursor.view, selection.version, this.start());
+        const result = await api.reviewLedgerSelection(
+          page.cursor.view,
+          selection.version,
+          this.start(),
+        );
         if (this.destroy.destroyed) return;
         this.entries.set(result.entries);
         this.hasNext.set(result.has_next);

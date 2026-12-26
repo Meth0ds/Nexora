@@ -17,7 +17,9 @@ async function interruptImport(page: Page, component: string, failures = 1) {
   return () => requests;
 }
 
-test("el calendario mensual se recupera tras dos fallos sin perder la consulta", async ({ page }) => {
+test("el calendario mensual se recupera tras dos fallos sin perder la consulta", async ({
+  page,
+}) => {
   const requests = await interruptImport(page, "MonthFieldComponent", 2);
   await page.goto(production);
   const search = page.getByRole("textbox", { name: "Buscar movimientos" });
@@ -44,11 +46,16 @@ test("el calendario mensual se recupera tras dos fallos sin perder la consulta",
   expect(requests()).toBe(3);
 });
 
-test("el rango de fechas recupera el foco y admite cerrar el error antes de reabrir", async ({ page }) => {
+test("el rango de fechas recupera el foco y admite cerrar el error antes de reabrir", async ({
+  page,
+}) => {
   const requests = await interruptImport(page, "DateRangeComponent", 2);
   await page.goto(production);
   await page.getByRole("button", { name: "Filtros", exact: true }).click();
-  const range = page.getByRole("button", { name: "Rango de fechas", exact: true });
+  const range = page.getByRole("button", {
+    name: "Rango de fechas",
+    exact: true,
+  });
   await range.click();
   const panel = page.locator("#book-date-range");
   const retry = panel.getByRole("button", { name: "Reintentar" });
@@ -64,7 +71,9 @@ test("el rango de fechas recupera el foco y admite cerrar el error antes de reab
   expect(requests()).toBe(3);
 });
 
-test("un fallo en la precarga del día solo se muestra al entrar en la jornada", async ({ page }) => {
+test("un fallo en la precarga del día solo se muestra al entrar en la jornada", async ({
+  page,
+}) => {
   const requests = await interruptImport(page, "DayViewComponent");
   await page.goto(production);
   await expect.poll(requests).toBe(1);

@@ -56,10 +56,16 @@ export function renderReport(
             const entries = await paging.read(data);
             if (active) channel.port1.postMessage({ entries });
           } catch (error) {
-            if (active) channel.port1.postMessage({ error: error instanceof Error ? error.message : String(error) });
+            if (active)
+              channel.port1.postMessage({
+                error: error instanceof Error ? error.message : String(error),
+              });
           }
         };
-        worker.postMessage({ ...job, chunks: paging.chunks, pages: channel.port2 }, [channel.port2]);
+        worker.postMessage(
+          { ...job, chunks: paging.chunks, pages: channel.port2 },
+          [channel.port2],
+        );
       } else {
         worker.postMessage(job);
       }

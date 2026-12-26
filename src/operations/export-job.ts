@@ -29,17 +29,21 @@ export async function build(
 
 /** Build a document inside the report worker, asking the page for one attachment at a time. */
 export function buildInWorker(job: ExportJob) {
-  return build(job, (id) =>
-    new Promise<ArrayBuffer>((resolve, reject) => {
-      addEventListener(
-        "message",
-        ({ data }: MessageEvent<{ content?: ArrayBuffer; error?: string }>) =>
-          data.content
-            ? resolve(data.content)
-            : reject(new Error(data.error ?? "Falta un comprobante.")),
-        { once: true },
-      );
-      postMessage({ id });
-    }),
+  return build(
+    job,
+    (id) =>
+      new Promise<ArrayBuffer>((resolve, reject) => {
+        addEventListener(
+          "message",
+          ({
+            data,
+          }: MessageEvent<{ content?: ArrayBuffer; error?: string }>) =>
+            data.content
+              ? resolve(data.content)
+              : reject(new Error(data.error ?? "Falta un comprobante.")),
+          { once: true },
+        );
+        postMessage({ id });
+      }),
   );
 }

@@ -7,7 +7,17 @@ export type { BookReadResult } from "./book-read-queue";
 import { monthRange, today } from "./money";
 import { BookSelection } from "./book-selection";
 import { LedgerPages } from "./ledger-pages";
-import type { Action, BackupHealth, Book, Entry, EntryView, LedgerOpen, LedgerPage, LedgerTarget, Query } from "./types";
+import type {
+  Action,
+  BackupHealth,
+  Book,
+  Entry,
+  EntryView,
+  LedgerOpen,
+  LedgerPage,
+  LedgerTarget,
+  Query,
+} from "./types";
 import { errorCode, errorText, writeCommitted } from "./ipc-error";
 export { errorText } from "./ipc-error";
 
@@ -54,16 +64,20 @@ const EMPTY_ENTRIES: readonly EntryView[] = [];
 @Injectable({ providedIn: "root" })
 export class BookService {
   readonly book = signal<Book | null>(null);
-  readonly visibleEntries = computed(() => this.ledgerPage()?.entries ?? this.book()?.entries ?? EMPTY_ENTRIES);
+  readonly visibleEntries = computed(
+    () => this.ledgerPage()?.entries ?? this.book()?.entries ?? EMPTY_ENTRIES,
+  );
   private readonly pages = new LedgerPages();
   readonly ledgerPage = this.pages.page.asReadonly();
   readonly ledgerPageLoading = this.pages.loading.asReadonly();
   readonly ledgerPageError = this.pages.error.asReadonly();
-  readonly movementCount = computed(() => this.pages.count() ?? this.visibleEntries().length);
+  readonly movementCount = computed(
+    () => this.pages.count() ?? this.visibleEntries().length,
+  );
   private readonly boxes = computed(() => this.book()?.boxes);
-  private readonly boxNames = computed(() => new Map(
-    this.boxes()?.map(({ id, name }) => [id, name] as const),
-  ));
+  private readonly boxNames = computed(
+    () => new Map(this.boxes()?.map(({ id, name }) => [id, name] as const)),
+  );
   readonly boxName = (id: string) => this.boxNames().get(id) ?? id;
 
   readonly dayOrder = signal(readPreferences().dayOrder);
@@ -71,12 +85,15 @@ export class BookService {
   readonly displayEntries = computed(() => {
     const rows = this.visibleEntries();
     if (this.ledgerPage() || !this.newest()) return rows;
-    return [...rows].sort((a,b) => b.date.localeCompare(a.date));
+    return [...rows].sort((a, b) => b.date.localeCompare(a.date));
   });
   private readonly bookDays = computed(() => this.book()?.days);
   readonly days = computed(() =>
-    [...(this.bookDays() ?? [])].sort((a, b) => this.newest()
-      ? b.date.localeCompare(a.date) : a.date.localeCompare(b.date)),
+    [...(this.bookDays() ?? [])].sort((a, b) =>
+      this.newest()
+        ? b.date.localeCompare(a.date)
+        : a.date.localeCompare(b.date),
+    ),
   );
   readonly query = signal<Query>(emptyQuery());
   readonly requestedQuery = signal<Query>(this.query());
@@ -165,13 +182,18 @@ export class BookService {
     if (!patch && !this.book() && !this.loading() && !this.error()) {
       const mode = readPreferences().startup;
       if (mode === "today") patch = { from: today(), to: today() };
-      if (mode === "favorite" || mode === "last") return this.openPreferredQuery(mode);
+      if (mode === "favorite" || mode === "last")
+        return this.openPreferredQuery(mode);
     }
-    const requested = patch ? { ...this.requestedQuery(), ...patch } : this.requestedQuery();
+    const requested = patch
+      ? { ...this.requestedQuery(), ...patch }
+      : this.requestedQuery();
     this.requestedQuery.set(requested);
     return this.reads.request(requested);
   }
-  private async openPreferredQuery(mode: "favorite" | "last"): Promise<BookReadResult> {
+  private async openPreferredQuery(
+    mode: "favorite" | "last",
+  ): Promise<BookReadResult> {
     const result = await this.loadResult(emptyQuery());
     if (result !== "applied" || !this.book()?.settings) return result;
     const revision = this.reads.revision;
@@ -180,9 +202,14 @@ export class BookService {
     try {
       const saved = await call<SavedQueryResult[]>("saved_queries");
       if (revision !== this.reads.revision) return "superseded";
-      const choice = saved.find(x => mode === "favorite" ? x.item.pinned : x.item.id === id);
-      if (choice && !choice.missing_boxes.length) return this.loadResult(choice.resolved);
-    } catch { /* The current month remains usable when the saved query cannot be read. */ }
+      const choice = saved.find((x) =>
+        mode === "favorite" ? x.item.pinned : x.item.id === id,
+      );
+      if (choice && !choice.missing_boxes.length)
+        return this.loadResult(choice.resolved);
+    } catch {
+      /* The current month remains usable when the saved query cannot be read. */
+    }
     return result;
   }
 
@@ -203,11 +230,17 @@ export class BookService {
     return book;
   }
 
-  async readLedgerPage(target: LedgerTarget, onOutsideQuery?: () => void): Promise<LedgerPage | null> {
+  async readLedgerPage(
+    target: LedgerTarget,
+    onOutsideQuery?: () => void,
+  ): Promise<LedgerPage | null> {
     if (this.loading() || this.saving() || this.refreshRequired()) return null;
     const revision = this.reads.revision;
     const page = await this.pages.read(
-      target, () => revision === this.reads.revision, () => this.refresh(), onOutsideQuery,
+      target,
+      () => revision === this.reads.revision,
+      () => this.refresh(),
+      onOutsideQuery,
     );
     if (page && this.ledgerPage() === page) this.selection.inspectPage();
     return page;
@@ -219,22 +252,30 @@ export class BookService {
 
   async movementById(id: string): Promise<Entry | undefined> {
     const session = this.sessionRevision;
-    const movement = this.ledgerPage() ? await api.ledgerEntry(id) : this.visibleMovement(id);
+    const movement = this.ledgerPage()
+      ? await api.ledgerEntry(id)
+      : this.visibleMovement(id);
     return session === this.sessionRevision ? movement : undefined;
   }
 
-  async movementLocation(id: string | undefined): Promise<"visible" | "in-query" | "outside" | "unknown"> {
+  async movementLocation(
+    id: string | undefined,
+  ): Promise<"visible" | "in-query" | "outside" | "unknown"> {
     if (!id) return "unknown";
     if (this.visibleMovement(id)) return "visible";
     const view = this.ledgerPage()?.cursor.view;
     if (!view) return this.book() && !this.loading() ? "outside" : "unknown";
     const session = this.sessionRevision;
-    const sameView = () => session === this.sessionRevision && this.ledgerPage()?.cursor.view === view;
+    const sameView = () =>
+      session === this.sessionRevision &&
+      this.ledgerPage()?.cursor.view === view;
     try {
       await api.ledgerPage(view, { type: "movement", id });
       return sameView() ? "in-query" : "unknown";
     } catch (error) {
-      return sameView() && errorCode(error) === "LEDGER_OUTSIDE_QUERY" ? "outside" : "unknown";
+      return sameView() && errorCode(error) === "LEDGER_OUTSIDE_QUERY"
+        ? "outside"
+        : "unknown";
     }
   }
 
@@ -257,7 +298,11 @@ export class BookService {
     try {
       const requested = this.query();
       const readBook = this.ledgerPage()
-        ? await api.mutateAndOpenLedger(action, requested, this.requestedOrder === "newest")
+        ? await api.mutateAndOpenLedger(
+            action,
+            requested,
+            this.requestedOrder === "newest",
+          )
         : await api.mutateAndRead(action, requested);
       if (session !== this.sessionRevision)
         throw new Error("La sesión del libro ha cambiado.");
@@ -357,11 +402,15 @@ export class BookService {
       this.periodNavigation.update((n) => n + 1);
     return this.load();
   }
-  toggle(id: string, onError?: (message: string) => void) { return this.selection.toggle(id, onError); }
+  toggle(id: string, onError?: (message: string) => void) {
+    return this.selection.toggle(id, onError);
+  }
   selectDay(entries: readonly EntryView[], day?: string) {
     return this.selection.selectDay(entries, day);
   }
-  clearSelection() { this.selection.clearSelection(); }
+  clearSelection() {
+    this.selection.clearSelection();
+  }
 
   private readDensity() {
     try {

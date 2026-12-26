@@ -306,7 +306,10 @@ impl Store {
                 }
                 day.1 = real_balance;
                 let mut entry = entry;
-                if ids.contains(&entry.id) && Self::matches_report_kind(&entry, kind) && projections.project(&mut entry)? {
+                if ids.contains(&entry.id)
+                    && Self::matches_report_kind(&entry, kind)
+                    && projections.project(&mut entry)?
+                {
                     if let Some(item) = report.push(entry)? {
                         let mut row = item.into_view();
                         row.correction_date = projections.date(&row.entry.id);

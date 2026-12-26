@@ -154,7 +154,8 @@ impl Store {
             }
             list.push_unseparated(")");
         }
-        let day_events = "e.entry_id IS NULL AND e.action IN ('cierre de jornada','cierre revisado',
+        let day_events =
+            "e.entry_id IS NULL AND e.action IN ('cierre de jornada','cierre revisado',
             'reapertura de jornada','cierre pendiente de revisión','clave de jornada recuperada')";
         if query.day_events_only {
             sql.push(" AND ").push(day_events);
@@ -278,7 +279,8 @@ impl Store {
             .filter(|entry: &Entry| entry.id == selection.entry_id && !entry.voided)
             .ok_or("Esta versión no contiene valores que se puedan recuperar.")?;
         let current = self
-            .entry_by_id(&selection.entry_id).await?
+            .entry_by_id(&selection.entry_id)
+            .await?
             .ok_or(STALE_HISTORY)?;
         if current.voided {
             return Err("Recupera el movimiento anulado antes de recuperar sus valores.".into());

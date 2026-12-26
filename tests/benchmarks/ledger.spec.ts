@@ -6,13 +6,23 @@ import { preview } from "../../src/preview";
 import { monthRange, shiftBookDay } from "../../src/money";
 import type { Query } from "../../src/types";
 
-const cases = [[1_000, 1], [10_000, 1], [50_000, 1], [50_000, 1_000], [100_000, 1_826]];
-if (process.env["NEXORA_BENCH_LARGE_LEDGER"] === "1") cases.push([500_000, 1_826]);
+const cases = [
+  [1_000, 1],
+  [10_000, 1],
+  [50_000, 1],
+  [50_000, 1_000],
+  [100_000, 1_826],
+];
+if (process.env["NEXORA_BENCH_LARGE_LEDGER"] === "1")
+  cases.push([500_000, 1_826]);
 for (const [count, dayCount] of cases) {
-  test(`libro de ${count} movimientos en ${dayCount} días`, async ({ page }, info) => {
+  test(`libro de ${count} movimientos en ${dayCount} días`, async ({
+    page,
+  }, info) => {
     const month = monthRange();
     const dates = [dayCount === 1_826 ? "2022-01-01" : month.from];
-    for (let i = 1; i < dayCount; i++) dates.push(shiftBookDay(dates[i - 1], 1)!);
+    for (let i = 1; i < dayCount; i++)
+      dates.push(shiftBookDay(dates[i - 1], 1)!);
     const query: Query = {
       from: dates[0],
       to: dayCount === 1 ? month.to : dates[dayCount - 1],
@@ -28,7 +38,7 @@ for (const [count, dayCount] of cases) {
     const b = preview(query);
     b.entries = Array.from({ length: count }, (_, i) => ({
       id: `bench-${i}`,
-      date: dates[Math.floor(i * dayCount / count)],
+      date: dates[Math.floor((i * dayCount) / count)],
       position: i + 1,
       kind: "other_income",
       concept: `Movimiento benchmark ${i}`,
@@ -47,8 +57,8 @@ for (const [count, dayCount] of cases) {
       pending: false,
     }));
     b.days = dates.map((day, index) => {
-      const start = Math.ceil(index * count / dayCount);
-      const end = Math.ceil((index + 1) * count / dayCount);
+      const start = Math.ceil((index * count) / dayCount);
+      const end = Math.ceil(((index + 1) * count) / dayCount);
       return {
         date: day,
         opening_cents: String(start * 100),
@@ -67,13 +77,17 @@ for (const [count, dayCount] of cases) {
     const fixture = createServer((request, response) => {
       request.resume();
       if (request.method !== "POST" || request.url !== "/get_book") {
-        response.writeHead(404, { "Content-Type": "application/json" }).end("{}");
+        response
+          .writeHead(404, { "Content-Type": "application/json" })
+          .end("{}");
         return;
       }
-      response.writeHead(200, {
-        "Content-Type": "application/json",
-        "Content-Length": body.length,
-      }).end(body);
+      response
+        .writeHead(200, {
+          "Content-Type": "application/json",
+          "Content-Length": body.length,
+        })
+        .end(body);
     });
     // The Angular development proxy forwards /bridge to this local port.
     fixture.listen(1431, "127.0.0.1");
@@ -83,7 +97,9 @@ for (const [count, dayCount] of cases) {
       for (let round = 0; round < 5; round++) {
         const started = performance.now();
         await page.goto("/");
-        await expect(page.locator(".movement-row").first()).toBeVisible({ timeout: 20_000 });
+        await expect(page.locator(".movement-row").first()).toBeVisible({
+          timeout: 20_000,
+        });
         const ready = performance.now() - started;
         await expect
           .poll(() => page.locator(".movement-row").count())
@@ -98,31 +114,47 @@ for (const [count, dayCount] of cases) {
           await expect(last.locator(".concept-button")).toBeFocused();
           await expect(last).toBeInViewport({ ratio: 0.98 });
         } catch (error) {
-          const viewport = await page.locator(".ledger-scroll").evaluate((element, lastDate) => {
-            const lastDay = element.querySelector<HTMLElement>(`[data-day="${lastDate}"]`);
-            const body = lastDay?.closest("tbody");
-            return {
-              height: element.clientHeight,
-              scroll_height: element.scrollHeight,
-              scroll_top: element.scrollTop,
-              last_day_top: lastDay?.getBoundingClientRect().top,
-              last_day_rows: Array.from(body?.querySelectorAll<HTMLElement>(".movement-row") ?? [], (row) => ({
-                id: row.id,
-                top: row.getBoundingClientRect().top,
-                bottom: row.getBoundingClientRect().bottom,
-              })),
-              last_day_spacers: Array.from(body?.querySelectorAll<HTMLElement>(".virtual-spacer td") ?? [], (spacer) => ({
-                top: spacer.getBoundingClientRect().top,
-                height: spacer.getBoundingClientRect().height,
-                specified: spacer.style.height,
-              })),
-              viewport_top: element.getBoundingClientRect().top,
-              viewport_bottom: element.getBoundingClientRect().bottom,
-              active_element: document.activeElement?.outerHTML.slice(0, 400),
-              active_row: document.activeElement?.closest(".movement-row")?.id,
-            };
-          }, dates[dayCount - 1]);
-          await writeFile(info.outputPath("ledger-viewport.json"), JSON.stringify(viewport, null, 2));
+          const viewport = await page.locator(".ledger-scroll").evaluate(
+            (element, lastDate) => {
+              const lastDay = element.querySelector<HTMLElement>(
+                `[data-day="${lastDate}"]`,
+              );
+              const body = lastDay?.closest("tbody");
+              return {
+                height: element.clientHeight,
+                scroll_height: element.scrollHeight,
+                scroll_top: element.scrollTop,
+                last_day_top: lastDay?.getBoundingClientRect().top,
+                last_day_rows: Array.from(
+                  body?.querySelectorAll<HTMLElement>(".movement-row") ?? [],
+                  (row) => ({
+                    id: row.id,
+                    top: row.getBoundingClientRect().top,
+                    bottom: row.getBoundingClientRect().bottom,
+                  }),
+                ),
+                last_day_spacers: Array.from(
+                  body?.querySelectorAll<HTMLElement>(".virtual-spacer td") ??
+                    [],
+                  (spacer) => ({
+                    top: spacer.getBoundingClientRect().top,
+                    height: spacer.getBoundingClientRect().height,
+                    specified: spacer.style.height,
+                  }),
+                ),
+                viewport_top: element.getBoundingClientRect().top,
+                viewport_bottom: element.getBoundingClientRect().bottom,
+                active_element: document.activeElement?.outerHTML.slice(0, 400),
+                active_row:
+                  document.activeElement?.closest(".movement-row")?.id,
+              };
+            },
+            dates[dayCount - 1],
+          );
+          await writeFile(
+            info.outputPath("ledger-viewport.json"),
+            JSON.stringify(viewport, null, 2),
+          );
           throw error;
         }
         samples.push({

@@ -15,8 +15,13 @@ export async function movementWarning(
     candidate: { id, kind, concept, date, cents },
   });
   const messages = [];
-  if (duplicate) messages.push("Ya hay un movimiento de la misma clase, fecha, concepto e importe.");
+  if (duplicate)
+    messages.push(
+      "Ya hay un movimiento de la misma clase, fecha, concepto e importe.",
+    );
   if (exceedsLimit(cents, settings))
-    messages.push(`El importe de ${money(cents)} supera el límite de ${money(settings.limit_cents)}.`);
+    messages.push(
+      `El importe de ${money(cents)} supera el límite de ${money(settings.limit_cents)}.`,
+    );
   return messages.join(" ");
 }

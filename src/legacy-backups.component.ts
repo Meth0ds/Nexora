@@ -1,6 +1,13 @@
 import { MatProgressBarModule } from "@angular/material/progress-bar";
 import { MatButtonModule } from "@angular/material/button";
-import { ChangeDetectionStrategy, Component, DestroyRef, inject, input, signal } from "@angular/core";
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  inject,
+  input,
+  signal,
+} from "@angular/core";
 import { MatDialog, MatDialogRef } from "@angular/material/dialog";
 import { firstValueFrom } from "rxjs";
 import { call, chooseDirectory } from "./api";
@@ -24,13 +31,27 @@ interface VerifiedCopy {
   imports: [MatButtonModule, MatProgressBarModule, ErrorMessage, Icon],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <p class="help">Busca copias SQLite de Nexora y crea versiones protegidas con la contraseña y la clave de emergencia actuales.</p>
+    <p class="help">
+      Busca copias SQLite de Nexora y crea versiones protegidas con la
+      contraseña y la clave de emergencia actuales.
+    </p>
     <div class="actions">
-      <button mat-stroked-button type="button" disabledInteractive
-        [disabled]="disabled() || !savedDirectory().trim()" (click)="scan(false)">
+      <button
+        mat-stroked-button
+        type="button"
+        disabledInteractive
+        [disabled]="disabled() || !savedDirectory().trim()"
+        (click)="scan(false)"
+      >
         Revisar carpeta de copias
       </button>
-      <button mat-button type="button" disabledInteractive [disabled]="disabled()" (click)="scan(true)">
+      <button
+        mat-button
+        type="button"
+        disabledInteractive
+        [disabled]="disabled()"
+        (click)="scan(true)"
+      >
         Elegir otra carpeta
       </button>
     </div>
@@ -41,16 +62,25 @@ interface VerifiedCopy {
       </div>
     }
     @if (error(); as message) {
-      <nx-error heading="No se ha podido completar la revisión" [message]="message" />
+      <nx-error
+        heading="No se ha podido completar la revisión"
+        [message]="message"
+      />
     }
     <div role="status" class="status">
       @if (directory(); as path) {
         <p class="help">
-          {{ copies().length === 1 ? "1 copia sin cifrar" : copies().length + " copias sin cifrar" }}
+          {{
+            copies().length === 1
+              ? "1 copia sin cifrar"
+              : copies().length + " copias sin cifrar"
+          }}
           en <strong>{{ path }}</strong>
         </p>
       }
-      @if (notice(); as message) { <p>{{ message }}</p> }
+      @if (notice(); as message) {
+        <p>{{ message }}</p>
+      }
     </div>
     @if (copies().length) {
       <ul class="copies" aria-label="Copias de Nexora sin cifrar">
@@ -61,7 +91,9 @@ interface VerifiedCopy {
               <nx-icon name="shield" />
               <div>
                 <strong>{{ fileName(copy.path) }}</strong>
-                <time [attr.datetime]="copy.modified">{{ timestamp(copy.modified) }}</time>
+                <time [attr.datetime]="copy.modified">{{
+                  timestamp(copy.modified)
+                }}</time>
               </div>
             </div>
             @if (encrypted) {
@@ -71,13 +103,29 @@ interface VerifiedCopy {
               </div>
             }
             <div class="actions">
-              <button mat-stroked-button type="button" disabledInteractive
-                [attr.aria-label]="'Cifrar ' + fileName(copy.path)" [disabled]="disabled() || !!encrypted"
-                (click)="encrypt(copy)">Crear copia cifrada</button>
+              <button
+                mat-stroked-button
+                type="button"
+                disabledInteractive
+                [attr.aria-label]="'Cifrar ' + fileName(copy.path)"
+                [disabled]="disabled() || !!encrypted"
+                (click)="encrypt(copy)"
+              >
+                Crear copia cifrada
+              </button>
               @if (encrypted) {
-                <button mat-button type="button" disabledInteractive
-                  [attr.aria-label]="'Enviar a la papelera ' + fileName(copy.path)" [disabled]="disabled()"
-                  (click)="trash(copy, encrypted)">Enviar original a la papelera</button>
+                <button
+                  mat-button
+                  type="button"
+                  disabledInteractive
+                  [attr.aria-label]="
+                    'Enviar a la papelera ' + fileName(copy.path)
+                  "
+                  [disabled]="disabled()"
+                  (click)="trash(copy, encrypted)"
+                >
+                  Enviar original a la papelera
+                </button>
               }
             </div>
           </li>
@@ -86,20 +134,80 @@ interface VerifiedCopy {
     }
   `,
   styles: `
-    :host { display: grid; gap: 12px; min-inline-size: 0; }
-    p { margin: 0; overflow-wrap: anywhere; }
-    .help, time { color: var(--muted); font-size: .875rem; line-height: 1.5; }
-    .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-    .actions button { max-inline-size: 100%; white-space: normal; text-align: start; }
-    .status, .progress { display: grid; gap: 8px; }
-    .status:empty { display: none; }
-    .copies { margin: 0; padding: 0; display: grid; gap: 8px; list-style: none; }
-    li { display: grid; gap: 12px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-control); min-inline-size: 0; }
-    .copy { display: flex; align-items: flex-start; gap: 12px; overflow-wrap: anywhere; }
-    .copy nx-icon { color: var(--muted); flex: none; }
-    .copy div, .verified { display: grid; gap: 4px; min-inline-size: 0; }
-    .verified { padding-inline-start: 12px; border-inline-start: 2px solid var(--line); overflow-wrap: anywhere; }
-    .verified span { color: var(--muted); font-size: .875rem; }
+    :host {
+      display: grid;
+      gap: 12px;
+      min-inline-size: 0;
+    }
+    p {
+      margin: 0;
+      overflow-wrap: anywhere;
+    }
+    .help,
+    time {
+      color: var(--muted);
+      font-size: 0.875rem;
+      line-height: 1.5;
+    }
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .actions button {
+      max-inline-size: 100%;
+      white-space: normal;
+      text-align: start;
+    }
+    .status,
+    .progress {
+      display: grid;
+      gap: 8px;
+    }
+    .status:empty {
+      display: none;
+    }
+    .copies {
+      margin: 0;
+      padding: 0;
+      display: grid;
+      gap: 8px;
+      list-style: none;
+    }
+    li {
+      display: grid;
+      gap: 12px;
+      padding: 12px;
+      border: 1px solid var(--line);
+      border-radius: var(--radius-control);
+      min-inline-size: 0;
+    }
+    .copy {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      overflow-wrap: anywhere;
+    }
+    .copy nx-icon {
+      color: var(--muted);
+      flex: none;
+    }
+    .copy div,
+    .verified {
+      display: grid;
+      gap: 4px;
+      min-inline-size: 0;
+    }
+    .verified {
+      padding-inline-start: 12px;
+      border-inline-start: 2px solid var(--line);
+      overflow-wrap: anywhere;
+    }
+    .verified span {
+      color: var(--muted);
+      font-size: 0.875rem;
+    }
   `,
 })
 export class LegacyBackupsComponent {
@@ -141,10 +249,14 @@ export class LegacyBackupsComponent {
 
   encrypt(copy: Copy) {
     return this.run("Cifrando y verificando la copia…", async () => {
-      const result = await call<VerifiedCopy>("encrypt_legacy_backup", { path: copy.path });
+      const result = await call<VerifiedCopy>("encrypt_legacy_backup", {
+        path: copy.path,
+      });
       if (this.destroy.destroyed) return;
       this.verified.update((copies) => ({ ...copies, [copy.path]: result }));
-      this.notice.set("La copia cifrada se ha guardado en la misma carpeta que el original.");
+      this.notice.set(
+        "La copia cifrada se ha guardado en la misma carpeta que el original.",
+      );
     });
   }
 
@@ -155,7 +267,8 @@ export class LegacyBackupsComponent {
       width: "480px",
       data: {
         title: "¿Enviar el original a la papelera?",
-        message: "La copia cifrada se quedará en su carpeta. El original seguirá sin cifrar en la papelera del sistema hasta que se retire de allí.",
+        message:
+          "La copia cifrada se quedará en su carpeta. El original seguirá sin cifrar en la papelera del sistema hasta que se retire de allí.",
         action: "Enviar a la papelera",
         details: [
           { label: "Original", value: this.fileName(copy.path) },
@@ -171,14 +284,21 @@ export class LegacyBackupsComponent {
       try {
         await call<void>("trash_legacy_backup", { token: encrypted.token });
       } catch (error) {
-        if (!this.destroy.destroyed && errorCode(error) === "LEGACY_BACKUP_CHANGED")
+        if (
+          !this.destroy.destroyed &&
+          errorCode(error) === "LEGACY_BACKUP_CHANGED"
+        )
           this.forget(copy.path);
         throw error;
       }
       if (this.destroy.destroyed) return;
-      this.copies.update((copies) => copies.filter((item) => item.path !== copy.path));
+      this.copies.update((copies) =>
+        copies.filter((item) => item.path !== copy.path),
+      );
       this.forget(copy.path);
-      this.notice.set(`${this.fileName(copy.path)} se ha enviado a la papelera.`);
+      this.notice.set(
+        `${this.fileName(copy.path)} se ha enviado a la papelera.`,
+      );
     });
   }
 

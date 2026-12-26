@@ -1,5 +1,5 @@
-use crate::error_code::ErrorCode;
 use super::{protection::open_connection, *};
+use crate::error_code::ErrorCode;
 use crate::security::Envelope;
 use crate::security::{self, Generation, Key};
 use sqlx::AssertSqlSafe;
@@ -551,9 +551,13 @@ async fn v164_recovery_restores_an_independent_profile_without_touching_original
 async fn migration_detects_equal_total_substitution() {
     let dir = tempfile::tempdir().unwrap();
     let mut conn = initialize_legacy(&dir.path().join("v171.sqlite"), None, 13).await;
-    let before = super::migrations::Baseline::capture(&mut conn).await.unwrap();
+    let before = super::migrations::Baseline::capture(&mut conn)
+        .await
+        .unwrap();
     sqlx::query("UPDATE journal_entries SET concept='Cambio inesperado'")
-        .execute(&mut conn).await.unwrap();
+        .execute(&mut conn)
+        .await
+        .unwrap();
     assert!(before.verify(&mut conn).await.is_err());
 }
 
@@ -567,11 +571,24 @@ async fn installation_snapshot_can_be_opened_and_restored_separately() {
     let attempt = uuid::Uuid::new_v4();
     let id = store.protect_update(attempt).await.unwrap();
     store.update_health().await.unwrap();
-    let copy = dir.path().join("recovery").join(format!("nexora-previa-migracion-{attempt}.sqlite"));
-    let baseline = super::migrations::Baseline::capture(&mut store.conn).await.unwrap();
+    let copy = dir
+        .path()
+        .join("recovery")
+        .join(format!("nexora-previa-migracion-{attempt}.sqlite"));
+    let baseline = super::migrations::Baseline::capture(&mut store.conn)
+        .await
+        .unwrap();
     Store::recover_unopened(dest.path(), &copy).await.unwrap();
     let mut restored = Store::open(dest.path().into()).await.unwrap();
     assert_eq!(Store::book_identity(&mut restored.conn).await.unwrap(), id);
-    assert_eq!(restored.view(Query::default()).await.unwrap().totals.closing_cents, "48050");
+    assert_eq!(
+        restored
+            .view(Query::default())
+            .await
+            .unwrap()
+            .totals
+            .closing_cents,
+        "48050"
+    );
     baseline.verify(&mut store.conn).await.unwrap();
 }

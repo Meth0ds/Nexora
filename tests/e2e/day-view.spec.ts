@@ -31,7 +31,11 @@ async function openDayFromLedger(page: Page, date: string) {
   await expect(dayTitle(page)).toHaveAttribute("datetime", date);
 }
 
-async function prepareDays(page: Page, request: APIRequestContext, isolatedBridge: string) {
+async function prepareDays(
+  page: Page,
+  request: APIRequestContext,
+  isolatedBridge: string,
+) {
   async function command(name: string, data: unknown) {
     const response = await request.post(isolatedBridge + "/" + name, { data });
     expect(response.ok(), await response.text()).toBe(true);
@@ -122,31 +126,40 @@ async function prepareDays(page: Page, request: APIRequestContext, isolatedBridg
 }
 
 test("el libro paginado invierte jornadas sin perder selección, saldo ni orden manual", async ({
-  page, request, isolatedBridge,
+  page,
+  request,
+  isolatedBridge,
 }, info) => {
   await prepareDays(page, request, isolatedBridge);
   await page.goto("/?ledger=paged");
   const dates = page.locator(".day-divider");
-  const order = page.getByRole("button", {name:/Invertir orden de días/});
-  await expect(dates.first()).toHaveAttribute("data-day",leapDay);
+  const order = page.getByRole("button", { name: /Invertir orden de días/ });
+  await expect(dates.first()).toHaveAttribute("data-day", leapDay);
   const rows = page.locator(".movement-row .concept-button");
   await expect(rows).toHaveCount(4);
   const initial = await rows.allTextContents();
   const closing = await page.getByTestId("closing-balance").textContent();
-  await page.screenshot({path: info.outputPath("libro.png")});
-  const selected = page.getByRole("checkbox", { name: "Seleccionar Ingreso de apertura", exact:true });
+  await page.screenshot({ path: info.outputPath("libro.png") });
+  const selected = page.getByRole("checkbox", {
+    name: "Seleccionar Ingreso de apertura",
+    exact: true,
+  });
   await selected.check();
   await order.click();
   await expect(dates.first()).toHaveAttribute("data-day", opening);
   await expect(selected).toBeChecked();
   await expect(page.getByTestId("closing-balance")).toHaveText(closing!);
-  expect((await rows.allTextContents()).slice(1)).toEqual(initial.slice(0,3));
-  await page.getByRole("radio", {name:"Resumen diario"}).click();
+  expect((await rows.allTextContents()).slice(1)).toEqual(initial.slice(0, 3));
+  await page.getByRole("radio", { name: "Resumen diario" }).click();
   await order.click();
-  await expect(dates.first()).toHaveAttribute("data-day",leapDay);
-  await expect(page.getByRole("button",{name:"Quitar selección"})).toBeVisible();
+  await expect(dates.first()).toHaveAttribute("data-day", leapDay);
+  await expect(
+    page.getByRole("button", { name: "Quitar selección" }),
+  ).toBeVisible();
   // The new page must finish reconciling its selection before the bridge closes.
-  await expect(page.getByRole("button", { name: "Revisar selección", exact: true })).toBeEnabled();
+  await expect(
+    page.getByRole("button", { name: "Revisar selección", exact: true }),
+  ).toBeEnabled();
 });
 
 test("la jornada lee SQLite, separa saldos y filtros y vuelve a la consulta aplicada", async ({
@@ -221,7 +234,9 @@ test("la jornada lee SQLite, separa saldos y filtros y vuelve a la consulta apli
   expect((await selectionRequest).postDataJSON()).toMatchObject({
     ids: [previous],
   });
-  await expect(report.locator(".report-summary")).toHaveText("1 de 1 movimiento seleccionado");
+  await expect(report.locator(".report-summary")).toHaveText(
+    "1 de 1 movimiento seleccionado",
+  );
   await expect(report.locator(".report-dates")).toContainText(
     "fuera de la consulta actual",
   );
@@ -255,7 +270,9 @@ test("la jornada lee SQLite, separa saldos y filtros y vuelve a la consulta apli
   const mac = await page.evaluate(() => /mac/i.test(navigator.platform));
   await page.keyboard.press(mac ? "Meta+Shift+s" : "Alt+s");
   const entry = page.getByRole("dialog");
-  await expect(entry.getByLabel("Fecha", { exact: true })).toHaveValue("01/03/2024");
+  await expect(entry.getByLabel("Fecha", { exact: true })).toHaveValue(
+    "01/03/2024",
+  );
   await entry.getByLabel("Fecha", { exact: true }).fill("2024-03-02");
   await entry
     .getByRole("textbox", { name: "Importe", exact: true })
@@ -281,18 +298,32 @@ test("la jornada lee SQLite, separa saldos y filtros y vuelve a la consulta apli
   await expect(dayTitle(page)).toHaveAttribute("datetime", march);
   await previousDay.press("Enter");
   await expect(dayTitle(page)).toHaveAttribute("datetime", leapDay);
-  const selectDay = page.getByRole("checkbox", { name: "Seleccionar todos los movimientos del día" });
+  const selectDay = page.getByRole("checkbox", {
+    name: "Seleccionar todos los movimientos del día",
+  });
   await selectDay.check();
   const totals = page.locator(".selection-report-actions nx-selection-totals");
   await expect(totals).toHaveCount(0);
-  await page.getByRole("button", { name: "Quitar selección", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Quitar selección", exact: true })
+    .click();
   await expect(selectDay).not.toBeChecked();
   await selectDay.check();
-  await expect(totals.locator("dd")).toHaveText(["25,00 €", "3,00 €", "22,00 €"]);
-  const snapshot = page.waitForResponse((response) => response.url().endsWith("/bridge/report_snapshot"));
-  await page.getByRole("button", { name: "Informe de selección", exact: true }).click();
+  await expect(totals.locator("dd")).toHaveText([
+    "25,00 €",
+    "3,00 €",
+    "22,00 €",
+  ]);
+  const snapshot = page.waitForResponse((response) =>
+    response.url().endsWith("/bridge/report_snapshot"),
+  );
+  await page
+    .getByRole("button", { name: "Informe de selección", exact: true })
+    .click();
   expect((await (await snapshot).json()).totals).toMatchObject({
-    query_income_cents: "2300", query_outgoing_cents: "300", query_adjustment_cents: "200",
+    query_income_cents: "2300",
+    query_outgoing_cents: "300",
+    query_adjustment_cents: "200",
   });
 });
 
@@ -441,7 +472,9 @@ test("calendario, controles y lista se adaptan desde 1920 × 1080 hasta 320 × 4
   await calendar.click();
   await expect(page.getByRole("dialog", { name: "Calendario" })).toBeVisible();
   await expect(calendar).toHaveAttribute("aria-controls", /mat-datepicker-/);
-  await expect(page.getByRole("dialog", { name: "Calendario" }).getByRole("grid")).toBeVisible();
+  await expect(
+    page.getByRole("dialog", { name: "Calendario" }).getByRole("grid"),
+  ).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(calendar).toBeFocused();
   for (const [width, height] of [
@@ -493,17 +526,31 @@ test("calendario, controles y lista se adaptan desde 1920 × 1080 hasta 320 × 4
   await popup.getByRole("button", { name: "Elegir mes y año" }).press("Enter");
   // Material selects the active cell. Move it with the keyboard and wait for
   // each view to put focus on that cell before confirming the selection.
-  await expect(popup.getByRole("button", { name: "2024", exact: true })).toBeFocused();
+  await expect(
+    popup.getByRole("button", { name: "2024", exact: true }),
+  ).toBeFocused();
   await page.keyboard.press("ArrowRight");
-  await expect(popup.getByRole("button", { name: "2025", exact: true })).toBeFocused();
+  await expect(
+    popup.getByRole("button", { name: "2025", exact: true }),
+  ).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(popup.getByRole("button", { name: /febrero de 2025/i })).toBeFocused();
+  await expect(
+    popup.getByRole("button", { name: /febrero de 2025/i }),
+  ).toBeFocused();
   await page.keyboard.press("Home");
-  await expect(popup.getByRole("button", { name: /enero de 2025/i })).toBeFocused();
+  await expect(
+    popup.getByRole("button", { name: /enero de 2025/i }),
+  ).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(popup.getByRole("button", { name: /de enero de 2025/i }).and(page.locator(":focus"))).toBeVisible();
+  await expect(
+    popup
+      .getByRole("button", { name: /de enero de 2025/i })
+      .and(page.locator(":focus")),
+  ).toBeVisible();
   await page.keyboard.press("Home");
-  await expect(popup.getByRole("button", { name: /^1 de enero de 2025/i })).toBeFocused();
+  await expect(
+    popup.getByRole("button", { name: /^1 de enero de 2025/i }),
+  ).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(dayTitle(page)).toHaveAttribute("datetime", "2025-01-01");
   await page.getByRole("button", { name: "Día anterior" }).press("Enter");

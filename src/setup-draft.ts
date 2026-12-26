@@ -34,19 +34,28 @@ export class SetupDraft {
     if (step === 1 && !v.business.trim())
       return { field: "business", message: "Escribe el nombre de tu negocio." };
     if (step === 2 && !this.boxes.some((box) => box.active))
-      return { field: "boxes", message: "Selecciona al menos una caja de venta." };
+      return {
+        field: "boxes",
+        message: "Selecciona al menos una caja de venta.",
+      };
     if (step === 3) {
       if (!isBookDate(v.date))
         return { field: "date", message: "Elige una fecha entre 1900 y 9999." };
       try {
         if (parseMoney(v.amount, true) === "0" && !v.zero)
-          return { field: "zero", message: "Confirma que el efectivo inicial es cero." };
+          return {
+            field: "zero",
+            message: "Confirma que el efectivo inicial es cero.",
+          };
       } catch (error) {
         return { field: "amount", message: errorText(error) };
       }
     }
     if (step === 4 && !v.directory.trim())
-      return { field: "directory", message: "Indica dónde guardar tus copias." };
+      return {
+        field: "directory",
+        message: "Indica dónde guardar tus copias.",
+      };
     return null;
   }
 

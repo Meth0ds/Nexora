@@ -1,4 +1,3 @@
-use crate::error_code::ErrorCode;
 use super::{
     attachment_vault::{self, Vault},
     err, invalid_book_data,
@@ -8,6 +7,7 @@ use super::{
     Store, StoreTransaction, BOOK_FILES,
 };
 use crate::domain::*;
+use crate::error_code::ErrorCode;
 #[cfg(feature = "desktop")]
 use crate::security::Envelope;
 use crate::security::{self, Key};
@@ -29,10 +29,14 @@ const RECOVERY_INTENT: &str = "startup-recovery.json";
 const MIGRATION_BACKUP_PREFIX: &str = "nexora-previa-migracion-";
 
 pub(super) fn is_migration_backup(path: &Path) -> bool {
-    matches!(path.extension().and_then(|value| value.to_str()), Some("sqlite" | "nexora"))
-        && path.file_stem().and_then(|value| value.to_str())
-            .and_then(|stem| stem.strip_prefix(MIGRATION_BACKUP_PREFIX))
-            .is_some_and(|id| Uuid::parse_str(id).is_ok())
+    matches!(
+        path.extension().and_then(|value| value.to_str()),
+        Some("sqlite" | "nexora")
+    ) && path
+        .file_stem()
+        .and_then(|value| value.to_str())
+        .and_then(|stem| stem.strip_prefix(MIGRATION_BACKUP_PREFIX))
+        .is_some_and(|id| Uuid::parse_str(id).is_ok())
 }
 
 pub(super) async fn prepare_backup_directory(directory: &Path) -> Result<()> {
@@ -71,7 +75,6 @@ pub struct PreparedRestore {
     #[cfg(feature = "desktop")]
     envelope: Option<Envelope>,
 }
-
 
 async fn copy_sqlite(conn: &mut SqliteConnection, snapshot: &Path) -> Result<()> {
     sqlx::query("VACUUM main INTO ?")
@@ -511,7 +514,6 @@ impl Store {
         }
         security::sync_directory(directory).map_err(err)
     }
-
 }
 
 #[cfg(test)]

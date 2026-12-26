@@ -23,7 +23,10 @@ export class LedgerPages {
 
   private rememberPage(page: LedgerPage) {
     this.cachedPages.delete(page.cursor.page);
-    this.cachedPages.set(page.cursor.page, page.focus_id ? { ...page, focus_id: undefined } : page);
+    this.cachedPages.set(
+      page.cursor.page,
+      page.focus_id ? { ...page, focus_id: undefined } : page,
+    );
     if (this.cachedPages.size > 6) {
       const first = this.cachedPages.keys().next();
       if (!first.done) this.cachedPages.delete(first.value);
@@ -37,16 +40,24 @@ export class LedgerPages {
     onOutsideQuery?: () => void,
   ): Promise<LedgerPage | null> {
     const current = this.page();
-    if (!current || ("cursor" in target && target.cursor.view !== current.cursor.view)) return null;
+    if (
+      !current ||
+      ("cursor" in target && target.cursor.view !== current.cursor.view)
+    )
+      return null;
     const id = ++this.generation;
     this.error.set("");
     this.loading.set(true);
     try {
-      const next = target.type === "next" ? target.cursor.page + 1
-        : target.type === "previous" ? target.cursor.page - 1
-          : null;
-      const page = (next === null ? undefined : this.cachedPages.get(next))
-        ?? await api.ledgerPage(current.cursor.view, target);
+      const next =
+        target.type === "next"
+          ? target.cursor.page + 1
+          : target.type === "previous"
+            ? target.cursor.page - 1
+            : null;
+      const page =
+        (next === null ? undefined : this.cachedPages.get(next)) ??
+        (await api.ledgerPage(current.cursor.view, target));
       if (id !== this.generation || !isCurrent()) return null;
       this.rememberPage(page);
       this.page.set(page);

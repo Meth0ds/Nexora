@@ -163,8 +163,14 @@ pub(super) async fn possible_duplicate(
     candidate: crate::store::DuplicateCandidate,
 ) -> CommandResult<bool> {
     let mut store = state.store_for(session).await.map_err(CommandError::from)?;
-    let duplicate = store.possible_duplicate(candidate).await.map_err(CommandError::from)?;
-    state.security.admit_webview(session).map_err(CommandError::from)?;
+    let duplicate = store
+        .possible_duplicate(candidate)
+        .await
+        .map_err(CommandError::from)?;
+    state
+        .security
+        .admit_webview(session)
+        .map_err(CommandError::from)?;
     Ok(duplicate)
 }
 
@@ -175,8 +181,14 @@ pub(super) async fn preview_correction(
     draft: crate::store::Correction,
 ) -> CommandResult<crate::store::CorrectionPreview> {
     let mut store = state.store_for(session).await.map_err(CommandError::from)?;
-    let result = store.preview_correction(&draft).await.map_err(CommandError::from)?;
-    state.security.admit_webview(session).map_err(CommandError::from)?;
+    let result = store
+        .preview_correction(&draft)
+        .await
+        .map_err(CommandError::from)?;
+    state
+        .security
+        .admit_webview(session)
+        .map_err(CommandError::from)?;
     Ok(result)
 }
 
@@ -187,8 +199,14 @@ pub(super) async fn correction_links(
     id: String,
 ) -> CommandResult<Vec<crate::store::CorrectionLink>> {
     let mut store = state.store_for(session).await.map_err(CommandError::from)?;
-    let result = store.correction_links(&id).await.map_err(CommandError::from)?;
-    state.security.admit_webview(session).map_err(CommandError::from)?;
+    let result = store
+        .correction_links(&id)
+        .await
+        .map_err(CommandError::from)?;
+    state
+        .security
+        .admit_webview(session)
+        .map_err(CommandError::from)?;
     Ok(result)
 }
 
@@ -199,8 +217,14 @@ pub(super) async fn review_items(
     query: Query,
 ) -> CommandResult<Vec<crate::store::ReviewItem>> {
     let mut store = state.store_for(session).await.map_err(CommandError::from)?;
-    let result = store.review_items(query).await.map_err(CommandError::from)?;
-    state.security.admit_webview(session).map_err(CommandError::from)?;
+    let result = store
+        .review_items(query)
+        .await
+        .map_err(CommandError::from)?;
+    state
+        .security
+        .admit_webview(session)
+        .map_err(CommandError::from)?;
     Ok(result)
 }
 
@@ -213,8 +237,14 @@ pub(super) async fn voided_movements(
     size: i64,
 ) -> CommandResult<crate::store::VoidedPage> {
     let mut store = state.store_for(session).await.map_err(CommandError::from)?;
-    let result = store.voided_movements(&text, offset, size).await.map_err(CommandError::from)?;
-    state.security.admit_webview(session).map_err(CommandError::from)?;
+    let result = store
+        .voided_movements(&text, offset, size)
+        .await
+        .map_err(CommandError::from)?;
+    state
+        .security
+        .admit_webview(session)
+        .map_err(CommandError::from)?;
     Ok(result)
 }
 
@@ -225,7 +255,10 @@ pub(super) async fn recycle_list(
 ) -> CommandResult<crate::store::RecycleList> {
     let mut store = state.store_for(session).await.map_err(CommandError::from)?;
     let result = store.recycle_list().await.map_err(CommandError::from)?;
-    state.security.admit_webview(session).map_err(CommandError::from)?;
+    state
+        .security
+        .admit_webview(session)
+        .map_err(CommandError::from)?;
     Ok(result)
 }
 

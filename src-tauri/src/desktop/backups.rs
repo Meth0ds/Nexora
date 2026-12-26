@@ -1,9 +1,9 @@
-use crate::error_code::ErrorCode;
 use super::{
     protection::{unlock_key, Phase},
     security_audit::Method,
     AppState,
 };
+use crate::error_code::ErrorCode;
 use crate::{
     domain::Result,
     security::{self, Generation},
@@ -225,7 +225,10 @@ pub async fn discard_backup_preview(
     let mut candidate = state.restore_candidate.lock().await;
     let _ = PreparedRestore::take(&mut candidate, &token);
     let mut code = state.imported_book_code.lock().await;
-    if code.as_ref().is_some_and(|(candidate, _)| candidate == &token) {
+    if code
+        .as_ref()
+        .is_some_and(|(candidate, _)| candidate == &token)
+    {
         *code = None;
     }
     Ok(())

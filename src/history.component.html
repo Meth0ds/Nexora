@@ -225,8 +225,13 @@
             aria-keyshortcuts="Control+f Meta+f"
           />
           @if (filters().text) {
-            <button mat-icon-button matSuffix type="button" aria-label="Borrar búsqueda de concepto"
-              (click)="changeFilter('text', ''); search.focus()">
+            <button
+              mat-icon-button
+              matSuffix
+              type="button"
+              aria-label="Borrar búsqueda de concepto"
+              (click)="changeFilter('text', ''); search.focus()"
+            >
               <nx-icon name="close" />
             </button>
           }
@@ -658,7 +663,13 @@
             </p>
           }
           @if (isDayEvent(item) && model.description.date) {
-            <button mat-button type="button" (click)="openDay(model.description.date)">Ver historial de la jornada</button>
+            <button
+              mat-button
+              type="button"
+              (click)="openDay(model.description.date)"
+            >
+              Ver historial de la jornada
+            </button>
           }
           @if (item.entry_id && !scope()) {
             <button

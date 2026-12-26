@@ -83,8 +83,11 @@ impl Store {
         // projected rows, but carry the historical running balance unchanged.
         let projections = read.projections(q.corrected).await?;
         let balance_query = Query {
-            from: q.from.clone(), to: q.to.clone(), show_empty: q.show_empty,
-            include_voided: q.include_voided, ..Query::default()
+            from: q.from.clone(),
+            to: q.to.clone(),
+            show_empty: q.show_empty,
+            include_voided: q.include_voided,
+            ..Query::default()
         };
         let mut base = ViewAccumulator::new(
             settings.as_ref(),
@@ -130,7 +133,9 @@ impl Store {
                     return Ok(());
                 };
                 let balance = base.balance();
-                if !projections.project(&mut matched.entry)? { return Ok(()); }
+                if !projections.project(&mut matched.entry)? {
+                    return Ok(());
+                }
                 if Self::matches_report_kind(&matched.entry, report_kind) {
                     if let Some(mut item) = report.push(matched.entry)? {
                         if let Some(visit) = &mut visit {

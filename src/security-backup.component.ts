@@ -53,7 +53,9 @@ type BookRecoveryResult = true | { failure: unknown };
     </h2>
     <mat-dialog-content class="security-content">
       @if (data.kind === "backup") {
-        <p><strong>{{ fileName(data.path) }}</strong></p>
+        <p>
+          <strong>{{ fileName(data.path) }}</strong>
+        </p>
       }
       <p>
         {{
@@ -130,14 +132,18 @@ export class SecurityBackupComponent {
 
   constructor() {
     this.destroy.onDestroy(() => this.secret.set(""));
-    this.ref.beforeClosed().pipe(takeUntilDestroyed()).subscribe(() => {
-      this.secret.set("");
-    });
+    this.ref
+      .beforeClosed()
+      .pipe(takeUntilDestroyed())
+      .subscribe(() => {
+        this.secret.set("");
+      });
     this.ref
       .keydownEvents()
       .pipe(takeUntilDestroyed())
       .subscribe((event) => {
-        if (event.key !== "Escape" || event.defaultPrevented || this.busy()) return;
+        if (event.key !== "Escape" || event.defaultPrevented || this.busy())
+          return;
         event.preventDefault();
         this.ref.close();
       });
@@ -193,7 +199,8 @@ export class SecurityBackupComponent {
         credential.secret,
         credential.recovery,
       );
-      if (this.ref.getState() !== MatDialogState.OPEN) await discardBackup(preview);
+      if (this.ref.getState() !== MatDialogState.OPEN)
+        await discardBackup(preview);
       else this.ref.close(preview);
     } catch (error) {
       if (this.ref.getState() !== MatDialogState.OPEN) return;

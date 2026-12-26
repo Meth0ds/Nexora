@@ -266,26 +266,45 @@ export class HistoryComponent {
   async openDay(date: string) {
     const session = currentBookSession();
     try {
-      const { BookWorkflowsComponent } = await import("./book-workflows.component");
-      if (this.destroy.destroyed || session !== currentBookSession() || this.dialogs.openDialogs.at(-1) !== this.ref) return;
+      const { BookWorkflowsComponent } =
+        await import("./book-workflows.component");
+      if (
+        this.destroy.destroyed ||
+        session !== currentBookSession() ||
+        this.dialogs.openDialogs.at(-1) !== this.ref
+      )
+        return;
       const ref = this.dialogs.open(BookWorkflowsComponent, {
-        data: { mode: "day", date, historyOnly: true, canReveal: !!this.data.reveal },
-        ariaLabelledBy: "workflow-title", ...dayDialogSize, autoFocus: "first-heading", delayFocusTrap: false,
+        data: {
+          mode: "day",
+          date,
+          historyOnly: true,
+          canReveal: !!this.data.reveal,
+        },
+        ariaLabelledBy: "workflow-title",
+        ...dayDialogSize,
+        autoFocus: "first-heading",
+        delayFocusTrap: false,
       });
       const result = await firstValueFrom(ref.afterClosed());
-      if (!result || this.destroy.destroyed || session !== currentBookSession()) return;
+      if (!result || this.destroy.destroyed || session !== currentBookSession())
+        return;
       if ("refresh" in result && result.refresh) {
         await this.store.refresh();
-        if (this.applied()) await this.load(this.query(), { preserveScroll: true });
+        if (this.applied())
+          await this.load(this.query(), { preserveScroll: true });
       }
       if ("movement" in result && this.data.reveal) {
-        const entry = await call<Entry>("ledger_entry", { id: result.movement });
+        const entry = await call<Entry>("ledger_entry", {
+          id: result.movement,
+        });
         if (this.destroy.destroyed || session !== currentBookSession()) return;
         this.ref.afterClosed().subscribe(() => this.data.reveal?.(entry));
         this.ref.close();
       }
     } catch (issue) {
-      if (!this.destroy.destroyed && session === currentBookSession()) this.notice.set(errorText(issue));
+      if (!this.destroy.destroyed && session === currentBookSession())
+        this.notice.set(errorText(issue));
     }
   }
 
@@ -325,18 +344,27 @@ export class HistoryComponent {
       .pipe(takeUntilDestroyed())
       .subscribe((event) => {
         if (
-          !event.defaultPrevented && !event.isComposing &&
-          (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey &&
+          !event.defaultPrevented &&
+          !event.isComposing &&
+          (event.ctrlKey || event.metaKey) &&
+          !event.altKey &&
+          !event.shiftKey &&
           event.key.toLowerCase() === "f"
         ) {
-          const input = this.host.nativeElement.querySelector<HTMLInputElement>("#audit-search");
+          const input =
+            this.host.nativeElement.querySelector<HTMLInputElement>(
+              "#audit-search",
+            );
           if (input && this.dialogs.openDialogs.at(-1) === this.ref) {
             event.preventDefault();
             if (this.isCompact()) this.detailOpen.set(false);
-            afterNextRender(() => {
-              input.focus();
-              input.select();
-            }, { injector: this.injector });
+            afterNextRender(
+              () => {
+                input.focus();
+                input.select();
+              },
+              { injector: this.injector },
+            );
           }
           return;
         }

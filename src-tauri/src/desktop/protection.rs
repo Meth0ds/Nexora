@@ -1,7 +1,7 @@
-use crate::error_code::ErrorCode;
 use super::idle_lock::{Moment, Preference, Timer, READ_ERROR};
 use super::security_audit::{Method, SecurityAudit, DELAYED};
 use super::AppState;
+use crate::error_code::ErrorCode;
 use crate::{
     domain::{CashBox, Result, Settings},
     security::{self, Envelope, Generation, Key},
@@ -102,12 +102,10 @@ fn log_failure(app: &AppHandle, line: &str) {
 }
 
 #[tauri::command]
-pub async fn security_status(
-    app: AppHandle,
-) -> CommandResult<Snapshot> {
-    let state = app.try_state::<AppState>().ok_or_else(||
-        CommandError::from(super::book_catalog::RECOVERY_REQUIRED.to_owned())
-    )?;
+pub async fn security_status(app: AppHandle) -> CommandResult<Snapshot> {
+    let state = app
+        .try_state::<AppState>()
+        .ok_or_else(|| CommandError::from(super::book_catalog::RECOVERY_REQUIRED.to_owned()))?;
     check_idle_lock(&state, &app).await;
     Ok(state.security.snapshot())
 }
@@ -277,7 +275,11 @@ pub async fn security_unlock(
 }
 
 pub(super) async fn lock(state: &AppState, app: &AppHandle, closing: bool) -> Result<()> {
-    let reason = if closing { LockReason::Closing } else { LockReason::Manual };
+    let reason = if closing {
+        LockReason::Closing
+    } else {
+        LockReason::Manual
+    };
     lock_with_reason(state, app, reason).await
 }
 
@@ -336,7 +338,9 @@ async fn lock_with_reason(state: &AppState, app: &AppHandle, reason: LockReason)
         state.security.update(app, |snapshot| {
             snapshot.auto_locked = false;
             snapshot.system_locked = reason == LockReason::System;
-            state.security.start_transition(snapshot, Phase::Locking, "closing");
+            state
+                .security
+                .start_transition(snapshot, Phase::Locking, "closing");
         });
     }
     if reason == LockReason::Idle {

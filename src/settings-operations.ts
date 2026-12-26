@@ -28,7 +28,8 @@ export class SettingsOperations {
     this.error.set("");
     this.message.set("");
     const session = currentBookSession();
-    const isCurrent = () => !this.destroyRef.destroyed && session === currentBookSession();
+    const isCurrent = () =>
+      !this.destroyRef.destroyed && session === currentBookSession();
     try {
       await fn();
       if (!isCurrent()) return false;

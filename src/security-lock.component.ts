@@ -51,7 +51,9 @@ import { errorText } from "./ipc-error";
         @if (security.state()?.autoLocked) {
           <p role="status">El libro se ha bloqueado por inactividad.</p>
         } @else if (security.state()?.systemLocked) {
-          <p role="status">Nexora ha protegido el libro al bloquearse o suspenderse el equipo.</p>
+          <p role="status">
+            Nexora ha protegido el libro al bloquearse o suspenderse el equipo.
+          </p>
         }
         @if (security.state()?.notice; as notice) {
           <p role="status">{{ notice }}</p>
@@ -86,7 +88,12 @@ import { errorText } from "./ipc-error";
               >
                 Restaurar desde una copia
               </button>
-              <button mat-button type="button" [disabled]="working() || restoring()" (click)="restoreRecent.emit()">
+              <button
+                mat-button
+                type="button"
+                [disabled]="working() || restoring()"
+                (click)="restoreRecent.emit()"
+              >
                 Copias recientes
               </button>
             } @else {
@@ -182,15 +189,26 @@ export class SecurityLockComponent {
   }
 
   async useRecovery() {
-    if (this.loadingRecovery || this.working() || this.restoring() ||
-        this.dialogs.openDialogs.length) return;
+    if (
+      this.loadingRecovery ||
+      this.working() ||
+      this.restoring() ||
+      this.dialogs.openDialogs.length
+    )
+      return;
     this.password.set("");
     this.error.set("");
     this.loadingRecovery = true;
     try {
-      const { SecurityChangeComponent } = await import("./security-change.component");
-      if (this.destroy.destroyed || this.working() || this.restoring() ||
-          this.dialogs.openDialogs.length) return;
+      const { SecurityChangeComponent } =
+        await import("./security-change.component");
+      if (
+        this.destroy.destroyed ||
+        this.working() ||
+        this.restoring() ||
+        this.dialogs.openDialogs.length
+      )
+        return;
       this.dialogs.open(SecurityChangeComponent, {
         data: "recover_password",
         width: "520px",

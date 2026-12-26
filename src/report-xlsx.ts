@@ -1,6 +1,16 @@
 import type { Alignment, Font, Style } from "exceljs";
-import { reportLabels, reportOpeningCash, reportScopeLabel, type ReportOptions } from "./report-model";
-import { isAggregateReport, reportProvenance, reportTable, type ReportColumn } from "./report-table";
+import {
+  reportLabels,
+  reportOpeningCash,
+  reportScopeLabel,
+  type ReportOptions,
+} from "./report-model";
+import {
+  isAggregateReport,
+  reportProvenance,
+  reportTable,
+  type ReportColumn,
+} from "./report-table";
 import { rawColumns, rawEntry, spreadsheetAmount } from "./report-workbook";
 import type { Book } from "./types";
 
@@ -28,7 +38,11 @@ function reportCellStyle(value: string | number, column: ReportColumn) {
   if (!column.money) return wrappedCell;
   const numeric = typeof value === "number";
   const negative = numeric ? value < 0 : value.startsWith("−");
-  const style = negative ? negativeCurrency : column.inflow ? incomeCurrency : neutralCurrency;
+  const style = negative
+    ? negativeCurrency
+    : column.inflow
+      ? incomeCurrency
+      : neutralCurrency;
   return numeric ? style.number : style.text;
 }
 
@@ -48,7 +62,13 @@ export async function generateXlsx(
     options.partial && !options.hide_balance && !isAggregateReport(options);
   const provenance = reportProvenance(book, options);
   const rawData = rawColumns(options);
-  const t = reportTable(book, options, spreadsheetAmount, referenceBalances, provenance);
+  const t = reportTable(
+    book,
+    options,
+    spreadsheetAmount,
+    referenceBalances,
+    provenance,
+  );
   const opening = reportOpeningCash(book, options);
   sample?.("rows");
   sheet.addRow([reportLabels[options.kind], book.settings?.business]);
@@ -121,9 +141,22 @@ export async function generateXlsx(
   }
   const raw = workbook.addWorksheet("Movimientos");
   const rawStyles = rawData.pick([
-    plainCell, plainCell, plainCell, plainCell, plainCell, rawAmount,
-    plainCell, plainCell, plainCell, plainCell, plainCell, plainCell,
-    rawCurrency, plainCell, rawCurrency, plainCell,
+    plainCell,
+    plainCell,
+    plainCell,
+    plainCell,
+    plainCell,
+    rawAmount,
+    plainCell,
+    plainCell,
+    plainCell,
+    plainCell,
+    plainCell,
+    plainCell,
+    rawCurrency,
+    plainCell,
+    rawCurrency,
+    plainCell,
   ]);
   raw.columns = rawStyles.map((style, index) => ({
     style,
@@ -132,7 +165,9 @@ export async function generateXlsx(
   raw.addRow(rawData.headers);
   for (const e of book.entries) {
     const row = raw.addRow(rawData.pick(rawEntry(e, options, provenance)));
-    row.eachCell((cell, column) => { cell.style = rawStyles[column - 1]; });
+    row.eachCell((cell, column) => {
+      cell.style = rawStyles[column - 1];
+    });
   }
   raw.views = [{ state: "frozen", ySplit: 1 }];
   raw.autoFilter = {
@@ -152,16 +187,20 @@ export async function generateXlsx(
   ]);
   if (opening) summary.addRow(["Fecha de apertura", opening.date]);
   for (const [label, cents] of [
-    ...(opening ? [
-      ["Saldo inicial del periodo", book.totals.opening_cents],
-      ["Efectivo de apertura", opening.cents],
-    ] : []),
+    ...(opening
+      ? [
+          ["Saldo inicial del periodo", book.totals.opening_cents],
+          ["Efectivo de apertura", opening.cents],
+        ]
+      : []),
     ["Entradas", book.totals.query_income_cents],
     ["Salidas", (-BigInt(book.totals.query_outgoing_cents)).toString()],
     ["Ajustes", book.totals.query_adjustment_cents],
     ...(!options.partial && !options.hide_balance
       ? [
-          ...(!opening ? [["Saldo inicial del periodo", book.totals.opening_cents]] : []),
+          ...(!opening
+            ? [["Saldo inicial del periodo", book.totals.opening_cents]]
+            : []),
           ["Saldo final del periodo", book.totals.closing_cents],
         ]
       : []),

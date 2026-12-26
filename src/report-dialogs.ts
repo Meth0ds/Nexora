@@ -1,10 +1,20 @@
-import { computed, DestroyRef, effect, inject, signal, type Signal } from "@angular/core";
+import {
+  computed,
+  DestroyRef,
+  effect,
+  inject,
+  signal,
+  type Signal,
+} from "@angular/core";
 import { MatDialog } from "@angular/material/dialog";
 import { MatSnackBar } from "@angular/material/snack-bar";
 import { api, currentBookSession } from "./api";
 import { BookService, errorText } from "./book.service";
 import type { BookViewNavigation } from "./book-view-navigation";
-import { sameDaySelectionTotals, type SelectionTotals } from "./selection-totals";
+import {
+  sameDaySelectionTotals,
+  type SelectionTotals,
+} from "./selection-totals";
 import type { Query } from "./types";
 
 interface SelectionRead {
@@ -21,15 +31,25 @@ export class ReportDialogs {
   private readonly selectionRead = computed<SelectionRead | null>(() => {
     if (this.store.ledgerPage()) return null;
     const ids = this.store.selected();
-    if (ids.size < 2 || !this.store.selectedOutside().size ||
-        this.store.selectedByDay().size > 1 || this.protectedScreen()) return null;
+    if (
+      ids.size < 2 ||
+      !this.store.selectedOutside().size ||
+      this.store.selectedByDay().size > 1 ||
+      this.protectedScreen()
+    )
+      return null;
     return { ids, query: this.store.query(), session: currentBookSession() };
   });
-  private readonly selectionReadResult = signal<{ request: SelectionRead; totals: SelectionTotals | null } | null>(null);
+  private readonly selectionReadResult = signal<{
+    request: SelectionRead;
+    totals: SelectionTotals | null;
+  } | null>(null);
   readonly selectedDayTotals = computed(() => {
     const current = this.selectionReadResult();
     const request = this.selectionRead();
-    return request && current?.request === request ? current.totals : this.store.selectedDayTotals();
+    return request && current?.request === request
+      ? current.totals
+      : this.store.selectedDayTotals();
   });
 
   constructor(
@@ -42,22 +62,40 @@ export class ReportDialogs {
       this.selectionReadResult.set(null);
       if (!request) return;
       let active = true;
-      onCleanup(() => { active = false; });
-      void api.snapshot(request.query, [...request.ids], "custom", false).then(({ entries }) => {
-        if (!active || this.selectionRead() !== request || currentBookSession() !== request.session) return;
-        this.selectionReadResult.set({
-          request,
-          totals: sameDaySelectionTotals(request.ids, new Map(entries.map((entry) => [entry.id, entry]))),
-        });
-      }).catch(() => {
-        // The review dialog can still retry the selection read and report its error.
+      onCleanup(() => {
+        active = false;
       });
+      void api
+        .snapshot(request.query, [...request.ids], "custom", false)
+        .then(({ entries }) => {
+          if (
+            !active ||
+            this.selectionRead() !== request ||
+            currentBookSession() !== request.session
+          )
+            return;
+          this.selectionReadResult.set({
+            request,
+            totals: sameDaySelectionTotals(
+              request.ids,
+              new Map(entries.map((entry) => [entry.id, entry])),
+            ),
+          });
+        })
+        .catch(() => {
+          // The review dialog can still retry the selection read and report its error.
+        });
     });
   }
 
   private canOpen(session: string | null) {
-    return !this.destroy.destroyed && !this.protectedScreen() && session === currentBookSession()
-      && !this.dialogs.openDialogs.length && !this.store.selectionPending();
+    return (
+      !this.destroy.destroyed &&
+      !this.protectedScreen() &&
+      session === currentBookSession() &&
+      !this.dialogs.openDialogs.length &&
+      !this.store.selectionPending()
+    );
   }
 
   async reviewSelection() {
@@ -74,7 +112,12 @@ export class ReportDialogs {
         delayFocusTrap: false,
       });
       ref.afterClosed().subscribe((result) => {
-        if (this.destroy.destroyed || this.protectedScreen() || session !== currentBookSession()) return;
+        if (
+          this.destroy.destroyed ||
+          this.protectedScreen() ||
+          session !== currentBookSession()
+        )
+          return;
         if (result === "report") {
           void this.reports("selection");
         } else if (document.activeElement === document.body) {
@@ -90,8 +133,12 @@ export class ReportDialogs {
     const session = currentBookSession();
     try {
       const { ReportsComponent } = await import("./reports.component");
-      if (!this.canOpen(session) || this.views.queryUnconfirmed() ||
-          (scope === "selection" && !this.store.selectedCount())) return;
+      if (
+        !this.canOpen(session) ||
+        this.views.queryUnconfirmed() ||
+        (scope === "selection" && !this.store.selectedCount())
+      )
+        return;
       this.dialogs.open(ReportsComponent, {
         data: {
           scope,

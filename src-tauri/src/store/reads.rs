@@ -54,7 +54,8 @@ impl Store {
         from: Option<&str>,
         to: Option<&str>,
     ) -> Result<Vec<Entry>> {
-        self.read_entries_matching(ENTRY_DATE_RANGE, from, to, None).await
+        self.read_entries_matching(ENTRY_DATE_RANGE, from, to, None)
+            .await
     }
 
     pub(super) async fn read_entries_matching(
@@ -208,12 +209,18 @@ impl Store {
             if let Some(settings) = &view.settings {
                 let opening = amount(&settings.opening_cents, true)?;
                 view.below_minimum = today >= settings.opening_date
-                    && self.fund_balance(opening, &today, true).await? < amount(&view.alerts.minimum, true)?;
+                    && self.fund_balance(opening, &today, true).await?
+                        < amount(&view.alerts.minimum, true)?;
             }
         }
         if !view.alerts.closing_time.is_empty() {
-            view.last_closed_day = sqlx::query_scalar("SELECT date FROM day_closures WHERE date=? AND status='closed'")
-                .bind(&today).fetch_optional(&mut self.conn).await.map_err(err)?;
+            view.last_closed_day = sqlx::query_scalar(
+                "SELECT date FROM day_closures WHERE date=? AND status='closed'",
+            )
+            .bind(&today)
+            .fetch_optional(&mut self.conn)
+            .await
+            .map_err(err)?;
         }
         view.closed_days = sqlx::query_as::<_, (String, String)>(
             "SELECT date,status FROM day_closures WHERE status<>'open' AND date>=? AND date<=?",
@@ -231,7 +238,8 @@ impl Store {
         .collect();
         view.category_settings = self.category_settings().await?;
         let suggestions = self.book_suggestions(revision).await?;
-        view.category_counts.clone_from(&suggestions.category_counts);
+        view.category_counts
+            .clone_from(&suggestions.category_counts);
         view.categories.clone_from(&suggestions.categories);
         view.concepts.clone_from(&suggestions.concepts);
         Ok(())
@@ -342,7 +350,7 @@ impl Store {
         revision: Option<(i64, i64)>,
     ) -> Result<BookView> {
         validate_query(&q)?;
-        let mut q=q;
+        let mut q = q;
         self.resolve_category(&mut q).await?;
         let settings = self.settings().await?;
         let boxes = self.boxes().await?;

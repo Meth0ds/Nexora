@@ -25,22 +25,35 @@ async function observeThemeReveal(page: Page) {
       const view = start(update);
       const sample = view.ready.then((): RevealSample => {
         const root = document.documentElement;
-        const mask = () => getComputedStyle(root, "::view-transition-new(root)").clipPath;
+        const mask = () =>
+          getComputedStyle(root, "::view-transition-new(root)").clipPath;
         mask();
-        const animation = document.getAnimations().find(
-          (item): item is CSSAnimation => item instanceof CSSAnimation && item.animationName === "theme-reveal",
-        );
-        if (!animation?.effect) throw new Error("No se encontró la animación circular del tema.");
+        const animation = document
+          .getAnimations()
+          .find(
+            (item): item is CSSAnimation =>
+              item instanceof CSSAnimation &&
+              item.animationName === "theme-reveal",
+          );
+        if (!animation?.effect)
+          throw new Error("No se encontró la animación circular del tema.");
         const { activeDuration } = animation.effect.getComputedTiming();
         if (typeof activeDuration !== "number" || activeDuration <= 0)
-          throw new Error("La animación circular no tiene una duración válida.");
+          throw new Error(
+            "La animación circular no tiene una duración válida.",
+          );
         animation.pause();
         try {
           const radii = [0, 0.25, 0.5, 0.75, 0.99].map((progress) => {
             animation.currentTime = activeDuration * progress;
             return Number(mask().match(/^circle\(([\d.]+)px/)?.[1]);
           });
-          return { radii, fullRadius: parseFloat(root.style.getPropertyValue("--theme-radius")) };
+          return {
+            radii,
+            fullRadius: parseFloat(
+              root.style.getPropertyValue("--theme-radius"),
+            ),
+          };
         } finally {
           animation.currentTime = 0;
           animation.play();
@@ -180,9 +193,14 @@ async function installBook(
               case "get_book":
                 return { ...mock, query: args.query };
               case "monthly_budget":
-                return {revision:0, items:[], spent:{Material:"6200"}, original_spent:{Material:"8200"}};
+                return {
+                  revision: 0,
+                  items: [],
+                  spent: { Material: "6200" },
+                  original_spent: { Material: "8200" },
+                };
               case "recycle_list":
-                return {days:30, items:[]};
+                return { days: 30, items: [] };
               case "update_configured":
                 return false;
               case "plugin:app|version":
@@ -248,8 +266,10 @@ test("el tema se revela progresivamente, conserva el foco y recuerda la elecció
   await expect(picker(page)).toHaveText("Sistema");
   for (const theme of ["dark", "light", "dark"] as const) {
     await chooseTheme(page, theme);
-    const { radii, fullRadius } = await page.evaluate(() =>
-      (window as unknown as { themeRevealSample: Promise<RevealSample> }).themeRevealSample,
+    const { radii, fullRadius } = await page.evaluate(
+      () =>
+        (window as unknown as { themeRevealSample: Promise<RevealSample> })
+          .themeRevealSample,
     );
     expect(radii[0]).toBe(0);
     for (let index = 1; index < radii.length; index++) {
@@ -296,17 +316,22 @@ test("el tema se revela progresivamente, conserva el foco y recuerda la elecció
   }
 });
 
-test("activar movimiento reducido termina la transición de tema en curso", async ({ page }) => {
+test("activar movimiento reducido termina la transición de tema en curso", async ({
+  page,
+}) => {
   await page.addInitScript(() => {
     const start = document.startViewTransition.bind(document);
     document.startViewTransition = (update) => {
       const view = start(update);
       // Keep the native transition alive even if the media change removes the CSS animation.
       const hold = view.ready.then(() => {
-        const animation = document.documentElement.animate([{ opacity: 1 }, { opacity: 1 }], {
-          pseudoElement: "::view-transition-new(root)",
-          duration: 10_000,
-        });
+        const animation = document.documentElement.animate(
+          [{ opacity: 1 }, { opacity: 1 }],
+          {
+            pseudoElement: "::view-transition-new(root)",
+            duration: 10_000,
+          },
+        );
         animation.pause();
         return animation;
       });
@@ -315,23 +340,34 @@ test("activar movimiento reducido termina la transición de tema en curso", asyn
       return view;
     };
   });
-  await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
+  await page.emulateMedia({
+    colorScheme: "light",
+    reducedMotion: "no-preference",
+  });
   await page.goto(origin);
   await showAppearance(page);
   await chooseTheme(page, "dark");
-  expect(await page.evaluate(async () => {
-    const hold = (window as unknown as { themeRevealHold: Promise<Animation> }).themeRevealHold;
-    const animation = await hold;
-    return (animation.effect as KeyframeEffect).pseudoElement;
-  })).toBe("::view-transition-new(root)");
+  expect(
+    await page.evaluate(async () => {
+      const hold = (
+        window as unknown as { themeRevealHold: Promise<Animation> }
+      ).themeRevealHold;
+      const animation = await hold;
+      return (animation.effect as KeyframeEffect).pseudoElement;
+    }),
+  ).toBe("::view-transition-new(root)");
   await expect(root(page)).toHaveClass(/theme-reveal/);
   try {
     await page.emulateMedia({ reducedMotion: "reduce" });
-    await expect(root(page)).not.toHaveClass(/theme-(transition|reveal)/, { timeout: 2000 });
+    await expect(root(page)).not.toHaveClass(/theme-(transition|reveal)/, {
+      timeout: 2000,
+    });
     await expect(root(page)).toHaveAttribute("data-theme", "dark");
   } finally {
     await page.evaluate(async () => {
-      const hold = (window as unknown as { themeRevealHold: Promise<Animation> }).themeRevealHold;
+      const hold = (
+        window as unknown as { themeRevealHold: Promise<Animation> }
+      ).themeRevealHold;
       (await hold).cancel();
     });
   }
@@ -542,12 +578,14 @@ test("el asistente y el libro bloqueado reciben el tema del sistema", async ({
   }
 });
 
-test("Ajustes encuentra la densidad, preserva el foco y personaliza el libro", async ({page},info) => {
+test("Ajustes encuentra la densidad, preserva el foco y personaliza el libro", async ({
+  page,
+}, info) => {
   await installBook(page);
   await page.goto(origin);
-  await page.getByRole("button",{name:"Ajustes",exact:true}).click();
-  const panel=settings(page);
-  const search = panel.getByRole("searchbox", {name:"Buscar ajustes"});
+  await page.getByRole("button", { name: "Ajustes", exact: true }).click();
+  const panel = settings(page);
+  const search = panel.getByRole("searchbox", { name: "Buscar ajustes" });
   await expect(panel.locator("#settings-section-title")).toBeFocused();
   await page.keyboard.press("Control+f");
   await expect(search).toBeFocused();
@@ -556,31 +594,41 @@ test("Ajustes encuentra la densidad, preserva el foco y personaliza el libro", a
   await expect(search).toHaveValue("");
   await search.fill("densidad");
   await panel.getByRole("searchbox").press("Enter");
-  const density=panel.getByRole("combobox",{name:"Densidad del libro"});
+  const density = panel.getByRole("combobox", { name: "Densidad del libro" });
   await expect(density).toBeFocused();
-  await panel.screenshot({path:info.outputPath("ajustes-escritorio.png")});
+  await panel.screenshot({ path: info.outputPath("ajustes-escritorio.png") });
   await density.press("Enter");
-  await page.getByRole("option",{name:"Compacta",exact:true}).click();
+  await page.getByRole("option", { name: "Compacta", exact: true }).click();
   await expect(page.locator(".app-shell")).toHaveClass(/compact/);
-  await panel.getByRole("button",{name:"Deshacer",exact:true}).click();
+  await panel.getByRole("button", { name: "Deshacer", exact: true }).click();
   await expect(page.locator(".app-shell")).not.toHaveClass(/compact/);
   await density.focus();
-  await page.setViewportSize({width:390,height:730});
+  await page.setViewportSize({ width: 390, height: 730 });
   await expect(density).toBeVisible();
   await expect(density).toBeFocused();
-  await panel.getByRole("button",{name:"Volver a Ajustes"}).click();
-  await panel.getByRole("button",{name:"Espacio de trabajo"}).click();
-  await panel.getByRole("switch",{name:"Mostrar Haber antes de Debe"}).click();
-  await panel.getByRole("switch",{name:/Ocultar importes/}).click();
-  await panel.getByRole("button",{name:"Cerrar ventana"}).click();
-  await page.setViewportSize({width:1440,height:940});
-  await expect(page.locator(".ledger-table thead th.number").first()).toContainText("Haber");
-  await expect(page.locator(".ledger-table td.number").first()).toContainText("••••");
+  await panel.getByRole("button", { name: "Volver a Ajustes" }).click();
+  await panel.getByRole("button", { name: "Espacio de trabajo" }).click();
+  await panel
+    .getByRole("switch", { name: "Mostrar Haber antes de Debe" })
+    .click();
+  await panel.getByRole("switch", { name: /Ocultar importes/ }).click();
+  await panel.getByRole("button", { name: "Cerrar ventana" }).click();
+  await page.setViewportSize({ width: 1440, height: 940 });
+  await expect(
+    page.locator(".ledger-table thead th.number").first(),
+  ).toContainText("Haber");
+  await expect(page.locator(".ledger-table td.number").first()).toContainText(
+    "••••",
+  );
   await page.reload();
-  await expect(page.locator(".ledger-table thead th.number").first()).toContainText("Haber");
+  await expect(
+    page.locator(".ledger-table thead th.number").first(),
+  ).toContainText("Haber");
 });
 
-test("todas las secciones de Ajustes caben sin desplazamiento horizontal", async ({ page }, info) => {
+test("todas las secciones de Ajustes caben sin desplazamiento horizontal", async ({
+  page,
+}, info) => {
   await installBook(page);
   await page.goto(origin);
   const panel = settings(page);
@@ -596,12 +644,19 @@ test("todas las secciones de Ajustes caben sin desplazamiento horizontal", async
       await expect(panel.locator("#settings-section-title")).toHaveText(title);
       const body = panel.locator(".settings-body");
       await expect(body).toBeVisible();
-      await panel.screenshot({path: info.outputPath(`ajustes-${width}-${index}.png`)});
-      const overflow = await body.evaluate(el => el.scrollWidth - el.clientWidth);
-      expect.soft(overflow, title + " a " + width + " px").toBeLessThanOrEqual(1);
-      if (width === 320) await panel.getByRole("button", { name: "Volver a Ajustes" }).click();
+      await panel.screenshot({
+        path: info.outputPath(`ajustes-${width}-${index}.png`),
+      });
+      const overflow = await body.evaluate(
+        (el) => el.scrollWidth - el.clientWidth,
+      );
+      expect
+        .soft(overflow, title + " a " + width + " px")
+        .toBeLessThanOrEqual(1);
+      if (width === 320)
+        await panel.getByRole("button", { name: "Volver a Ajustes" }).click();
     }
-    await panel.getByRole("button", {name:"Cerrar ventana"}).click();
+    await panel.getByRole("button", { name: "Cerrar ventana" }).click();
     await expect(panel).toHaveCount(0);
   }
 });
@@ -792,7 +847,9 @@ test("Categorías muestra el siguiente paso y distingue editar, fusionar y guard
   await expect(search).toHaveCount(0);
 });
 
-test("Ajustes localiza controles concretos y conserva los borradores entre secciones", async ({ page }) => {
+test("Ajustes localiza controles concretos y conserva los borradores entre secciones", async ({
+  page,
+}) => {
   await installBook(page);
   await page.goto(origin);
   await page.getByRole("button", { name: "Ajustes", exact: true }).click();
@@ -822,7 +879,9 @@ test("Ajustes localiza controles concretos y conserva los borradores entre secci
   await expect(panel.locator("#restore-section-title")).toBeFocused();
   await locate("confirmar");
   await expect(panel.locator("#category-limit")).toBeFocused();
-  const pending = panel.getByRole("button", { name: "Revisar cambios pendientes" });
+  const pending = panel.getByRole("button", {
+    name: "Revisar cambios pendientes",
+  });
   await pending.click();
   await page.getByRole("menuitem", { name: "Copias de seguridad" }).click();
   await expect(folder).toBeVisible();
@@ -834,7 +893,9 @@ test("Ajustes localiza controles concretos y conserva los borradores entre secci
   await expect(minimum).not.toBeChecked();
   await pending.click();
   await expect(page.getByRole("menuitem")).toHaveCount(1);
-  await expect(page.getByRole("menuitem", { name: "Copias de seguridad" })).toBeVisible();
+  await expect(
+    page.getByRole("menuitem", { name: "Copias de seguridad" }),
+  ).toBeVisible();
 });
 
 test("Ajustes ofrece destinos concretos y navegación con flechas desde el buscador", async ({

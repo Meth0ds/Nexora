@@ -22,12 +22,19 @@ describe("periodos iniciales de la comparación", () => {
   it("distingue la categoría llamada Sin categoría de los movimientos sin clasificar", () => {
     const query = period(current.from, current.to);
     const base = { query, totals: preview(query).totals, boxes: [] };
-    const comparison = comparisonDocument([
-      { ...base, categories: { "": "150" } },
-      { ...base, categories: { "Sin categoría": "230" } },
-    ], "Prueba");
-    const empty = comparison.rows.find(({ filter }) => filter?.without_category);
-    const named = comparison.rows.find(({ filter }) => filter?.category === "Sin categoría");
+    const comparison = comparisonDocument(
+      [
+        { ...base, categories: { "": "150" } },
+        { ...base, categories: { "Sin categoría": "230" } },
+      ],
+      "Prueba",
+    );
+    const empty = comparison.rows.find(
+      ({ filter }) => filter?.without_category,
+    );
+    const named = comparison.rows.find(
+      ({ filter }) => filter?.category === "Sin categoría",
+    );
     expect(empty).toMatchObject({ first: "150", second: "0" });
     expect(named).toMatchObject({ first: "0", second: "230" });
     expect(empty!.label).not.toBe(named!.label);
@@ -53,9 +60,18 @@ describe("periodos iniciales de la comparación", () => {
 
 it("identifica una comparación corregida sin enviar importes proyectados al libro", () => {
   const query = { ...period(current.from, current.to), corrected: true };
-  const base = { query, totals: preview(query).totals, boxes: [], categories: { Luz:"-8000" } };
-  const report = comparisonDocument([base,base],"Tienda");
+  const base = {
+    query,
+    totals: preview(query).totals,
+    boxes: [],
+    categories: { Luz: "-8000" },
+  };
+  const report = comparisonDocument([base, base], "Tienda");
   expect(report.perspective).toContain("Vista corregida");
-  expect(report.rows.filter(item => item.filter).map(item => item.label)).toEqual(["Saldo real al cierre"]);
-  expect(report.rows.find(item => item.label.includes("Luz"))?.first).toBe("-8000");
+  expect(
+    report.rows.filter((item) => item.filter).map((item) => item.label),
+  ).toEqual(["Saldo real al cierre"]);
+  expect(report.rows.find((item) => item.label.includes("Luz"))?.first).toBe(
+    "-8000",
+  );
 });

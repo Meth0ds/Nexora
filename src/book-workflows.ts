@@ -1,6 +1,7 @@
 import type { Query } from "./types";
 
-export type QueryPeriod = "fixed" | "today" | "current_month" | "previous_month";
+export type QueryPeriod =
+  "fixed" | "today" | "current_month" | "previous_month";
 export interface SavedQuery {
   id: string;
   name: string;
@@ -39,7 +40,11 @@ export interface DayReview {
   book_revision: string | null;
   protected?: boolean;
   box_count?: { box_id: string; cents: string; name: string }[] | null;
-  access_log?: { occurred_at: string; outcome: "rejected" | "delayed"; wait_seconds: number }[];
+  access_log?: {
+    occurred_at: string;
+    outcome: "rejected" | "delayed";
+    wait_seconds: number;
+  }[];
 }
 export interface BookCatalog {
   active: string;

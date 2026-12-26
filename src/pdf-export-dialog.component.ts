@@ -9,7 +9,11 @@ import {
   OnDestroy,
   signal,
 } from "@angular/core";
-import { MatDialogModule, MAT_DIALOG_DATA, MatDialogRef } from "@angular/material/dialog";
+import {
+  MatDialogModule,
+  MAT_DIALOG_DATA,
+  MatDialogRef,
+} from "@angular/material/dialog";
 import { SecurityCredentialComponent } from "./security-credential.component";
 
 export type PdfExportChoice =
@@ -106,8 +110,9 @@ export interface PdfExportDialogData {
           }
           @case ("print") {
             <p>
-              El libro está cifrado. La impresora recibirá los datos del informe.
-              Si imprimes a PDF, el archivo podrá abrirse sin contraseña.
+              El libro está cifrado. La impresora recibirá los datos del
+              informe. Si imprimes a PDF, el archivo podrá abrirse sin
+              contraseña.
             </p>
           }
           @default {
@@ -143,13 +148,27 @@ export interface PdfExportDialogData {
             </button>
           }
           @case ("print") {
-            <button mat-button id="pdf-print-cancel" type="button" (click)="ref.close()">
+            <button
+              mat-button
+              id="pdf-print-cancel"
+              type="button"
+              (click)="ref.close()"
+            >
               Cancelar
             </button>
-            <button mat-stroked-button id="pdf-print-protected" type="button" (click)="chooseProtected()">
+            <button
+              mat-stroked-button
+              id="pdf-print-protected"
+              type="button"
+              (click)="chooseProtected()"
+            >
               Guardar con contraseña
             </button>
-            <button mat-flat-button type="button" (click)="ref.close({ kind: 'print' })">
+            <button
+              mat-flat-button
+              type="button"
+              (click)="ref.close({ kind: 'print' })"
+            >
               Abrir impresión
             </button>
           }

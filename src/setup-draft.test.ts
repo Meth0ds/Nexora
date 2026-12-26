@@ -4,8 +4,12 @@ import { SetupDraft } from "./setup-draft";
 
 it("valida solo los campos del paso activo al configurar el libro", () => {
   const draft = new SetupDraft("   ");
-  draft.form.patchValue({ date: "2026-02-29", amount: "12,345", directory: " " });
-  draft.boxes.forEach((box) => box.active = false);
+  draft.form.patchValue({
+    date: "2026-02-29",
+    amount: "12,345",
+    directory: " ",
+  });
+  draft.boxes.forEach((box) => (box.active = false));
   expect(draft.validate(1)?.field).toBe("business");
   expect(draft.validate(2)?.field).toBe("boxes");
   expect(draft.validate(3)?.field).toBe("date");
@@ -24,7 +28,11 @@ it("valida solo los campos del paso activo al configurar el libro", () => {
 
 it("envía las cajas originales y el saldo en céntimos sin alterar la ruta", () => {
   const draft = new SetupDraft(" Mi negocio ");
-  draft.form.patchValue({ date: "2026-02-28", amount: "1.230,45", directory: "/mi carpeta" });
+  draft.form.patchValue({
+    date: "2026-02-28",
+    amount: "1.230,45",
+    directory: "/mi carpeta",
+  });
   draft.boxes[0].active = false;
   const action = draft.prepare();
   expect(action).toEqual({

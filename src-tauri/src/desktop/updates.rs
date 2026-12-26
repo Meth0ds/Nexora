@@ -1,9 +1,9 @@
 mod cache;
-mod policy;
 pub(super) mod coordinator;
 mod download;
 #[cfg(target_os = "macos")]
 mod macos;
+mod policy;
 use coordinator::Coordinator;
 use tauri::{Emitter, Manager};
 

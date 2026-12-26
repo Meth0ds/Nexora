@@ -12,8 +12,11 @@ export function historyDateBoundary(day: string, nextDay = false) {
 }
 
 export const dayHistoryActions = [
-  "cierre de jornada", "cierre revisado", "reapertura de jornada",
-  "cierre pendiente de revisión", "clave de jornada recuperada",
+  "cierre de jornada",
+  "cierre revisado",
+  "reapertura de jornada",
+  "cierre pendiente de revisión",
+  "clave de jornada recuperada",
 ] as const;
 
 export const historyActions = [
@@ -216,12 +219,33 @@ export function historyChanges(item: Audit, boxName: (id: string) => string) {
       if (key === "date" || key === "opening_date")
         return dateLabel(String(value));
       if (key === "copy_created_at") return timestamp(String(value));
-      if (key === "day_state") return ({ open: "Abierta", closed: "Cerrada", review: "Pendiente de revisión" })[String(value)] ?? String(value);
+      if (key === "day_state")
+        return (
+          {
+            open: "Abierta",
+            closed: "Cerrada",
+            review: "Pendiente de revisión",
+          }[String(value)] ?? String(value)
+        );
       if (key === "closed_at") return timestamp(String(value));
       if (key === "box_count" && Array.isArray(value))
-        return value.map((row) => row && typeof row.name === "string" && /^\d+$/.test(row.cents)
-          ? `${row.name} · ${money(row.cents)}` : "Dato no disponible").join("\n");
-      if (["cents", "opening_cents", "expected_cents", "counted", "difference_cents", "unassigned_cents"].includes(key))
+        return value
+          .map((row) =>
+            row && typeof row.name === "string" && /^\d+$/.test(row.cents)
+              ? `${row.name} · ${money(row.cents)}`
+              : "Dato no disponible",
+          )
+          .join("\n");
+      if (
+        [
+          "cents",
+          "opening_cents",
+          "expected_cents",
+          "counted",
+          "difference_cents",
+          "unassigned_cents",
+        ].includes(key)
+      )
         return /^-?\d+$/.test(String(value))
           ? money(String(value))
           : "Importe ilegible";

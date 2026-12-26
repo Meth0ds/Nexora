@@ -1,8 +1,16 @@
-import {currentReport} from "./report-navigation";
+import { currentReport } from "./report-navigation";
 import { expect, test, type Page } from "@playwright/test";
 import { preview } from "../../src/preview";
 import { monthRange, shiftBookDay, today } from "../../src/money";
-import type { Action, Book, CashCount, CashCountPage, EntryView, MovementTemplate, Query } from "../../src/types";
+import type {
+  Action,
+  Book,
+  CashCount,
+  CashCountPage,
+  EntryView,
+  MovementTemplate,
+  Query,
+} from "../../src/types";
 
 const date = today();
 const query = {
@@ -56,8 +64,12 @@ async function desktop(
     beforeBookRead?: (query: Query) => Promise<void>;
     beforeReportSnapshot?: () => Promise<void>;
     beforeBookWrite?: (action: Action) => Promise<void>;
-    reportPreferences?: () => Promise<Extract<Action, { type: "save_report_preferences" }>["preferences"]>;
-    readCashHistory?: (before: number | null) => Promise<CashCountPage | { code: string; message: string }>;
+    reportPreferences?: () => Promise<
+      Extract<Action, { type: "save_report_preferences" }>["preferences"]
+    >;
+    readCashHistory?: (
+      before: number | null,
+    ) => Promise<CashCountPage | { code: string; message: string }>;
     beforeTemplateSave?: () => Promise<void>;
     templateListError?: () => string | undefined;
     failCashCountRead?: boolean;
@@ -79,7 +91,10 @@ async function desktop(
       summary: { ...book, query, entries: [] },
       page: {
         cursor: { view: ledgerView, page: 0 },
-        start: 0, entries: book.entries, has_previous: false, has_next: false,
+        start: 0,
+        entries: book.entries,
+        has_previous: false,
+        has_next: false,
       },
       movement_count: book.entries.length,
     };
@@ -97,15 +112,28 @@ async function desktop(
         case "pending_allocations": {
           if (args.view !== ledgerView) throw Error("Consulta caducada.");
           await io.beforePendingRead?.();
-          const pending = latest.entries.filter(({ pending, voided }) => pending && !voided);
-          const start = args.after ? pending.findIndex(({ id }) => id === args.after) + 1 : 0;
+          const pending = latest.entries.filter(
+            ({ pending, voided }) => pending && !voided,
+          );
+          const start = args.after
+            ? pending.findIndex(({ id }) => id === args.after) + 1
+            : 0;
           const entries = pending.slice(start, start + 50);
-          return { entries, next: start + entries.length < pending.length ? entries.at(-1)?.id : null };
+          return {
+            entries,
+            next:
+              start + entries.length < pending.length
+                ? entries.at(-1)?.id
+                : null,
+          };
         }
         case "get_book": {
           if (failBookRead) {
             failBookRead = false;
-            return { code: "READ_FAILED", message: "Lectura temporalmente no disponible" };
+            return {
+              code: "READ_FAILED",
+              message: "Lectura temporalmente no disponible",
+            };
           }
           const query = args.query as Query;
           await io.beforeBookRead?.(query);
@@ -114,24 +142,30 @@ async function desktop(
             concept.toLowerCase().includes(query.text.toLowerCase()),
           );
           const days = latest.days.flatMap((day) => {
-            const count = entries.filter(({ date }) => date === day.date).length;
+            const count = entries.filter(
+              ({ date }) => date === day.date,
+            ).length;
             return count ? [{ ...day, count }] : [];
           });
           return { ...latest, query, entries, days };
         }
         case "report_preferences":
-          return await io.reportPreferences?.() ?? null;
+          return (await io.reportPreferences?.()) ?? null;
         case "report_snapshot": {
           await io.beforeReportSnapshot?.();
           const ids = args.ids as string[] | null;
           return {
             ...latest,
             query: args.query,
-            entries: ids ? latest.entries.filter(({ id }) => ids.includes(id)) : latest.entries,
+            entries: ids
+              ? latest.entries.filter(({ id }) => ids.includes(id))
+              : latest.entries,
           };
         }
-        case "recurrences": return io.recurrences?.() ?? [];
-        case "possible_duplicate": return false;
+        case "recurrences":
+          return io.recurrences?.() ?? [];
+        case "possible_duplicate":
+          return false;
         case "movement_templates": {
           const message = io.templateListError?.();
           return message ? { code: "READ_FAILED", message } : templates;
@@ -139,7 +173,10 @@ async function desktop(
         case "cash_count_snapshot":
           if (failSnapshot) {
             failSnapshot = false;
-            return { code: "READ_FAILED", message: "No se pudo consultar el saldo." };
+            return {
+              code: "READ_FAILED",
+              message: "No se pudo consultar el saldo.",
+            };
           }
           return {
             id: expected === "45000" ? "draft-initial" : "draft-fresh",
@@ -147,9 +184,15 @@ async function desktop(
             expected_cents: expected,
           };
         case "cash_count_history":
-          return await io.readCashHistory?.(args.before as number | null) ?? { items: history, next_before: null };
+          return (
+            (await io.readCashHistory?.(args.before as number | null)) ?? {
+              items: history,
+              next_before: null,
+            }
+          );
         case "mutate": {
-          if (io.recurrenceWrite) return io.recurrenceWrite(args.action) ?? "ok";
+          if (io.recurrenceWrite)
+            return io.recurrenceWrite(args.action) ?? "ok";
           const action = args.action as Action;
           if (action.type === "save_settings") {
             writes.push(action);
@@ -162,14 +205,15 @@ async function desktop(
             await io.beforeBookWrite?.(action);
             return "report_preferences";
           }
-          if (action.type !== "save_box") throw Error("Cambio inesperado: " + action.type);
+          if (action.type !== "save_box")
+            throw Error("Cambio inesperado: " + action.type);
           writes.push(action);
           const id = action.cash_box.id || "added-box";
           const box = { ...action.cash_box, id };
           latest = {
             ...latest,
             boxes: action.cash_box.id
-              ? latest.boxes.map((item) => item.id === id ? box : item)
+              ? latest.boxes.map((item) => (item.id === id ? box : item))
               : [...latest.boxes, box],
           };
           return id;
@@ -182,8 +226,15 @@ async function desktop(
           if (action.type === "save_movement_template") {
             await io.beforeTemplateSave?.();
             const id = action.id ?? "template-" + writes.length;
-            const template = { ...action.draft, id, version: (action.version ?? 0) + 1 };
-            templates = [...templates.filter((item) => item.id !== id), template];
+            const template = {
+              ...action.draft,
+              id,
+              version: (action.version ?? 0) + 1,
+            };
+            templates = [
+              ...templates.filter((item) => item.id !== id),
+              template,
+            ];
           } else if (action.type === "delete_movement_template") {
             templates = templates.filter((item) => item.id !== action.id);
           } else if (action.type === "complete_allocation") {
@@ -227,7 +278,10 @@ async function desktop(
             });
             if (io.failCashCountRead) {
               failBookRead = true;
-              return { code: "WRITE_COMMITTED", message: "El arqueo se guardó, pero falló la lectura." };
+              return {
+                code: "WRITE_COMMITTED",
+                message: "El arqueo se guardó, pero falló la lectura.",
+              };
             }
           }
           return command === "mutate_and_open_ledger"
@@ -242,10 +296,7 @@ async function desktop(
   await page.addInitScript((protectedBook) => {
     const call = (
       window as unknown as {
-        nexoraDailyInvoke: (
-          command: string,
-          args: unknown,
-        ) => Promise<unknown>;
+        nexoraDailyInvoke: (command: string, args: unknown) => Promise<unknown>;
       }
     ).nexoraDailyInvoke;
     const callbacks = new Map<number, (event: unknown) => void>();
@@ -275,7 +326,13 @@ async function desktop(
         callbacks.get(securityListener)?.({ payload: state });
       },
       renewDailySession() {
-        state = { ...state, revision: 3, phase: "unlocked", session: "next-book-session", autoLocked: false };
+        state = {
+          ...state,
+          revision: 3,
+          phase: "unlocked",
+          session: "next-book-session",
+          autoLocked: false,
+        };
         callbacks.get(securityListener)?.({ payload: state });
       },
       __TAURI_INTERNALS__: {
@@ -291,12 +348,14 @@ async function desktop(
             return args.handler;
           }
           if (command === "plugin:event|unlisten") return;
-          if (command === "license_status") return { required: false, state: "disabled", canWrite: true };
+          if (command === "license_status")
+            return { required: false, state: "disabled", canWrite: true };
           if (command === "security_status") return state;
           if (command === "update_configured") return false;
           if (command === "plugin:app|version") return "1.5.13";
           const result = await call(command, args);
-          if (result && typeof result === "object" && "code" in result) throw result;
+          if (result && typeof result === "object" && "code" in result)
+            throw result;
           return result;
         },
       },
@@ -306,7 +365,9 @@ async function desktop(
   return writes;
 }
 
-test("el rango Material se aplica una vez y conserva filtros y vista al reintentar", async ({ page }) => {
+test("el rango Material se aplica una vez y conserva filtros y vista al reintentar", async ({
+  page,
+}) => {
   const reads: Query[] = [];
   let fail = true;
   await desktop(page, preview(query), false, false, [], {
@@ -323,22 +384,33 @@ test("el rango Material se aplica una vez y conserva filtros y vista al reintent
   const previous = await summary.textContent();
   const search = page.getByRole("textbox", { name: "Buscar movimientos" });
   await search.fill("venta");
-  await expect(page.getByRole("button", { name: "Quitar filtro Búsqueda: venta" })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Quitar filtro Búsqueda: venta" }),
+  ).toBeVisible();
   const filters = page.getByRole("button", { name: "Filtros", exact: true });
-  const range = page.getByRole("button", { name: "Rango de fechas", exact: true });
+  const range = page.getByRole("button", {
+    name: "Rango de fechas",
+    exact: true,
+  });
   await expect(range).toHaveCount(0);
   await filters.click();
   const panel = page.locator("#book-filters");
-  await panel.getByRole("button", { name: "Rango de fechas", exact: true }).click();
+  await panel
+    .getByRole("button", { name: "Rango de fechas", exact: true })
+    .click();
   const start = page.getByRole("textbox", { name: "Desde", exact: true });
   const end = page.getByRole("textbox", { name: "Hasta", exact: true });
   await expect(start).toBeFocused();
   await end.clear();
   await start.fill("31/02/2024");
-  await expect(start).toHaveAccessibleDescription("Introduce una fecha válida (DD/MM/AAAA).");
+  await expect(start).toHaveAccessibleDescription(
+    "Introduce una fecha válida (DD/MM/AAAA).",
+  );
   await start.fill("29/02/2024");
   await end.fill("2024-02-28");
-  await expect(end).toHaveAccessibleDescription("La fecha inicial debe ser anterior o igual a la final.");
+  await expect(end).toHaveAccessibleDescription(
+    "La fecha inicial debe ser anterior o igual a la final.",
+  );
   await expect(summary).toHaveText(previous!);
   await end.fill("2024-03-02");
   const retry = page.getByRole("button", { name: "Reintentar consulta" });
@@ -358,14 +430,18 @@ test("el rango Material se aplica una vez y conserva filtros y vista al reintent
   await expect(search).toHaveValue("venta");
 });
 
-test("Hoy vuelve desde otro mes y un rango manual sin cambiar los filtros", async ({ page }) => {
+test("Hoy vuelve desde otro mes y un rango manual sin cambiar los filtros", async ({
+  page,
+}) => {
   const reads: Query[] = [];
   const currentDate = "2024-06-15";
   await page.clock.install({ time: new Date(2024, 5, 15, 12) });
   const fixture = preview(query);
   fixture.settings!.opening_date = "2024-01-01";
   await desktop(page, fixture, false, false, [], {
-    beforeBookRead: async (requested) => { reads.push(requested); },
+    beforeBookRead: async (requested) => {
+      reads.push(requested);
+    },
   });
 
   const panel = page.locator("#book-filters");
@@ -375,7 +451,9 @@ test("Hoy vuelve desde otro mes y un rango manual sin cambiar los filtros", asyn
   await page.getByRole("option", { name: "Mes anterior", exact: true }).click();
   await expect(page.locator("#applied-period")).toContainText("may 2024");
   await search.fill("venta");
-  await expect(page.getByRole("button", { name: "Quitar filtro Búsqueda: venta" })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Quitar filtro Búsqueda: venta" }),
+  ).toBeVisible();
   await page.getByRole("button", { name: "Filtros", exact: true }).click();
   const firstBox = panel.getByRole("checkbox", { name: "Caja 1", exact: true });
   await firstBox.check();
@@ -388,11 +466,21 @@ test("Hoy vuelve desde otro mes y un rango manual sin cambiar los filtros", asyn
   await expect(goToday).toBeFocused();
   await expect(goToday).toBeDisabled();
   await expect(firstBox).toBeChecked();
-  await expect(page.getByRole("heading", { name: "No hay coincidencias" })).toBeVisible();
-  expect(reads.at(-1)).toMatchObject({ from: currentDate, to: currentDate, text: "venta", boxes });
+  await expect(
+    page.getByRole("heading", { name: "No hay coincidencias" }),
+  ).toBeVisible();
+  expect(reads.at(-1)).toMatchObject({
+    from: currentDate,
+    to: currentDate,
+    text: "venta",
+    boxes,
+  });
 
   await page.setViewportSize({ width: 320, height: 480 });
-  const range = panel.getByRole("button", { name: "Rango de fechas", exact: true });
+  const range = panel.getByRole("button", {
+    name: "Rango de fechas",
+    exact: true,
+  });
   await range.click();
   const start = panel.getByRole("textbox", { name: "Desde", exact: true });
   await start.fill("2024-06-01");
@@ -402,10 +490,14 @@ test("Hoy vuelve desde otro mes y un rango manual sin cambiar los filtros", asyn
 
   // Fill and activate in the same event loop turn to exercise the pending debounce.
   await panel.evaluate((element) => {
-    const end = element.querySelector<HTMLInputElement>("input[aria-label='Hasta']")!;
+    const end = element.querySelector<HTMLInputElement>(
+      "input[aria-label='Hasta']",
+    )!;
     end.value = "20/06/2024";
     end.dispatchEvent(new Event("input", { bubbles: true }));
-    const today = Array.from(element.querySelectorAll("button")).find((button) => button.textContent?.trim() === "Hoy")!;
+    const today = Array.from(element.querySelectorAll("button")).find(
+      (button) => button.textContent?.trim() === "Hoy",
+    )!;
     today.click();
   });
   await expect(start).toHaveCount(0);
@@ -413,13 +505,24 @@ test("Hoy vuelve desde otro mes y un rango manual sin cambiar los filtros", asyn
   await expect(goToday).toBeFocused();
   await expect(search).toHaveValue("venta");
   await expect(firstBox).toBeChecked();
-  await expect.poll(() => reads.at(-1)).toMatchObject({ from: currentDate, to: currentDate, text: "venta", boxes });
+  await expect
+    .poll(() => reads.at(-1))
+    .toMatchObject({
+      from: currentDate,
+      to: currentDate,
+      text: "venta",
+      boxes,
+    });
   await page.clock.runFor(350);
   expect(reads.some(({ to }) => to === "2024-06-20")).toBe(false);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    320,
+  );
 });
 
-test("Hoy vuelve a habilitarse al cambiar de día y permite reintentar la consulta", async ({ page }) => {
+test("Hoy vuelve a habilitarse al cambiar de día y permite reintentar la consulta", async ({
+  page,
+}) => {
   const previousDate = "2024-06-15";
   const nextDate = "2024-06-16";
   const reads: Query[] = [];
@@ -435,7 +538,9 @@ test("Hoy vuelve a habilitarse al cambiar de día y permite reintentar la consul
     },
   });
   await page.getByRole("button", { name: "Filtros", exact: true }).click();
-  const goToday = page.locator("#book-filters").getByRole("button", { name: "Hoy", exact: true });
+  const goToday = page
+    .locator("#book-filters")
+    .getByRole("button", { name: "Hoy", exact: true });
   const summary = page.locator("#applied-period");
   await goToday.press("Enter");
   await expect(goToday).toBeDisabled();
@@ -451,33 +556,56 @@ test("Hoy vuelve a habilitarse al cambiar de día y permite reintentar la consul
   await retry.click();
   await expect(summary).toContainText("16 jun 2024");
   await expect(goToday).toBeDisabled();
-  expect(reads.filter(({ from }) => from === nextDate).map(({ to }) => to)).toEqual([nextDate, nextDate]);
+  expect(
+    reads.filter(({ from }) => from === nextDate).map(({ to }) => to),
+  ).toEqual([nextDate, nextDate]);
 });
 
-test("los calendarios Material seleccionan un día inclusivo y un mes completo", async ({ page }) => {
+test("los calendarios Material seleccionan un día inclusivo y un mes completo", async ({
+  page,
+}) => {
   const reads: Query[] = [];
   await desktop(page, preview(query), false, false, [], {
-    beforeBookRead: async (requested) => { reads.push(requested); },
+    beforeBookRead: async (requested) => {
+      reads.push(requested);
+    },
   });
   const period = page.getByRole("combobox", { name: "Periodo", exact: true });
   await period.click();
   await page.getByRole("option", { name: "Mes concreto" }).click();
   const monthCalendar = page.getByRole("dialog", { name: "Mes", exact: true });
   await expect(monthCalendar).toBeVisible();
-  await monthCalendar.getByRole("button", { name: "2024", exact: true }).click();
-  await monthCalendar.getByRole("button", { name: "febrero de 2024", exact: true }).click();
+  await monthCalendar
+    .getByRole("button", { name: "2024", exact: true })
+    .click();
+  await monthCalendar
+    .getByRole("button", { name: "febrero de 2024", exact: true })
+    .click();
   await expect(monthCalendar).toHaveCount(0);
-  await expect.poll(() => reads.at(-1)).toMatchObject({ from: "2024-02-01", to: "2024-02-29" });
+  await expect
+    .poll(() => reads.at(-1))
+    .toMatchObject({ from: "2024-02-01", to: "2024-02-29" });
 
   await page.setViewportSize({ width: 320, height: 480 });
   await page.getByRole("button", { name: "Filtros", exact: true }).click();
-  const chooseRange = page.getByRole("button", { name: "Rango de fechas", exact: true });
+  const chooseRange = page.getByRole("button", {
+    name: "Rango de fechas",
+    exact: true,
+  });
   await chooseRange.click();
-  const toggle = page.getByRole("button", { name: "Abrir calendario: Rango de fechas", exact: true });
-  const calendar = page.getByRole("dialog", { name: "Rango de fechas", exact: true });
+  const toggle = page.getByRole("button", {
+    name: "Abrir calendario: Rango de fechas",
+    exact: true,
+  });
+  const calendar = page.getByRole("dialog", {
+    name: "Rango de fechas",
+    exact: true,
+  });
   await toggle.press("Enter");
   await expect(calendar).toBeInViewport({ ratio: 0.98 });
-  await expect(calendar.getByRole("columnheader").first()).toHaveAccessibleName("lunes");
+  await expect(calendar.getByRole("columnheader").first()).toHaveAccessibleName(
+    "lunes",
+  );
   await page.keyboard.press("Escape");
   await expect(toggle).toBeFocused();
   await toggle.press("Enter");
@@ -486,24 +614,37 @@ test("los calendarios Material seleccionan un día inclusivo y un mes completo",
   await expect(calendar).toBeVisible();
   await day.click();
   await expect(calendar).toHaveCount(0);
-  await expect.poll(() => reads.filter(({ from }) => from === "2024-02-29")).toMatchObject([
-    { from: "2024-02-29", to: "2024-02-29" },
-  ]);
-  await expect(page.getByRole("textbox", { name: "Desde", exact: true })).toHaveValue("29/02/2024");
-  await expect(page.getByRole("textbox", { name: "Hasta", exact: true })).toHaveValue("29/02/2024");
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await expect
+    .poll(() => reads.filter(({ from }) => from === "2024-02-29"))
+    .toMatchObject([{ from: "2024-02-29", to: "2024-02-29" }]);
+  await expect(
+    page.getByRole("textbox", { name: "Desde", exact: true }),
+  ).toHaveValue("29/02/2024");
+  await expect(
+    page.getByRole("textbox", { name: "Hasta", exact: true }),
+  ).toHaveValue("29/02/2024");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    320,
+  );
 });
 
 test.describe("fechas civiles en una zona con un día omitido", () => {
   test.use({ timezoneId: "Pacific/Apia" });
 
-  test("el rango conserva y permite elegir el 30 de diciembre de 2011", async ({ page }) => {
+  test("el rango conserva y permite elegir el 30 de diciembre de 2011", async ({
+    page,
+  }) => {
     const reads: Query[] = [];
     await desktop(page, preview(query), false, false, [], {
-      beforeBookRead: async (requested) => { reads.push(requested); },
+      beforeBookRead: async (requested) => {
+        reads.push(requested);
+      },
     });
     const filters = page.getByRole("button", { name: "Filtros", exact: true });
-    const toggle = page.getByRole("button", { name: "Rango de fechas", exact: true });
+    const toggle = page.getByRole("button", {
+      name: "Rango de fechas",
+      exact: true,
+    });
     await filters.click();
     await toggle.click();
     const start = page.getByRole("textbox", { name: "Desde", exact: true });
@@ -512,21 +653,32 @@ test.describe("fechas civiles en una zona con un día omitido", () => {
     await end.fill("31/12/2011");
     // Closing immediately after completing valid fields keeps the new range.
     await filters.click();
-    await expect.poll(() => reads.at(-1)).toMatchObject({
-      from: "2011-12-01",
-      to: "2011-12-31",
-    });
+    await expect
+      .poll(() => reads.at(-1))
+      .toMatchObject({
+        from: "2011-12-01",
+        to: "2011-12-31",
+      });
     await filters.click();
     await toggle.click();
-    await page.getByRole("button", { name: "Abrir calendario: Rango de fechas" }).click();
-    const calendar = page.getByRole("dialog", { name: "Rango de fechas", exact: true });
-    const skipped = calendar.getByRole("button", { name: /30 de diciembre de 2011/ });
-    await skipped.click();
-    await skipped.click();
-    await expect.poll(() => reads.at(-1)).toMatchObject({
-      from: "2011-12-30",
-      to: "2011-12-30",
+    await page
+      .getByRole("button", { name: "Abrir calendario: Rango de fechas" })
+      .click();
+    const calendar = page.getByRole("dialog", {
+      name: "Rango de fechas",
+      exact: true,
     });
+    const skipped = calendar.getByRole("button", {
+      name: /30 de diciembre de 2011/,
+    });
+    await skipped.click();
+    await skipped.click();
+    await expect
+      .poll(() => reads.at(-1))
+      .toMatchObject({
+        from: "2011-12-30",
+        to: "2011-12-30",
+      });
     await expect(start).toHaveValue("30/12/2011");
     await expect(end).toHaveValue("30/12/2011");
     await expect(page.locator("#applied-period")).toContainText("30 dic 2011");
@@ -644,7 +796,9 @@ test("revisar pendientes conserva el total y pasa al siguiente", async ({
   );
 });
 
-test("guardar y pasar al siguiente espera la lectura paginada de pendientes", async ({ page }) => {
+test("guardar y pasar al siguiente espera la lectura paginada de pendientes", async ({
+  page,
+}) => {
   const book = preview(query);
   book.entries = [
     movement("first", "Primera recaudación", ["1", "2"]),
@@ -653,7 +807,9 @@ test("guardar y pasar al siguiente espera la lectura paginada de pendientes", as
   book.totals.pending_count = 2;
   let reads = 0;
   let releaseRead!: () => void;
-  const delayed = new Promise<void>((resolve) => { releaseRead = resolve; });
+  const delayed = new Promise<void>((resolve) => {
+    releaseRead = resolve;
+  });
   const writes = await desktop(page, book, false, false, [], {
     paged: true,
     async beforePendingRead() {
@@ -661,23 +817,34 @@ test("guardar y pasar al siguiente espera la lectura paginada de pendientes", as
     },
   });
   await page.getByRole("button", { name: "Revisar pendientes (2)" }).click();
-  await page.getByRole("button", { name: "Completar desglose de Primera recaudación" }).click();
+  await page
+    .getByRole("button", { name: "Completar desglose de Primera recaudación" })
+    .click();
   const editor = page.getByRole("dialog", { name: "Completar desglose" });
   await editor.getByLabel("Importe Caja 1").fill("10");
   await editor.getByLabel("Importe Caja 2").fill("20");
-  await editor.getByRole("button", { name: "Guardar y pasar al siguiente" }).click();
+  await editor
+    .getByRole("button", { name: "Guardar y pasar al siguiente" })
+    .click();
   await expect(editor).toHaveCount(0);
-  await expect(page.getByText("Cargando las recaudaciones pendientes…")).toBeVisible();
+  await expect(
+    page.getByText("Cargando las recaudaciones pendientes…"),
+  ).toBeVisible();
   expect(writes).toHaveLength(1);
   releaseRead();
-  await expect(editor.getByText("Segunda recaudación", { exact: false })).toBeVisible();
+  await expect(
+    editor.getByText("Segunda recaudación", { exact: false }),
+  ).toBeVisible();
   expect(writes).toHaveLength(1);
 });
 
-test("los desgloses siguientes se cargan por cursor y se pueden reintentar", async ({ page }) => {
+test("los desgloses siguientes se cargan por cursor y se pueden reintentar", async ({
+  page,
+}) => {
   const book = preview(query);
   book.entries = Array.from({ length: 51 }, (_, index) =>
-    movement(`allocation-${index}`, `Pendiente ${index + 1}`, ["1", "2"]));
+    movement(`allocation-${index}`, `Pendiente ${index + 1}`, ["1", "2"]),
+  );
   book.totals.pending_count = 51;
   let reads = 0;
   await desktop(page, book, false, false, [], {
@@ -688,8 +855,13 @@ test("los desgloses siguientes se cargan por cursor y se pueden reintentar", asy
   });
   await page.getByRole("button", { name: "Revisar pendientes (51)" }).click();
   const dialog = page.getByRole("dialog", { name: "Revisar pendientes" });
-  const first = dialog.getByRole("button", { name: "Completar desglose de Pendiente 1", exact: true });
-  const last = dialog.getByRole("button", { name: "Completar desglose de Pendiente 51" });
+  const first = dialog.getByRole("button", {
+    name: "Completar desglose de Pendiente 1",
+    exact: true,
+  });
+  const last = dialog.getByRole("button", {
+    name: "Completar desglose de Pendiente 51",
+  });
   await expect(first).toBeVisible();
   await expect(last).toHaveCount(0);
   await dialog.getByRole("button", { name: "Mostrar más" }).click();
@@ -698,7 +870,9 @@ test("los desgloses siguientes se cargan por cursor y se pueden reintentar", asy
   await dialog.getByRole("button", { name: "Reintentar" }).click();
   await expect(last).toBeVisible();
   await expect(first).toHaveCount(1);
-  await expect(dialog.getByRole("button", { name: "Mostrar más" })).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Mostrar más" })).toHaveCount(
+    0,
+  );
   expect(reads).toBe(3);
 });
 
@@ -720,11 +894,15 @@ test("el bloqueo automático cierra un arqueo sin guardar datos", async ({
   expect(writes).toHaveLength(0);
 });
 
-test("el bloqueo descarta la jornada, sus filtros y una respuesta pendiente", async ({ page }) => {
+test("el bloqueo descarta la jornada, sus filtros y una respuesta pendiente", async ({
+  page,
+}) => {
   const tomorrow = shiftBookDay(date, 1)!;
   let release!: () => void;
   let requested = false;
-  const delayed = new Promise<void>((resolve) => { release = resolve; });
+  const delayed = new Promise<void>((resolve) => {
+    release = resolve;
+  });
   await desktop(page, preview(query), false, true, [], {
     beforeBookRead: async ({ from }) => {
       if (from !== tomorrow) return;
@@ -738,17 +916,25 @@ test("el bloqueo descarta la jornada, sus filtros y una respuesta pendiente", as
   await expect(title).toHaveAttribute("datetime", date);
   const search = page.getByRole("textbox", { name: "Buscar movimientos" });
   await search.fill("Filtro diario privado");
-  await expect(page.getByRole("button", { name: "Quitar filtro Búsqueda: Filtro diario privado" })).toBeVisible();
+  await expect(
+    page.getByRole("button", {
+      name: "Quitar filtro Búsqueda: Filtro diario privado",
+    }),
+  ).toBeVisible();
   await page.getByRole("button", { name: "Día siguiente" }).press("Enter");
   await expect.poll(() => requested).toBe(true);
   await page.evaluate(() =>
     (window as unknown as { expireDailySession(): void }).expireDailySession(),
   );
-  await expect(page.getByText("El libro se ha bloqueado por inactividad.")).toBeVisible();
+  await expect(
+    page.getByText("El libro se ha bloqueado por inactividad."),
+  ).toBeVisible();
   await page.evaluate(() =>
     (window as unknown as { renewDailySession(): void }).renewDailySession(),
   );
-  await expect(page.getByRole("radio", { name: "Movimientos", exact: true })).toBeChecked();
+  await expect(
+    page.getByRole("radio", { name: "Movimientos", exact: true }),
+  ).toBeChecked();
   release();
   await expect(title).toHaveCount(0);
   await day.press("Space");
@@ -756,19 +942,30 @@ test("el bloqueo descarta la jornada, sus filtros y una respuesta pendiente", as
   await expect(search).toHaveValue("");
 });
 
-test("una lectura de edición anterior al bloqueo no impide abrir el editor en la nueva sesión", async ({ page }) => {
+test("una lectura de edición anterior al bloqueo no impide abrir el editor en la nueva sesión", async ({
+  page,
+}) => {
   const book = preview(query);
   book.entries = [
     movement("first", "Primera compra"),
     { ...movement("second", "Segunda compra"), position: 2 },
   ];
-  book.days = [{
-    date, count: 2, opening_cents: "51000", closing_cents: "45000",
-    income_cents: "0", outgoing_cents: "6000", adjustment_cents: "0",
-  }];
+  book.days = [
+    {
+      date,
+      count: 2,
+      opening_cents: "51000",
+      closing_cents: "45000",
+      income_cents: "0",
+      outgoing_cents: "6000",
+      adjustment_cents: "0",
+    },
+  ];
   const reads: string[] = [];
   let release!: () => void;
-  const delayed = new Promise<void>((resolve) => { release = resolve; });
+  const delayed = new Promise<void>((resolve) => {
+    release = resolve;
+  });
   const writes = await desktop(page, book, false, true, [], {
     paged: true,
     beforeEntryRead: async (id) => {
@@ -780,32 +977,55 @@ test("una lectura de edición anterior al bloqueo no impide abrir el editor en l
   try {
     await page.locator("#entry-first .concept-button").click();
     await expect.poll(() => reads).toEqual(["first"]);
-    await page.evaluate(() => (window as unknown as { expireDailySession(): void }).expireDailySession());
-    await expect(page.getByText("El libro se ha bloqueado por inactividad.")).toBeVisible();
-    await page.evaluate(() => (window as unknown as { renewDailySession(): void }).renewDailySession());
+    await page.evaluate(() =>
+      (
+        window as unknown as { expireDailySession(): void }
+      ).expireDailySession(),
+    );
+    await expect(
+      page.getByText("El libro se ha bloqueado por inactividad."),
+    ).toBeVisible();
+    await page.evaluate(() =>
+      (window as unknown as { renewDailySession(): void }).renewDailySession(),
+    );
     await page.locator("#entry-second .concept-button").click();
-    await expect.poll(() => reads, { timeout: 3000 }).toEqual(["first", "second"]);
+    await expect
+      .poll(() => reads, { timeout: 3000 })
+      .toEqual(["first", "second"]);
     await expect(editor).toBeVisible();
   } finally {
     release();
   }
-  await expect(editor.getByRole("combobox", { name: "Concepto", exact: true })).toHaveValue("Segunda compra");
+  await expect(
+    editor.getByRole("combobox", { name: "Concepto", exact: true }),
+  ).toHaveValue("Segunda compra");
   await expect(page.getByRole("dialog")).toHaveCount(1);
   expect(writes).toEqual([]);
 });
 
-test("una petición de orden anterior al bloqueo no deja un error en la sesión nueva", async ({ page }) => {
+test("una petición de orden anterior al bloqueo no deja un error en la sesión nueva", async ({
+  page,
+}) => {
   const book = preview(query);
   book.entries = [
     movement("first", "Primera compra"),
     { ...movement("second", "Segunda compra"), position: 2 },
   ];
-  book.days = [{
-    date, count: 2, opening_cents: "51000", closing_cents: "45000",
-    income_cents: "0", outgoing_cents: "6000", adjustment_cents: "0",
-  }];
+  book.days = [
+    {
+      date,
+      count: 2,
+      opening_cents: "51000",
+      closing_cents: "45000",
+      income_cents: "0",
+      outgoing_cents: "6000",
+      adjustment_cents: "0",
+    },
+  ];
   let release!: () => void;
-  const delayed = new Promise<void>((resolve) => { release = resolve; });
+  const delayed = new Promise<void>((resolve) => {
+    release = resolve;
+  });
   const writes = await desktop(page, book, false, true, [], {
     beforeBookWrite: async ({ type }) => {
       if (type !== "move_entry") return;
@@ -814,45 +1034,62 @@ test("una petición de orden anterior al bloqueo no deja un error en la sesión 
     },
   });
   await page.evaluate(() => {
-    const bridge = (window as unknown as {
-      __TAURI_INTERNALS__: {
-        invoke(command: string, args: unknown): Promise<unknown>;
-      };
-    }).__TAURI_INTERNALS__;
+    const bridge = (
+      window as unknown as {
+        __TAURI_INTERNALS__: {
+          invoke(command: string, args: unknown): Promise<unknown>;
+        };
+      }
+    ).__TAURI_INTERNALS__;
     const invoke = bridge.invoke;
     bridge.invoke = async (command, args) => {
       try {
         return await invoke(command, args);
       } finally {
         if (command === "mutate_and_get_book")
-          requestAnimationFrame(() => { document.body.dataset.testMoveFinished = "true"; });
+          requestAnimationFrame(() => {
+            document.body.dataset.testMoveFinished = "true";
+          });
       }
     };
   });
-  await page.getByRole("button", { name: "Reordenar Segunda compra" }).press("ArrowUp");
+  await page
+    .getByRole("button", { name: "Reordenar Segunda compra" })
+    .press("ArrowUp");
   await expect.poll(() => writes.length).toBe(1);
   await page.evaluate(() =>
     (window as unknown as { expireDailySession(): void }).expireDailySession(),
   );
-  await expect(page.getByText("El libro se ha bloqueado por inactividad.")).toBeVisible();
+  await expect(
+    page.getByText("El libro se ha bloqueado por inactividad."),
+  ).toBeVisible();
   await page.evaluate(() =>
     (window as unknown as { renewDailySession(): void }).renewDailySession(),
   );
-  await expect(page.getByRole("button", { name: "Reordenar Segunda compra" })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Reordenar Segunda compra" }),
+  ).toBeVisible();
   release();
-  await expect(page.locator("body")).toHaveAttribute("data-test-move-finished", "true");
-  await expect(page.getByRole("button", { name: "Reintentar orden" })).toHaveCount(0);
+  await expect(page.locator("body")).toHaveAttribute(
+    "data-test-move-finished",
+    "true",
+  );
+  await expect(
+    page.getByRole("button", { name: "Reintentar orden" }),
+  ).toHaveCount(0);
 });
 
 test("el arqueo vuelve a confirmar si cambia el saldo y conserva el recuento en el historial", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 660 });
-  const writes = await desktop(page, preview(query), true, false, [], { failSnapshotAfterConflict: true });
+  const writes = await desktop(page, preview(query), true, false, [], {
+    failSnapshotAfterConflict: true,
+  });
   await page
     .getByRole("button", { name: "Navegación", exact: true })
     .press("Enter");
-  await page.getByRole("tab", { name:"Herramientas" }).press("Enter");
+  await page.getByRole("tab", { name: "Herramientas" }).press("Enter");
   await page.getByRole("button", { name: "Cuadrar efectivo" }).press("Enter");
   const count = page.getByRole("dialog", { name: "Cuadrar efectivo" });
   await count.getByRole("radio", { name: "Billetes y monedas" }).click();
@@ -870,14 +1107,21 @@ test("el arqueo vuelve a confirmar si cambia el saldo y conserva el recuento en 
   await count.getByLabel("Motivo del ajuste").fill("Diferencia de recuento");
   await count.getByRole("button", { name: "Confirmar ajuste" }).click();
   const retry = count.getByRole("button", { name: "Reintentar", exact: true });
-  await expect(count.getByRole("alert")).toContainText("No se pudo consultar el saldo.");
+  await expect(count.getByRole("alert")).toContainText(
+    "No se pudo consultar el saldo.",
+  );
   await expect(retry).toBeFocused({ timeout: 3000 });
   await page.keyboard.press("Enter");
   await expect(count.getByText("Falta 40,00 €", { exact: true })).toBeVisible();
-  const notice = count.getByText("La fecha o el saldo del fondo han cambiado.", { exact: false });
+  const notice = count.getByText(
+    "La fecha o el saldo del fondo han cambiado.",
+    { exact: false },
+  );
   await expect(notice).toBeFocused();
   await expect(notice).toBeInViewport();
-  await expect(count.getByRole("button", { name: "Confirmar ajuste" })).toHaveCount(0);
+  await expect(
+    count.getByRole("button", { name: "Confirmar ajuste" }),
+  ).toHaveCount(0);
   expect(writes).toHaveLength(1);
   await expect(
     count.getByLabel("Cantidad de 200,00 €", { exact: true }),
@@ -906,131 +1150,231 @@ test("el arqueo vuelve a confirmar si cambia el saldo y conserva el recuento en 
   });
 });
 
-test("el arqueo retoma el recuento y recupera una escritura confirmada sin repetir el ajuste", async ({ page }) => {
+test("el arqueo retoma el recuento y recupera una escritura confirmada sin repetir el ajuste", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 1280, height: 640 });
-  const writes = await desktop(page, preview(query), false, false, [], { failCashCountRead: true });
-  await page.getByRole("button", { name: "Herramientas", exact: true }).press("Enter");
+  const writes = await desktop(page, preview(query), false, false, [], {
+    failCashCountRead: true,
+  });
+  await page
+    .getByRole("button", { name: "Herramientas", exact: true })
+    .press("Enter");
   await page.getByRole("menuitem", { name: "Cuadrar efectivo" }).press("Enter");
   const count = page.getByRole("dialog", { name: "Cuadrar efectivo" });
   const history = page.getByRole("dialog", { name: "Historial de arqueos" });
   const amount = count.getByLabel("Efectivo contado", { exact: true });
   await amount.fill("420,00");
-  await count.getByRole("button", { name: "Historial", exact: true }).press("Enter");
+  await count
+    .getByRole("button", { name: "Historial", exact: true })
+    .press("Enter");
   await expect(history.getByText("No hay arqueos guardados.")).toBeVisible();
-  await history.getByRole("button", { name: "Volver al recuento", exact: true }).press("Enter", { timeout: 3000 });
+  await history
+    .getByRole("button", { name: "Volver al recuento", exact: true })
+    .press("Enter", { timeout: 3000 });
   await expect(amount).toHaveValue("420,00");
   await expect(amount).toBeFocused();
-  const adjust = count.getByRole("button", { name: "Guardar y ajustar el fondo", exact: true });
+  const adjust = count.getByRole("button", {
+    name: "Guardar y ajustar el fondo",
+    exact: true,
+  });
   await adjust.press("Enter");
   const reason = count.getByLabel("Motivo del ajuste", { exact: true });
   await expect(reason).toBeFocused();
   await reason.fill("Diferencia revisada");
-  await count.getByRole("button", { name: "Volver", exact: true }).press("Enter");
+  await count
+    .getByRole("button", { name: "Volver", exact: true })
+    .press("Enter");
   await expect(adjust).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(reason).toHaveValue("Diferencia revisada");
-  await count.getByRole("button", { name: "Confirmar ajuste", exact: true }).press("Enter");
-  const refresh = count.getByRole("button", { name: "Actualizar libro", exact: true });
+  await count
+    .getByRole("button", { name: "Confirmar ajuste", exact: true })
+    .press("Enter");
+  const refresh = count.getByRole("button", {
+    name: "Actualizar libro",
+    exact: true,
+  });
   await expect(refresh).toBeFocused();
   await expect(refresh).toBeInViewport();
-  await expect(count.getByRole("alert")).toContainText("El arqueo ya está guardado");
+  await expect(count.getByRole("alert")).toContainText(
+    "El arqueo ya está guardado",
+  );
   await page.keyboard.press("Enter");
   await expect(count.getByRole("alert")).toContainText("Vuelve a intentarlo");
   await expect(refresh).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(history.getByText("Falta 30,00 €", { exact: true })).toBeVisible();
-  await expect(history.getByRole("heading", { name: "Historial de arqueos" })).toBeFocused();
+  await expect(
+    history.getByText("Falta 30,00 €", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    history.getByRole("heading", { name: "Historial de arqueos" }),
+  ).toBeFocused();
   expect(writes).toHaveLength(1);
 });
 
-test("el historial de arqueos conserva la página y el foco durante un reintento", async ({ page }) => {
+test("el historial de arqueos conserva la página y el foco durante un reintento", async ({
+  page,
+}) => {
   const cursors: (number | null)[] = [];
   let release!: () => void;
   const pending = new Promise<void>((resolve) => (release = resolve));
   const row = (seq: number, counted_cents: string): CashCount => ({
-    seq, recorded_at: `${date}T10:00:00Z`, adjustment_entry_id: null, adjustment_voided: false,
+    seq,
+    recorded_at: `${date}T10:00:00Z`,
+    adjustment_entry_id: null,
+    adjustment_voided: false,
     details: {
-      id: `count-${seq}`, date, counted_cents, expected_cents: "45000",
-      denominations: null, adjustment_reason: null,
+      id: `count-${seq}`,
+      date,
+      counted_cents,
+      expected_cents: "45000",
+      denominations: null,
+      adjustment_reason: null,
     },
   });
   await desktop(page, preview(query), false, false, [], {
     readCashHistory: async (before) => {
       cursors.push(before);
       if (before === null) return { items: [row(3, "45000")], next_before: 3 };
-      if (cursors.length === 2) return { code: "READ_FAILED", message: "No se pudo consultar la página." };
+      if (cursors.length === 2)
+        return {
+          code: "READ_FAILED",
+          message: "No se pudo consultar la página.",
+        };
       await pending;
       return { items: [row(2, "43000"), row(1, "42000")], next_before: null };
     },
   });
-  await page.getByRole("button", { name: "Más acciones del libro" }).press("Enter");
-  await page.getByRole("menuitem", { name: "Historial de arqueos" }).press("Enter");
+  await page
+    .getByRole("button", { name: "Más acciones del libro" })
+    .press("Enter");
+  await page
+    .getByRole("menuitem", { name: "Historial de arqueos" })
+    .press("Enter");
   const history = page.getByRole("dialog", { name: "Historial de arqueos" });
-  await history.getByRole("button", { name: "Ver arqueos anteriores" }).press("Enter");
-  const retry = history.getByRole("button", { name: "Reintentar", exact: true });
+  await history
+    .getByRole("button", { name: "Ver arqueos anteriores" })
+    .press("Enter");
+  const retry = history.getByRole("button", {
+    name: "Reintentar",
+    exact: true,
+  });
   try {
-    await expect(history.getByRole("alert")).toContainText("No se pudo consultar la página.");
+    await expect(history.getByRole("alert")).toContainText(
+      "No se pudo consultar la página.",
+    );
     await expect(retry).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(retry).toBeDisabled();
     await expect(retry).toBeFocused();
-    await expect(history.getByRole("alert")).toContainText("No se pudo consultar la página.");
+    await expect(history.getByRole("alert")).toContainText(
+      "No se pudo consultar la página.",
+    );
     await expect(history.getByRole("listitem")).toHaveCount(1);
   } finally {
     release();
   }
   await expect(history.getByRole("listitem")).toHaveCount(3);
-  await expect(history.getByRole("listitem").filter({ hasText: "Falta 20,00 €" })).toBeFocused();
+  await expect(
+    history.getByRole("listitem").filter({ hasText: "Falta 20,00 €" }),
+  ).toBeFocused();
   await expect(history.getByRole("alert")).toHaveCount(0);
   expect(cursors).toEqual([null, 3, 3]);
 });
 
-test("crea, busca, edita y aplica una plantilla variable sin guardar el borrador", async ({ page }) => {
+test("crea, busca, edita y aplica una plantilla variable sin guardar el borrador", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 390, height: 600 });
   const writes = await desktop(page, preview(query));
   const openTemplates = async () => {
     await page.getByRole("button", { name: "Más acciones del libro" }).click();
-    await page.getByRole("menuitem", { name: "Plantillas de movimientos" }).click();
+    await page
+      .getByRole("menuitem", { name: "Plantillas de movimientos" })
+      .click();
   };
   await openTemplates();
-  const manager = page.getByRole("dialog", { name: "Plantillas de movimientos" });
+  const manager = page.getByRole("dialog", {
+    name: "Plantillas de movimientos",
+  });
   await manager.getByRole("button", { name: "Nueva plantilla" }).click();
   const editor = page.getByRole("dialog", { name: "Nueva plantilla" });
   await expect(editor.getByLabel("Nombre de la plantilla")).toBeFocused();
   await editor.getByLabel("Nombre de la plantilla").fill("Material habitual");
-  await editor.getByLabel("Concepto", { exact: true }).fill("Compra de material");
+  await editor
+    .getByLabel("Concepto", { exact: true })
+    .fill("Compra de material");
   await editor.getByLabel("Categoría").fill("Oficina");
   await editor.getByRole("button", { name: "Guardar plantilla" }).click();
-  await expect(manager.getByRole("button", { name: "Nueva plantilla", exact: true })).toBeFocused({ timeout: 3000 });
+  await expect(
+    manager.getByRole("button", { name: "Nueva plantilla", exact: true }),
+  ).toBeFocused({ timeout: 3000 });
   await manager.getByLabel("Buscar plantillas").fill("sin coincidencias");
-  await expect(manager.getByText("No hay plantillas que coincidan con la búsqueda.")).toBeVisible();
+  await expect(
+    manager.getByText("No hay plantillas que coincidan con la búsqueda."),
+  ).toBeVisible();
   await manager.getByLabel("Buscar plantillas").fill("material");
-  await manager.getByRole("button", { name: "Editar Material habitual" }).click();
-  await page.getByRole("dialog", { name: "Editar plantilla" }).getByLabel("Observaciones").fill("Pedir factura");
+  await manager
+    .getByRole("button", { name: "Editar Material habitual" })
+    .click();
+  await page
+    .getByRole("dialog", { name: "Editar plantilla" })
+    .getByLabel("Observaciones")
+    .fill("Pedir factura");
   await page.getByRole("button", { name: "Guardar plantilla" }).click();
-  await expect(manager.getByRole("button", { name: "Editar Material habitual", exact: true })).toBeFocused({ timeout: 3000 });
+  await expect(
+    manager.getByRole("button", {
+      name: "Editar Material habitual",
+      exact: true,
+    }),
+  ).toBeFocused({ timeout: 3000 });
   await manager.getByRole("button", { name: "Usar Material habitual" }).click();
   const entry = page.getByRole("dialog", { name: "Nueva salida" });
   await expect(entry.getByLabel("Concepto")).toHaveValue("Compra de material");
   await expect(entry.getByLabel("Importe", { exact: true })).toHaveValue("");
-  await expect(entry.getByLabel("Fecha", { exact: true })).toHaveValue(date.split("-").reverse().join("/"));
+  await expect(entry.getByLabel("Fecha", { exact: true })).toHaveValue(
+    date.split("-").reverse().join("/"),
+  );
   await expect(entry.getByLabel("Observaciones")).toHaveValue("Pedir factura");
-  expect(writes.map((action) => action.type)).toEqual(["save_movement_template", "save_movement_template"]);
+  expect(writes.map((action) => action.type)).toEqual([
+    "save_movement_template",
+    "save_movement_template",
+  ]);
   await entry.getByRole("button", { name: "Cancelar" }).click();
   await openTemplates();
-  await manager.getByRole("button", { name: "Eliminar Material habitual" }).click();
+  await manager
+    .getByRole("button", { name: "Eliminar Material habitual" })
+    .click();
   await page.getByRole("button", { name: "Eliminar", exact: true }).click();
-  await expect(manager.getByText("Todavía no hay plantillas para esta selección.")).toBeVisible();
-  await expect(manager.getByLabel("Buscar plantillas")).toBeFocused({ timeout: 3000 });
-  expect(writes[2]).toMatchObject({ type: "delete_movement_template", version: 2 });
+  await expect(
+    manager.getByText("Todavía no hay plantillas para esta selección."),
+  ).toBeVisible();
+  await expect(manager.getByLabel("Buscar plantillas")).toBeFocused({
+    timeout: 3000,
+  });
+  expect(writes[2]).toMatchObject({
+    type: "delete_movement_template",
+    version: 2,
+  });
 });
 
-test("editar una plantilla conserva la búsqueda y bloquea cambios hasta confirmar el guardado", async ({ page }) => {
+test("editar una plantilla conserva la búsqueda y bloquea cambios hasta confirmar el guardado", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 1280, height: 640 });
   const template: MovementTemplate = {
-    id: "material", version: 1, name: "Material habitual", kind: "expense",
-    concept: "Compra de material", category: "Oficina", notes: "Nota original",
-    boxes: [], split: false, fixed_cents: null, allocations: [],
+    id: "material",
+    version: 1,
+    name: "Material habitual",
+    kind: "expense",
+    concept: "Compra de material",
+    category: "Oficina",
+    notes: "Nota original",
+    boxes: [],
+    split: false,
+    fixed_cents: null,
+    allocations: [],
   };
   let release!: () => void;
   const pending = new Promise<void>((resolve) => (release = resolve));
@@ -1042,17 +1386,27 @@ test("editar una plantilla conserva la búsqueda y bloquea cambios hasta confirm
       started();
       return pending;
     },
-    templateListError: () => ++listReads === 2 ? "No se pudo leer la lista de plantillas." : undefined,
+    templateListError: () =>
+      ++listReads === 2 ? "No se pudo leer la lista de plantillas." : undefined,
   });
   await page.getByRole("button", { name: "Más acciones del libro" }).click();
-  await page.getByRole("menuitem", { name: "Plantillas de movimientos" }).click();
-  const manager = page.getByRole("dialog", { name: "Plantillas de movimientos" });
+  await page
+    .getByRole("menuitem", { name: "Plantillas de movimientos" })
+    .click();
+  const manager = page.getByRole("dialog", {
+    name: "Plantillas de movimientos",
+  });
   const search = manager.getByLabel("Buscar plantillas");
   await search.fill("habitual");
-  const edit = manager.getByRole("button", { name: "Editar Material habitual", exact: true });
+  const edit = manager.getByRole("button", {
+    name: "Editar Material habitual",
+    exact: true,
+  });
   await edit.press("Enter");
   const editor = page.getByRole("dialog", { name: "Editar plantilla" });
-  await editor.getByRole("button", { name: "Cancelar", exact: true }).press("Enter");
+  await editor
+    .getByRole("button", { name: "Cancelar", exact: true })
+    .press("Enter");
   await expect(edit).toBeFocused({ timeout: 3000 });
   await expect(search).toHaveValue("habitual");
   await page.keyboard.press("Enter");
@@ -1060,9 +1414,13 @@ test("editar una plantilla conserva la búsqueda y bloquea cambios hasta confirm
   const notes = editor.getByLabel("Observaciones");
   await notes.fill("Nota al guardar");
   try {
-    await editor.getByRole("button", { name: "Guardar plantilla", exact: true }).press("Enter");
+    await editor
+      .getByRole("button", { name: "Guardar plantilla", exact: true })
+      .press("Enter");
     await saving;
-    await expect(editor.getByRole("button", { name: "Guardar plantilla", exact: true })).toBeDisabled();
+    await expect(
+      editor.getByRole("button", { name: "Guardar plantilla", exact: true }),
+    ).toBeDisabled();
     await expect(editor.locator("form")).toHaveAttribute("inert", "");
     const acceptsFocus = await notes.evaluate((field) => {
       (field as HTMLElement).focus();
@@ -1072,21 +1430,33 @@ test("editar una plantilla conserva la búsqueda y bloquea cambios hasta confirm
   } finally {
     release();
   }
-  await expect(manager.getByRole("alert")).toContainText("El cambio ya está guardado");
-  const retry = manager.getByRole("button", { name: "Actualizar lista", exact: true });
+  await expect(manager.getByRole("alert")).toContainText(
+    "El cambio ya está guardado",
+  );
+  const retry = manager.getByRole("button", {
+    name: "Actualizar lista",
+    exact: true,
+  });
   await expect(retry).toBeFocused();
   await expect(retry).toBeInViewport({ ratio: 0.98 });
   await page.keyboard.press("Enter");
   await expect(search).toHaveValue("habitual");
   await expect(search).toBeFocused();
-  await expect(manager.getByText("No hay plantillas que coincidan con la búsqueda.")).toBeVisible();
+  await expect(
+    manager.getByText("No hay plantillas que coincidan con la búsqueda."),
+  ).toBeVisible();
   expect(writes).toHaveLength(1);
-  expect(writes[0]).toMatchObject({ type: "save_movement_template", id: "material", version: 1,
+  expect(writes[0]).toMatchObject({
+    type: "save_movement_template",
+    id: "material",
+    version: 1,
     draft: { name: "Compras mensuales", notes: "Nota al guardar" },
   });
 });
 
-test("al quitar el desglose se guarda la suma actual de las cajas", async ({ page }) => {
+test("al quitar el desglose se guarda la suma actual de las cajas", async ({
+  page,
+}) => {
   const writes = await desktop(page, preview(query));
   await page.getByRole("button", { name: "Entrada", exact: true }).click();
   const editor = page.getByRole("dialog", { name: "Nueva entrada" });
@@ -1104,12 +1474,22 @@ test("al quitar el desglose se guarda la suma actual de las cajas", async ({ pag
   await editor.getByRole("radio", { name: "Sin desglose" }).click();
   await editor.getByRole("button", { name: "Guardar", exact: true }).click();
   await expect(editor).toHaveCount(0);
-  expect(writes).toMatchObject([{ type: "save_entry", entry: {
-    cents: "3260", allocated: false, allocations: [], boxes: ["1", "2"],
-  } }]);
+  expect(writes).toMatchObject([
+    {
+      type: "save_entry",
+      entry: {
+        cents: "3260",
+        allocated: false,
+        allocations: [],
+        boxes: ["1", "2"],
+      },
+    },
+  ]);
 });
 
-test("al cambiar una recaudación a otra entrada se conserva el total y se retiran las cajas", async ({ page }) => {
+test("al cambiar una recaudación a otra entrada se conserva el total y se retiran las cajas", async ({
+  page,
+}) => {
   const writes = await desktop(page, preview(query));
   await page.getByRole("button", { name: "Entrada", exact: true }).click();
   const editor = page.getByRole("dialog", { name: "Nueva entrada" });
@@ -1119,24 +1499,51 @@ test("al cambiar una recaudación a otra entrada se conserva el total y se retir
   await editor.getByLabel("Importe Caja 2").fill("0,20");
   await editor.getByRole("combobox", { name: "Clase", exact: true }).click();
   await page.getByRole("option", { name: "Otra entrada", exact: true }).click();
-  await expect(editor.getByLabel("Importe", { exact: true })).toHaveValue("0,30");
+  await expect(editor.getByLabel("Importe", { exact: true })).toHaveValue(
+    "0,30",
+  );
   await editor.getByLabel("Concepto", { exact: true }).fill("Cambio");
   await editor.getByRole("button", { name: "Guardar", exact: true }).click();
   await expect(editor).toHaveCount(0);
-  expect(writes).toMatchObject([{ type: "save_entry", entry: {
-    kind: "other_income", cents: "30", allocated: false, allocations: [], boxes: [],
-  } }]);
+  expect(writes).toMatchObject([
+    {
+      type: "save_entry",
+      entry: {
+        kind: "other_income",
+        cents: "30",
+        allocated: false,
+        allocations: [],
+        boxes: [],
+      },
+    },
+  ]);
 });
 
-test("una plantilla fija conserva la parte de la caja restante y suma los importes al quitar el desglose", async ({ page }) => {
-  const writes = await desktop(page, preview(query), false, false, [{
-    id: "split", version: 1, name: "Dos cajas", kind: "collection",
-    concept: "Cierre", category: "", notes: "", boxes: ["1", "2"],
-    split: true, fixed_cents: "3000",
-    allocations: [{ box_id: "1", cents: "1000" }, { box_id: "2", cents: "2000" }],
-  }]);
+test("una plantilla fija conserva la parte de la caja restante y suma los importes al quitar el desglose", async ({
+  page,
+}) => {
+  const writes = await desktop(page, preview(query), false, false, [
+    {
+      id: "split",
+      version: 1,
+      name: "Dos cajas",
+      kind: "collection",
+      concept: "Cierre",
+      category: "",
+      notes: "",
+      boxes: ["1", "2"],
+      split: true,
+      fixed_cents: "3000",
+      allocations: [
+        { box_id: "1", cents: "1000" },
+        { box_id: "2", cents: "2000" },
+      ],
+    },
+  ]);
   await page.getByRole("button", { name: "Más acciones del libro" }).click();
-  await page.getByRole("menuitem", { name: "Plantillas de movimientos" }).click();
+  await page
+    .getByRole("menuitem", { name: "Plantillas de movimientos" })
+    .click();
   await page.getByRole("button", { name: "Editar Dos cajas" }).click();
   const editor = page.getByRole("dialog", { name: "Editar plantilla" });
   const box = editor.getByRole("checkbox", { name: "Caja 1", exact: true });
@@ -1151,24 +1558,51 @@ test("una plantilla fija conserva la parte de la caja restante y suma los import
   await expect(amount).toHaveValue("35,70");
   await editor.getByRole("button", { name: "Guardar plantilla" }).click();
   await expect(editor).toHaveCount(0);
-  expect(writes).toMatchObject([{ type: "save_movement_template", draft: {
-    fixed_cents: "3570", split: false, allocations: [], boxes: ["1", "2"],
-  } }]);
+  expect(writes).toMatchObject([
+    {
+      type: "save_movement_template",
+      draft: {
+        fixed_cents: "3570",
+        split: false,
+        allocations: [],
+        boxes: ["1", "2"],
+      },
+    },
+  ]);
 });
 
-test("guarda los importes por caja desde el libro y solicita confirmación al sustituir un borrador", async ({ page }) => {
+test("guarda los importes por caja desde el libro y solicita confirmación al sustituir un borrador", async ({
+  page,
+}) => {
   const book = preview(query);
-  book.entries = [{
-    ...movement("source", "Cierre habitual", ["1", "2"]),
-    notes: "",
-    allocated: true,
-    pending: false,
-    allocations: [{ box_id: "1", cents: "1000" }, { box_id: "2", cents: "2000" }],
-  }];
-  book.days = [{ date, opening_cents: "42000", closing_cents: "45000", income_cents: "3000",
-    outgoing_cents: "0", adjustment_cents: "0", count: 1 }];
+  book.entries = [
+    {
+      ...movement("source", "Cierre habitual", ["1", "2"]),
+      notes: "",
+      allocated: true,
+      pending: false,
+      allocations: [
+        { box_id: "1", cents: "1000" },
+        { box_id: "2", cents: "2000" },
+      ],
+    },
+  ];
+  book.days = [
+    {
+      date,
+      opening_cents: "42000",
+      closing_cents: "45000",
+      income_cents: "3000",
+      outgoing_cents: "0",
+      adjustment_cents: "0",
+      count: 1,
+    },
+  ];
   const writes = await desktop(page, book);
-  const row = page.getByRole("button", { name: "Acciones Cierre habitual", exact: true });
+  const row = page.getByRole("button", {
+    name: "Acciones Cierre habitual",
+    exact: true,
+  });
   await row.click();
   await page.getByRole("menuitem", { name: "Guardar como plantilla" }).click();
   const editor = page.getByRole("dialog", { name: "Nueva plantilla" });
@@ -1178,13 +1612,16 @@ test("guarda los importes por caja desde el libro y solicita confirmación al su
   await editor.getByRole("button", { name: "Guardar plantilla" }).click();
   await expect(editor).toHaveCount(0);
   expect(writes[0]).toMatchObject({
-    type: "save_movement_template", draft: { fixed_cents: "3000", boxes: ["1", "2"], split: true },
+    type: "save_movement_template",
+    draft: { fixed_cents: "3000", boxes: ["1", "2"], split: true },
   });
 
   await row.click();
   await page.getByRole("menuitem", { name: "Ver detalle" }).click();
-  await page.getByRole("dialog", { name: "Detalle del movimiento" })
-    .getByRole("button", { name: "Duplicar movimiento" }).click();
+  await page
+    .getByRole("dialog", { name: "Detalle del movimiento" })
+    .getByRole("button", { name: "Duplicar movimiento" })
+    .click();
   const duplicate = page.getByRole("dialog", { name: "Duplicar movimiento" });
   await expect(duplicate.getByLabel("Importe Caja 1")).toHaveValue("10,00");
   await duplicate.getByRole("button", { name: "Cancelar" }).click();
@@ -1194,11 +1631,16 @@ test("guarda los importes por caja desde el libro y solicita confirmación al su
   await entry.getByLabel("Concepto").fill("Borrador");
   const pick = async () => {
     await entry.getByRole("button", { name: "Usar plantilla" }).click();
-    await page.getByRole("dialog", { name: "Usar plantilla" }).getByRole("button", { name: "Usar Cierre diario" }).click();
+    await page
+      .getByRole("dialog", { name: "Usar plantilla" })
+      .getByRole("button", { name: "Usar Cierre diario" })
+      .click();
   };
   await pick();
-  await page.getByRole("dialog", { name: "¿Sustituir los datos del movimiento?" })
-    .getByRole("button", { name: "Cancelar" }).click();
+  await page
+    .getByRole("dialog", { name: "¿Sustituir los datos del movimiento?" })
+    .getByRole("button", { name: "Cancelar" })
+    .click();
   await expect(entry.getByLabel("Concepto")).toHaveValue("Borrador");
   await pick();
   await page.getByRole("button", { name: "Aplicar plantilla" }).click();
@@ -1212,44 +1654,74 @@ test("guarda los importes por caja desde el libro y solicita confirmación al su
     type: "save_entry",
     before_id: null,
     after_id: null,
-    entry: { id: "", version: 0, date, concept: "Cierre habitual", cents: "3000", boxes: ["1", "2"] },
+    entry: {
+      id: "",
+      version: 0,
+      date,
+      concept: "Cierre habitual",
+      cents: "3000",
+      boxes: ["1", "2"],
+    },
   });
 });
 
-test("usar una plantilla con cajas inactivas conserva el importe y exige revisar las cajas", async ({ page }) => {
+test("usar una plantilla con cajas inactivas conserva el importe y exige revisar las cajas", async ({
+  page,
+}) => {
   const book = preview(query);
   book.boxes.find((box) => box.id === "2")!.active = false;
-  const writes = await desktop(page, book, false, false, [{
-    id: "inactive",
-    version: 1,
-    name: "Recaudación anterior",
-    kind: "collection",
-    concept: "Cierre",
-    category: "",
-    notes: "",
-    boxes: ["1", "2"],
-    split: true,
-    fixed_cents: "3000",
-    allocations: [{ box_id: "1", cents: "1000" }, { box_id: "2", cents: "2000" }],
-  }]);
+  const writes = await desktop(page, book, false, false, [
+    {
+      id: "inactive",
+      version: 1,
+      name: "Recaudación anterior",
+      kind: "collection",
+      concept: "Cierre",
+      category: "",
+      notes: "",
+      boxes: ["1", "2"],
+      split: true,
+      fixed_cents: "3000",
+      allocations: [
+        { box_id: "1", cents: "1000" },
+        { box_id: "2", cents: "2000" },
+      ],
+    },
+  ]);
   await page.getByRole("button", { name: "Entrada", exact: true }).click();
   const entry = page.getByRole("dialog", { name: "Nueva entrada" });
   await entry.getByRole("button", { name: "Usar plantilla" }).click();
   const picker = page.getByRole("dialog", { name: "Usar plantilla" });
-  await expect(picker.getByText("Contiene cajas inactivas.", { exact: false })).toBeVisible();
-  await picker.getByRole("button", { name: "Usar Recaudación anterior" }).click();
-  await expect(entry.getByText("La plantilla usa cajas inactivas.", { exact: false })).toBeVisible();
-  await expect(entry.getByRole("checkbox", { name: "Caja 1", exact: true })).not.toBeChecked();
-  await expect(entry.getByRole("checkbox", { name: "Caja 2", exact: true })).toHaveCount(0);
-  await expect(entry.getByLabel("Importe", { exact: true })).toHaveValue("30,00");
+  await expect(
+    picker.getByText("Contiene cajas inactivas.", { exact: false }),
+  ).toBeVisible();
+  await picker
+    .getByRole("button", { name: "Usar Recaudación anterior" })
+    .click();
+  await expect(
+    entry.getByText("La plantilla usa cajas inactivas.", { exact: false }),
+  ).toBeVisible();
+  await expect(
+    entry.getByRole("checkbox", { name: "Caja 1", exact: true }),
+  ).not.toBeChecked();
+  await expect(
+    entry.getByRole("checkbox", { name: "Caja 2", exact: true }),
+  ).toHaveCount(0);
+  await expect(entry.getByLabel("Importe", { exact: true })).toHaveValue(
+    "30,00",
+  );
   await entry.getByLabel("Importe", { exact: true }).fill("40");
-  await expect(entry.getByText("Importe de referencia: 30,00 €.", { exact: false })).toBeVisible();
+  await expect(
+    entry.getByText("Importe de referencia: 30,00 €.", { exact: false }),
+  ).toBeVisible();
   await entry.getByRole("button", { name: "Guardar", exact: true }).click();
   await expect(entry.getByText("Selecciona al menos una caja.")).toBeVisible();
   expect(writes).toHaveLength(0);
 });
 
-test("el arqueo mantiene visibles las acciones y ambos modos caben en una ventana baja", async ({ page }) => {
+test("el arqueo mantiene visibles las acciones y ambos modos caben en una ventana baja", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 320, height: 420 });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await desktop(page, preview(query));
@@ -1258,13 +1730,21 @@ test("el arqueo mantiene visibles las acciones y ambos modos caben en una ventan
   await page.getByRole("button", { name: "Cuadrar efectivo" }).click();
   const dialog = page.getByRole("dialog", { name: "Cuadrar efectivo" });
   await dialog.getByLabel("Efectivo contado", { exact: true }).fill("100");
-  const save = dialog.getByRole("button", { name: "Guardar arqueo", exact: true });
-  const adjust = dialog.getByRole("button", { name: "Guardar y ajustar el fondo" });
+  const save = dialog.getByRole("button", {
+    name: "Guardar arqueo",
+    exact: true,
+  });
+  const adjust = dialog.getByRole("button", {
+    name: "Guardar y ajustar el fondo",
+  });
   await expect(save).toBeEnabled();
   await expect(save).toBeInViewport({ ratio: 1 });
   await expect(adjust).toBeInViewport({ ratio: 1 });
-  const modes = dialog.getByRole("radiogroup", { name: "Forma de contar el efectivo" });
-  const overflow = () => modes.evaluate((group) => group.scrollWidth - group.clientWidth);
+  const modes = dialog.getByRole("radiogroup", {
+    name: "Forma de contar el efectivo",
+  });
+  const overflow = () =>
+    modes.evaluate((group) => group.scrollWidth - group.clientWidth);
   expect(await overflow()).toBeLessThanOrEqual(1);
   const coins = modes.getByRole("radio", { name: "Billetes y monedas" });
   const initialPosition = (await coins.boundingBox())!.x;
@@ -1272,7 +1752,9 @@ test("el arqueo mantiene visibles las acciones y ambos modos caben en una ventan
   await expect(coins).toBeChecked();
   await expect(coins).toBeFocused();
   expect(await overflow()).toBeLessThanOrEqual(1);
-  expect(Math.abs((await coins.boundingBox())!.x - initialPosition)).toBeLessThanOrEqual(1);
+  expect(
+    Math.abs((await coins.boundingBox())!.x - initialPosition),
+  ).toBeLessThanOrEqual(1);
   const lastCoin = dialog.getByLabel("Cantidad de 2,00 €", { exact: true });
   await lastCoin.click();
   await lastCoin.fill("1");
@@ -1281,7 +1763,9 @@ test("el arqueo mantiene visibles las acciones y ambos modos caben en una ventan
   await expect(adjust).toBeInViewport({ ratio: 1 });
 });
 
-test("el título de Plantillas deja sitio para cerrar y los nombres largos de cajas se leen completos", async ({ page }) => {
+test("el título de Plantillas deja sitio para cerrar y los nombres largos de cajas se leen completos", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 320, height: 420 });
   await page.emulateMedia({ reducedMotion: "reduce" });
   const book = preview(query);
@@ -1289,19 +1773,29 @@ test("el título de Plantillas deja sitio para cerrar y los nombres largos de ca
   book.boxes[0].name = boxName;
   await desktop(page, book);
   await page.getByRole("button", { name: "Más acciones del libro" }).click();
-  await page.getByRole("menuitem", { name: "Plantillas de movimientos" }).click();
-  const manager = page.getByRole("dialog", { name: "Plantillas de movimientos" });
-  const title = manager.getByRole("heading", { name: "Plantillas de movimientos" });
+  await page
+    .getByRole("menuitem", { name: "Plantillas de movimientos" })
+    .click();
+  const manager = page.getByRole("dialog", {
+    name: "Plantillas de movimientos",
+  });
+  const title = manager.getByRole("heading", {
+    name: "Plantillas de movimientos",
+  });
   const close = manager.getByRole("button", { name: "Cerrar ventana" });
   await expect(title).toBeInViewport({ ratio: 1 });
   await expect(close).toBeInViewport({ ratio: 1 });
-  expect((await title.boundingBox())!.x + (await title.boundingBox())!.width).toBeLessThan((await close.boundingBox())!.x);
+  expect(
+    (await title.boundingBox())!.x + (await title.boundingBox())!.width,
+  ).toBeLessThan((await close.boundingBox())!.x);
   await close.click();
   await page.getByRole("button", { name: "Entrada", exact: true }).click();
   const entry = page.getByRole("dialog", { name: "Nueva entrada" });
   await entry.getByRole("checkbox", { name: boxName, exact: true }).check();
   await entry.getByRole("checkbox", { name: "Caja 2", exact: true }).check();
-  const label = entry.locator("label").filter({ hasText: "Importe " + boxName });
+  const label = entry
+    .locator("label")
+    .filter({ hasText: "Importe " + boxName });
   await label.scrollIntoViewIfNeeded();
   await expect(label).toBeInViewport({ ratio: 1 });
   const lines = await label.evaluate((node) => {
@@ -1309,45 +1803,77 @@ test("el título de Plantillas deja sitio para cerrar y los nombres largos de ca
     range.selectNodeContents(node);
     const bounds = node.getBoundingClientRect();
     const lines = [...range.getClientRects()];
-    return lines.length > 1 && lines.every((line) => line.right <= bounds.right + 1);
+    return (
+      lines.length > 1 && lines.every((line) => line.right <= bounds.right + 1)
+    );
   });
   expect(lines).toBe(true);
   await label.click();
-  await expect(entry.getByLabel("Importe " + boxName, { exact: true })).toBeFocused();
+  await expect(
+    entry.getByLabel("Importe " + boxName, { exact: true }),
+  ).toBeFocused();
 });
 
-test("el detalle muestra la recaudación completa y devuelve el foco a su fila", async ({ page }, info) => {
+test("el detalle muestra la recaudación completa y devuelve el foco a su fila", async ({
+  page,
+}, info) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.emulateMedia({ reducedMotion: "reduce" });
   const book = preview(query);
-  book.entries = [{
-    ...movement("detail", "Recaudación de la jornada", ["1", "2"]),
-    category: "Ventas",
-    notes: "Cierre revisado.",
-    allocated: true,
-    pending: false,
-    allocations: [{ box_id: "1", cents: "1000" }, { box_id: "2", cents: "2000" }],
-    query_cents: "1000",
-  }];
-  book.days = [{ date, opening_cents: "42000", closing_cents: "45000",
-    income_cents: "1000", outgoing_cents: "0", adjustment_cents: "0", count: 1 }];
+  book.entries = [
+    {
+      ...movement("detail", "Recaudación de la jornada", ["1", "2"]),
+      category: "Ventas",
+      notes: "Cierre revisado.",
+      allocated: true,
+      pending: false,
+      allocations: [
+        { box_id: "1", cents: "1000" },
+        { box_id: "2", cents: "2000" },
+      ],
+      query_cents: "1000",
+    },
+  ];
+  book.days = [
+    {
+      date,
+      opening_cents: "42000",
+      closing_cents: "45000",
+      income_cents: "1000",
+      outgoing_cents: "0",
+      adjustment_cents: "0",
+      count: 1,
+    },
+  ];
   const writes = await desktop(page, book);
-  const row = page.getByRole("button", { name: "Acciones Recaudación de la jornada" });
+  const row = page.getByRole("button", {
+    name: "Acciones Recaudación de la jornada",
+  });
   const detail = page.getByRole("dialog", { name: "Detalle del movimiento" });
   const open = async () => {
     await row.press("Enter");
-    await page.getByRole("menuitem", { name: "Ver detalle", exact: true }).press("Enter");
-    await expect(detail.getByRole("heading", { name: "Detalle del movimiento" })).toBeFocused();
+    await page
+      .getByRole("menuitem", { name: "Ver detalle", exact: true })
+      .press("Enter");
+    await expect(
+      detail.getByRole("heading", { name: "Detalle del movimiento" }),
+    ).toBeFocused();
   };
 
   await open();
   await expect(detail.locator(".detail-total")).toHaveText("30,00 €");
   await expect(detail.locator(".detail-query-amount")).toContainText("10,00 €");
   await expect(detail.getByText("Ventas", { exact: true })).toBeVisible();
-  await expect(detail.getByRole("listitem").filter({ hasText: "Caja 1" })).toContainText("10,00 €");
-  await expect(detail.getByRole("listitem").filter({ hasText: "Caja 2" })).toContainText("20,00 €");
+  await expect(
+    detail.getByRole("listitem").filter({ hasText: "Caja 1" }),
+  ).toContainText("10,00 €");
+  await expect(
+    detail.getByRole("listitem").filter({ hasText: "Caja 2" }),
+  ).toContainText("20,00 €");
   await expect(detail.getByText("Cierre revisado.")).toBeVisible();
-  await detail.screenshot({path: info.outputPath("detalle-recaudacion-1440.png")});
+  await detail.screenshot({
+    path: info.outputPath("detalle-recaudacion-1440.png"),
+  });
   await page.keyboard.press("Escape");
   await expect(row).toBeFocused();
 
@@ -1359,59 +1885,100 @@ test("el detalle muestra la recaudación completa y devuelve el foco a su fila",
   await expect(edit).toBeInViewport({ ratio: 1 });
   await edit.click();
   const form = page.getByRole("dialog", { name: "Editar movimiento" });
-  await expect(form.getByLabel("Concepto", { exact: true })).toHaveValue("Recaudación de la jornada");
+  await expect(form.getByLabel("Concepto", { exact: true })).toHaveValue(
+    "Recaudación de la jornada",
+  );
   await form.getByRole("button", { name: "Cancelar", exact: true }).click();
   expect(writes).toHaveLength(0);
 });
 
-test("el detalle identifica las recaudaciones pendientes y los movimientos anulados", async ({ page }) => {
+test("el detalle identifica las recaudaciones pendientes y los movimientos anulados", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   const book = preview({ ...query, include_voided: true });
   book.entries = [
-    { ...movement("pending", "Cierre pendiente", ["1", "2"]), query_cents: null },
+    {
+      ...movement("pending", "Cierre pendiente", ["1", "2"]),
+      query_cents: null,
+    },
     { ...movement("voided", "Pago anulado"), position: 2, voided: true },
   ];
-  book.days = [{ date, opening_cents: "42000", closing_cents: "45000",
-    income_cents: "0", outgoing_cents: "0", adjustment_cents: "0", count: 2 }];
+  book.days = [
+    {
+      date,
+      opening_cents: "42000",
+      closing_cents: "45000",
+      income_cents: "0",
+      outgoing_cents: "0",
+      adjustment_cents: "0",
+      count: 2,
+    },
+  ];
   await desktop(page, book);
   const detail = page.getByRole("dialog", { name: "Detalle del movimiento" });
   const open = async (label: string) => {
     await page.getByRole("button", { name: "Acciones " + label }).click();
-    await page.getByRole("menuitem", { name: "Ver detalle", exact: true }).click();
+    await page
+      .getByRole("menuitem", { name: "Ver detalle", exact: true })
+      .click();
   };
   await open("Cierre pendiente");
   await expect(detail.getByText("Recaudación sin desglose")).toBeVisible();
-  await expect(detail.locator(".detail-query-amount")).toContainText("Pendiente");
+  await expect(detail.locator(".detail-query-amount")).toContainText(
+    "Pendiente",
+  );
   await expect(detail.getByRole("listitem").first()).toHaveText("Caja 1");
   await detail.getByRole("button", { name: "Volver al libro" }).click();
   await open("Pago anulado");
-  await expect(detail.getByText("Movimiento anulado", { exact: true })).toBeVisible();
+  await expect(
+    detail.getByText("Movimiento anulado", { exact: true }),
+  ).toBeVisible();
   await expect(detail.locator(".detail-total")).toHaveText("−30,00 €");
-  await expect(detail.getByRole("button", { name: "Editar movimiento", exact: true })).toHaveCount(0);
-  await expect(detail.getByRole("button", { name: "Duplicar movimiento", exact: true })).toHaveCount(0);
+  await expect(
+    detail.getByRole("button", { name: "Editar movimiento", exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    detail.getByRole("button", { name: "Duplicar movimiento", exact: true }),
+  ).toHaveCount(0);
 });
 
-test("el punto numérico escribe una coma en importes y conserva el valor exacto al guardar", async ({ page }) => {
+test("el punto numérico escribe una coma en importes y conserva el valor exacto al guardar", async ({
+  page,
+}) => {
   const writes = await desktop(page, preview(query));
   const point = { key: ".", code: "NumpadDecimal", location: 3 };
   await page.getByRole("button", { name: "Salida", exact: true }).click();
   const expense = page.getByRole("dialog", { name: "Nueva salida" });
   const amount = expense.getByLabel("Importe", { exact: true });
   await amount.fill("125.50");
-  await amount.evaluate((input: HTMLInputElement) => input.setSelectionRange(3, 4));
+  await amount.evaluate((input: HTMLInputElement) =>
+    input.setSelectionRange(3, 4),
+  );
   await amount.dispatchEvent("keydown", point);
   await expect(amount).toHaveValue("125,50");
-  expect(await amount.evaluate((input: HTMLInputElement) => input.selectionStart)).toBe(4);
-  await expense.getByRole("combobox", { name: "Concepto", exact: true }).fill("Gasto con teclado numérico");
+  expect(
+    await amount.evaluate((input: HTMLInputElement) => input.selectionStart),
+  ).toBe(4);
+  await expense
+    .getByRole("combobox", { name: "Concepto", exact: true })
+    .fill("Gasto con teclado numérico");
   await expense.getByRole("button", { name: "Guardar", exact: true }).click();
   await expect.poll(() => writes.length).toBe(1);
-  expect(writes[0]).toMatchObject({ type: "save_entry", entry: { kind: "expense", cents: "12550" } });
+  expect(writes[0]).toMatchObject({
+    type: "save_entry",
+    entry: { kind: "expense", cents: "12550" },
+  });
   await expect(expense).toHaveCount(0);
 
   await page.getByRole("button", { name: "Entrada", exact: true }).click();
   const collection = page.getByRole("dialog", { name: "Nueva entrada" });
-  await collection.getByRole("checkbox", { name: "Caja 1", exact: true }).check();
-  await collection.getByRole("checkbox", { name: "Caja 2", exact: true }).check();
+  await collection
+    .getByRole("checkbox", { name: "Caja 1", exact: true })
+    .check();
+  await collection
+    .getByRole("checkbox", { name: "Caja 2", exact: true })
+    .check();
   const first = collection.getByLabel("Importe Caja 1", { exact: true });
   await first.fill("1");
   await first.press("End");
@@ -1423,87 +1990,168 @@ test("el punto numérico escribe una coma en importes y conserva el valor exacto
   await first.press("0");
   await expect(first).toHaveValue("1.250,50");
   await collection.getByLabel("Importe Caja 2", { exact: true }).fill("10,00");
-  await expect(collection.locator(".allocation-total")).toContainText("1.260,50 €");
+  await expect(collection.locator(".allocation-total")).toContainText(
+    "1.260,50 €",
+  );
   await first.fill("1.250,501");
   await first.press("Tab");
-  await collection.getByRole("button", { name: "Guardar", exact: true }).click();
+  await collection
+    .getByRole("button", { name: "Guardar", exact: true })
+    .click();
   await expect(collection.getByText(/máximo de dos decimales/)).toBeVisible();
   expect(writes).toHaveLength(1);
 });
 
-test("la selección y el informe identifican los movimientos fuera de la consulta", async ({ page }, info) => {
+test("la selección y el informe identifican los movimientos fuera de la consulta", async ({
+  page,
+}, info) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const book = preview(query);
   book.entries = [
     movement("out-of-query", "Factura de suministros"),
     { ...movement("in-query", "Compra del mes"), position: 2 },
   ];
-  book.days = [{ date, opening_cents: "51000", closing_cents: "45000",
-    income_cents: "0", outgoing_cents: "6000", adjustment_cents: "0", count: 2 }];
+  book.days = [
+    {
+      date,
+      opening_cents: "51000",
+      closing_cents: "45000",
+      income_cents: "0",
+      outgoing_cents: "6000",
+      adjustment_cents: "0",
+      count: 2,
+    },
+  ];
   let releaseSnapshot: (() => void) | undefined;
   let holdSnapshot = true;
   const writes = await desktop(page, book, false, false, [], {
     beforeReportSnapshot: async () => {
       if (!holdSnapshot) return;
       holdSnapshot = false;
-      await new Promise<void>((resolve) => { releaseSnapshot = resolve; });
+      await new Promise<void>((resolve) => {
+        releaseSnapshot = resolve;
+      });
     },
   });
   const totals = page.locator(".selection-report-actions nx-selection-totals");
-  const currentMovement = page.getByRole("checkbox", { name: "Seleccionar Compra del mes", exact: true });
-  await page.getByRole("checkbox", { name: "Seleccionar Factura de suministros", exact: true }).check();
+  const currentMovement = page.getByRole("checkbox", {
+    name: "Seleccionar Compra del mes",
+    exact: true,
+  });
+  await page
+    .getByRole("checkbox", {
+      name: "Seleccionar Factura de suministros",
+      exact: true,
+    })
+    .check();
   await expect(totals).toHaveCount(0);
   await currentMovement.check();
-  await expect(totals.locator("dd")).toHaveText(["0,00 €", "60,00 €", "−60,00 €"]);
-  await page.getByRole("textbox", { name: "Buscar movimientos" }).fill("Compra");
-  await expect(page.locator(".selection-scope")).toHaveText("1 fuera de esta consulta");
+  await expect(totals.locator("dd")).toHaveText([
+    "0,00 €",
+    "60,00 €",
+    "−60,00 €",
+  ]);
+  await page
+    .getByRole("textbox", { name: "Buscar movimientos" })
+    .fill("Compra");
+  await expect(page.locator(".selection-scope")).toHaveText(
+    "1 fuera de esta consulta",
+  );
   await expect.poll(() => !!releaseSnapshot).toBe(true);
   await expect(totals).toHaveCount(0);
   await currentMovement.uncheck();
   releaseSnapshot!();
   await currentMovement.check();
-  await expect(totals.locator("dd")).toHaveText(["0,00 €", "60,00 €", "−60,00 €"]);
-  await expect(page.getByRole("button", { name: "Filtros", exact: true })).toHaveAccessibleDescription("1 filtro aplicado");
-  await page.getByRole("button", { name: "Revisar selección", exact: true }).press("Enter");
+  await expect(totals.locator("dd")).toHaveText([
+    "0,00 €",
+    "60,00 €",
+    "−60,00 €",
+  ]);
+  await expect(
+    page.getByRole("button", { name: "Filtros", exact: true }),
+  ).toHaveAccessibleDescription("1 filtro aplicado");
+  await page
+    .getByRole("button", { name: "Revisar selección", exact: true })
+    .press("Enter");
   const selection = page.getByRole("dialog", { name: "Revisar selección" });
-  await expect(selection.getByRole("heading", { name: "Revisar selección", exact: true })).toBeFocused();
-  await expect(selection.getByRole("status")).toContainText("1 fuera de la consulta actual");
-  await expect(selection.locator(".selection-row").filter({ hasText: "Factura de suministros" }))
-    .toContainText("Fuera de la consulta actual");
-  await expect(selection.locator(".selection-row").filter({ hasText: "Compra del mes" }))
-    .not.toContainText("Fuera de la consulta actual");
+  await expect(
+    selection.getByRole("heading", { name: "Revisar selección", exact: true }),
+  ).toBeFocused();
+  await expect(selection.getByRole("status")).toContainText(
+    "1 fuera de la consulta actual",
+  );
+  await expect(
+    selection
+      .locator(".selection-row")
+      .filter({ hasText: "Factura de suministros" }),
+  ).toContainText("Fuera de la consulta actual");
+  await expect(
+    selection.locator(".selection-row").filter({ hasText: "Compra del mes" }),
+  ).not.toContainText("Fuera de la consulta actual");
   const dialogTotals = selection.locator("nx-selection-totals");
-  await expect(dialogTotals.locator("dd")).toHaveText(["0,00 €", "60,00 €", "−60,00 €"]);
-  await selection.screenshot({path: info.outputPath("seleccion-1440.png")});
+  await expect(dialogTotals.locator("dd")).toHaveText([
+    "0,00 €",
+    "60,00 €",
+    "−60,00 €",
+  ]);
+  await selection.screenshot({ path: info.outputPath("seleccion-1440.png") });
   await page.emulateMedia({ colorScheme: "dark" });
   await page.setViewportSize({ width: 320, height: 480 });
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await expect(dialogTotals).toBeInViewport();
-  await expect(selection.getByRole("button", { name: "Preparar informe", exact: true })).toBeInViewport();
-  await selection.screenshot({path: info.outputPath("seleccion-320-oscuro.png")});
+  await expect(
+    selection.getByRole("button", { name: "Preparar informe", exact: true }),
+  ).toBeInViewport();
+  await selection.screenshot({
+    path: info.outputPath("seleccion-320-oscuro.png"),
+  });
   await page.setViewportSize({ width: 1440, height: 900 });
-  await selection.getByRole("button", { name: "Preparar informe", exact: true }).click();
+  await selection
+    .getByRole("button", { name: "Preparar informe", exact: true })
+    .click();
   const report = page.getByRole("dialog", { name: "Preparar informe" });
-  await expect(report.locator(".report-dates")).toContainText("1 fuera de la consulta actual");
+  await expect(report.locator(".report-dates")).toContainText(
+    "1 fuera de la consulta actual",
+  );
   await expect(report.locator(".report-filters")).toHaveCount(0);
   await report.getByRole("combobox", { name: "Contenido" }).click();
   await page.getByRole("option", { name: "Consulta completa" }).click();
-  await expect(report.getByText("1 filtro activo", { exact: true })).toBeVisible();
+  await expect(
+    report.getByText("1 filtro activo", { exact: true }),
+  ).toBeVisible();
   await expect(report.locator(".report-dates")).toHaveCount(0);
   await report.getByRole("button", { name: "Cerrar ventana" }).click();
-  await page.getByRole("button", { name: "Revisar selección", exact: true }).click();
-  await selection.getByRole("checkbox", { name: "Quitar de la selección Factura de suministros" }).press("Space");
+  await page
+    .getByRole("button", { name: "Revisar selección", exact: true })
+    .click();
+  await selection
+    .getByRole("checkbox", {
+      name: "Quitar de la selección Factura de suministros",
+    })
+    .press("Space");
   await expect(dialogTotals).toHaveCount(0);
-  await expect(selection.getByRole("checkbox", { name: "Quitar de la selección Compra del mes" })).toBeFocused();
+  await expect(
+    selection.getByRole("checkbox", {
+      name: "Quitar de la selección Compra del mes",
+    }),
+  ).toBeFocused();
   await page.keyboard.press("Space");
-  await expect(selection.getByText("Selecciona movimientos en el libro para preparar un informe.")).toBeVisible();
-  await expect(selection.getByRole("button", { name: "Volver al libro" })).toBeFocused();
+  await expect(
+    selection.getByText(
+      "Selecciona movimientos en el libro para preparar un informe.",
+    ),
+  ).toBeVisible();
+  await expect(
+    selection.getByRole("button", { name: "Volver al libro" }),
+  ).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.locator("#ledger-toolbar")).toBeFocused();
   expect(writes).toHaveLength(0);
 });
 
-test("las preferencias tardías completan el informe y solo se guarda la opción cambiada", async ({ page }) => {
+test("las preferencias tardías completan el informe y solo se guarda la opción cambiada", async ({
+  page,
+}) => {
   let release!: () => void;
   const pending = new Promise<void>((resolve) => (release = resolve));
   const writes = await desktop(page, preview(query), false, false, [], {
@@ -1516,20 +2164,28 @@ test("las preferencias tardías completan el informe y solo se guarda la opción
   const report = page.getByRole("dialog", { name: "Preparar informe" });
   const kind = report.getByRole("combobox", { name: "Tipo de informe" });
   await kind.click();
-  await page.getByRole("option", { name: "Resumen diario", exact: true }).click();
+  await page
+    .getByRole("option", { name: "Resumen diario", exact: true })
+    .click();
   await report.getByRole("button", { name: "Presentación y detalle" }).click();
   const paper = report.getByRole("combobox", { name: "Papel" });
   await expect(paper).toHaveText("A4");
   release();
   await expect(paper).toHaveText("A3");
   await expect(kind).toHaveText("Resumen diario");
-  await expect(report.getByRole("checkbox", { name: "Orientación horizontal" })).toBeChecked();
+  await expect(
+    report.getByRole("checkbox", { name: "Orientación horizontal" }),
+  ).toBeChecked();
   await report.getByRole("button", { name: "Cerrar ventana" }).click();
   await expect(report).toHaveCount(0);
-  expect(writes).toEqual([{ type: "save_report_preferences", preferences: { kind: "daily" } }]);
+  expect(writes).toEqual([
+    { type: "save_report_preferences", preferences: { kind: "daily" } },
+  ]);
 });
 
-test("guardar preferencias puede terminar antes de la lectura del perfil anterior", async ({ page }) => {
+test("guardar preferencias puede terminar antes de la lectura del perfil anterior", async ({
+  page,
+}) => {
   let releaseRead!: () => void;
   let releaseWrite!: () => void;
   const pendingRead = new Promise<void>((resolve) => (releaseRead = resolve));
@@ -1544,13 +2200,19 @@ test("guardar preferencias puede terminar antes de la lectura del perfil anterio
   try {
     await currentReport(page);
     const report = page.getByRole("dialog", { name: "Preparar informe" });
-    await report.getByRole("button", { name: "Presentación y detalle" }).click();
+    await report
+      .getByRole("button", { name: "Presentación y detalle" })
+      .click();
     await report.getByRole("combobox", { name: "Papel" }).click();
     await page.getByRole("option", { name: "A3", exact: true }).click();
     await report.getByRole("button", { name: "Cerrar ventana" }).click();
-    await expect(report.getByText("Guardando preferencias…", { exact: true })).toBeVisible();
+    await expect(
+      report.getByText("Guardando preferencias…", { exact: true }),
+    ).toBeVisible();
     await expect(report.locator("form")).toHaveAttribute("inert", "");
-    expect(writes).toEqual([{ type: "save_report_preferences", preferences: { paper: "A3" } }]);
+    expect(writes).toEqual([
+      { type: "save_report_preferences", preferences: { paper: "A3" } },
+    ]);
     releaseWrite();
     await expect(report).toHaveCount(0);
   } finally {
@@ -1559,23 +2221,35 @@ test("guardar preferencias puede terminar antes de la lectura del perfil anterio
   }
 });
 
-test("desde una consulta vacía se puede abrir el selector de periodo y limpiar filtros con teclado", async ({ page }) => {
+test("desde una consulta vacía se puede abrir el selector de periodo y limpiar filtros con teclado", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await desktop(page, preview(query));
   const search = page.getByRole("textbox", { name: "Buscar movimientos" });
   await search.fill("Sin resultados");
-  await expect(page.getByRole("heading", { name: "No hay coincidencias" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "No hay coincidencias" }),
+  ).toBeVisible();
   await page.getByRole("button", { name: "Cambiar periodo" }).press("Enter");
   const period = page.getByRole("combobox", { name: "Periodo", exact: true });
   await expect(period).toHaveAttribute("aria-expanded", "true");
-  await expect(page.getByRole("option", { name: "Mes anterior", exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("option", { name: "Mes anterior", exact: true }),
+  ).toBeVisible();
   await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "Limpiar filtros", exact: true }).press("Enter");
-  await expect(page.getByRole("button", { name: "Filtros", exact: true })).toBeFocused();
+  await page
+    .getByRole("button", { name: "Limpiar filtros", exact: true })
+    .press("Enter");
+  await expect(
+    page.getByRole("button", { name: "Filtros", exact: true }),
+  ).toBeFocused();
   await expect(search).toHaveValue("");
 });
 
-test("un filtro largo deja espacio para desplazar los movimientos con teclado", async ({ page }) => {
+test("un filtro largo deja espacio para desplazar los movimientos con teclado", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   const book = preview(query);
   book.boxes = Array.from({ length: 36 }, (_, index) => ({
@@ -1587,8 +2261,17 @@ test("un filtro largo deja espacio para desplazar los movimientos con teclado", 
     ...movement(`payment-${index + 1}`, `Pago ${index + 1}`),
     position: index + 1,
   }));
-  book.days = [{ date, opening_cents: "117000", closing_cents: "45000",
-    income_cents: "0", outgoing_cents: "72000", adjustment_cents: "0", count: 24 }];
+  book.days = [
+    {
+      date,
+      opening_cents: "117000",
+      closing_cents: "45000",
+      income_cents: "0",
+      outgoing_cents: "72000",
+      adjustment_cents: "0",
+      count: 24,
+    },
+  ];
   await desktop(page, book);
   const list = page.getByLabel("Movimientos del libro", { exact: true });
   const first = page.getByRole("button", { name: "Pago 1", exact: true });
@@ -1597,23 +2280,33 @@ test("un filtro largo deja espacio para desplazar los movimientos con teclado", 
   await page.mouse.move(640, 500);
   await page.mouse.wheel(0, 980);
   await expect(first).toBeInViewport({ ratio: 0.98 });
-  expect(await list.evaluate((element) => element.clientHeight)).toBeGreaterThanOrEqual(200);
+  expect(
+    await list.evaluate((element) => element.clientHeight),
+  ).toBeGreaterThanOrEqual(200);
   await list.focus();
   await page.keyboard.press("PageDown");
-  await expect.poll(() => list.evaluate((element) => element.scrollTop)).toBeGreaterThan(100);
+  await expect
+    .poll(() => list.evaluate((element) => element.scrollTop))
+    .toBeGreaterThan(100);
   await expect(list).toBeFocused();
 });
 
-test("Ajustes conserva el nombre escrito mientras se guarda el anterior", async ({ page }) => {
+test("Ajustes conserva el nombre escrito mientras se guarda el anterior", async ({
+  page,
+}) => {
   let release!: () => void;
-  const pending = new Promise<void>((resolve) => { release = resolve; });
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
   const writes = await desktop(page, preview(query), false, false, [], {
     beforeBookWrite: () => pending,
   });
   await page.getByRole("button", { name: "Ajustes", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Ajustes" });
   const business = dialog.getByLabel("Nombre del negocio", { exact: true });
-  const save = dialog.getByRole("button", { name: "Guardar negocio y apertura" });
+  const save = dialog.getByRole("button", {
+    name: "Guardar negocio y apertura",
+  });
   try {
     await business.fill("Primera edición");
     await save.click();
@@ -1626,46 +2319,81 @@ test("Ajustes conserva el nombre escrito mientras se guarda el anterior", async 
   await expect(business).toHaveValue("Segunda edición", { timeout: 3000 });
   await expect(dialog.locator(".save-state")).toHaveText("Cambios sin guardar");
   await save.click();
-  await expect.poll(() => writes).toMatchObject([
-    { type: "save_settings", settings: { business: "Primera edición" } },
-    { type: "save_settings", settings: { business: "Segunda edición" } },
-  ]);
+  await expect
+    .poll(() => writes)
+    .toMatchObject([
+      { type: "save_settings", settings: { business: "Primera edición" } },
+      { type: "save_settings", settings: { business: "Segunda edición" } },
+    ]);
   await expect(dialog.locator(".save-state")).toHaveText("Todo guardado");
 });
 
-test("añadir y editar cajas funciona con teclado sin cerrar Ajustes ni sobrescribir otros borradores", async ({ page }) => {
+test("añadir y editar cajas funciona con teclado sin cerrar Ajustes ni sobrescribir otros borradores", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   const writes = await desktop(page, preview(query));
   await page.getByRole("button", { name: "Ajustes", exact: true }).click();
   const settings = page.getByRole("dialog", { name: "Ajustes", exact: true });
   await settings.getByRole("button", { name: "Cajas", exact: true }).click();
-  const create = settings.getByRole("form", { name: "Añadir una caja", exact: true });
-  const newName = create.getByRole("textbox", { name: "Nueva caja", exact: true });
+  const create = settings.getByRole("form", {
+    name: "Añadir una caja",
+    exact: true,
+  });
+  const newName = create.getByRole("textbox", {
+    name: "Nueva caja",
+    exact: true,
+  });
   await expect(newName).toBeInViewport({ ratio: 1 });
-  await settings.getByRole("button",{name:/^Caja 1 Activa$/}).click();
-  await settings.getByRole("button",{name:/^Caja 2 Activa$/}).click();
-  const old = settings.getByRole("form", { name: "Editar Caja 1", exact: true });
-  const other = settings.getByRole("form", { name: "Editar Caja 2", exact: true });
-  await expect(old.getByRole("button", { name: "Guardar", exact: true })).toBeDisabled();
+  await settings.getByRole("button", { name: /^Caja 1 Activa$/ }).click();
+  await settings.getByRole("button", { name: /^Caja 2 Activa$/ }).click();
+  const old = settings.getByRole("form", {
+    name: "Editar Caja 1",
+    exact: true,
+  });
+  const other = settings.getByRole("form", {
+    name: "Editar Caja 2",
+    exact: true,
+  });
+  await expect(
+    old.getByRole("button", { name: "Guardar", exact: true }),
+  ).toBeDisabled();
   await newName.fill("Caja externa");
   await newName.press("Enter");
-  await settings.getByRole("button",{name:/^Caja externa Activa$/}).click();
-  await expect(settings.getByRole("form", { name: "Editar Caja externa", exact: true })).toBeVisible();
+  await settings.getByRole("button", { name: /^Caja externa Activa$/ }).click();
+  await expect(
+    settings.getByRole("form", { name: "Editar Caja externa", exact: true }),
+  ).toBeVisible();
   await expect(newName).toHaveValue("");
   await other.getByRole("textbox").fill("Borrador de Caja 2");
   await old.getByRole("textbox").fill("Caja principal");
   await old.getByRole("textbox").press("Enter");
-  const renamed = settings.getByRole("form", { name: "Editar Caja principal", exact: true });
-  await expect(renamed.getByRole("button", { name: "Guardar", exact: true })).toBeDisabled();
+  const renamed = settings.getByRole("form", {
+    name: "Editar Caja principal",
+    exact: true,
+  });
+  await expect(
+    renamed.getByRole("button", { name: "Guardar", exact: true }),
+  ).toBeDisabled();
   await expect(other.getByRole("textbox")).toHaveValue("Borrador de Caja 2");
-  await expect(settings.getByText("Cambios sin guardar", { exact: true })).toBeVisible();
+  await expect(
+    settings.getByText("Cambios sin guardar", { exact: true }),
+  ).toBeVisible();
   expect(writes).toEqual([
-    { type: "save_box", cash_box: { id: "", name: "Caja externa", active: true } },
-    { type: "save_box", cash_box: { id: "1", name: "Caja principal", active: true } },
+    {
+      type: "save_box",
+      cash_box: { id: "", name: "Caja externa", active: true },
+    },
+    {
+      type: "save_box",
+      cash_box: { id: "1", name: "Caja principal", active: true },
+    },
   ]);
 });
 
-test("el arqueo separa subtotales, marca cantidades inválidas y conserva el modo total", async ({ page }, info) => {
+test("el arqueo separa subtotales, marca cantidades inválidas y conserva el modo total", async ({
+  page,
+}, info) => {
   await desktop(page, preview(query));
   await page.getByRole("button", { name: "Herramientas", exact: true }).click();
   await page.getByRole("menuitem", { name: "Cuadrar efectivo" }).click();
@@ -1673,25 +2401,35 @@ test("el arqueo separa subtotales, marca cantidades inválidas y conserva el mod
   const total = dialog.getByLabel("Efectivo contado", { exact: true });
   await total.fill("420,00");
   const bounds = await dialog.boundingBox();
-  await dialog.getByRole("radio", {name: "Billetes y monedas"}).click();
-  const note = dialog.getByLabel("Cantidad de 50,00 €", {exact:true});
+  await dialog.getByRole("radio", { name: "Billetes y monedas" }).click();
+  const note = dialog.getByLabel("Cantidad de 50,00 €", { exact: true });
   await note.fill("3,5");
   await expect(dialog.getByText("Cantidad no válida")).toBeVisible();
-  await expect(dialog.getByRole("button",{name:"Guardar arqueo",exact:true})).toBeDisabled();
+  await expect(
+    dialog.getByRole("button", { name: "Guardar arqueo", exact: true }),
+  ).toBeDisabled();
   await note.fill("8");
-  await dialog.getByLabel("Cantidad de 20,00 €", {exact:true}).fill("2");
-  await dialog.getByLabel("Cantidad de 2,00 €", {exact:true}).fill("3");
-  await expect(dialog.getByText("440,00 €",{exact:true})).toBeVisible();
-  await expect(dialog.getByText("6,00 €",{exact:true})).toBeVisible();
+  await dialog.getByLabel("Cantidad de 20,00 €", { exact: true }).fill("2");
+  await dialog.getByLabel("Cantidad de 2,00 €", { exact: true }).fill("3");
+  await expect(dialog.getByText("440,00 €", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("6,00 €", { exact: true })).toBeVisible();
   await expect(dialog.getByText("Falta 4,00 €")).toBeInViewport();
   expect(await dialog.boundingBox()).toEqual(bounds);
-  await dialog.screenshot({path:info.outputPath("arqueo.png"),animations:"disabled"});
-  await dialog.getByRole("radio",{name:"Importe total"}).click();
+  await dialog.screenshot({
+    path: info.outputPath("arqueo.png"),
+    animations: "disabled",
+  });
+  await dialog.getByRole("radio", { name: "Importe total" }).click();
   await expect(total).toHaveValue("420,00");
   await expect(dialog.getByText("Falta 30,00 €")).toBeVisible();
-  await dialog.getByRole("button",{name:"Guardar y ajustar el fondo"}).click();
+  await dialog
+    .getByRole("button", { name: "Guardar y ajustar el fondo" })
+    .click();
   await expect(dialog.getByText(/El saldo pasará/)).toContainText("420,00 €");
-  await dialog.screenshot({path:info.outputPath("ajuste.png"),animations:"disabled"});
+  await dialog.screenshot({
+    path: info.outputPath("ajuste.png"),
+    animations: "disabled",
+  });
 });
 
 test("una regla nueva parte de la primera plantilla y protege la edición", async ({

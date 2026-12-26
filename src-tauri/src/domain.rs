@@ -495,10 +495,18 @@ pub fn build_view_seeded(
     backup_error: Option<String>,
     initial_balance: Option<i64>,
 ) -> Result<BookView> {
-    build_view_with_metadata(settings, boxes, entries, q, last_backup, backup_error, ViewOptions {
-        initial_balance,
-        collect_suggestions: true,
-    })
+    build_view_with_metadata(
+        settings,
+        boxes,
+        entries,
+        q,
+        last_backup,
+        backup_error,
+        ViewOptions {
+            initial_balance,
+            collect_suggestions: true,
+        },
+    )
 }
 
 pub(crate) struct ViewOptions {
@@ -550,7 +558,14 @@ pub(crate) fn build_view_with_metadata(
             visible.push(row.into_view());
         }
     }
-    view.finish(settings, first.as_deref(), last.as_deref(), visible, last_backup, backup_error)
+    view.finish(
+        settings,
+        first.as_deref(),
+        last.as_deref(),
+        visible,
+        last_backup,
+        backup_error,
+    )
 }
 
 pub(crate) struct BookEntryValidation<'a> {

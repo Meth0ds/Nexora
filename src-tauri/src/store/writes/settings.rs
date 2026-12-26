@@ -73,7 +73,10 @@ impl Store {
         Ok("settings".into())
     }
 
-    pub(in crate::store) async fn save_settings(&mut self, mut settings: Settings) -> Result<String> {
+    pub(in crate::store) async fn save_settings(
+        &mut self,
+        mut settings: Settings,
+    ) -> Result<String> {
         let old = self
             .settings()
             .await?
@@ -121,7 +124,8 @@ impl Store {
         .await?;
         if old.opening_cents != settings.opening_cents || old.opening_date != settings.opening_date
         {
-            self.mark_changed_closures(&settings.opening_date, None).await?;
+            self.mark_changed_closures(&settings.opening_date, None)
+                .await?;
         }
         if old.backup_dir != settings.backup_dir {
             self.auto_day = None;

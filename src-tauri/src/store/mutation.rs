@@ -1,6 +1,6 @@
-use crate::error_code::ErrorCode;
 use super::{Action, Store};
 use crate::domain::{validate_query, BookView, EntryView, Query, Result};
+use crate::error_code::ErrorCode;
 
 pub(super) struct MutationReceipt {
     id: String,

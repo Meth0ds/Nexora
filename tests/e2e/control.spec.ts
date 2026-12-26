@@ -162,8 +162,10 @@ async function fixture(page: Page) {
 }
 test("salud y diferencia original tras ajustar", async ({ page }, info) => {
   await fixture(page);
-  await page.getByRole("button",{name:"Herramientas",exact:true}).click();
-  await page.getByRole("menuitem", { name: "Salud del libro",exact:true }).click();
+  await page.getByRole("button", { name: "Herramientas", exact: true }).click();
+  await page
+    .getByRole("menuitem", { name: "Salud del libro", exact: true })
+    .click();
   await page.getByRole("button", { name: "Comprobar integridad" }).click();
   await expect(
     page.getByText("Estructura y referencias correctas"),
@@ -189,8 +191,10 @@ test("la resolución de dos ventas exige motivo y actualiza la lista", async ({
   page,
 }, info) => {
   await fixture(page);
-  await page.getByRole("button",{name:"Herramientas",exact:true}).click();
-  await page.getByRole("menuitem", { name: "Centro de revisión",exact:true }).click();
+  await page.getByRole("button", { name: "Herramientas", exact: true }).click();
+  await page
+    .getByRole("menuitem", { name: "Centro de revisión", exact: true })
+    .click();
   await page.getByText("Ver pareja").click();
   const button = page.getByRole("button", { name: "Son ventas distintas" });
   await expect(button).toBeDisabled();
@@ -198,7 +202,7 @@ test("la resolución de dos ventas exige motivo y actualiza la lista", async ({
     .getByLabel("Motivo para mantener ambas ventas")
     .fill("Dos tickets");
   await expect(button).toBeEnabled();
-  await expect(button).toBeInViewport({ratio: 0.99});
+  await expect(button).toBeInViewport({ ratio: 0.99 });
   await page.screenshot({
     animations: "disabled",
     path: info.outputPath("pair.png"),
@@ -210,7 +214,9 @@ test("elige el efectivo de un TPV y autoriza solo la fila comprobada", async ({
   page,
 }, info) => {
   await fixture(page);
-  await page.getByRole("button",{name:"Más acciones del libro",exact:true}).click();
+  await page
+    .getByRole("button", { name: "Más acciones del libro", exact: true })
+    .click();
   await page.getByRole("menuitem", { name: "Importar movimientos" }).click();
   await page.getByText("Elegir archivo CSV o Excel").click();
   const review = page.getByRole("button", { name: "Revisar filas" });
@@ -236,7 +242,7 @@ test("elige el efectivo de un TPV y autoriza solo la fila comprobada", async ({
 
 test("el panel cabe en una ventana estrecha", async ({ page }) => {
   await fixture(page);
-  await page.getByRole("button",{name:"Herramientas",exact:true}).click();
+  await page.getByRole("button", { name: "Herramientas", exact: true }).click();
   await page.getByRole("menuitem", { name: "Control de descuadres" }).click();
   await page.setViewportSize({ width: 360, height: 640 });
   const dialog = page.getByRole("dialog");

@@ -104,7 +104,7 @@ import { isBookDate, MAX_BOOK_DATE, MIN_BOOK_DATE } from "./money";
     </mat-form-field>
   `,
 })
-export class DateFieldComponent 
+export class DateFieldComponent
   implements ControlValueAccessor, Validator, OnChanges, AfterViewInit
 {
   readonly label = input.required<string>();

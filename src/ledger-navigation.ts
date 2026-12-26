@@ -1,4 +1,12 @@
-import { afterNextRender, DestroyRef, ElementRef, inject, Injector, type Signal, type WritableSignal } from "@angular/core";
+import {
+  afterNextRender,
+  DestroyRef,
+  ElementRef,
+  inject,
+  Injector,
+  type Signal,
+  type WritableSignal,
+} from "@angular/core";
 import { BookService } from "./book.service";
 import type { EntryView, LedgerTarget } from "./types";
 
@@ -32,40 +40,59 @@ export class LedgerNavigation {
     private readonly narrow: Signal<boolean>,
     private readonly choosingDate: WritableSignal<boolean>,
     private readonly expanded: (date: string) => boolean,
-    private readonly focusMovement: (id: string, options?: MovementFocus) => void,
+    private readonly focusMovement: (
+      id: string,
+      options?: MovementFocus,
+    ) => void,
   ) {}
 
-  async navigatePage(target: LedgerTarget, control?: Pick<MovementFocus, "firstControl" | "lastControl" | "keepFocus">) {
+  async navigatePage(
+    target: LedgerTarget,
+    control?: Pick<MovementFocus, "firstControl" | "lastControl" | "keepFocus">,
+  ) {
     const page = await this.store.readLedgerPage(target);
     if (!page || this.destroy.destroyed) return false;
     this.choosingDate.set(false);
     const entry = page.focus_id
       ? page.entries.find(({ id }) => id === page.focus_id)
-      : target.type === "last" || target.type === "previous" ? page.entries.at(-1) : page.entries[0];
-    afterNextRender(() => {
-      if (this.store.ledgerPage() !== page) return;
-      this.resetScroll();
-      if (target.type === "date" && entry?.date !== target.date) {
-        const header = this.headersByDate().get(target.date);
-        const button = header?.querySelector<HTMLButtonElement>(".day-toggle");
-        if (header && button) {
-          const viewport = this.viewport().nativeElement;
-          viewport.scrollTop += header.getBoundingClientRect().top - this.contentTop(viewport);
-          button.focus({ preventScroll: true });
-          return;
+      : target.type === "last" || target.type === "previous"
+        ? page.entries.at(-1)
+        : page.entries[0];
+    afterNextRender(
+      () => {
+        if (this.store.ledgerPage() !== page) return;
+        this.resetScroll();
+        if (target.type === "date" && entry?.date !== target.date) {
+          const header = this.headersByDate().get(target.date);
+          const button =
+            header?.querySelector<HTMLButtonElement>(".day-toggle");
+          if (header && button) {
+            const viewport = this.viewport().nativeElement;
+            viewport.scrollTop +=
+              header.getBoundingClientRect().top - this.contentTop(viewport);
+            button.focus({ preventScroll: true });
+            return;
+          }
         }
-      }
-      if (entry && this.expanded(entry.date) && !this.summary()) {
-        this.focusMovement(entry.id, { date: entry.date, ...control });
-      } else if (!control?.keepFocus) {
-        this.viewport().nativeElement.focus();
-      }
-    }, { injector: this.injector });
+        if (entry && this.expanded(entry.date) && !this.summary()) {
+          this.focusMovement(entry.id, { date: entry.date, ...control });
+        } else if (!control?.keepFocus) {
+          this.viewport().nativeElement.focus();
+        }
+      },
+      { injector: this.injector },
+    );
     return true;
   }
 
-  contentTop(viewport: HTMLElement, top = viewport.getBoundingClientRect().top) {
-    return top + (viewport.querySelector("thead")?.getBoundingClientRect().height ?? 0);
+  contentTop(
+    viewport: HTMLElement,
+    top = viewport.getBoundingClientRect().top,
+  ) {
+    return (
+      top +
+      (viewport.querySelector("thead")?.getBoundingClientRect().height ?? 0)
+    );
   }
 
   row(id: string) {
@@ -114,15 +141,23 @@ export class LedgerNavigation {
     const row = firstAvailable(candidates(anchor.index));
     const anchorId = anchor.rows[anchor.index];
     if (!row && anchorId && this.store.ledgerPage() && !this.summary()) {
-      void this.navigatePage({ type: "movement", id: anchorId }).then((applied) => {
-        if (!applied || this.destroy.destroyed) return;
-        afterNextRender(() => {
-          const mounted = this.row(anchorId);
-          if (!mounted) return;
-          viewport.scrollLeft = anchor.left;
-          viewport.scrollTop += mounted.getBoundingClientRect().top - this.contentTop(viewport) - anchor.offset;
-        }, { injector: this.injector });
-      });
+      void this.navigatePage({ type: "movement", id: anchorId }).then(
+        (applied) => {
+          if (!applied || this.destroy.destroyed) return;
+          afterNextRender(
+            () => {
+              const mounted = this.row(anchorId);
+              if (!mounted) return;
+              viewport.scrollLeft = anchor.left;
+              viewport.scrollTop +=
+                mounted.getBoundingClientRect().top -
+                this.contentTop(viewport) -
+                anchor.offset;
+            },
+            { injector: this.injector },
+          );
+        },
+      );
       return;
     }
     viewport.scrollLeft = anchor.left;
@@ -173,7 +208,8 @@ export class LedgerNavigation {
       : options.lastControl
         ? row.querySelector<HTMLButtonElement>(".row-menu")
         : handle || row.querySelector<HTMLButtonElement>(".concept-button");
-    if (options.jump) viewport.scrollIntoView({ block: "nearest", inline: "nearest" });
+    if (options.jump)
+      viewport.scrollIntoView({ block: "nearest", inline: "nearest" });
     if (!options.keepFocus) target?.focus({ preventScroll: true });
     const bounds = row.getBoundingClientRect();
     const top = this.contentTop(viewport);
@@ -185,7 +221,8 @@ export class LedgerNavigation {
       viewport.scrollBy({
         top: delta,
         behavior:
-          allowSmooth && options.jump &&
+          allowSmooth &&
+          options.jump &&
           !matchMedia("(prefers-reduced-motion: reduce)").matches
             ? "smooth"
             : "instant",
@@ -194,17 +231,20 @@ export class LedgerNavigation {
   }
   adjacent(entry: EntryView, direction: 1 | -1) {
     const entries = this.store.displayEntries();
-    const i = entries.findIndex(e=>e.id===entry.id);
+    const i = entries.findIndex((e) => e.id === entry.id);
     if (i < 0 || this.summary()) return;
-    for(let n=i+direction; n>=0 && n<entries.length; n+=direction) {
+    for (let n = i + direction; n >= 0 && n < entries.length; n += direction) {
       const next = entries[n];
       if (!this.expanded(next.date)) continue;
-      this.focusMovement(next.id, {date:next.date});
+      this.focusMovement(next.id, { date: next.date });
       return;
     }
     const page = this.store.ledgerPage();
-    if (page && (direction===1 ? page.has_next : page.has_previous))
-      void this.navigatePage({type:direction===1 ? "next" : "previous",cursor:page.cursor});
+    if (page && (direction === 1 ? page.has_next : page.has_previous))
+      void this.navigatePage({
+        type: direction === 1 ? "next" : "previous",
+        cursor: page.cursor,
+      });
   }
 
   rowKeydown(event: KeyboardEvent, entry: EntryView) {

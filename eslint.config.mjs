@@ -2,10 +2,21 @@ import angular from "angular-eslint";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
-  { ignores: ["**/dist/", "src-tauri/", ".tools/", ".angular/", "test-results/"] },
+  {
+    ignores: [
+      "**/dist/",
+      "src-tauri/",
+      ".tools/",
+      ".angular/",
+      "test-results/",
+    ],
+  },
   {
     files: ["src/**/*.{ts,tsx}", "tests/**/*.ts", "rescue/ui/**/*.ts"],
-    extends: [...tseslint.configs.recommended, ...angular.configs.tsRecommended],
+    extends: [
+      ...tseslint.configs.recommended,
+      ...angular.configs.tsRecommended,
+    ],
     processor: angular.processInlineTemplates,
     rules: {
       // An underscore marks a value that is ignored on purpose.
@@ -24,7 +35,10 @@ export default tseslint.config(
   },
   {
     files: ["src/**/*.html"],
-    extends: [...angular.configs.templateRecommended, ...angular.configs.templateAccessibility],
+    extends: [
+      ...angular.configs.templateRecommended,
+      ...angular.configs.templateAccessibility,
+    ],
     rules: {
       // These containers only listen to keys pressed in the controls they hold.
       "@angular-eslint/template/interactive-supports-focus": "off",

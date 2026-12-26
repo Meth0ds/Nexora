@@ -8,7 +8,10 @@ export class SettingsBoxes {
   private readonly saved = new Map<string, CashBox>();
   private activeCount = 0;
 
-  constructor(initial: readonly CashBox[], private readonly blocked: () => boolean) {
+  constructor(
+    initial: readonly CashBox[],
+    private readonly blocked: () => boolean,
+  ) {
     this.boxes.set(initial.map((box) => ({ ...box })));
     for (const box of initial) this.remember(box);
   }
@@ -19,7 +22,9 @@ export class SettingsBoxes {
     this.saved.set(box.id, box);
   }
 
-  savedBox(id: string) { return this.saved.get(id); }
+  savedBox(id: string) {
+    return this.saved.get(id);
+  }
 
   matchesSaved(box: CashBox) {
     const saved = this.savedBox(box.id);
@@ -27,8 +32,12 @@ export class SettingsBoxes {
   }
 
   hasChanges() {
-    return !!this.newBox.value.trim() ||
-      this.boxes().some((box) => !this.matchesSaved({ ...box, name: box.name.trim() }));
+    return (
+      !!this.newBox.value.trim() ||
+      this.boxes().some(
+        (box) => !this.matchesSaved({ ...box, name: box.name.trim() }),
+      )
+    );
   }
 
   lastActive(box: CashBox) {
@@ -36,12 +45,18 @@ export class SettingsBoxes {
   }
 
   canSaveBox(box: CashBox) {
-    return !this.blocked() && !!box.name.trim() &&
-      (box.active || !this.lastActive(box)) && !this.matchesSaved(box);
+    return (
+      !this.blocked() &&
+      !!box.name.trim() &&
+      (box.active || !this.lastActive(box)) &&
+      !this.matchesSaved(box)
+    );
   }
 
   updateBox(id: string, patch: Partial<CashBox>) {
-    this.boxes.update((boxes) => boxes.map((box) => box.id === id ? { ...box, ...patch } : box));
+    this.boxes.update((boxes) =>
+      boxes.map((box) => (box.id === id ? { ...box, ...patch } : box)),
+    );
   }
 
   accept(input: CashBox, id: string) {

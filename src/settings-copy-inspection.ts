@@ -17,7 +17,11 @@ export class SettingsCopyInspection {
   readonly candidate = signal<RestorePreview | null>(null);
   readonly path = new FormControl("", { nonNullable: true });
   readonly checking = signal("");
-  readonly problem = signal<{ heading: string; message: string; canRetry: boolean } | null>(null);
+  readonly problem = signal<{
+    heading: string;
+    message: string;
+    canRetry: boolean;
+  } | null>(null);
 
   constructor(
     private readonly dialogs: MatDialog,
@@ -27,11 +31,13 @@ export class SettingsCopyInspection {
     private readonly focus: (selector: string) => void,
   ) {
     this.destroyRef.onDestroy(() => this.clearCandidate());
-    this.path.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
-      ++this.inspectionRevision;
-      this.clearCandidate();
-      this.problem.set(null);
-    });
+    this.path.valueChanges
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => {
+        ++this.inspectionRevision;
+        this.clearCandidate();
+        this.problem.set(null);
+      });
   }
 
   clearCandidate() {
@@ -63,7 +69,11 @@ export class SettingsCopyInspection {
     if (this.busy() || this.updater.locked()) return;
     try {
       const { chooseRecentBackup } = await import("./recent-backups.component");
-      if (this.destroyRef.destroyed || this.dialogs.openDialogs.at(-1) !== this.ref) return;
+      if (
+        this.destroyRef.destroyed ||
+        this.dialogs.openDialogs.at(-1) !== this.ref
+      )
+        return;
       const path = await chooseRecentBackup(this.dialogs);
       if (!path || this.destroyRef.destroyed) return;
       this.path.setValue(path);
@@ -104,7 +114,9 @@ export class SettingsCopyInspection {
   }
   private showInspectionError(error: unknown, path?: string) {
     this.showProblem(
-      path ? "No se ha podido comprobar " + backupFileName(path) : "No se ha podido seleccionar la copia",
+      path
+        ? "No se ha podido comprobar " + backupFileName(path)
+        : "No se ha podido seleccionar la copia",
       errorText(error),
       !!path,
     );

@@ -159,7 +159,9 @@ const labels: Record<ProtectionChange, string> = {
     </mat-dialog-content>
     <mat-dialog-actions align="end" class="security-actions">
       @if (committed()) {
-        <button mat-flat-button type="button" (click)="ref.close(true)">Cerrar</button>
+        <button mat-flat-button type="button" (click)="ref.close(true)">
+          Cerrar
+        </button>
       } @else if (busy() && canCancel()) {
         <button
           mat-button
@@ -236,14 +238,18 @@ export class SecurityChangeComponent {
 
   constructor() {
     this.destroy.onDestroy(() => this.clear());
-    this.ref.beforeClosed().pipe(takeUntilDestroyed()).subscribe(() => {
-      this.clear();
-    });
+    this.ref
+      .beforeClosed()
+      .pipe(takeUntilDestroyed())
+      .subscribe(() => {
+        this.clear();
+      });
     this.ref
       .keydownEvents()
       .pipe(takeUntilDestroyed())
       .subscribe((event) => {
-        if (event.key !== "Escape" || event.defaultPrevented || this.busy()) return;
+        if (event.key !== "Escape" || event.defaultPrevented || this.busy())
+          return;
         event.preventDefault();
         this.ref.close(this.committed() || undefined);
       });
@@ -306,7 +312,10 @@ export class SecurityChangeComponent {
   private focusInput(name?: string) {
     const selector = name ? `input[name="${name}"]` : "input";
     afterNextRender(
-      () => this.element.nativeElement.querySelector<HTMLElement>(selector)?.focus(),
+      () =>
+        this.element.nativeElement
+          .querySelector<HTMLElement>(selector)
+          ?.focus(),
       { injector: this.injector },
     );
   }
@@ -325,7 +334,8 @@ export class SecurityChangeComponent {
       this.busy() ||
       this.committed() ||
       (this.stage() === "code" && !this.confirmation())
-    ) return;
+    )
+      return;
     this.error.set("");
     this.busy.set(true);
     try {
@@ -350,7 +360,10 @@ export class SecurityChangeComponent {
         this.committed.set(true);
         this.error.set(errorText(error));
         afterNextRender(
-          () => this.element.nativeElement.querySelector<HTMLElement>("mat-dialog-actions button")?.focus(),
+          () =>
+            this.element.nativeElement
+              .querySelector<HTMLElement>("mat-dialog-actions button")
+              ?.focus(),
           { injector: this.injector },
         );
         return;

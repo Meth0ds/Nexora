@@ -151,11 +151,10 @@ async fn validate_receipt(copy: &mut Option<VerifiedCopy>, revision: Option<Uuid
     }
     let path = record.path.clone();
     let hash = record.hash.clone();
-    let verified =
-        tokio::task::spawn_blocking(move || {
-            file_hash(&path).is_ok_and(|actual| actual == hash)
-                && attachment_vault::receipts_present(&path)
-        });
+    let verified = tokio::task::spawn_blocking(move || {
+        file_hash(&path).is_ok_and(|actual| actual == hash)
+            && attachment_vault::receipts_present(&path)
+    });
     if !matches!(
         tokio::time::timeout(std::time::Duration::from_secs(3), verified).await,
         Ok(Ok(true)),
@@ -242,7 +241,10 @@ fn trim_local(root: &Path, book: Uuid, newest: &Path, budget: u64) {
             used = used.saturating_add(bytes);
         }
     }
-    let remaining: Vec<_> = local_files(root).into_iter().map(|(_, file)| file).collect();
+    let remaining: Vec<_> = local_files(root)
+        .into_iter()
+        .map(|(_, file)| file)
+        .collect();
     attachment_vault::collect(&root.join(RECENT), &remaining);
 }
 
@@ -306,7 +308,9 @@ impl MirrorJob {
     /// The external copy must not depend on this computer, so the receipts
     /// shared by the local copies are put back into it.
     async fn publish_complete(self) -> Result<(VerifiedCopy, Vec<PathBuf>)> {
-        tokio::fs::create_dir_all(&self.destination).await.map_err(err)?;
+        tokio::fs::create_dir_all(&self.destination)
+            .await
+            .map_err(err)?;
         let expired = self.expired();
         let path = self.target()?;
         let source = self.source.clone();
@@ -694,7 +698,10 @@ impl Store {
             destination: settings.backup_dir.into(),
             prefix,
             retention: settings.retention,
-            key: self.protection.as_ref().map(|protection| protection.key.clone()),
+            key: self
+                .protection
+                .as_ref()
+                .map(|protection| protection.key.clone()),
         })
     }
 
@@ -743,7 +750,9 @@ impl Store {
 
     pub fn recent_backups(data_dir: &Path) -> Vec<RecentBackup> {
         let migration_copies = fs::read_dir(data_dir.join("recovery"))
-            .into_iter().flatten().filter_map(|file| {
+            .into_iter()
+            .flatten()
+            .filter_map(|file| {
                 let file = file.ok()?;
                 let path = file.path();
                 if !file.file_type().ok()?.is_file() || !backups::is_migration_backup(&path) {
@@ -752,12 +761,14 @@ impl Store {
                 let modified = file.metadata().ok()?.modified().ok()?;
                 Some((DateTime::<Utc>::from(modified), path, true))
             });
-        let mut copies: Vec<_> = local_files(data_dir).into_iter()
+        let mut copies: Vec<_> = local_files(data_dir)
+            .into_iter()
             .map(|(at, path)| (at, path, false))
             .chain(migration_copies)
             .collect();
         copies.sort_unstable_by(|a, b| b.cmp(a));
-        copies.into_iter()
+        copies
+            .into_iter()
             .map(|(at, path, before_migration)| RecentBackup {
                 created_at: at.to_rfc3339_opts(SecondsFormat::Millis, true),
                 encrypted: path
@@ -774,8 +785,8 @@ impl Store {
 mod tests {
     use super::*;
     use crate::{
-        error_code::ErrorCode,
         domain::{default_boxes, Entry, Kind, Settings},
+        error_code::ErrorCode,
         security::{self, Envelope, Generation},
         store::Action,
     };
@@ -820,7 +831,11 @@ mod tests {
         let recent = root.path().join(RECENT);
         fs::create_dir(&recent).unwrap();
         let book = Uuid::new_v4();
-        let now = Utc::now().date_naive().and_hms_opt(12, 0, 0).unwrap().and_utc();
+        let now = Utc::now()
+            .date_naive()
+            .and_hms_opt(12, 0, 0)
+            .unwrap()
+            .and_utc();
         let copy = |at: DateTime<Utc>| {
             let path = recent.join(format!(
                 "{LOCAL_PREFIX}{}-{book}-{}.sqlite",

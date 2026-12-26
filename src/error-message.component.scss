@@ -27,7 +27,9 @@ pre {
   max-height: min(160px, 30dvh);
   overflow: auto;
   overscroll-behavior: contain;
-  font: 12px/1.6 ui-monospace, monospace;
+  font:
+    12px/1.6 ui-monospace,
+    monospace;
   background: var(--surface);
   color: var(--text);
   border: 1px solid var(--danger-border);

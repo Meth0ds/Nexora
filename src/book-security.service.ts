@@ -21,7 +21,10 @@ export interface AutoLockPreference {
   enabled: boolean;
   minutes: number;
 }
-export const defaultAutoLock: AutoLockPreference = { enabled: false, minutes: 5 };
+export const defaultAutoLock: AutoLockPreference = {
+  enabled: false,
+  minutes: 5,
+};
 export interface ProtectionSnapshot {
   phase: ProtectionPhase;
   protected: boolean;
@@ -103,7 +106,8 @@ export class BookSecurity {
         !state.protected ||
         !state.autoLock?.enabled ||
         !state.session
-      ) return;
+      )
+        return;
       const now = performance.now();
       if (state.session === session && now - lastSent < 1000) return;
       session = state.session;

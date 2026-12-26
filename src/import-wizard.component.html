@@ -70,11 +70,7 @@
         <button mat-button [disabled]="busy()" (click)="remove.set(null)">
           Cancelar
         </button>
-        <button
-          mat-flat-button
-          [disabled]="busy()"
-          (click)="reverse(batch)"
-        >
+        <button mat-flat-button [disabled]="busy()" (click)="reverse(batch)">
           {{ batch.reversed_at ? "Recuperar lote" : "Confirmar reversión" }}
         </button>
       </div>
@@ -83,8 +79,7 @@
     <div class="workflow-heading">
       <strong>{{ filename() }}</strong
       ><span
-        >{{ file.rows }} {{ file.rows === 1 ? "fila" : "filas" }} de
-        datos</span
+        >{{ file.rows }} {{ file.rows === 1 ? "fila" : "filas" }} de datos</span
       >
     </div>
     @if (!review()) {
@@ -140,9 +135,7 @@
                 <mat-option [value]="$index"
                   >{{ code($index) }} · {{ header
                   }}{{
-                    file.samples?.[$index]
-                      ? " · " + file.samples[$index]
-                      : ""
+                    file.samples?.[$index] ? " · " + file.samples[$index] : ""
                   }}</mat-option
                 >
               }
@@ -152,8 +145,8 @@
       </div>
       @if (ambiguous().length) {
         <p class="import-notice" role="status">
-          Hay cabeceras repetidas en {{ ambiguous().join(", ") }}. Comprueba
-          los ejemplos y elige la columna que representa el efectivo.
+          Hay cabeceras repetidas en {{ ambiguous().join(", ") }}. Comprueba los
+          ejemplos y elige la columna que representa el efectivo.
         </p>
       }
       @if (profileKey) {
@@ -173,11 +166,7 @@
             >
               Aplicar formato guardado
             </button>
-            <button
-              mat-button
-              [disabled]="busy()"
-              (click)="saveProfile(true)"
-            >
+            <button mat-button [disabled]="busy()" (click)="saveProfile(true)">
               Olvidar formato
             </button>
           }
@@ -191,15 +180,13 @@
         >El texto usa coma decimal</mat-checkbox
       >
       <p class="hint">
-        Asigna fecha, concepto y una columna de importe, o bien Debe y
-        Haber. Las recaudaciones necesitan una caja activa.
+        Asigna fecha, concepto y una columna de importe, o bien Debe y Haber.
+        Las recaudaciones necesitan una caja activa.
       </p>
       <button
         mat-flat-button
         id="import-review-button"
-        [disabled]="
-          busy() || file.separator_ambiguous || !mappingComplete()
-        "
+        [disabled]="busy() || file.separator_ambiguous || !mappingComplete()"
         (click)="preview()"
       >
         Revisar filas
@@ -221,8 +208,7 @@
         }
       </p>
       @if (
-        mapping.date_format === "auto" &&
-          dateDetection[result.detected_dates];
+        mapping.date_format === "auto" && dateDetection[result.detected_dates];
         as detection
       ) {
         <p class="hint" role="status">{{ detection }}</p>
@@ -280,8 +266,8 @@
       </dl>
       @if (result.duplicates || result.previously_imported) {
         <p class="import-notice">
-          Las coincidencias se omiten salvo que confirmes cada venta. Las
-          filas ya importadas solo se pueden recuperar desde su lote.
+          Las coincidencias se omiten salvo que confirmes cada venta. Las filas
+          ya importadas solo se pueden recuperar desde su lote.
         </p>
       }
       @if (result.invalid) {
@@ -314,8 +300,8 @@
         </mat-select>
         <mat-hint
           >{{ visibleRows().length }}
-          {{ visibleRows().length === 1 ? "fila" : "filas" }} · El filtro
-          solo cambia la vista.</mat-hint
+          {{ visibleRows().length === 1 ? "fila" : "filas" }} · El filtro solo
+          cambia la vista.</mat-hint
         >
       </mat-form-field>
       <ul
@@ -333,8 +319,7 @@
                 }}{{ row.concept ? " · " + row.concept : "" }}</strong
               >
               <small
-                >{{ row.date }}
-                {{ row.cents ? money(row.cents) : "" }}</small
+                >{{ row.date }} {{ row.cents ? money(row.cents) : "" }}</small
               >
               @if (row.category_change; as change) {
                 <small>Categoría · {{ change[0] }} → {{ change[1] }}</small>

@@ -120,7 +120,9 @@ impl Store {
         if old.is_some_and(|e| e.voided) {
             return Err("Recupera el movimiento anulado antes de editarlo.".into());
         }
-        if let Some(old) = old { self.protect_linked_edit(old, &entry).await?; }
+        if let Some(old) = old {
+            self.protect_linked_edit(old, &entry).await?;
+        }
         self.ensure_day_open(&entry.date).await?;
         if let Some(old) = old.filter(|old| old.date != entry.date) {
             self.ensure_day_open(&old.date).await?;

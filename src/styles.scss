@@ -499,12 +499,25 @@ kbd {
 }
 
 @media (max-width: 760px) {
-  .settings-overlay { --mat-dialog-container-shape: 0px; }
+  .settings-overlay {
+    --mat-dialog-container-shape: 0px;
+  }
 }
-.hide-source .ledger-table :is(.source-cell,.source-col,.mobile-source),
-.hide-balance .ledger-table .balance-rule {display:none!important}
-@media(min-width:1100px) {
-:root[data-ledger-width="wide"] .ledger-table .number {min-width:184px;width:184px}
-:root[data-ledger-width="narrow"] .ledger-table .number {min-width:108px;width:108px;padding-inline:5px}
+.hide-source .ledger-table :is(.source-cell, .source-col, .mobile-source),
+.hide-balance .ledger-table .balance-rule {
+  display: none !important;
 }
-:root[data-ledger-width] .ledger-table :is(td.number,.concept-button) {font-size:calc(14px * var(--ledger-scale,1))}
+@media (min-width: 1100px) {
+  :root[data-ledger-width="wide"] .ledger-table .number {
+    min-width: 184px;
+    width: 184px;
+  }
+  :root[data-ledger-width="narrow"] .ledger-table .number {
+    min-width: 108px;
+    width: 108px;
+    padding-inline: 5px;
+  }
+}
+:root[data-ledger-width] .ledger-table :is(td.number, .concept-button) {
+  font-size: calc(14px * var(--ledger-scale, 1));
+}

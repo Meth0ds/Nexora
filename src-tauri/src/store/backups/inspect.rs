@@ -18,7 +18,10 @@ impl Store {
         Self::inspect_with_migrator(path, &sqlx::migrate!("./migrations")).await
     }
 
-    pub(super) async fn inspect_with_migrator(path: &Path, migrator: &Migrator) -> Result<BackupInfo> {
+    pub(super) async fn inspect_with_migrator(
+        path: &Path,
+        migrator: &Migrator,
+    ) -> Result<BackupInfo> {
         let mut conn = Self::open_backup(path).await?;
         if !Self::copy_needs_migration(&mut conn, migrator).await? {
             return Self::inspect_copy_data(path, conn).await;
@@ -46,7 +49,9 @@ impl Store {
             return Self::inspect_copy_data(path, source).await;
         }
         let version: i64 = sqlx::query_scalar("PRAGMA user_version")
-            .fetch_one(&mut source).await.map_err(err)?;
+            .fetch_one(&mut source)
+            .await
+            .map_err(err)?;
         source.close().await.map_err(err)?;
         let mut upgraded = open_connection(path, key, false, false, false).await?;
         migrator
@@ -57,7 +62,9 @@ impl Store {
             return Err("La copia no se ha podido migrar por completo.".into());
         }
         let mut info = Self::inspect_copy_data(path, upgraded).await?;
-        if version < 2 { info.book_id = None; }
+        if version < 2 {
+            info.book_id = None;
+        }
         Ok(info)
     }
 
@@ -108,7 +115,10 @@ impl Store {
         Ok(applied.len() < known.len())
     }
 
-    pub(super) async fn inspect_copy_data(path: &Path, conn: SqliteConnection) -> Result<BackupInfo> {
+    pub(super) async fn inspect_copy_data(
+        path: &Path,
+        conn: SqliteConnection,
+    ) -> Result<BackupInfo> {
         let mut probe = Self {
             conn,
             protection: None,
@@ -145,7 +155,10 @@ impl Store {
             validate_boxes(&boxes).map_err(invalid_book_data)?;
             probe.category_settings().await?;
             probe.report_preferences().await?;
-            probe.validate_report_collections().await.map_err(invalid_book_data)?;
+            probe
+                .validate_report_collections()
+                .await
+                .map_err(invalid_book_data)?;
             probe.book_alerts().await?;
             probe.projections(true).await.map_err(invalid_book_data)?;
             for template in probe.movement_templates().await? {

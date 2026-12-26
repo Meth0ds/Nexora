@@ -23,13 +23,15 @@ export class ReportGeneration {
   private rendering?: AbortController;
   private started = false;
   private queued = false;
-  private readonly changes = this.preferences.form.valueChanges.subscribe(() => {
-    this.changed.set(true);
-    this.queued = false;
-    this.rendering?.abort();
-    clearTimeout(this.timer);
-    this.timer = setTimeout(() => void this.generate(), 500);
-  });
+  private readonly changes = this.preferences.form.valueChanges.subscribe(
+    () => {
+      this.changed.set(true);
+      this.queued = false;
+      this.rendering?.abort();
+      clearTimeout(this.timer);
+      this.timer = setTimeout(() => void this.generate(), 500);
+    },
+  );
 
   constructor(
     private readonly session: ReportSession,
@@ -53,7 +55,9 @@ export class ReportGeneration {
       ...settings,
       scope: this.source.scopeText(),
       ...(scope === "query" && boxIds.length ? { boxIds } : {}),
-      partial: scope === "selection" || hasMovementFilters(query) ||
+      partial:
+        scope === "selection" ||
+        hasMovementFilters(query) ||
         ["boxes", "outgoing", "income", "custom"].includes(settings.kind),
     };
     return this.service.prepare(
@@ -95,7 +99,8 @@ export class ReportGeneration {
       if (current()) this.session.showPdf(report, blob);
     } catch (e) {
       if (current()) {
-        if (this.previewBusy()) this.session.errorTitle.set("No se ha preparado la vista previa PDF");
+        if (this.previewBusy())
+          this.session.errorTitle.set("No se ha preparado la vista previa PDF");
         this.session.error.set(errorText(e));
       }
     } finally {

@@ -90,7 +90,10 @@ mod tests {
     fn every_code_survives_the_trip_through_text() {
         for &code in ErrorCode::ALL {
             let error = code.message("Detalle: con dos puntos");
-            assert_eq!(ErrorCode::split(&error), Some((code, "Detalle: con dos puntos")));
+            assert_eq!(
+                ErrorCode::split(&error),
+                Some((code, "Detalle: con dos puntos"))
+            );
             assert!(code.is(&error));
         }
         assert_eq!(ErrorCode::split("Disco desconectado"), None);
@@ -104,7 +107,8 @@ mod tests {
                 check(&path, unknown);
                 continue;
             }
-            if path.extension().is_none_or(|value| value != "rs") || path.ends_with("error_code.rs") {
+            if path.extension().is_none_or(|value| value != "rs") || path.ends_with("error_code.rs")
+            {
                 continue;
             }
             let source = fs::read_to_string(&path).unwrap();
@@ -124,7 +128,10 @@ mod tests {
     #[test]
     fn no_source_file_uses_a_code_that_does_not_exist() {
         let mut unknown = Vec::new();
-        check(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut unknown);
+        check(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+            &mut unknown,
+        );
         assert!(unknown.is_empty(), "{unknown:#?}");
     }
 }

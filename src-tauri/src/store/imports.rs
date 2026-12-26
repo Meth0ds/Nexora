@@ -317,9 +317,20 @@ impl ImportTable {
         ImportColumns {
             sheets: self.sheets.clone(),
             headers,
-            samples: (0..width).map(|i| self.rows.range((self.header+1)..).take(5)
-                .filter_map(|(_,row)|row.get(i)).map(|cell|cell.value.trim()).find(|s|!s.is_empty())
-                .unwrap_or("").chars().take(48).collect()).collect(),
+            samples: (0..width)
+                .map(|i| {
+                    self.rows
+                        .range((self.header + 1)..)
+                        .take(5)
+                        .filter_map(|(_, row)| row.get(i))
+                        .map(|cell| cell.value.trim())
+                        .find(|s| !s.is_empty())
+                        .unwrap_or("")
+                        .chars()
+                        .take(48)
+                        .collect()
+                })
+                .collect(),
             rows: self.rows.range((self.header + 1)..).count(),
             separator: self.separator,
             separator_ambiguous: self.separator_ambiguous,
@@ -689,16 +700,26 @@ fn normalize_row(
     ))
 }
 
-#[derive(Serialize,Default)]
+#[derive(Serialize, Default)]
 pub struct ImportChoices {
     all: bool,
     rows: std::collections::BTreeSet<usize>,
 }
 impl From<bool> for ImportChoices {
-    fn from(all:bool)->Self {Self{all,..Self::default()}}
+    fn from(all: bool) -> Self {
+        Self {
+            all,
+            ..Self::default()
+        }
+    }
 }
 impl From<Vec<usize>> for ImportChoices {
-    fn from(rows:Vec<usize>)->Self {Self{all:false,rows:rows.into_iter().collect()}}
+    fn from(rows: Vec<usize>) -> Self {
+        Self {
+            all: false,
+            rows: rows.into_iter().collect(),
+        }
+    }
 }
 
 impl Store {
@@ -708,7 +729,7 @@ impl Store {
         mapping: ImportMapping,
         accept_duplicates: impl Into<ImportChoices>,
     ) -> Result<(ImportPreview, String, Vec<ImportEntry>)> {
-        let choices=accept_duplicates.into();
+        let choices = accept_duplicates.into();
         if data.separator_ambiguous {
             return Err("Elige el separador del CSV antes de continuar.".into());
         }
@@ -737,7 +758,9 @@ impl Store {
                     .filter_map(|(_, cells)| cells.get(mapping.date)),
             )
         };
-        let before=self.fund_balance(amount(&settings.opening_cents,true)?,"9999-12-31",true).await?;
+        let before = self
+            .fund_balance(amount(&settings.opening_cents, true)?, "9999-12-31", true)
+            .await?;
         let mut result = ImportPreview {
             before_cents: before.to_string(),
             after_cents: String::new(),
@@ -784,7 +807,9 @@ impl Store {
         let categories = self.category_settings().await?;
         let limit = if categories.limit_cents.is_empty() {
             None
-        } else { Some(amount(&categories.limit_cents, false)?) };
+        } else {
+            Some(amount(&categories.limit_cents, false)?)
+        };
         let mut candidates = Vec::new();
         for (row, cells) in data.rows.into_iter().filter(|(row, _)| *row > data.header) {
             if cells
@@ -797,7 +822,10 @@ impl Store {
             let parsed = (|| {
                 if let Some(status) = native_status.and_then(|column| cells.get(column)) {
                     if status.formula {
-                        return Err("Sustituye la fórmula del estado por su valor antes de importar.".into());
+                        return Err(
+                            "Sustituye la fórmula del estado por su valor antes de importar."
+                                .into(),
+                        );
                     }
                     if status.value.trim().eq_ignore_ascii_case("Anulado") {
                         return Err("El movimiento consta como anulado en el archivo.".into());
@@ -812,7 +840,8 @@ impl Store {
                 Err(problem) => {
                     result.invalid += 1;
                     ImportPreviewRow {
-                        duplicate:false, matched:None,
+                        duplicate: false,
+                        matched: None,
                         row,
                         date: None,
                         concept: None,
@@ -828,7 +857,8 @@ impl Store {
                     let problem =
                         format!("Reabre la jornada del {} antes de modificarla.", entry.date);
                     ImportPreviewRow {
-                        duplicate:false, matched:None,
+                        duplicate: false,
+                        matched: None,
                         row,
                         date: Some(entry.date),
                         concept: Some(entry.concept),
@@ -842,13 +872,18 @@ impl Store {
                 Ok((mut entry, reference)) => {
                     let preferred = categories.preferred(&entry.category).to_owned();
                     let category_change = (entry.category != preferred).then(|| {
-                        (std::mem::replace(&mut entry.category, preferred.clone()), preferred)
+                        (
+                            std::mem::replace(&mut entry.category, preferred.clone()),
+                            preferred,
+                        )
                     });
                     let detail = ImportPreviewRow {
-                        duplicate:false, matched:None,
+                        duplicate: false,
+                        matched: None,
                         category_change,
                         included: false,
-                        above_limit: limit.is_some_and(|max| entry.cents.parse::<i64>().is_ok_and(|v| v > max)),
+                        above_limit: limit
+                            .is_some_and(|max| entry.cents.parse::<i64>().is_ok_and(|v| v > max)),
                         row,
                         date: Some(entry.date.clone()),
                         concept: Some(entry.concept.chars().take(180).collect()),
@@ -920,27 +955,45 @@ impl Store {
         digest.update(serde_json::to_vec(&mapping).map_err(err)?);
         digest.update(serde_json::to_vec(&choices).map_err(err)?);
         digest.update(before.to_le_bytes());
-        let mut approved=0;
+        let mut approved = 0;
         for (index, candidate) in candidates {
             let entry = &candidate.entry;
-            let (repeated, existing) = checks.get(&candidate.source_key)
+            let (repeated, existing) = checks
+                .get(&candidate.source_key)
                 .ok_or("No se pudo completar la comprobación de duplicados.")?;
-            let detail=&mut result.rows[index];
-            let reference=candidate.reference.as_ref().and_then(|r|references.insert(r.clone(),detail.row));
-            let previous=seen.insert((entry.date.clone(),entry.concept.clone(),entry.kind.as_str(),entry.cents.clone()),detail.row);
-            detail.matched=repeated.clone().or_else(||existing.clone()).or_else(||reference.or(previous).map(|n|format!("Coincide con la fila {n} del archivo")));
-            digest.update(serde_json::to_vec(&(&detail.matched,repeated.is_some())).map_err(err)?);
+            let detail = &mut result.rows[index];
+            let reference = candidate
+                .reference
+                .as_ref()
+                .and_then(|r| references.insert(r.clone(), detail.row));
+            let previous = seen.insert(
+                (
+                    entry.date.clone(),
+                    entry.concept.clone(),
+                    entry.kind.as_str(),
+                    entry.cents.clone(),
+                ),
+                detail.row,
+            );
+            detail.matched = repeated.clone().or_else(|| existing.clone()).or_else(|| {
+                reference
+                    .or(previous)
+                    .map(|n| format!("Coincide con la fila {n} del archivo"))
+            });
+            digest.update(serde_json::to_vec(&(&detail.matched, repeated.is_some())).map_err(err)?);
             if repeated.is_some() {
                 result.previously_imported += 1;
                 detail.problem = Some("Ya importada desde este archivo.".into());
             } else {
-                detail.duplicate=detail.matched.is_some();
+                detail.duplicate = detail.matched.is_some();
                 if detail.duplicate {
                     result.duplicates += 1;
                     detail.problem = Some("Posible duplicado.".into());
                 }
-                let selected=detail.duplicate && choices.rows.contains(&detail.row);
-                if selected {approved+=1;}
+                let selected = detail.duplicate && choices.rows.contains(&detail.row);
+                if selected {
+                    approved += 1;
+                }
                 if !detail.duplicate || choices.all || selected {
                     detail.included = true;
                     result.valid += 1;
@@ -954,8 +1007,12 @@ impl Store {
                 }
             }
         }
-        if approved!=choices.rows.len(){return Err("NEXORA_CONFLICT:Han cambiado las coincidencias. Revisa el archivo.".into())}
-        result.after_cents=(i128::from(before)+income-outgoing).to_string();
+        if approved != choices.rows.len() {
+            return Err(
+                "NEXORA_CONFLICT:Han cambiado las coincidencias. Revisa el archivo.".into(),
+            );
+        }
+        result.after_cents = (i128::from(before) + income - outgoing).to_string();
         result.income_cents = income.to_string();
         result.outgoing_cents = outgoing.to_string();
         digest.update(serde_json::to_vec(&accepted).map_err(err)?);
@@ -1089,10 +1146,15 @@ impl Store {
         {
             return Err("El lote ya se revirtió o no existe.".into());
         }
-        let linked: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM import_members m
+        let linked: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM import_members m
             JOIN movement_compensations c ON c.original_id=m.entry_id
-            JOIN journal_entries a ON a.id=c.adjustment_id WHERE m.batch_id=? AND a.voided=0)")
-            .bind(&id).fetch_one(&mut self.conn).await.map_err(err)?;
+            JOIN journal_entries a ON a.id=c.adjustment_id WHERE m.batch_id=? AND a.voided=0)",
+        )
+        .bind(&id)
+        .fetch_one(&mut self.conn)
+        .await
+        .map_err(err)?;
         if linked {
             return Err("El lote contiene una compensación activa. Anula la compensación vinculada antes de revertir la importación.".into());
         }
@@ -1158,7 +1220,7 @@ impl Store {
         skip_invalid: bool,
     ) -> Result<String> {
         let id = operation.to_string();
-        let include_duplicates=include_duplicates.into();
+        let include_duplicates = include_duplicates.into();
         let request = serde_json::to_vec(&(
             &data.digest,
             &mapping,

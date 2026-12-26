@@ -1,5 +1,12 @@
 import { Injectable } from "@angular/core";
-import { api, callBinary, currentBookSession, desktop, saveFile, savePdfWithPassword } from "./api";
+import {
+  api,
+  callBinary,
+  currentBookSession,
+  desktop,
+  saveFile,
+  savePdfWithPassword,
+} from "./api";
 import type { ReportPages } from "./api";
 import { today } from "./money";
 import type { Book, Query } from "./types";
@@ -25,18 +32,29 @@ export class ReportsService {
     selection?: string,
   ): Promise<PreparedReport> {
     signal?.throwIfAborted();
-    const capturedOptions = { ...options, ...(options.boxIds ? { boxIds: [...options.boxIds] } : {}) };
-    if (selection || paged && !ids) {
+    const capturedOptions = {
+      ...options,
+      ...(options.boxIds ? { boxIds: [...options.boxIds] } : {}),
+    };
+    if (selection || (paged && !ids)) {
       const session = currentBookSession();
       const request = crypto.randomUUID();
       const abort = () => {
-        if (session === currentBookSession()) void api.cancelBookJob(request).catch(() => undefined);
+        if (session === currentBookSession())
+          void api.cancelBookJob(request).catch(() => undefined);
       };
       signal?.addEventListener("abort", abort, { once: true });
       try {
-        const { summary, ...pages } = await api.prepareReportPages(query, capturedOptions.kind, capturedOptions.notes, request, selection);
+        const { summary, ...pages } = await api.prepareReportPages(
+          query,
+          capturedOptions.kind,
+          capturedOptions.notes,
+          request,
+          selection,
+        );
         if (signal?.aborted) {
-          if (session === currentBookSession()) await api.releaseReportPages(pages.id).catch(() => undefined);
+          if (session === currentBookSession())
+            await api.releaseReportPages(pages.id).catch(() => undefined);
           signal.throwIfAborted();
         }
         return { snapshot: summary, options: capturedOptions, pages };
@@ -44,7 +62,12 @@ export class ReportsService {
         signal?.removeEventListener("abort", abort);
       }
     }
-    const snapshot = await api.snapshot(query, ids, capturedOptions.kind, capturedOptions.notes);
+    const snapshot = await api.snapshot(
+      query,
+      ids,
+      capturedOptions.kind,
+      capturedOptions.notes,
+    );
     signal?.throwIfAborted();
     return { snapshot, options: capturedOptions };
   }
@@ -62,7 +85,12 @@ export class ReportsService {
   }
   private pagesFor(report: PreparedReport) {
     const pages = report.pages;
-    return pages ? { chunks: pages.chunks, read: (index: number) => api.reportPage(pages.id, index) } : undefined;
+    return pages
+      ? {
+          chunks: pages.chunks,
+          read: (index: number) => api.reportPage(pages.id, index),
+        }
+      : undefined;
   }
   async release(report: PreparedReport | null) {
     if (report?.pages) await api.releaseReportPages(report.pages.id);
@@ -78,8 +106,14 @@ export class ReportsService {
     signal?.throwIfAborted();
     if (desktop && report.pages && type !== "pdf") {
       const { savePagedReport } = await import("./paged-export");
-      return savePagedReport(report, `Nexora-${report.options.kind}-${today()}.${type}`,
-        type, session === undefined ? currentBookSession() : session, signal, onSaving);
+      return savePagedReport(
+        report,
+        `Nexora-${report.options.kind}-${today()}.${type}`,
+        type,
+        session === undefined ? currentBookSession() : session,
+        signal,
+        onSaving,
+      );
     }
     if (type === "pdf" && !report.blob)
       throw new Error("Espera a que termine la vista previa PDF.");
@@ -100,8 +134,15 @@ export class ReportsService {
       onSaving?.();
       const filename = `Nexora-${report.options.kind}-${today()}.${type}`;
       if (type === "pdf" && pdfPassword !== undefined)
-        return await savePdfWithPassword(filename, bytes, pdfPassword, session ?? null);
-      return await (session === undefined ? saveFile(filename, bytes) : saveFile(filename, bytes, session));
+        return await savePdfWithPassword(
+          filename,
+          bytes,
+          pdfPassword,
+          session ?? null,
+        );
+      return await (session === undefined
+        ? saveFile(filename, bytes)
+        : saveFile(filename, bytes, session));
     } finally {
       bytes.fill(0);
     }

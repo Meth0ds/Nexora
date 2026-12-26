@@ -145,9 +145,10 @@ export const bookCalendarProviders = [
 export class CalendarLayout {
   private readonly observer = inject(BreakpointObserver);
   private readonly query = "(max-width: 599px)";
-  isCompact() { return this.observer.isMatched(this.query); }
-  readonly compact = toSignal(
-    this.observer.observe(this.query),
-    { requireSync: true },
-  );
+  isCompact() {
+    return this.observer.isMatched(this.query);
+  }
+  readonly compact = toSignal(this.observer.observe(this.query), {
+    requireSync: true,
+  });
 }

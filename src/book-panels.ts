@@ -22,11 +22,24 @@ export class BookPanels {
   ) {}
 
   private canOpen(session: string | null) {
-    return !this.destroy.destroyed && !this.dialogs.openDialogs.length &&
-      !this.protectedScreen() && session === currentBookSession();
+    return (
+      !this.destroy.destroyed &&
+      !this.dialogs.openDialogs.length &&
+      !this.protectedScreen() &&
+      session === currentBookSession()
+    );
   }
 
-  async settings(section?: "categories" | "alerts" | "workspace" | "general" | "backups" | "app" | "license") {
+  async settings(
+    section?:
+      | "categories"
+      | "alerts"
+      | "workspace"
+      | "general"
+      | "backups"
+      | "app"
+      | "license",
+  ) {
     if (!this.store.book()?.settings || this.dialogs.openDialogs.length) return;
     const session = currentBookSession();
     try {
@@ -34,13 +47,20 @@ export class BookPanels {
       if (!this.canOpen(session)) return;
       const ref = this.dialogs.open(SettingsComponent, {
         ariaLabelledBy: "settings-title",
-        autoFocus: !section && window.matchMedia("(max-width: 599px)").matches ? ".settings-nav nav button" : "#settings-section-title",
+        autoFocus:
+          !section && window.matchMedia("(max-width: 599px)").matches
+            ? ".settings-nav nav button"
+            : "#settings-section-title",
         data: {
           section,
-          openVoided: () => { if(this.canOpen(session))this.openVoided(); },
+          openVoided: () => {
+            if (this.canOpen(session)) this.openVoided();
+          },
           setDensity: (value: string) => this.views.setDensity(value),
-          revealHistoryEntry: (entry: Entry) => this.views.revealFromHistory(entry),
-          importBookCopy: (checkedCopy: RestorePreview) => this.workflows.openWorkflow({ mode: "catalog", checkedCopy }),
+          revealHistoryEntry: (entry: Entry) =>
+            this.views.revealFromHistory(entry),
+          importBookCopy: (checkedCopy: RestorePreview) =>
+            this.workflows.openWorkflow({ mode: "catalog", checkedCopy }),
           restoredBook: () => {
             this.resetView();
             this.store.resetQueryForRestore();
@@ -56,11 +76,18 @@ export class BookPanels {
         delayFocusTrap: false,
       });
       ref.afterClosed().subscribe((result) => {
-        if (this.destroy.destroyed || session !== currentBookSession() ||
-            this.protectedScreen()) return;
+        if (
+          this.destroy.destroyed ||
+          session !== currentBookSession() ||
+          this.protectedScreen()
+        )
+          return;
         if (result === "restored") {
           this.snack.open("Copia restaurada.", "Cerrar", { duration: 5000 });
-        } else if (this.views.dayMode() && this.store.query().from < this.views.openingDate()) {
+        } else if (
+          this.views.dayMode() &&
+          this.store.query().from < this.views.openingDate()
+        ) {
           void this.views.openDay(this.views.openingDate());
         }
       });
@@ -87,7 +114,10 @@ export class BookPanels {
       const { HistoryComponent } = await import("./history.component");
       if (!this.canOpen(session)) return;
       const ref = this.dialogs.open(HistoryComponent, {
-        data: { id, reveal: (entry: Entry) => this.views.revealFromHistory(entry) },
+        data: {
+          id,
+          reveal: (entry: Entry) => this.views.revealFromHistory(entry),
+        },
         ariaLabelledBy: "history-title",
         autoFocus: "#history-title",
         delayFocusTrap: false,

@@ -16,14 +16,22 @@ export function pendingRecurrences(
     }
     const session = currentBookSession();
     let active = true;
-    cleanup(() => { active = false; });
-    void call<Recurrence[]>("recurrences").then((rules) => {
-      if (active && session === currentBookSession()) {
-        dates.set(rules.flatMap(({ schedule, due }) => !schedule.paused && due ? [due] : []));
-      }
-    }).catch(() => {
-      // Keep the last confirmed due dates when a refresh fails.
+    cleanup(() => {
+      active = false;
     });
+    void call<Recurrence[]>("recurrences")
+      .then((rules) => {
+        if (active && session === currentBookSession()) {
+          dates.set(
+            rules.flatMap(({ schedule, due }) =>
+              !schedule.paused && due ? [due] : [],
+            ),
+          );
+        }
+      })
+      .catch(() => {
+        // Keep the last confirmed due dates when a refresh fails.
+      });
   });
   return computed(() => {
     const now = localDay();

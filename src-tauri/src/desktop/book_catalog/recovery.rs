@@ -1,8 +1,8 @@
-use crate::error_code::ErrorCode;
 use super::{
     catalog_digest, read_catalog, BookAlias, Catalog, CatalogBook, CATALOG, RECOVERY_REQUIRED,
     SNAPSHOT,
 };
+use crate::error_code::ErrorCode;
 use crate::{domain::Result, security, CommandError, CommandResult};
 use serde::Serialize;
 use std::fs::{self, File};

@@ -29,7 +29,10 @@ pub(crate) fn protected_pdf_request(
     if !pdf.starts_with(b"%PDF-") {
         return Err(PDF_ERROR.into());
     }
-    Ok((Zeroizing::new(password.to_owned()), Zeroizing::new(pdf.to_vec())))
+    Ok((
+        Zeroizing::new(password.to_owned()),
+        Zeroizing::new(pdf.to_vec()),
+    ))
 }
 
 fn validate_password(password: &str) -> Result<()> {

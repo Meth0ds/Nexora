@@ -1,4 +1,13 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, effect, inject, input, signal, untracked } from "@angular/core";
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  effect,
+  inject,
+  input,
+  signal,
+  untracked,
+} from "@angular/core";
 import { MatButtonModule } from "@angular/material/button";
 import { MatRippleModule } from "@angular/material/core";
 import { MatDialog } from "@angular/material/dialog";
@@ -8,13 +17,24 @@ import { firstValueFrom } from "rxjs";
 import { call, currentBookSession, desktop } from "./api";
 import { errorText } from "./book.service";
 import { ConfirmComponent } from "./confirm.component";
-import { attachmentFormats, attachmentSize, type MovementAttachment } from "./movement-attachment";
+import {
+  attachmentFormats,
+  attachmentSize,
+  type MovementAttachment,
+} from "./movement-attachment";
 import { MovementAttachmentPreviewComponent } from "./movement-attachment-preview.component";
 import { ErrorMessage, Icon } from "./ui";
 
 @Component({
   selector: "nx-movement-attachments",
-  imports: [MatButtonModule, MatRippleModule, MatProgressBarModule, MatTooltipModule, ErrorMessage, Icon],
+  imports: [
+    MatButtonModule,
+    MatRippleModule,
+    MatProgressBarModule,
+    MatTooltipModule,
+    ErrorMessage,
+    Icon,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrl: "./movement-attachments.component.scss",
   template: `
@@ -23,21 +43,42 @@ import { ErrorMessage, Icon } from "./ui";
         <header class="attachments-heading">
           <h3 id="attachments-title">Comprobantes</h3>
           @if (!blocked()) {
-            <button type="button" mat-button disabledInteractive
-              aria-label="Adjuntar PDF o imagen" [disabled]="busy() || refreshPending()" (click)="add()">
+            <button
+              type="button"
+              mat-button
+              disabledInteractive
+              aria-label="Adjuntar PDF o imagen"
+              [disabled]="busy() || refreshPending()"
+              (click)="add()"
+            >
               <nx-icon name="plus" /> Adjuntar
             </button>
           }
         </header>
         @if (busy()) {
-          <mat-progress-bar mode="indeterminate" aria-label="Procesando comprobantes" />
+          <mat-progress-bar
+            mode="indeterminate"
+            aria-label="Procesando comprobantes"
+          />
         }
         @if (error(); as message) {
-          <nx-error [heading]="refreshPending() ? 'Falta actualizar la lista' : loaded() ? 'No se completó la operación' : 'No se pudieron cargar los comprobantes'"
-            [message]="message">
+          <nx-error
+            [heading]="
+              refreshPending()
+                ? 'Falta actualizar la lista'
+                : loaded()
+                  ? 'No se completó la operación'
+                  : 'No se pudieron cargar los comprobantes'
+            "
+            [message]="message"
+          >
             @if (refreshPending() || !loaded()) {
               <button error-actions type="button" mat-button (click)="load()">
-                {{ refreshPending() ? "Actualizar comprobantes" : "Reintentar carga" }}
+                {{
+                  refreshPending()
+                    ? "Actualizar comprobantes"
+                    : "Reintentar carga"
+                }}
               </button>
             }
           </nx-error>
@@ -46,20 +87,37 @@ import { ErrorMessage, Icon } from "./ui";
           <ul class="attachment-list" role="list">
             @for (item of items(); track item.id) {
               <li class="attachment-row">
-                <button #openAttachment type="button" matRipple class="attachment-open"
+                <button
+                  #openAttachment
+                  type="button"
+                  matRipple
+                  class="attachment-open"
                   [attr.aria-label]="'Ver comprobante ' + item.name"
-                  [attr.aria-describedby]="'attachment-format-' + item.id" (click)="show(item, openAttachment)">
+                  [attr.aria-describedby]="'attachment-format-' + item.id"
+                  (click)="show(item, openAttachment)"
+                >
                   <span class="attachment-icon"><nx-icon name="file" /></span>
                   <span class="attachment-info">
                     <strong>{{ item.name }}</strong>
-                    <small [id]="'attachment-format-' + item.id">{{ formats[item.mime].label }} · {{ size(item.size) }}</small>
+                    <small [id]="'attachment-format-' + item.id"
+                      >{{ formats[item.mime].label }} ·
+                      {{ size(item.size) }}</small
+                    >
                   </span>
-                  <span class="attachment-view" aria-hidden="true">Ver <nx-icon name="chevron" /></span>
+                  <span class="attachment-view" aria-hidden="true"
+                    >Ver <nx-icon name="chevron"
+                  /></span>
                 </button>
                 @if (!blocked()) {
-                  <button type="button" mat-icon-button disabledInteractive
-                    [disabled]="busy() || refreshPending()" [attr.aria-label]="'Quitar comprobante ' + item.name"
-                    matTooltip="Quitar comprobante" (click)="remove(item)">
+                  <button
+                    type="button"
+                    mat-icon-button
+                    disabledInteractive
+                    [disabled]="busy() || refreshPending()"
+                    [attr.aria-label]="'Quitar comprobante ' + item.name"
+                    matTooltip="Quitar comprobante"
+                    (click)="remove(item)"
+                  >
                     <nx-icon name="close" />
                   </button>
                 }
@@ -106,7 +164,11 @@ export class MovementAttachmentsComponent {
   }
 
   private current(entry: string) {
-    return !this.destroy.destroyed && this.entry() === entry && currentBookSession() === this.session;
+    return (
+      !this.destroy.destroyed &&
+      this.entry() === entry &&
+      currentBookSession() === this.session
+    );
   }
 
   private async run(task: (entry: string) => Promise<void>) {
@@ -118,9 +180,11 @@ export class MovementAttachmentsComponent {
       await task(entry);
     } catch (error) {
       if (this.current(entry)) {
-        this.error.set(this.refreshPending()
-          ? "El cambio está guardado. Actualiza los comprobantes para continuar."
-          : errorText(error));
+        this.error.set(
+          this.refreshPending()
+            ? "El cambio está guardado. Actualiza los comprobantes para continuar."
+            : errorText(error),
+        );
       }
     } finally {
       if (this.current(entry)) this.busy.set(false);
@@ -128,7 +192,9 @@ export class MovementAttachmentsComponent {
   }
 
   private async refresh(entry: string) {
-    const items = await call<MovementAttachment[]>("movement_attachments", { entry });
+    const items = await call<MovementAttachment[]>("movement_attachments", {
+      entry,
+    });
     if (this.current(entry)) {
       this.items.set(items);
       this.loaded.set(true);
@@ -147,11 +213,20 @@ export class MovementAttachmentsComponent {
       if (!this.current(entry) || this.blocked()) return;
       const path = await open({
         multiple: false,
-        filters: [{ name: "PDF, PNG o JPEG", extensions: ["pdf", "png", "jpg", "jpeg"] }],
+        filters: [
+          {
+            name: "PDF, PNG o JPEG",
+            extensions: ["pdf", "png", "jpg", "jpeg"],
+          },
+        ],
       });
-      if (typeof path !== "string" || !this.current(entry) || this.blocked()) return;
-      if (this.pendingAdd?.path !== path) this.pendingAdd = { path, operation: crypto.randomUUID() };
-      await call("mutate", { action: { type: "add_attachment", entry, ...this.pendingAdd } });
+      if (typeof path !== "string" || !this.current(entry) || this.blocked())
+        return;
+      if (this.pendingAdd?.path !== path)
+        this.pendingAdd = { path, operation: crypto.randomUUID() };
+      await call("mutate", {
+        action: { type: "add_attachment", entry, ...this.pendingAdd },
+      });
       if (!this.current(entry)) return;
       this.pendingAdd = null;
       this.refreshPending.set(true);
@@ -162,19 +237,27 @@ export class MovementAttachmentsComponent {
   protected remove(item: MovementAttachment) {
     if (this.blocked() || this.refreshPending()) return;
     return this.run(async (entry) => {
-      const confirmed = await firstValueFrom(this.dialogs.open(ConfirmComponent, {
-        width: "440px", maxWidth: "calc(100vw - 24px)",
-        data: {
-          title: "Quitar comprobante",
-          message: "El movimiento y su importe se conservarán.",
-          details: [{ label: "Archivo que se quitará", value: item.name }],
-          destructive: true,
-          action: "Quitar comprobante",
-        },
-      }).afterClosed());
+      const confirmed = await firstValueFrom(
+        this.dialogs
+          .open(ConfirmComponent, {
+            width: "440px",
+            maxWidth: "calc(100vw - 24px)",
+            data: {
+              title: "Quitar comprobante",
+              message: "El movimiento y su importe se conservarán.",
+              details: [{ label: "Archivo que se quitará", value: item.name }],
+              destructive: true,
+              action: "Quitar comprobante",
+            },
+          })
+          .afterClosed(),
+      );
       if (!confirmed || !this.current(entry) || this.blocked()) return;
-      if (this.pendingRemoval?.id !== item.id) this.pendingRemoval = { id: item.id, operation: crypto.randomUUID() };
-      await call("mutate", { action: { type: "remove_attachment", ...this.pendingRemoval } });
+      if (this.pendingRemoval?.id !== item.id)
+        this.pendingRemoval = { id: item.id, operation: crypto.randomUUID() };
+      await call("mutate", {
+        action: { type: "remove_attachment", ...this.pendingRemoval },
+      });
       if (!this.current(entry)) return;
       this.pendingRemoval = null;
       this.refreshPending.set(true);
@@ -185,7 +268,11 @@ export class MovementAttachmentsComponent {
 
   protected show(item: MovementAttachment, trigger: HTMLButtonElement) {
     const entry = this.entry();
-    if (!this.current(entry) || this.dialogs.getDialogById("movement-attachment-preview")) return;
+    if (
+      !this.current(entry) ||
+      this.dialogs.getDialogById("movement-attachment-preview")
+    )
+      return;
     const viewer = this.dialogs.open(MovementAttachmentPreviewComponent, {
       id: "movement-attachment-preview",
       data: item,
@@ -198,7 +285,8 @@ export class MovementAttachmentsComponent {
       restoreFocus: false,
     });
     viewer.afterClosed().subscribe(() => {
-      if (this.current(entry) && trigger.isConnected) trigger.focus({ preventScroll: true });
+      if (this.current(entry) && trigger.isConnected)
+        trigger.focus({ preventScroll: true });
     });
   }
 }

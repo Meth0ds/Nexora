@@ -24,21 +24,38 @@ export class ReportExport {
   private readonly dialogs = inject(MatDialog);
   private exportAbort?: AbortController;
   readonly canCancelExport = signal(false);
-  readonly canExport = computed(() => !!this.session.report() && !this.session.closing() &&
-    !this.generation.busy() && !this.session.exporting() && !this.generation.changed());
-  readonly canExportPdf = computed(() => this.canExport() && !!this.session.report()?.blob);
+  readonly canExport = computed(
+    () =>
+      !!this.session.report() &&
+      !this.session.closing() &&
+      !this.generation.busy() &&
+      !this.session.exporting() &&
+      !this.generation.changed(),
+  );
+  readonly canExportPdf = computed(
+    () => this.canExport() && !!this.session.report()?.blob,
+  );
 
-  constructor(private readonly session: ReportSession, private readonly generation: ReportGeneration) {}
+  constructor(
+    private readonly session: ReportSession,
+    private readonly generation: ReportGeneration,
+  ) {}
 
   private async confirmUnencryptedExport() {
-    return firstValueFrom(this.dialogs.open(ConfirmComponent, {
-      data: {
-        title: "¿Guardar un informe sin cifrar?",
-        message: "El archivo exportado se podrá abrir sin la contraseña del libro. Elige una carpeta en la que puedas protegerlo.",
-        action: "Continuar",
-      },
-      width: "460px", maxWidth: "calc(100vw - 24px)",
-    }).afterClosed());
+    return firstValueFrom(
+      this.dialogs
+        .open(ConfirmComponent, {
+          data: {
+            title: "¿Guardar un informe sin cifrar?",
+            message:
+              "El archivo exportado se podrá abrir sin la contraseña del libro. Elige una carpeta en la que puedas protegerlo.",
+            action: "Continuar",
+          },
+          width: "460px",
+          maxWidth: "calc(100vw - 24px)",
+        })
+        .afterClosed(),
+    );
   }
 
   private choosePdfAction(data: PdfExportDialogData) {
@@ -61,9 +78,15 @@ export class ReportExport {
     );
   }
 
-  async exportFile(type: "pdf" | "csv" | "xlsx" | "print", trigger?: MatButton | MatIconButton) {
+  async exportFile(
+    type: "pdf" | "csv" | "xlsx" | "print",
+    trigger?: MatButton | MatIconButton,
+  ) {
     const report = this.session.report();
-    const ready = type === "pdf" || type === "print" ? this.canExportPdf() : this.canExport();
+    const ready =
+      type === "pdf" || type === "print"
+        ? this.canExportPdf()
+        : this.canExport();
     if (!report || !this.session.active || !ready) return;
     this.session.exporting.set(true);
     const session = this.session.book;
@@ -89,14 +112,25 @@ export class ReportExport {
           type = "pdf";
           this.session.errorTitle.set("No se ha guardado el archivo");
         }
-      } else if (type !== "print" && protectedBook && !(await this.confirmUnencryptedExport())) {
+      } else if (
+        type !== "print" &&
+        protectedBook &&
+        !(await this.confirmUnencryptedExport())
+      ) {
         return;
       }
       if (!this.session.active) return;
       if (type === "print") {
-        const printed = await this.service.print(report, this.session.url, session, controller.signal);
+        const printed = await this.service.print(
+          report,
+          this.session.url,
+          session,
+          controller.signal,
+        );
         if (printed && this.session.active)
-          this.snack.open("Trabajo de impresión enviado.", "", { duration: 4000 });
+          this.snack.open("Trabajo de impresión enviado.", "", {
+            duration: 4000,
+          });
         return;
       }
       this.canCancelExport.set(type !== "pdf");
@@ -125,7 +159,11 @@ export class ReportExport {
       this.exportAbort = undefined;
       this.canCancelExport.set(false);
       this.session.exporting.set(false);
-      if (trigger && this.session.active && this.dialogs.openDialogs.at(-1) === this.ref) {
+      if (
+        trigger &&
+        this.session.active &&
+        this.dialogs.openDialogs.at(-1) === this.ref
+      ) {
         const focused = document.activeElement;
         if (focused === document.body || focused?.id === this.ref.id) {
           trigger.focus(undefined, { preventScroll: true });

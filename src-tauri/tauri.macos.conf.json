@@ -1,13 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "bundle": {
-    "targets": [
-      "app",
-      "dmg"
-    ],
-    "icon": [
-      "icons/icon.icns"
-    ],
+    "targets": ["app", "dmg"],
+    "icon": ["icons/icon.icns"],
     "category": "Finance",
     "copyright": "Copyright © 2026 Nexora",
     "macOS": {

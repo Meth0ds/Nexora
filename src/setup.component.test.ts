@@ -28,7 +28,10 @@ function setupFixture() {
   const injector = Injector.create({
     providers: [
       { provide: BookService, useValue: { load, refresh } },
-      { provide: BookSecurity, useValue: { state: () => ({ phase: "unlocked" }), run, sync } },
+      {
+        provide: BookSecurity,
+        useValue: { state: () => ({ phase: "unlocked" }), run, sync },
+      },
       {
         provide: ElementRef,
         useValue: new ElementRef(document.createElement("nx-setup")),
@@ -68,7 +71,10 @@ it("no repite una creación cifrada confirmada aunque falle la respuesta y la pr
   protection.password.set("una contraseña de prueba");
   protection.recovery.set("clave generada");
   protection.confirmation.set("clave generada");
-  run.mockRejectedValueOnce({ code: "WRITE_COMMITTED", message: "Fallo tras crear" });
+  run.mockRejectedValueOnce({
+    code: "WRITE_COMMITTED",
+    message: "Fallo tras crear",
+  });
   refresh.mockResolvedValueOnce("failed");
   await setup.next();
   expect(setup.initialized()).toBe(true);
@@ -79,7 +85,10 @@ it("no repite una creación cifrada confirmada aunque falle la respuesta y la pr
   expect(run).toHaveBeenCalledWith("security_initialize_book", {
     session: "sesión de prueba",
     request: {
-      settings: expect.objectContaining({ business: "Prueba", opening_cents: "100" }),
+      settings: expect.objectContaining({
+        business: "Prueba",
+        opening_cents: "100",
+      }),
       boxes: setup.boxes,
       confirmZero: false,
       password: "una contraseña de prueba",
@@ -100,7 +109,9 @@ it("no repite una creación cifrada confirmada aunque falle la respuesta y la pr
 it("descarta la clave de emergencia si se cierra el asistente durante su generación", async () => {
   const { setup, injector } = setupFixture();
   let resolve!: (code: string) => void;
-  mocks.call.mockReturnValueOnce(new Promise<string>((done) => resolve = done));
+  mocks.call.mockReturnValueOnce(
+    new Promise<string>((done) => (resolve = done)),
+  );
   setup.protection.password.set("una contraseña de prueba");
   const pending = setup.generateRecovery();
   injector.destroy();
@@ -112,7 +123,9 @@ it("descarta la clave de emergencia si se cierra el asistente durante su generac
 
 it("la carpeta elegida prevalece sobre una respuesta tardía de la carpeta predeterminada", async () => {
   let resolve!: (path: string) => void;
-  mocks.call.mockReturnValueOnce(new Promise<string>((done) => resolve = done));
+  mocks.call.mockReturnValueOnce(
+    new Promise<string>((done) => (resolve = done)),
+  );
   mocks.chooseDirectory.mockResolvedValueOnce("/personal");
   const { setup, injector } = setupFixture();
   await setup.choose();

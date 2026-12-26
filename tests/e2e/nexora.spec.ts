@@ -6,7 +6,9 @@ const entryShortcut = process.platform === "darwin" ? "Meta+Shift+e" : "Alt+e";
 const outgoingShortcut =
   process.platform === "darwin" ? "Meta+Shift+s" : "Alt+s";
 const reportCanvas = (page: Page) =>
-  page.getByRole("region", { name: "Vista previa del informe PDF" }).locator("canvas");
+  page
+    .getByRole("region", { name: "Vista previa del informe PDF" })
+    .locator("canvas");
 test("configuración, recaudación agrupada, gasto, informe y recuperación", async ({
   page,
 }, testInfo) => {
@@ -19,11 +21,15 @@ test("configuración, recaudación agrupada, gasto, informe y recuperación", as
     .fill("Nexora · Prueba de negocio");
   await page.getByRole("button", { name: "Continuar", exact: true }).click();
   await page.getByRole("button", { name: "Continuar", exact: true }).click();
-  await page.getByLabel("Fecha de apertura", { exact: true }).fill(today().slice(0, 7) + "-01");
+  await page
+    .getByLabel("Fecha de apertura", { exact: true })
+    .fill(today().slice(0, 7) + "-01");
   await page.getByLabel("Efectivo inicial (€)").fill("450,00");
   await page.getByRole("button", { name: "Continuar", exact: true }).click();
   // The bridge resolves the default directory independently of the wizard steps.
-  await expect(page.getByRole("textbox", { name: "Carpeta de copias" })).toHaveValue(/\S/);
+  await expect(
+    page.getByRole("textbox", { name: "Carpeta de copias" }),
+  ).toHaveValue(/\S/);
   await page.getByRole("button", { name: "Abrir mi libro" }).click();
   await expect(
     page.getByRole("heading", { name: "Libro de caja", exact: true }),
@@ -101,9 +107,7 @@ test("configuración, recaudación agrupada, gasto, informe y recuperación", as
   const download = await downloadPromise;
   await download.saveAs(testInfo.outputPath("informe.pdf"));
   const csvPromise = page.waitForEvent("download");
-  await page
-    .getByRole("button", { name: "Exportar CSV", exact: true })
-    .click();
+  await page.getByRole("button", { name: "Exportar CSV", exact: true }).click();
   await (await csvPromise).saveAs(testInfo.outputPath("informe.csv"));
   const excelPromise = page.waitForEvent("download");
   await page
@@ -148,20 +152,29 @@ test("configuración, recaudación agrupada, gasto, informe y recuperación", as
   await page.getByRole("button", { name: "Deshacer", exact: true }).click();
   await expect(page.getByTestId("closing-balance")).toHaveText("726,00 €");
   // Recover through the independent list with the real SQLite bridge.
-  await page.getByRole("button", { name: "Acciones Material de limpieza" }).click();
+  await page
+    .getByRole("button", { name: "Acciones Material de limpieza" })
+    .click();
   await page.getByRole("menuitem", { name: "Anular movimiento" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Anular movimiento" }).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Anular movimiento" })
+    .click();
   await expect(page.getByTestId("closing-balance")).toHaveText("750,00 €");
   await page.getByRole("button", { name: "Más acciones del libro" }).click();
   await page.getByRole("menuitem", { name: "Movimientos anulados" }).click();
   const voided = page.getByRole("dialog", { name: "Movimientos anulados" });
   await voided.getByRole("textbox").fill("limpieza");
-  await voided.getByRole("button", { name: "Recuperar Material de limpieza" }).click();
+  await voided
+    .getByRole("button", { name: "Recuperar Material de limpieza" })
+    .click();
   await expect(voided).toContainText("El saldo disminuirá");
   await voided.getByRole("button", { name: "Recuperar movimiento" }).click();
   await expect(voided).toContainText("Sin coincidencias");
   await voided.getByRole("button", { name: "Ver en el libro" }).click();
-  await expect(page.getByRole("button", { name: "Deshacer", exact: true })).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Deshacer", exact: true }),
+  ).toHaveCount(0);
   await expect(page.getByTestId("closing-balance")).toHaveText("726,00 €");
   await page.reload();
   await expect(page.getByTestId("closing-balance")).toHaveText("726,00 €");
@@ -236,11 +249,13 @@ test("Ver movimiento enfoca la inserción exacta y Ajustes recupera una lectura 
     show_empty: false,
   });
   fixture.settings!.backup_dir = "/tmp/copias";
-  fixture.boxes.push(...Array.from({ length: 36 }, (_, index) => ({
-    id: `extra-${index}`,
-    name: `Caja auxiliar ${index + 1}`,
-    active: true,
-  })));
+  fixture.boxes.push(
+    ...Array.from({ length: 36 }, (_, index) => ({
+      id: `extra-${index}`,
+      name: `Caja auxiliar ${index + 1}`,
+      active: true,
+    })),
+  );
   const last: EntryView = {
     id: "last",
     date,
@@ -338,14 +353,19 @@ test("Ver movimiento enfoca la inserción exacta y Ajustes recupera una lectura 
   await expect(entry).toHaveCount(0);
   await page.getByRole("button", { name: "Filtros", exact: true }).click();
   await page.getByRole("button", { name: "Ver movimiento" }).click();
-  const inserted = page.getByRole("button", { name: "Fila nueva", exact: true });
+  const inserted = page.getByRole("button", {
+    name: "Fila nueva",
+    exact: true,
+  });
   await expect(inserted).toBeFocused();
   await expect(inserted).toBeInViewport({ ratio: 0.98, timeout: 3000 });
 
   await page.getByRole("button", { name: "Ajustes", exact: true }).click();
   const settings = page.getByRole("dialog");
   await settings.getByLabel("Nombre del negocio").fill("Nombre actualizado");
-  await settings.getByRole("button", { name: /Guardar negocio y apertura/ }).click();
+  await settings
+    .getByRole("button", { name: /Guardar negocio y apertura/ })
+    .click();
   await expect(settings.getByRole("alert")).toContainText(
     "El cambio se ha guardado",
   );
@@ -558,7 +578,9 @@ test("edición, desglose pendiente, errores, teclado y selección entre periodos
     .getByRole("button", { name: "Restaurar copia", exact: true })
     .click();
   await expect(settings).not.toBeVisible();
-  await expect(page.getByText("Copia restaurada.", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("Copia restaurada.", { exact: true }),
+  ).toBeVisible();
   await expect(pending).toHaveCount(1);
   expect(originalBalance).not.toBe("");
 });
@@ -839,7 +861,7 @@ test("formulario adaptable, selección revisable y ajustes sin cambios reales", 
   await settings.getByRole("button", { name: "Cajas", exact: true }).click();
   const newBox = settings.getByLabel("Nueva caja", { exact: true });
   await newBox.fill("Caja pendiente de crear");
-  await settings.getByRole("button",{name:/^Caja 1 Activa$/}).click();
+  await settings.getByRole("button", { name: /^Caja 1 Activa$/ }).click();
   const existingBox = settings.locator(".box-row").first();
   await existingBox.getByRole("textbox").fill("  Caja 1  ");
   await existingBox
@@ -862,7 +884,9 @@ test("la vista previa se actualiza automáticamente y bloquea documentos obsolet
       route.fulfill({ json: preview(route.request().postDataJSON().query) }),
     );
   }
-  await page.route("**/bridge/report_preferences", (route) => route.fulfill({ json: null }));
+  await page.route("**/bridge/report_preferences", (route) =>
+    route.fulfill({ json: null }),
+  );
   await page.route("**/bridge/mutate", (route) => route.fulfill({ json: "" }));
   await page.goto("/");
   await page
@@ -881,7 +905,8 @@ test("la vista previa se actualiza automáticamente y bloquea documentos obsolet
     page.getByRole("button", { name: "Imprimir", exact: true }),
   ).toBeDisabled();
   await expect(
-    page.getByRole("region", { name: "Vista previa del informe PDF" })
+    page
+      .getByRole("region", { name: "Vista previa del informe PDF" })
       .locator(".report-preview-text"),
   ).toContainText("Resumen diario", { timeout: 60000 });
   await expect(

@@ -1,7 +1,7 @@
 import { Injectable, signal } from "@angular/core";
 
 export const deviceOptions = {
-  sidebar: ["auto","expanded","compact"],
+  sidebar: ["auto", "expanded", "compact"],
   scale: [100, 90, 110, 125, 150],
   accent: ["teal", "blue", "violet", "clay"],
   startup: ["month", "today", "last", "favorite"],
@@ -54,7 +54,7 @@ export function readPreferences() {
 
 @Injectable({ providedIn: "root" })
 export class DeviceSettings {
-  readonly recentEntry = signal<{book: string; date: string} | null>(null);
+  readonly recentEntry = signal<{ book: string; date: string } | null>(null);
   private readonly state = signal(readPreferences());
   readonly value = this.state.asReadonly();
   readonly temporary = signal(false);

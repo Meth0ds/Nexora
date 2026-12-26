@@ -23,10 +23,15 @@ pub async fn monthly_budget(
     month: String,
 ) -> CommandResult<crate::store::MonthlyBudget> {
     let result: Result<_> = async {
-        let budget = state.store_for(session).await?.monthly_budget(&month).await?;
+        let budget = state
+            .store_for(session)
+            .await?
+            .monthly_budget(&month)
+            .await?;
         state.security.admit_webview(session)?;
         Ok(budget)
-    }.await;
+    }
+    .await;
     result.map_err(CommandError::from)
 }
 

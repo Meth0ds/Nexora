@@ -1,4 +1,13 @@
-import { afterNextRender, computed, DestroyRef, effect, inject, Injector, signal, untracked } from "@angular/core";
+import {
+  afterNextRender,
+  computed,
+  DestroyRef,
+  effect,
+  inject,
+  Injector,
+  signal,
+  untracked,
+} from "@angular/core";
 import { BookService, emptyQuery, resetMovementFilters } from "./book.service";
 import type { LedgerComponent } from "./ledger.component";
 import { isBookDate, shiftBookDay, today } from "./money";
@@ -17,22 +26,31 @@ export class BookViewNavigation {
   private readonly appliedMode = signal<BookViewMode>("movements");
   private readonly viewNavigation = signal<ViewNavigation | null>(null);
   private overviewQuery: Query | null = null;
-  private overviewAnchor: ReturnType<LedgerComponent["captureAnchor"]> | null = null;
+  private overviewAnchor: ReturnType<LedgerComponent["captureAnchor"]> | null =
+    null;
   private overviewScroll = { page: 0, surface: 0 };
   private dailyQuery: Query | null = null;
   readonly viewMode = computed(() => {
     const navigation = this.viewNavigation();
-    return navigation?.query === this.store.query() ? navigation.mode : this.appliedMode();
+    return navigation?.query === this.store.query()
+      ? navigation.mode
+      : this.appliedMode();
   });
   readonly summary = computed(() => this.viewMode() === "summary");
   readonly dayMode = computed(() => this.viewMode() === "day");
   readonly viewPending = computed(() => {
     const navigation = this.viewNavigation();
-    return navigation && navigation.query !== this.store.query() ? navigation : null;
+    return navigation && navigation.query !== this.store.query()
+      ? navigation
+      : null;
   });
-  readonly openingDate = computed(() => this.store.book()?.settings?.opening_date ?? today());
-  readonly queryUnconfirmed = computed(() =>
-    !!this.viewPending() || (this.dayMode() && this.store.requestedQuery() !== this.store.query())
+  readonly openingDate = computed(
+    () => this.store.book()?.settings?.opening_date ?? today(),
+  );
+  readonly queryUnconfirmed = computed(
+    () =>
+      !!this.viewPending() ||
+      (this.dayMode() && this.store.requestedQuery() !== this.store.query()),
   );
 
   constructor(
@@ -58,9 +76,10 @@ export class BookViewNavigation {
     const pending = this.viewPending();
     if (mode === current && !pending) return;
     if (mode === "day") {
-      const date = current === "day"
-        ? this.store.query().from
-        : this.dailyQuery?.from ?? today();
+      const date =
+        current === "day"
+          ? this.store.query().from
+          : (this.dailyQuery?.from ?? today());
       void this.openDay(date, current === "day");
       return;
     }
@@ -78,12 +97,20 @@ export class BookViewNavigation {
 
   stepDay(delta: -1 | 1) {
     const pending = this.viewPending();
-    const date = shiftBookDay(pending?.mode === "day" ? pending.query.from : this.store.query().from, delta);
+    const date = shiftBookDay(
+      pending?.mode === "day" ? pending.query.from : this.store.query().from,
+      delta,
+    );
     if (date && date >= this.openingDate()) void this.openDay(date);
   }
 
   openDay(date: string, keepAppliedFilters = false) {
-    if (this.store.saving() || this.store.refreshRequired() || !isBookDate(date)) return;
+    if (
+      this.store.saving() ||
+      this.store.refreshRequired() ||
+      !isBookDate(date)
+    )
+      return;
     const current = this.viewMode();
     const applied = this.store.query();
     if (current !== "day" && this.viewPending()?.mode !== "day") {
@@ -96,9 +123,12 @@ export class BookViewNavigation {
     }
     const pending = this.viewPending();
     const returningToOverview = pending && pending.mode !== "day";
-    const base = current === "day"
-      ? (keepAppliedFilters || returningToOverview ? applied : this.store.requestedQuery())
-      : this.dailyQuery ?? emptyQuery();
+    const base =
+      current === "day"
+        ? keepAppliedFilters || returningToOverview
+          ? applied
+          : this.store.requestedQuery()
+        : (this.dailyQuery ?? emptyQuery());
     const day = date < this.openingDate() ? this.openingDate() : date;
     return this.navigateView("day", {
       ...base,
@@ -113,7 +143,11 @@ export class BookViewNavigation {
 
   navigateView(mode: BookViewMode, query: Query, reveal?: string) {
     const result = this.store.navigate(query);
-    this.viewNavigation.set({ mode, query: this.store.requestedQuery(), reveal });
+    this.viewNavigation.set({
+      mode,
+      query: this.store.requestedQuery(),
+      reveal,
+    });
     return result;
   }
 
@@ -132,32 +166,45 @@ export class BookViewNavigation {
     const scroll = this.overviewScroll;
     if (previous === "day" && navigation.mode !== "day")
       this.overviewAnchor = null;
-    afterNextRender(() => {
-      if (this.destroy.destroyed || this.viewPending() || this.store.query() !== navigation.query) return;
-      const ledger = this.ledger();
-      const surface = this.surface();
-      if (navigation.reveal) {
-        this.revealMovement(navigation.query.from, navigation.reveal);
-      } else if (navigation.mode === "day") {
-        ledger?.resetScroll();
-        if (previous !== "day") {
-          if (surface) surface.scrollTop = 0;
-          if (surface && surface.getBoundingClientRect().top < 0)
-            surface.scrollIntoView({ block: "start" });
-          if (document.activeElement === document.body)
-            document.querySelector<HTMLButtonElement>('.workspace .view-switch [aria-checked="true"]')
-              ?.focus({ preventScroll: true });
+    afterNextRender(
+      () => {
+        if (
+          this.destroy.destroyed ||
+          this.viewPending() ||
+          this.store.query() !== navigation.query
+        )
+          return;
+        const ledger = this.ledger();
+        const surface = this.surface();
+        if (navigation.reveal) {
+          this.revealMovement(navigation.query.from, navigation.reveal);
+        } else if (navigation.mode === "day") {
+          ledger?.resetScroll();
+          if (previous !== "day") {
+            if (surface) surface.scrollTop = 0;
+            if (surface && surface.getBoundingClientRect().top < 0)
+              surface.scrollIntoView({ block: "start" });
+            if (document.activeElement === document.body)
+              document
+                .querySelector<HTMLButtonElement>(
+                  '.workspace .view-switch [aria-checked="true"]',
+                )
+                ?.focus({ preventScroll: true });
+          }
+        } else if (previous === "day") {
+          if (anchor) ledger?.restoreAnchor(anchor);
+          if (surface) surface.scrollTop = scroll.surface;
+          window.scrollTo({ top: scroll.page, behavior: "instant" });
         }
-      } else if (previous === "day") {
-        if (anchor) ledger?.restoreAnchor(anchor);
-        if (surface) surface.scrollTop = scroll.surface;
-        window.scrollTo({ top: scroll.page, behavior: "instant" });
-      }
-    }, { injector: this.injector });
+      },
+      { injector: this.injector },
+    );
   }
 
   readonly collapsed = signal(new Set<string>());
-  expandAll() { this.collapsed.set(new Set()); }
+  expandAll() {
+    this.collapsed.set(new Set());
+  }
   toggleDay(date: string) {
     if (this.summary()) {
       this.chooseView("movements");
@@ -181,14 +228,17 @@ export class BookViewNavigation {
     this.store.setDensity(value);
     if (anchor)
       requestAnimationFrame(() => {
-        if (!this.destroy.destroyed && this.ledger() === ledger) ledger?.restoreAnchor(anchor);
+        if (!this.destroy.destroyed && this.ledger() === ledger)
+          ledger?.restoreAnchor(anchor);
       });
   }
   async jumpToLast() {
     const ledger = this.ledger();
     if (ledger && this.store.ledgerPage() && this.store.movementCount()) {
       this.showMovements();
-      const lastDay = this.store.book()?.days.find((day) => day.count > 0)?.date;
+      const lastDay = this.store
+        .book()
+        ?.days.find((day) => day.count > 0)?.date;
       if (lastDay) this.expandForReveal(lastDay);
       await ledger.navigatePage({ type: "last" });
       return;
@@ -211,8 +261,14 @@ export class BookViewNavigation {
       const ledger = this.ledger();
       const target = id ?? ledger?.entries(date).at(-1)?.id;
       if (!target) return;
-      if (this.store.ledgerPage() && !ledger?.entries(date).some((entry) => entry.id === target)) {
-        void ledger?.navigatePage({ type: "movement", id: target }, { keepFocus });
+      if (
+        this.store.ledgerPage() &&
+        !ledger?.entries(date).some((entry) => entry.id === target)
+      ) {
+        void ledger?.navigatePage(
+          { type: "movement", id: target },
+          { keepFocus },
+        );
       } else {
         ledger?.focusMovement(target, { date, jump: true, keepFocus });
       }
@@ -231,11 +287,14 @@ export class BookViewNavigation {
     if (alreadyVisible && this.viewPending()) this.cancelViewNavigation();
     if (!alreadyVisible) {
       if (this.store.ledgerPage()) {
-        if (this.viewPending() || this.store.loading()) this.cancelViewNavigation();
+        if (this.viewPending() || this.store.loading())
+          this.cancelViewNavigation();
         let outsideQuery = false;
         const page = await this.store.readLedgerPage(
           { type: "movement", id: entry.id },
-          () => { outsideQuery = true; },
+          () => {
+            outsideQuery = true;
+          },
         );
         if (page) {
           this.revealMovement(entry.date, entry.id);
@@ -250,9 +309,14 @@ export class BookViewNavigation {
         include_voided: entry.voided,
       };
       if (this.dayMode() || this.viewPending()) {
-        await this.navigateView(this.dayMode() ? "day" : "movements", {
-          ...this.store.query(), ...patch,
-        }, entry.id);
+        await this.navigateView(
+          this.dayMode() ? "day" : "movements",
+          {
+            ...this.store.query(),
+            ...patch,
+          },
+          entry.id,
+        );
         return;
       }
       const applied = await this.store.navigate(patch);
@@ -270,5 +334,4 @@ export class BookViewNavigation {
     this.overviewAnchor = null;
     this.overviewScroll = { page: 0, surface: 0 };
   }
-
 }

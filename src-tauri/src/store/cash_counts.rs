@@ -85,7 +85,10 @@ impl Store {
     pub async fn cash_count_snapshot(&mut self) -> Result<CashCountSnapshot> {
         let day = Local::now().date_naive().to_string();
         date(&day)?;
-        let settings = self.settings().await?.ok_or("Primero configura el libro.")?;
+        let settings = self
+            .settings()
+            .await?
+            .ok_or("Primero configura el libro.")?;
         if day < settings.opening_date {
             return Err(
                 "El arqueo estará disponible a partir de la fecha de apertura del libro.".into(),

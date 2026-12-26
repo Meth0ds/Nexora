@@ -15,7 +15,8 @@ export function dateDisplay(text: string): string | null {
   const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
   if (iso) return `${iso[3]}/${iso[2]}/${iso[1]}`;
   const local = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(value);
-  if (local) return `${local[1].padStart(2, "0")}/${local[2].padStart(2, "0")}/${local[3]}`;
+  if (local)
+    return `${local[1].padStart(2, "0")}/${local[2].padStart(2, "0")}/${local[3]}`;
   if (/^\d{8}$/.test(value))
     return `${value.slice(0, 2)}/${value.slice(2, 4)}/${value.slice(4)}`;
   return null;
@@ -37,7 +38,8 @@ export function editDate(
 ): DateEdit | null {
   const digit = /^\d$/.test(key);
   const deleting = key === "Backspace" || key === "Delete";
-  if (key === "Home" || key === "End") return { value: raw, caret: key === "Home" ? 0 : raw.length };
+  if (key === "Home" || key === "End")
+    return { value: raw, caret: key === "Home" ? 0 : raw.length };
   const moving = key === "ArrowLeft" || key === "ArrowRight";
   if (!digit && !deleting && !moving && key !== "/") return null;
   if (moving && start !== end) return null; // Preserve native selection collapse.
@@ -80,9 +82,8 @@ export function editDate(
     return { value: cells.join(""), caret: next(first + 1) };
   }
 
-  const target = start !== end
-    ? first
-    : key === "Backspace" ? previous(start) : first;
+  const target =
+    start !== end ? first : key === "Backspace" ? previous(start) : first;
   if (start === end && target < 10 && !(key === "Backspace" && start === 0))
     cells[target] = "_";
   const value = cells.join("");

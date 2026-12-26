@@ -56,8 +56,12 @@ export class LicensingService {
   );
   readonly status = this.current.asReadonly();
   readonly startupCheck = this.startup.asReadonly();
-  readonly licenseExpiry = computed(() => formattedDate(this.current()?.licenseExpiresAt));
-  readonly offlineUntil = computed(() => formattedDate(this.current()?.expires));
+  readonly licenseExpiry = computed(() =>
+    formattedDate(this.current()?.licenseExpiresAt),
+  );
+  readonly offlineUntil = computed(() =>
+    formattedDate(this.current()?.expires),
+  );
   readonly activationPending = computed(() => {
     const state = this.current()?.state;
     return state === "pending_approval" || state === "pending_seat";
@@ -107,15 +111,22 @@ export class LicensingService {
         call<LicenseStatus>("license_status"),
         deadline,
       ]);
-      if (!status || typeof status.required !== "boolean" ||
-          typeof status.canWrite !== "boolean")
+      if (
+        !status ||
+        typeof status.required !== "boolean" ||
+        typeof status.canWrite !== "boolean"
+      )
         throw new Error("Estado de licencia incompleto");
       if (revision === this.revision && !this.destroy.destroyed) {
         this.current.set(status);
         this.startup.set(null);
       }
     } catch {
-      if (revision === this.revision && !this.destroy.destroyed && !this.current())
+      if (
+        revision === this.revision &&
+        !this.destroy.destroyed &&
+        !this.current()
+      )
         this.startup.set("error");
     } finally {
       clearTimeout(timeout);

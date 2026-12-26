@@ -106,7 +106,10 @@ impl Vault {
                 XChaCha20Poly1305::new(key.as_slice().into())
                     .decrypt(
                         XNonce::from_slice(nonce),
-                        Payload { msg: sealed, aad: digest.as_bytes() },
+                        Payload {
+                            msg: sealed,
+                            aad: digest.as_bytes(),
+                        },
                     )
                     .map(Zeroizing::new)
                     .map_err(|_| INCOMPLETE)?
@@ -133,7 +136,10 @@ impl Vault {
                 let sealed = XChaCha20Poly1305::new(key.as_slice().into())
                     .encrypt(
                         XNonce::from_slice(&*nonce),
-                        Payload { msg: content, aad: digest.as_bytes() },
+                        Payload {
+                            msg: content,
+                            aad: digest.as_bytes(),
+                        },
                     )
                     .map_err(|_| "No se ha podido cifrar un comprobante.")?;
                 file.write_all(MAGIC)
@@ -144,7 +150,8 @@ impl Vault {
         }
         file.flush().map_err(err)?;
         security::sync_file_durable(file.as_file()).map_err(err)?;
-        file.persist(self.folder.join(self.name(id)?)).map_err(err)?;
+        file.persist(self.folder.join(self.name(id)?))
+            .map_err(err)?;
         self.read(id, content.len() as i64, digest).map(|_| ())
     }
 
@@ -214,7 +221,10 @@ impl Vault {
     }
 
     async fn fill(&self, conn: &mut SqliteConnection) -> Result<()> {
-        let detached = sqlx::query(DETACHED).fetch_all(&mut *conn).await.map_err(err)?;
+        let detached = sqlx::query(DETACHED)
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(err)?;
         if detached.is_empty() {
             return Ok(());
         }
@@ -271,7 +281,10 @@ pub(super) async fn export_shared(book: &Path, target: &Path, key: Option<&Key>)
 }
 
 async fn copy_tables(conn: &mut SqliteConnection, target: &Path, key: Option<&Key>) -> Result<()> {
-    sqlx::query("PRAGMA foreign_keys=OFF").execute(&mut *conn).await.map_err(err)?;
+    sqlx::query("PRAGMA foreign_keys=OFF")
+        .execute(&mut *conn)
+        .await
+        .map_err(err)?;
     attach(conn, target, "shared", key).await?;
     let mode: String = sqlx::query_scalar("PRAGMA shared.journal_mode=DELETE")
         .fetch_one(&mut *conn)
@@ -325,10 +338,16 @@ async fn copy_tables(conn: &mut SqliteConnection, target: &Path, key: Option<&Ke
         "INSERT INTO shared.sqlite_sequence SELECT * FROM main.sqlite_sequence".to_owned(),
         format!("PRAGMA shared.user_version={version}"),
     ] {
-        sqlx::query(AssertSqlSafe(sql)).execute(&mut *transaction).await.map_err(err)?;
+        sqlx::query(AssertSqlSafe(sql))
+            .execute(&mut *transaction)
+            .await
+            .map_err(err)?;
     }
     transaction.commit().await.map_err(err)?;
-    sqlx::query("DETACH DATABASE shared").execute(conn).await.map_err(err)?;
+    sqlx::query("DETACH DATABASE shared")
+        .execute(conn)
+        .await
+        .map_err(err)?;
     Ok(())
 }
 
@@ -394,11 +413,17 @@ pub(super) fn collect(copies: &Path, remaining: &[PathBuf]) {
             Err(_) => return,
         }
     }
-    for file in fs::read_dir(copies.join(FOLDER)).into_iter().flatten().flatten() {
+    for file in fs::read_dir(copies.join(FOLDER))
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
         let name = file.file_name();
         let Some(name) = name.to_str() else { continue };
         if name.starts_with(TEMPORARY)
-            || (Path::new(name).extension().is_some_and(|value| value == EXTENSION)
+            || (Path::new(name)
+                .extension()
+                .is_some_and(|value| value == EXTENSION)
                 && !needed.contains(name))
         {
             let _ = fs::remove_file(file.path());

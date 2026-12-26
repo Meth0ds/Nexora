@@ -44,14 +44,17 @@ export class Icon {
       <strong><nx-icon name="error" />{{ heading() }}</strong>
       @if (technical()) {
         <p class="error-description">
-          Abre los detalles técnicos si necesitas copiar el mensaje para solicitar ayuda.
+          Abre los detalles técnicos si necesitas copiar el mensaje para
+          solicitar ayuda.
         </p>
         @defer (on immediate) {
           <mat-expansion-panel class="nx-disclosure technical-error">
             <mat-expansion-panel-header>
               <mat-panel-title>Detalles del error</mat-panel-title>
             </mat-expansion-panel-header>
-            <pre tabindex="0" role="region" aria-label="Mensaje técnico">{{ message() }}</pre>
+            <pre tabindex="0" role="region" aria-label="Mensaje técnico">{{
+              message()
+            }}</pre>
             <button
               mat-button
               type="button"
@@ -59,7 +62,11 @@ export class Icon {
               [disabled]="copyState().phase === 'copying'"
               (click)="copy()"
             >
-              {{ copyState().phase === "copying" ? "Copiando…" : "Copiar detalles" }}
+              {{
+                copyState().phase === "copying"
+                  ? "Copiando…"
+                  : "Copiar detalles"
+              }}
             </button>
             <p class="error-description" role="status">
               @switch (copyState().phase) {

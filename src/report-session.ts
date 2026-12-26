@@ -17,15 +17,24 @@ export class ReportSession {
 
   constructor(
     private readonly service: Pick<ReportsService, "release">,
-    private readonly sanitizer: Pick<DomSanitizer, "bypassSecurityTrustResourceUrl">,
+    private readonly sanitizer: Pick<
+      DomSanitizer,
+      "bypassSecurityTrustResourceUrl"
+    >,
   ) {}
 
-  get url() { return this.objectUrl; }
-  get active() { return !this.disposed && this.book === currentBookSession(); }
+  get url() {
+    return this.objectUrl;
+  }
+  get active() {
+    return !this.disposed && this.book === currentBookSession();
+  }
 
   showPdf(report: PreparedReport, blob: Blob) {
     this.objectUrl = URL.createObjectURL(blob);
-    this.safeUrl.set(this.sanitizer.bypassSecurityTrustResourceUrl(this.objectUrl));
+    this.safeUrl.set(
+      this.sanitizer.bypassSecurityTrustResourceUrl(this.objectUrl),
+    );
     this.report.set({ ...report, blob });
   }
 

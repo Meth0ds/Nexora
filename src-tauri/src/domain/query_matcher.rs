@@ -74,7 +74,8 @@ impl<'a> QueryMatcher<'a> {
                 value => e.kind.as_str() == value,
             }
             || (q.without_category && !e.category.is_empty())
-            || (!q.category.is_empty() && e.category != q.category
+            || (!q.category.is_empty()
+                && e.category != q.category
                 && !q.category_members.contains(&e.category))
             || (!search.is_empty()
                 && !format!("{} {} {} {}", e.concept, e.notes, e.category, names)

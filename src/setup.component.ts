@@ -92,8 +92,9 @@ export class SetupComponent {
         return "Guarda tu clave de emergencia";
     }
   });
-  readonly needsProtectionInput = computed(() =>
-    this.step() === 5 && !this.initialized() && this.protection.needsInput(),
+  readonly needsProtectionInput = computed(
+    () =>
+      this.step() === 5 && !this.initialized() && this.protection.needsInput(),
   );
   readonly actionLabel = computed(() => {
     if (this.initialized()) return "Actualizar libro";
@@ -126,7 +127,8 @@ export class SetupComponent {
       const path = await call<string>("default_backup_dir");
       if (!this.destroy.destroyed && !directory.dirty) directory.setValue(path);
     } catch (error) {
-      if (!this.destroy.destroyed && !directory.dirty) this.error.set(errorText(error));
+      if (!this.destroy.destroyed && !directory.dirty)
+        this.error.set(errorText(error));
     }
   }
 
@@ -182,14 +184,18 @@ export class SetupComponent {
     if (field === "boxes" || field === "zero") {
       this.error.set(message);
       this.focusAfterRender(
-        field === "boxes" ? ".setup-boxes input" : 'mat-checkbox[formControlName="zero"] input',
+        field === "boxes"
+          ? ".setup-boxes input"
+          : 'mat-checkbox[formControlName="zero"] input',
       );
       return;
     }
     const control = this.form.controls[field];
     control.setErrors({ message });
     control.markAsTouched();
-    this.focusAfterRender(`[formControlName="${field}"]${field === "date" ? " input" : ""}`);
+    this.focusAfterRender(
+      `[formControlName="${field}"]${field === "date" ? " input" : ""}`,
+    );
   }
 
   private async advanceProtection() {
@@ -198,7 +204,10 @@ export class SetupComponent {
       this.focusAfterRender("#setup-start-title");
       return;
     }
-    const issue = newPasswordIssue(this.protection.password(), this.protection.repeated());
+    const issue = newPasswordIssue(
+      this.protection.password(),
+      this.protection.repeated(),
+    );
     if (issue) {
       this.error.set(issue.message);
       this.focusAfterRender(`input[name="${issue.field}"]`);
@@ -215,13 +224,18 @@ export class SetupComponent {
       if (issue) return this.showIssue(issue);
       if (this.step() < this.lastStep) return this.goToStep(this.step() + 1);
       if (this.needsProtectionInput()) return;
-      if (this.protection.choice() === "encrypted" && this.protection.stage() !== "recovery")
+      if (
+        this.protection.choice() === "encrypted" &&
+        this.protection.stage() !== "recovery"
+      )
         return this.advanceProtection();
     }
     this.operation.set(
-      this.initialized() ? "Abriendo tu libro…"
-        : this.protection.choice() === "encrypted" ? "Creando el libro cifrado…"
-        : "Preparando tu libro…",
+      this.initialized()
+        ? "Abriendo tu libro…"
+        : this.protection.choice() === "encrypted"
+          ? "Creando el libro cifrado…"
+          : "Preparando tu libro…",
     );
     try {
       await this.opening.open(this.draft);

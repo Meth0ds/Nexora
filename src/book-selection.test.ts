@@ -8,24 +8,52 @@ vi.mock("./api", () => ({ api: { updateLedgerSelection: update } }));
 
 function page(view: string, index = 0): LedgerPage {
   return {
-    cursor: { view, page: index }, start: index, has_previous: index > 0, has_next: false,
-    entries: [{
-      id: String(index), date: "2026-11-06", position: index, kind: "expense", concept: "Compra",
-      cents: "100", category: "", notes: "", boxes: [], allocations: [], allocated: false,
-      voided: false, version: 1, created_at: "", updated_at: "", balance_cents: "0",
-      query_cents: "100", pending: false,
-    }],
+    cursor: { view, page: index },
+    start: index,
+    has_previous: index > 0,
+    has_next: false,
+    entries: [
+      {
+        id: String(index),
+        date: "2026-11-06",
+        position: index,
+        kind: "expense",
+        concept: "Compra",
+        cents: "100",
+        category: "",
+        notes: "",
+        boxes: [],
+        allocations: [],
+        allocated: false,
+        voided: false,
+        version: 1,
+        created_at: "",
+        updated_at: "",
+        balance_cents: "0",
+        query_cents: "100",
+        pending: false,
+      },
+    ],
   };
 }
 const result = (version: string, ...marked: string[]): LedgerSelection => ({
-  version, marked, total: marked.length, outside: 0, totals: null, by_day: {},
+  version,
+  marked,
+  total: marked.length,
+  outside: 0,
+  totals: null,
+  by_day: {},
 });
 function setup() {
   const active = signal(page("a"));
   const error = vi.fn();
   const selection = new BookSelection(active, signal(new Map()), error);
   let finish!: (value: LedgerSelection) => void;
-  update.mockReturnValueOnce(new Promise<LedgerSelection>((resolve) => { finish = resolve; }));
+  update.mockReturnValueOnce(
+    new Promise<LedgerSelection>((resolve) => {
+      finish = resolve;
+    }),
+  );
   return { active, selection, finish, error };
 }
 beforeEach(() => update.mockReset());
@@ -75,8 +103,12 @@ it("la selección del día usa el filtro pulsado aunque cambie la consulta en la
   finish(result("v1", "0"));
   await Promise.all([first, day]);
   await vi.waitFor(() => expect(selection.pending()).toBe(false));
-  expect(update.mock.calls.map(([view, change]) => [view, change.type])).toEqual([
-    ["a", "toggle"], ["a", "day"], ["b", "inspect"],
+  expect(
+    update.mock.calls.map(([view, change]) => [view, change.type]),
+  ).toEqual([
+    ["a", "toggle"],
+    ["a", "day"],
+    ["b", "inspect"],
   ]);
 });
 
@@ -98,7 +130,9 @@ it("un error libera la cola y permite volver a seleccionar", async () => {
   const first = selection.toggle("0");
   finish(result("v1", "0"));
   await first;
-  update.mockRejectedValueOnce(Error("Fallo de prueba")).mockResolvedValueOnce(result("v2"));
+  update
+    .mockRejectedValueOnce(Error("Fallo de prueba"))
+    .mockResolvedValueOnce(result("v2"));
   await selection.toggle("0");
   expect(error).toHaveBeenLastCalledWith("Fallo de prueba");
   expect(selection.pending()).toBe(false);

@@ -16,7 +16,15 @@ import type {
 } from "./types";
 import { IpcError } from "./ipc-error";
 import { call, callBinary, currentBookSession, desktop } from "./ipc-transport";
-export { call, callBinary, currentBookSession, setBookSession, desktop, previewOnly, usePagedLedger } from "./ipc-transport";
+export {
+  call,
+  callBinary,
+  currentBookSession,
+  setBookSession,
+  desktop,
+  previewOnly,
+  usePagedLedger,
+} from "./ipc-transport";
 import { ledgerClient } from "./ledger-client";
 import { reportClient } from "./report-client";
 export type { ReportPages } from "./report-client";
@@ -24,10 +32,12 @@ export type { ReportPages } from "./report-client";
 export const api = {
   movementTemplates: () => call<MovementTemplate[]>("movement_templates"),
   cashCountSnapshot: () => call<CashCountSnapshot>("cash_count_snapshot"),
-  cashCountHistory: (before: number | null) => call<CashCountPage>("cash_count_history", { before }),
+  cashCountHistory: (before: number | null) =>
+    call<CashCountPage>("cash_count_history", { before }),
   ...ledgerClient,
   history: (query: HistoryQuery) => call<HistoryPage>("history", { query }),
-  historyOrder: (operation: string) => call<Audit[]>("history_order", { operation }),
+  historyOrder: (operation: string) =>
+    call<Audit[]>("history_order", { operation }),
   securityHistory: (query: SecurityHistoryQuery) =>
     call<SecurityHistoryPage>("security_history", { query }),
   recentBackups: () => call<RecentBackup[]>("recent_book_backups"),
@@ -41,7 +51,9 @@ export const api = {
   restore: (token: string) => call<void>("restore_backup", { token }),
   ...reportClient,
 };
-export async function chooseDirectory(title = "Carpeta para las copias de Nexora"): Promise<string | null> {
+export async function chooseDirectory(
+  title = "Carpeta para las copias de Nexora",
+): Promise<string | null> {
   if (!desktop) return null;
   const { open } = await import("@tauri-apps/plugin-dialog");
   const value = await open({

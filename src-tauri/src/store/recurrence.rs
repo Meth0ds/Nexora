@@ -194,10 +194,18 @@ impl Store {
             return Ok(id);
         }
         let pending = match action {
-            OccurrenceAction::Record { date, cents, allocations } =>
-                Some((date, cents, allocations, None)),
-            OccurrenceAction::ReviewedRecord { date, cents, allocations, category, template_version } =>
-                Some((date, cents, allocations, Some((category, template_version)))),
+            OccurrenceAction::Record {
+                date,
+                cents,
+                allocations,
+            } => Some((date, cents, allocations, None)),
+            OccurrenceAction::ReviewedRecord {
+                date,
+                cents,
+                allocations,
+                category,
+                template_version,
+            } => Some((date, cents, allocations, Some((category, template_version)))),
             _ => None,
         };
         let movement = if let Some((day, cents, allocations, reviewed)) = pending {
@@ -213,8 +221,14 @@ impl Store {
                 .into_iter()
                 .find(|t| t.id.to_string() == template_id)
                 .ok_or("La plantilla ya no existe.")?;
-            let category = self.category_settings().await?.preferred(&template.draft.category).to_owned();
-            if reviewed.is_some_and(|(name, version)| name != category || version != template.version) {
+            let category = self
+                .category_settings()
+                .await?
+                .preferred(&template.draft.category)
+                .to_owned();
+            if reviewed
+                .is_some_and(|(name, version)| name != category || version != template.version)
+            {
                 return Err("NEXORA_CONFLICT:La categoría o la plantilla ha cambiado. Vuelve a revisar el vencimiento.".into());
             }
             let template = template.draft;

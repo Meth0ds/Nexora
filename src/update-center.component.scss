@@ -157,11 +157,14 @@ mat-expansion-panel-header {
 .release-list small {
   grid-column: 1 / -1;
 }
-.diagnostic {width:100%;margin-block:8px}
+.diagnostic {
+  width: 100%;
+  margin-block: 8px;
+}
 textarea {
   box-sizing: border-box;
   width: 100%;
   min-height: 100px;
-  font:var(--mat-sys-body-small);
-  overflow-wrap:anywhere;
+  font: var(--mat-sys-body-small);
+  overflow-wrap: anywhere;
 }

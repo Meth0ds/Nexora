@@ -61,12 +61,18 @@ const titles = {
       <div
         class="license-state"
         [class.ready]="info.canWrite && info.state !== 'renew_soon'"
-        [class.attention]="info.state === 'renew_soon' || (!info.canWrite && info.state !== 'inactive')"
+        [class.attention]="
+          info.state === 'renew_soon' ||
+          (!info.canWrite && info.state !== 'inactive')
+        "
       >
         <nx-icon [name]="info.canWrite ? 'check' : 'lock'" />
         <div>
           <h4 tabindex="-1" data-license-state>{{ title() }}</h4>
-          @if (opening() && (info.state === "active" || info.state === "renew_soon")) {
+          @if (
+            opening() &&
+            (info.state === "active" || info.state === "renew_soon")
+          ) {
             <p>Disponible sin conexión hasta el {{ offlineUntil() }}.</p>
           } @else if (info.state === "clock") {
             <p>
@@ -79,9 +85,15 @@ const titles = {
               el código de traslado.
             </p>
           } @else if (info.state === "pending_approval") {
-            <p>Nexora activará el equipo cuando se apruebe la solicitud y haya conexión.</p>
+            <p>
+              Nexora activará el equipo cuando se apruebe la solicitud y haya
+              conexión.
+            </p>
           } @else if (info.state === "pending_seat") {
-            <p>El código sigue guardado. Libera una plaza en otro equipo o pide al administrador que la libere y vuelve a comprobar.</p>
+            <p>
+              El código sigue guardado. Libera una plaza en otro equipo o pide
+              al administrador que la libere y vuelve a comprobar.
+            </p>
           } @else if (info.state === "configuration") {
             <p>
               Usa una compilación del piloto con el servicio de licencias
@@ -93,20 +105,36 @@ const titles = {
               vuelve a activar este equipo.
             </p>
           } @else if (info.state === "validation_required") {
-            <p>Actualiza la licencia para volver a modificar el libro. Puedes consultar y exportar tus datos.</p>
+            <p>
+              Actualiza la licencia para volver a modificar el libro. Puedes
+              consultar y exportar tus datos.
+            </p>
           } @else if (info.state === "license_expired") {
-            <p>Solicita una renovación y actualiza la autorización. Puedes consultar, exportar y hacer copias del libro.</p>
+            <p>
+              Solicita una renovación y actualiza la autorización. Puedes
+              consultar, exportar y hacer copias del libro.
+            </p>
           } @else if (!info.canWrite && !opening()) {
             <p>Puedes consultar, exportar y hacer copias del libro.</p>
           }
           @if (opening() && licenseExpiry(); as expiry) {
-            <p>{{ info.state === "license_expired" ? "Caducó el" : "La licencia caduca el" }} {{ expiry }}.</p>
+            <p>
+              {{
+                info.state === "license_expired"
+                  ? "Caducó el"
+                  : "La licencia caduca el"
+              }}
+              {{ expiry }}.
+            </p>
           }
         </div>
       </div>
 
       @if (!opening() && (info.expires || info.licenseExpiresAt)) {
-        <dl class="license-details" aria-label="Vigencia y plazas de la licencia">
+        <dl
+          class="license-details"
+          aria-label="Vigencia y plazas de la licencia"
+        >
           <div>
             <dt>Vigencia de la licencia</dt>
             <dd>{{ licenseExpiry() || "Sin caducidad" }}</dd>
@@ -123,12 +151,18 @@ const titles = {
               <dd>{{ seats.occupied }} de {{ seats.total }}</dd>
               <dd class="detail-note">
                 {{ seats.total - seats.occupied }}
-                {{ seats.total - seats.occupied === 1 ? "plaza disponible" : "plazas disponibles" }}
+                {{
+                  seats.total - seats.occupied === 1
+                    ? "plaza disponible"
+                    : "plazas disponibles"
+                }}
                 según la última consulta.
               </dd>
             } @else {
               <dd>Sin datos de plazas</dd>
-              <dd class="detail-note">Se mostrarán tras una consulta al servicio de licencias.</dd>
+              <dd class="detail-note">
+                Se mostrarán tras una consulta al servicio de licencias.
+              </dd>
             }
           </div>
         </dl>
@@ -165,7 +199,11 @@ const titles = {
             disabledInteractive
             [disabled]="busy() || !code.value.trim()"
           >
-            {{ licensing.activationPending() ? "Usar otro código" : "Activar equipo" }}
+            {{
+              licensing.activationPending()
+                ? "Usar otro código"
+                : "Activar equipo"
+            }}
           </button>
         </form>
       }
@@ -174,12 +212,26 @@ const titles = {
         <div class="license-actions">
           @if (info.canRefresh) {
             @if (licensing.activationPending()) {
-              <button type="button" mat-flat-button disabledInteractive
-                [disabled]="busy()" (click)="run('refresh')">
-                {{ info.state === "pending_seat" ? "Comprobar plazas" : "Comprobar aprobación" }}
+              <button
+                type="button"
+                mat-flat-button
+                disabledInteractive
+                [disabled]="busy()"
+                (click)="run('refresh')"
+              >
+                {{
+                  info.state === "pending_seat"
+                    ? "Comprobar plazas"
+                    : "Comprobar aprobación"
+                }}
               </button>
               @if (!replacingCode()) {
-                <button type="button" mat-button [disabled]="busy()" (click)="replaceCode()">
+                <button
+                  type="button"
+                  mat-button
+                  [disabled]="busy()"
+                  (click)="replaceCode()"
+                >
                   Usar otro código
                 </button>
               }
@@ -266,7 +318,10 @@ const titles = {
       <span class="sr-only" role="status">{{ announcement() }}</span>
 
       @if (info.device) {
-        <mat-expansion-panel class="nx-disclosure device" [expanded]="approvalRequired() || info.state === 'pending_approval'">
+        <mat-expansion-panel
+          class="nx-disclosure device"
+          [expanded]="approvalRequired() || info.state === 'pending_approval'"
+        >
           <mat-expansion-panel-header>
             <mat-panel-title>Datos para soporte</mat-panel-title>
           </mat-expansion-panel-header>
@@ -283,7 +338,13 @@ const titles = {
             }
             @if (info.protection) {
               <dt>Protección de este equipo</dt>
-              <dd>{{ info.protection === "hardware" ? "Clave protegida por hardware" : "Modo de compatibilidad" }}</dd>
+              <dd>
+                {{
+                  info.protection === "hardware"
+                    ? "Clave protegida por hardware"
+                    : "Modo de compatibilidad"
+                }}
+              </dd>
             }
           </dl>
           <button type="button" mat-button (click)="copy(info.device)">
@@ -394,7 +455,11 @@ export class LicenseComponent {
   readonly replacingCode = signal(false);
   readonly title = computed(() => {
     const info = this.licensing.status();
-    if (info?.state === "renew_soon" && info.licenseExpiresAt && info.expires === info.licenseExpiresAt)
+    if (
+      info?.state === "renew_soon" &&
+      info.licenseExpiresAt &&
+      info.expires === info.licenseExpiresAt
+    )
       return "La licencia caduca pronto";
     return titles[info?.state ?? "disabled"];
   });
@@ -402,8 +467,10 @@ export class LicenseComponent {
     const status = this.licensing.status();
     return (
       !!status &&
-      (["inactive", "transferred", "revoked", "storage_error"].includes(status.state)
-        || (this.licensing.activationPending() && this.replacingCode()))
+      (["inactive", "transferred", "revoked", "storage_error"].includes(
+        status.state,
+      ) ||
+        (this.licensing.activationPending() && this.replacingCode()))
     );
   });
   readonly offlineUntil = this.licensing.offlineUntil;

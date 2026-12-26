@@ -7,39 +7,39 @@ export const groups = [
 ];
 const denominations = groups.flatMap((group) => group.values);
 
-export function denominationCount(quantities: Record<number,string>): {
+export function denominationCount(quantities: Record<number, string>): {
   cents: string | null;
   denominations: CashDenomination[] | null;
   error?: string;
 } {
-    const counts: CashDenomination[] = [];
-    let total = 0n;
-    for (const cents of denominations) {
-      const value = (quantities[cents] ?? "").trim();
-      if (!value) continue;
-      const quantity = Number(value);
-      if (!/^\d+$/.test(value) || quantity > 0xffff_ffff) {
-        return {
-          cents: null,
-          denominations: null,
-          error:
-            "Introduce cantidades enteras válidas para los billetes y monedas.",
-        };
-      }
-      if (quantity > 0) counts.push({ cents, quantity });
-      total += BigInt(cents) * BigInt(quantity);
-    }
-    if (total > MAX_AMOUNT_CENTS) {
+  const counts: CashDenomination[] = [];
+  let total = 0n;
+  for (const cents of denominations) {
+    const value = (quantities[cents] ?? "").trim();
+    if (!value) continue;
+    const quantity = Number(value);
+    if (!/^\d+$/.test(value) || quantity > 0xffff_ffff) {
       return {
         cents: null,
         denominations: null,
-        error: "El importe no puede superar 90.000.000.000 €.",
+        error:
+          "Introduce cantidades enteras válidas para los billetes y monedas.",
       };
     }
+    if (quantity > 0) counts.push({ cents, quantity });
+    total += BigInt(cents) * BigInt(quantity);
+  }
+  if (total > MAX_AMOUNT_CENTS) {
     return {
-      cents: Object.values(quantities).some((value) => value.trim())
-        ? total.toString()
-        : null,
-      denominations: counts,
+      cents: null,
+      denominations: null,
+      error: "El importe no puede superar 90.000.000.000 €.",
     };
   }
+  return {
+    cents: Object.values(quantities).some((value) => value.trim())
+      ? total.toString()
+      : null,
+    denominations: counts,
+  };
+}

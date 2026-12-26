@@ -121,9 +121,12 @@
         <dt>Vigentes / anulados</dt>
         <dd>{{count(r.active)}} / {{count(r.movements - r.active)}}</dd>
         <dt>Última fecha vigente</dt>
-        <dd>{{r.active ? last(r.latest ?? null) : 'Sin movimientos vigentes'}}</dd>
+        <dd>
+          {{r.active ? last(r.latest ?? null) : 'Sin movimientos vigentes'}}
+        </dd>
         } @else {
-        <dt>Estado de registros</dt><dd>Sin detalle de anulaciones</dd>
+        <dt>Estado de registros</dt>
+        <dd>Sin detalle de anulaciones</dd>
         }
         <dt>Última fecha registrada</dt>
         <dd>{{last(r.last)}}</dd>

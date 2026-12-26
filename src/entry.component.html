@@ -116,13 +116,19 @@
       <div class="entry-source">
         <nx-movement-summary class="compact" [entry]="original" />
         @if (data.duplicate) {
-          <p>Se creará otro movimiento. Revisa la fecha y el importe antes de guardar.</p>
+          <p>
+            Se creará otro movimiento. Revisa la fecha y el importe antes de
+            guardar.
+          </p>
         }
       </div>
     } @else if (positionReference(); as reference) {
       <p class="entry-insert">
         <nx-icon name="insertAbove" [class.below]="reference.after" />
-        <span>{{ reference.after ? "Después de" : "Antes de" }} <strong>{{ reference.concept }}</strong></span>
+        <span
+          >{{ reference.after ? "Después de" : "Antes de" }}
+          <strong>{{ reference.concept }}</strong></span
+        >
       </p>
     }
     @if (lastSaved(); as summary) {

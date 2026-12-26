@@ -1,11 +1,11 @@
 mod backups;
 mod book;
+mod book_attachments;
+mod book_catalog;
+mod book_imports;
+mod book_jobs;
 mod book_reports;
 mod book_workflows;
-mod book_attachments;
-mod book_imports;
-mod book_catalog;
-mod book_jobs;
 mod documents;
 mod idle_lock;
 mod legacy_backups;
@@ -15,11 +15,11 @@ mod security_audit;
 mod system_lock;
 mod updates;
 
-use crate::error_code::ErrorCode;
 use super::{
     domain::Result,
     store::{PreparedRestore, Store},
 };
+use crate::error_code::ErrorCode;
 use crate::security;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -41,11 +41,17 @@ pub struct AppState {
 }
 impl AppState {
     fn data_dir(&self) -> PathBuf {
-        self.data_dir.read().unwrap_or_else(|error| error.into_inner()).clone()
+        self.data_dir
+            .read()
+            .unwrap_or_else(|error| error.into_inner())
+            .clone()
     }
 
     fn set_data_dir(&self, directory: PathBuf) {
-        *self.data_dir.write().unwrap_or_else(|error| error.into_inner()) = directory;
+        *self
+            .data_dir
+            .write()
+            .unwrap_or_else(|error| error.into_inner()) = directory;
     }
 
     fn writable(&self) -> Result<()> {
@@ -89,7 +95,8 @@ impl AppState {
         }
         if slot.is_none() {
             let directory = self.data_dir();
-            let allow_create = book_catalog::Catalog::can_initialize_primary(&self.catalog_root, &directory)?;
+            let allow_create =
+                book_catalog::Catalog::can_initialize_primary(&self.catalog_root, &directory)?;
             let opened = Self::open_plain_book(&directory, allow_create).await?;
             *slot = Some(opened);
         }
@@ -99,35 +106,34 @@ impl AppState {
     }
 
     async fn open_plain_book(directory: &std::path::Path, allow_create: bool) -> Result<Store> {
-            let (mut opened, timings) =
-                Store::open_plain_measured(directory.to_path_buf(), allow_create)
-                    .await
-                    .map_err(|error| {
-                        if ErrorCode::split(&error).is_some() {
-                            error
-                        } else {
-                            ErrorCode::InvalidData.message(error)
-                        }
-                    })?;
-            let _ = tokio::fs::write(
-                opened.data_dir.join("startup.log"),
-                format!(
-                    "{} · SQLite: {} µs · Migraciones: {} µs · Validación: {} µs\n",
-                    chrono::Utc::now().to_rfc3339(),
-                    timings.sqlite_us,
-                    timings.migrations_us,
-                    timings.validation_us,
-                ),
-            )
-            .await;
-            if let Some(generation) = security::Generation::load(directory)? {
-                generation.cleanup(directory)?;
-                security::Generation::finish_pending(directory)?;
-            }
-            opened.enable_durable_backups().await;
+        let (mut opened, timings) =
+            Store::open_plain_measured(directory.to_path_buf(), allow_create)
+                .await
+                .map_err(|error| {
+                    if ErrorCode::split(&error).is_some() {
+                        error
+                    } else {
+                        ErrorCode::InvalidData.message(error)
+                    }
+                })?;
+        let _ = tokio::fs::write(
+            opened.data_dir.join("startup.log"),
+            format!(
+                "{} · SQLite: {} µs · Migraciones: {} µs · Validación: {} µs\n",
+                chrono::Utc::now().to_rfc3339(),
+                timings.sqlite_us,
+                timings.migrations_us,
+                timings.validation_us,
+            ),
+        )
+        .await;
+        if let Some(generation) = security::Generation::load(directory)? {
+            generation.cleanup(directory)?;
+            security::Generation::finish_pending(directory)?;
+        }
+        opened.enable_durable_backups().await;
         Ok(opened)
     }
-
 }
 fn show_main_window(app: &tauri::AppHandle) {
     if app
@@ -150,8 +156,20 @@ fn install_macos_menu(app: &tauri::App) -> tauri::Result<()> {
     let about = MenuItem::with_id(handle, "about", "Acerca de Nexora", true, None::<&str>)?;
     let settings = MenuItem::with_id(handle, "settings", "Ajustes…", true, Some("CmdOrCtrl+,"))?;
     let lock = MenuItem::with_id(handle, "lock-book", "Bloquear libro", true, None::<&str>)?;
-    let updates = MenuItem::with_id(app, "updates", "Buscar actualizaciones…", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "nexora-quit", "Salir de Nexora", true, Some("CmdOrCtrl+Q"))?;
+    let updates = MenuItem::with_id(
+        app,
+        "updates",
+        "Buscar actualizaciones…",
+        true,
+        None::<&str>,
+    )?;
+    let quit = MenuItem::with_id(
+        app,
+        "nexora-quit",
+        "Salir de Nexora",
+        true,
+        Some("CmdOrCtrl+Q"),
+    )?;
     let app_menu = SubmenuBuilder::new(handle, "Nexora")
         .item(&about)
         .item(&updates)
@@ -240,9 +258,13 @@ pub fn run() {
                         let window = window_for_close.clone();
                         let app = window.app_handle().clone();
                         #[cfg(not(target_os = "macos"))]
-                        if updates::intercept_exit(&app) { return; }
+                        if updates::intercept_exit(&app) {
+                            return;
+                        }
                         #[cfg(target_os = "macos")]
-                        if updates::installing(&app) { return; }
+                        if updates::installing(&app) {
+                            return;
+                        }
                         let state = app.state::<AppState>();
                         if state.security.closing.swap(true, Ordering::SeqCst) {
                             return;
@@ -266,7 +288,9 @@ pub fn run() {
                 let _ = app.emit("nexora:updates", ());
             }
             "nexora-quit" => {
-                if !updates::intercept_exit(app) { app.exit(0); }
+                if !updates::intercept_exit(app) {
+                    app.exit(0);
+                }
             }
             "settings" => {
                 show_main_window(app);
@@ -275,7 +299,9 @@ pub fn run() {
             "lock-book" => {
                 let app = app.clone();
                 tauri::async_runtime::spawn(async move {
-                    let Some(state) = app.try_state::<AppState>() else { return };
+                    let Some(state) = app.try_state::<AppState>() else {
+                        return;
+                    };
                     if let Err(error) = protection::lock(&state, &app, false).await {
                         let message = crate::CommandError::from(error).message;
                         let _ = app.emit("nexora:security-error", message);

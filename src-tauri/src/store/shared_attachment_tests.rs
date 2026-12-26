@@ -1,6 +1,6 @@
 //! Recent copies share receipts. These tests only look at files and restored books.
-use crate::error_code::ErrorCode;
 use super::{Action, PreparedRestore, Store};
+use crate::error_code::ErrorCode;
 use crate::{
     domain::{default_boxes, Entry, Kind, Settings},
     security::{self, Envelope, Generation},
@@ -41,7 +41,10 @@ impl Book {
             let code = security::recovery_code().unwrap();
             let (envelope, key) = Envelope::new(PASSWORD, &code).unwrap();
             let generation = Generation::new(Some(envelope));
-            let staged = store.stage_generation(&generation, Some(key)).await.unwrap();
+            let staged = store
+                .stage_generation(&generation, Some(key))
+                .await
+                .unwrap();
             store.close().await.unwrap();
             generation.publish(&data).unwrap();
             store = staged;
@@ -62,7 +65,11 @@ impl Book {
             })
             .await
             .unwrap();
-        Self { root, store, protected }
+        Self {
+            root,
+            store,
+            protected,
+        }
     }
 
     fn data(&self) -> PathBuf {
@@ -73,11 +80,21 @@ impl Book {
         self.store
             .mutate(Action::SaveEntry {
                 entry: Entry {
-                    id: String::new(), date: "2026-10-10".into(), position: 0,
-                    kind: Kind::OtherIncome, concept: "Movimiento ficticio".into(),
-                    cents: "125".into(), category: String::new(), notes: String::new(),
-                    boxes: vec![], allocations: vec![], allocated: false, voided: false,
-                    version: 0, created_at: String::new(), updated_at: String::new(),
+                    id: String::new(),
+                    date: "2026-10-10".into(),
+                    position: 0,
+                    kind: Kind::OtherIncome,
+                    concept: "Movimiento ficticio".into(),
+                    cents: "125".into(),
+                    category: String::new(),
+                    notes: String::new(),
+                    boxes: vec![],
+                    allocations: vec![],
+                    allocated: false,
+                    voided: false,
+                    version: 0,
+                    created_at: String::new(),
+                    updated_at: String::new(),
                 },
                 before_id: None,
                 after_id: None,
@@ -114,7 +131,10 @@ impl Book {
 
     async fn restored_attachment(&self, copy: &Path, id: Uuid) -> Vec<u8> {
         let candidate = self.prepare(copy).await.unwrap();
-        let folder = self.root.path().join(format!("restaurado-{}", Uuid::new_v4()));
+        let folder = self
+            .root
+            .path()
+            .join(format!("restaurado-{}", Uuid::new_v4()));
         let mut store = Store::open(folder).await.unwrap();
         store.restore_prepared(&candidate).await.unwrap();
         store.attachment_content(id).await.unwrap().1.to_vec()
@@ -134,7 +154,10 @@ fn files(directory: &Path) -> Vec<PathBuf> {
 }
 
 fn bytes(directory: &Path) -> u64 {
-    files(directory).iter().map(|file| fs::metadata(file).unwrap().len()).sum()
+    files(directory)
+        .iter()
+        .map(|file| fs::metadata(file).unwrap().len())
+        .sum()
 }
 
 async fn stores_each_receipt_once(protected: bool) {
@@ -160,7 +183,10 @@ async fn stores_each_receipt_once(protected: bool) {
     if protected {
         for file in files(&recent) {
             let stored = fs::read(&file).unwrap();
-            assert!(!stored.windows(8).any(|part| part == b"\x89PNG\r\n\x1a\n"), "{file:?}");
+            assert!(
+                !stored.windows(8).any(|part| part == b"\x89PNG\r\n\x1a\n"),
+                "{file:?}"
+            );
         }
     }
 }
@@ -208,7 +234,10 @@ async fn a_removed_receipt_survives_while_a_copy_needs_it_and_is_then_deleted() 
     let (id, receipt) = book.attach(&entry, 13).await;
     let with_receipt = book.newest();
     book.store
-        .mutate(Action::RemoveAttachment { operation: Uuid::new_v4(), id })
+        .mutate(Action::RemoveAttachment {
+            operation: Uuid::new_v4(),
+            id,
+        })
         .await
         .unwrap();
     assert_eq!(book.restored_attachment(&with_receipt, id).await, receipt);
@@ -232,7 +261,10 @@ async fn a_copy_without_its_receipts_is_rejected_with_a_way_out() {
     let Err(error) = book.prepare(&alone).await else {
         panic!("Una copia sin sus comprobantes no se puede restaurar completa");
     };
-    assert!(ErrorCode::InvalidData.is(&error) && error.contains("adjuntos"), "{error}");
+    assert!(
+        ErrorCode::InvalidData.is(&error) && error.contains("adjuntos"),
+        "{error}"
+    );
 }
 
 #[tokio::test]
@@ -269,16 +301,21 @@ async fn a_shared_copy_keeps_the_same_schema_as_a_complete_one() {
     let mut book = Book::new(false).await;
     let entry = book.movement().await;
     book.attach(&entry, 23).await;
-    let complete = book.store.backup(book.root.path().join("manual"), false).await.unwrap();
-    let mut schemas = Vec::new();
-    for path in [PathBuf::from(complete.path), book.newest()] {
-        let mut db = super::protection::open_connection(&path, None, false, true, false).await.unwrap();
-        let objects: Vec<(String, String, Option<String>)> = sqlx::query_as(
-            "SELECT type,name,sql FROM sqlite_schema ORDER BY type,name",
-        )
-        .fetch_all(&mut db)
+    let complete = book
+        .store
+        .backup(book.root.path().join("manual"), false)
         .await
         .unwrap();
+    let mut schemas = Vec::new();
+    for path in [PathBuf::from(complete.path), book.newest()] {
+        let mut db = super::protection::open_connection(&path, None, false, true, false)
+            .await
+            .unwrap();
+        let objects: Vec<(String, String, Option<String>)> =
+            sqlx::query_as("SELECT type,name,sql FROM sqlite_schema ORDER BY type,name")
+                .fetch_all(&mut db)
+                .await
+                .unwrap();
         let sequence: Vec<(String, i64)> =
             sqlx::query_as("SELECT name,seq FROM sqlite_sequence ORDER BY name")
                 .fetch_all(&mut db)

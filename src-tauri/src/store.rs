@@ -2,7 +2,7 @@ mod backups;
 mod cash_counts;
 mod corrections;
 use crate::error_code::ErrorCode;
-pub use corrections::{Correction, CorrectionPreview, CorrectionLink};
+pub use corrections::{Correction, CorrectionLink, CorrectionPreview};
 mod categories;
 pub use categories::{Category, CategoryRule, CategorySettings, DuplicateCandidate};
 mod durability;
@@ -10,25 +10,25 @@ mod history;
 mod voided;
 pub use voided::VoidedPage;
 mod ledger;
-mod movement_templates;
 mod migrations;
+mod movement_templates;
 mod protection;
 mod report_spool;
 pub(crate) use protection::Protection;
-mod writes;
+mod alerts;
 mod mutation;
 mod open;
-mod alerts;
-mod review;
 mod recycle;
+mod review;
+mod writes;
 pub use recycle::RecycleList;
 pub use review::ReviewItem;
-mod oversight;
 mod operations;
-pub use operations::{Scope,DocumentNote};
+mod oversight;
+pub use operations::{DocumentNote, Scope};
 mod reads;
-mod reports;
 mod report_collections;
+mod reports;
 pub use report_collections::{BudgetLimit, MonthlyBudget, NamedReports, ReportPreset};
 mod transaction;
 use transaction::StoreTransaction;
@@ -36,29 +36,32 @@ use transaction::StoreTransaction;
 pub use backups::{BackupInfo, BackupTimings, PreparedRestore, RestorePreview};
 pub use cash_counts::{CashCountDraft, CashCountPage, CashCountSnapshot, CashDenomination};
 pub use durability::{BackupHealth, RecentBackup};
-pub use report_spool::PreparedReportPages;
-pub use ledger::{LedgerCursor, LedgerDaySelection, LedgerOpen, LedgerPage, LedgerTarget, LedgerSelection, SelectionChange, SelectionPage, PendingAllocationsPage};
+pub use ledger::{
+    LedgerCursor, LedgerDaySelection, LedgerOpen, LedgerPage, LedgerSelection, LedgerTarget,
+    PendingAllocationsPage, SelectionChange, SelectionPage,
+};
 pub use movement_templates::{MovementTemplate, MovementTemplateDraft};
-mod workflows;
+pub use report_spool::PreparedReportPages;
 mod day_protection;
+mod workflows;
 pub use day_protection::{DayCredentials, DayProtectionMode};
-mod recurrence;
-mod comparison;
 mod attachment_vault;
 mod attachments;
+mod comparison;
 mod imports;
+mod recurrence;
 #[cfg(test)]
 mod shared_attachment_tests;
 #[cfg(test)]
 mod upgrade_tests;
-pub use imports::{
-    ImportChoices, ImportBatch, ImportColumns, ImportDateFormat, ImportEntry, ImportMapping, ImportPreview,
-    ImportSource, ImportTable,
-};
 pub use attachments::AttachmentInfo;
 pub use comparison::ComparisonPeriod;
+pub use imports::{
+    ImportBatch, ImportChoices, ImportColumns, ImportDateFormat, ImportEntry, ImportMapping,
+    ImportPreview, ImportSource, ImportTable,
+};
 pub use recurrence::{OccurrenceAction, RecurrenceItem, RecurrenceSchedule};
-pub use workflows::{DayBoxCount, CloseDay, DayReview, QueryPeriod, SavedQuery, SavedQueryResult};
+pub use workflows::{CloseDay, DayBoxCount, DayReview, QueryPeriod, SavedQuery, SavedQueryResult};
 
 use crate::domain::*;
 use chrono::Utc;
@@ -83,14 +86,54 @@ fn now() -> String {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Action {
-    CorrectMovement { operation: Uuid, draft: Correction, preview: CorrectionPreview, #[serde(default, skip_serializing)] credentials: DayCredentials },
-    CloseDay { operation: Uuid, draft: CloseDay, #[serde(default, skip_serializing)] credentials: DayCredentials },
-    ReopenDay { operation: Uuid, date: String, revision: i64, reason: String, #[serde(default, skip_serializing)] credentials: DayCredentials },
-    SaveQuery { operation: Uuid, item: SavedQuery },
-    DeleteQuery { operation: Uuid, id: Uuid, revision: i64 },
-    SaveRecurrence { operation: Uuid, id: Uuid, template: Uuid, revision: i64, schedule: RecurrenceSchedule },
-    HandleOccurrence { operation: Uuid, id: Uuid, revision: i64, action: OccurrenceAction },
-    AddAttachment { operation: Uuid, entry: String, path: String },
+    CorrectMovement {
+        operation: Uuid,
+        draft: Correction,
+        preview: CorrectionPreview,
+        #[serde(default, skip_serializing)]
+        credentials: DayCredentials,
+    },
+    CloseDay {
+        operation: Uuid,
+        draft: CloseDay,
+        #[serde(default, skip_serializing)]
+        credentials: DayCredentials,
+    },
+    ReopenDay {
+        operation: Uuid,
+        date: String,
+        revision: i64,
+        reason: String,
+        #[serde(default, skip_serializing)]
+        credentials: DayCredentials,
+    },
+    SaveQuery {
+        operation: Uuid,
+        item: SavedQuery,
+    },
+    DeleteQuery {
+        operation: Uuid,
+        id: Uuid,
+        revision: i64,
+    },
+    SaveRecurrence {
+        operation: Uuid,
+        id: Uuid,
+        template: Uuid,
+        revision: i64,
+        schedule: RecurrenceSchedule,
+    },
+    HandleOccurrence {
+        operation: Uuid,
+        id: Uuid,
+        revision: i64,
+        action: OccurrenceAction,
+    },
+    AddAttachment {
+        operation: Uuid,
+        entry: String,
+        path: String,
+    },
     SaveEntryWithAttachments {
         operation: Uuid,
         entry: Entry,
@@ -98,15 +141,53 @@ pub enum Action {
         after_id: Option<String>,
         attachments: Vec<String>,
     },
-    RemoveAttachment { operation: Uuid, id: Uuid },
-    ImportMovements { operation: Uuid, label: String, request_hash: String, entries: Vec<ImportEntry> },
-    RecordDocument { operation: Uuid, id: Uuid, revision:String, note:DocumentNote },
-    ResolvePair { operation: Uuid, left: String, right: String, versions: [i64; 2], reason: String },
-    RecoverBatch { operation: Uuid, id: Uuid, reversed_at: String },
-    ReverseImport { operation: Uuid, id: Uuid },
-    SaveCategorySettings { operation: Uuid, settings: CategorySettings },
-    SaveMonthlyBudget { operation: Uuid, month: String, revision: i64, items: Vec<BudgetLimit> },
-    SaveNamedReports { operation: Uuid, revision: i64, items: Vec<ReportPreset> },
+    RemoveAttachment {
+        operation: Uuid,
+        id: Uuid,
+    },
+    ImportMovements {
+        operation: Uuid,
+        label: String,
+        request_hash: String,
+        entries: Vec<ImportEntry>,
+    },
+    RecordDocument {
+        operation: Uuid,
+        id: Uuid,
+        revision: String,
+        note: DocumentNote,
+    },
+    ResolvePair {
+        operation: Uuid,
+        left: String,
+        right: String,
+        versions: [i64; 2],
+        reason: String,
+    },
+    RecoverBatch {
+        operation: Uuid,
+        id: Uuid,
+        reversed_at: String,
+    },
+    ReverseImport {
+        operation: Uuid,
+        id: Uuid,
+    },
+    SaveCategorySettings {
+        operation: Uuid,
+        settings: CategorySettings,
+    },
+    SaveMonthlyBudget {
+        operation: Uuid,
+        month: String,
+        revision: i64,
+        items: Vec<BudgetLimit>,
+    },
+    SaveNamedReports {
+        operation: Uuid,
+        revision: i64,
+        items: Vec<ReportPreset>,
+    },
     SaveReportPreferences {
         preferences: ReportPreferencesPatch,
     },
@@ -115,11 +196,26 @@ pub enum Action {
         boxes: Vec<CashBox>,
         confirm_zero: bool,
     },
-    RecoverItem { operation: Uuid, token: Uuid },
-    RecycleDays { days: i64 },
-    ResetPreferences { operation: Uuid, revision: i64 },
-    UndoPreferences { operation: Uuid, reset: Uuid, revision: i64 },
-    SaveAlerts { alerts: BookAlerts, reset: bool },
+    RecoverItem {
+        operation: Uuid,
+        token: Uuid,
+    },
+    RecycleDays {
+        days: i64,
+    },
+    ResetPreferences {
+        operation: Uuid,
+        revision: i64,
+    },
+    UndoPreferences {
+        operation: Uuid,
+        reset: Uuid,
+        revision: i64,
+    },
+    SaveAlerts {
+        alerts: BookAlerts,
+        reset: bool,
+    },
     SaveSettings {
         settings: Settings,
     },
@@ -166,15 +262,27 @@ pub enum Action {
 impl Action {
     fn workflow_id(&self) -> Option<Uuid> {
         match self {
-            Self::ResetPreferences { operation, .. } | Self::UndoPreferences { operation, .. } |
-            Self::SaveCategorySettings { operation, .. } | Self::SaveMonthlyBudget { operation, .. } |
-            Self::SaveNamedReports { operation, .. } | Self::CorrectMovement { operation, .. } |
-            Self::RecoverItem { operation, .. } | Self::CloseDay { operation, .. } | Self::ReopenDay { operation, .. } |
-            Self::SaveQuery { operation, .. } | Self::DeleteQuery { operation, .. } |
-            Self::SaveRecurrence { operation, .. } | Self::HandleOccurrence { operation, .. } |
-            Self::AddAttachment { operation, .. } | Self::RemoveAttachment { operation, .. } |
-            Self::SaveEntryWithAttachments { operation, .. } |
-            Self::ImportMovements { operation, .. } | Self::RecordDocument { operation, .. } | Self::ResolvePair { operation, .. } | Self::RecoverBatch { operation, .. } | Self::ReverseImport { operation, .. } => Some(*operation),
+            Self::ResetPreferences { operation, .. }
+            | Self::UndoPreferences { operation, .. }
+            | Self::SaveCategorySettings { operation, .. }
+            | Self::SaveMonthlyBudget { operation, .. }
+            | Self::SaveNamedReports { operation, .. }
+            | Self::CorrectMovement { operation, .. }
+            | Self::RecoverItem { operation, .. }
+            | Self::CloseDay { operation, .. }
+            | Self::ReopenDay { operation, .. }
+            | Self::SaveQuery { operation, .. }
+            | Self::DeleteQuery { operation, .. }
+            | Self::SaveRecurrence { operation, .. }
+            | Self::HandleOccurrence { operation, .. }
+            | Self::AddAttachment { operation, .. }
+            | Self::RemoveAttachment { operation, .. }
+            | Self::SaveEntryWithAttachments { operation, .. }
+            | Self::ImportMovements { operation, .. }
+            | Self::RecordDocument { operation, .. }
+            | Self::ResolvePair { operation, .. }
+            | Self::RecoverBatch { operation, .. }
+            | Self::ReverseImport { operation, .. } => Some(*operation),
             _ => None,
         }
     }
@@ -360,8 +468,19 @@ mod transaction_tests {
     async fn opening_balance_cache_tracks_other_connections_and_rollback() {
         let directory = tempfile::tempdir().unwrap();
         let mut store = Store::open(directory.path().to_owned()).await.unwrap();
-        let query = Query { from: "2026-11-03".into(), ..Default::default() };
-        assert_eq!(store.view(query.clone()).await.unwrap().totals.opening_cents, "0");
+        let query = Query {
+            from: "2026-11-03".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            store
+                .view(query.clone())
+                .await
+                .unwrap()
+                .totals
+                .opening_cents,
+            "0"
+        );
         sqlx::query(
             "INSERT INTO journal_entries(id,date,position,kind,concept,cents,category,created_at,updated_at)
              VALUES('before','2026-11-02',1,'other_income','Apertura',20,'','','')",
@@ -369,8 +488,24 @@ mod transaction_tests {
         .execute(&mut store.conn)
         .await
         .unwrap();
-        assert_eq!(store.view(query.clone()).await.unwrap().totals.opening_cents, "20");
-        assert_eq!(store.view(query.clone()).await.unwrap().totals.opening_cents, "20");
+        assert_eq!(
+            store
+                .view(query.clone())
+                .await
+                .unwrap()
+                .totals
+                .opening_cents,
+            "20"
+        );
+        assert_eq!(
+            store
+                .view(query.clone())
+                .await
+                .unwrap()
+                .totals
+                .opening_cents,
+            "20"
+        );
 
         let mut other = protection::open_connection(&store.book_path, None, false, false, false)
             .await
@@ -379,14 +514,30 @@ mod transaction_tests {
             .execute(&mut other)
             .await
             .unwrap();
-        assert_eq!(store.view(query.clone()).await.unwrap().totals.opening_cents, "30");
+        assert_eq!(
+            store
+                .view(query.clone())
+                .await
+                .unwrap()
+                .totals
+                .opening_cents,
+            "30"
+        );
         {
             let mut transaction = StoreTransaction::begin(&mut store).await.unwrap();
             sqlx::query("UPDATE journal_entries SET cents=40 WHERE id='before'")
                 .execute(&mut transaction.conn)
                 .await
                 .unwrap();
-            assert_eq!(transaction.view(query.clone()).await.unwrap().totals.opening_cents, "40");
+            assert_eq!(
+                transaction
+                    .view(query.clone())
+                    .await
+                    .unwrap()
+                    .totals
+                    .opening_cents,
+                "40"
+            );
         }
         assert_eq!(store.view(query).await.unwrap().totals.opening_cents, "30");
     }
@@ -404,11 +555,20 @@ mod transaction_tests {
         .await
         .unwrap();
         let before = i64::MAX - 5;
-        assert_eq!(store.advance_report_gap(before, "2026-11-01", "2026-11-03").await.unwrap(), before);
+        assert_eq!(
+            store
+                .advance_report_gap(before, "2026-11-01", "2026-11-03")
+                .await
+                .unwrap(),
+            before
+        );
         sqlx::query("UPDATE journal_entries SET position=0 WHERE id='in'")
             .execute(&mut store.conn)
             .await
             .unwrap();
-        assert!(store.advance_report_gap(before, "2026-11-01", "2026-11-03").await.is_err());
+        assert!(store
+            .advance_report_gap(before, "2026-11-01", "2026-11-03")
+            .await
+            .is_err());
     }
 }

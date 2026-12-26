@@ -274,11 +274,27 @@
             Solo incluye versiones, referencias, tiempos y estado. Selecciona el
             texto que quieras compartir.
           </p>
-          <mat-form-field class="diagnostic" appearance="outline" subscriptSizing="dynamic">
+          <mat-form-field
+            class="diagnostic"
+            appearance="outline"
+            subscriptSizing="dynamic"
+          >
             <mat-label>Diagnóstico local</mat-label>
-            <textarea matInput readonly rows="5" [value]="diagnostic()" #info></textarea>
+            <textarea
+              matInput
+              readonly
+              rows="5"
+              [value]="diagnostic()"
+              #info
+            ></textarea>
           </mat-form-field>
-          <button mat-button type="button" (click)="info.focus(); info.select()">Seleccionar todo</button>
+          <button
+            mat-button
+            type="button"
+            (click)="info.focus(); info.select()"
+          >
+            Seleccionar todo
+          </button>
         </mat-expansion-panel>
       }
     }

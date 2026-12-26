@@ -256,5 +256,8 @@
   padding: 8px 12px;
   border-radius: 12px;
   background: var(--surface-subtle);
-  strong { margin-inline-end: auto; font: var(--mat-sys-title-small); }
+  strong {
+    margin-inline-end: auto;
+    font: var(--mat-sys-title-small);
+  }
 }

@@ -250,8 +250,14 @@ impl Store {
         }
         let reason = draft.reason.trim().to_owned();
         if draft.compensation_date.is_none() {
-            self.reopen_day(operation, corrected.date.clone(), preview.closure_revision, reason, Some(&corrected.id))
-                .await?;
+            self.reopen_day(
+                operation,
+                corrected.date.clone(),
+                preview.closure_revision,
+                reason,
+                Some(&corrected.id),
+            )
+            .await?;
             return self.save_entry(corrected, None, None).await;
         }
         let delta = preview.delta_cents.parse::<i64>().map_err(err)?;

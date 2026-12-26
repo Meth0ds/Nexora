@@ -26,7 +26,9 @@ import { money } from "./money";
                   ? "Revisar cantidades"
                   : group.cents === null
                     ? "—"
-                    : hideTotals() ? "••••" : money(group.cents)
+                    : hideTotals()
+                      ? "••••"
+                      : money(group.cents)
               }}</strong>
             </span>
           </legend>

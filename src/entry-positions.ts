@@ -26,7 +26,10 @@ export class EntryPositions {
   async loadPositions() {
     const request = ++this.positionRequest;
     const session = currentBookSession();
-    const isCurrent = () => !this.destroy.destroyed && request === this.positionRequest && session === currentBookSession();
+    const isCurrent = () =>
+      !this.destroy.destroyed &&
+      request === this.positionRequest &&
+      session === currentBookSession();
     const date = this.date();
     this.sameDay.set([]);
     this.positionError.set("");
@@ -36,7 +39,8 @@ export class EntryPositions {
     if (!current) return;
     const q = current.query;
     const completeDay =
-      !this.store.ledgerPage() && !hasMovementFilters(q) &&
+      !this.store.ledgerPage() &&
+      !hasMovementFilters(q) &&
       (!q.from || q.from <= date) &&
       (!q.to || date <= q.to);
     try {
@@ -47,14 +51,12 @@ export class EntryPositions {
       if (isCurrent()) {
         this.sameDay.set(
           source.entries.filter(
-            (e) =>
-              e.date === date && !e.voided && e.id !== this.editingId,
+            (e) => e.date === date && !e.voided && e.id !== this.editingId,
           ),
         );
       }
     } catch (error) {
-      if (isCurrent())
-        this.positionError.set(errorText(error));
+      if (isCurrent()) this.positionError.set(errorText(error));
     } finally {
       if (isCurrent()) this.positionsLoading.set(false);
     }

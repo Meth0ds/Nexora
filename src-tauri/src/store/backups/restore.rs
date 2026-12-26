@@ -10,7 +10,8 @@ impl Store {
     #[cfg(feature = "desktop")]
     pub(crate) async fn check_restore_target(&mut self, candidate: &PreparedRestore) -> Result<()> {
         if let Some(id) = candidate.book_id() {
-            if self.settings().await?.is_some() && id != Self::book_identity(&mut self.conn).await? {
+            if self.settings().await?.is_some() && id != Self::book_identity(&mut self.conn).await?
+            {
                 return Err("NEXORA_OTHER_BOOK:La copia pertenece a otro libro. Impórtala desde el selector de libros.".into());
             }
         }
@@ -68,14 +69,22 @@ impl Store {
     #[cfg(feature = "desktop")]
     pub(crate) async fn new_workbook_identity(&mut self) -> Result<()> {
         sqlx::query("UPDATE book_identity SET identity=? WHERE id=1")
-            .bind(Uuid::new_v4().as_bytes().to_vec()).execute(&mut self.conn).await.map_err(err)?;
+            .bind(Uuid::new_v4().as_bytes().to_vec())
+            .execute(&mut self.conn)
+            .await
+            .map_err(err)?;
         Ok(())
     }
 
     #[cfg(feature = "desktop")]
-    pub(crate) async fn import_new_book(&mut self, candidate: &PreparedRestore, location: &Path) -> Result<()> {
+    pub(crate) async fn import_new_book(
+        &mut self,
+        candidate: &PreparedRestore,
+        location: &Path,
+    ) -> Result<()> {
         let destination = location.join("backups").to_string_lossy().into_owned();
-        self.apply_prepared_restore(&candidate.snapshot(), candidate, destination).await?;
+        self.apply_prepared_restore(&candidate.snapshot(), candidate, destination)
+            .await?;
         self.new_workbook_identity().await
     }
 
@@ -89,7 +98,9 @@ impl Store {
         let mut transaction = StoreTransaction::begin(self).await?;
         let legacy_identity = if candidate.info.book_id.is_none() {
             Some(Self::book_identity(&mut transaction.conn).await?)
-        } else { None };
+        } else {
+            None
+        };
         for table in [
             "import_members",
             "import_batches",
@@ -163,7 +174,10 @@ impl Store {
             .await?;
         if let Some(identity) = legacy_identity {
             sqlx::query("UPDATE book_identity SET identity=? WHERE id=1")
-                .bind(identity.as_bytes().as_slice()).execute(&mut transaction.conn).await.map_err(err)?;
+                .bind(identity.as_bytes().as_slice())
+                .execute(&mut transaction.conn)
+                .await
+                .map_err(err)?;
         }
         transaction
             .audit(None, "restauración", None, Some(candidate.audit_source()))

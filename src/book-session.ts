@@ -13,9 +13,13 @@ interface SessionActions {
   settings(): void;
   about(): void;
   updates(): void;
-  updateExit():void;
-  progress(value: Parameters<import("./updater.service").UpdaterService["onProgress"]>[0]):void;
-  installing():void;
+  updateExit(): void;
+  progress(
+    value: Parameters<
+      import("./updater.service").UpdaterService["onProgress"]
+    >[0],
+  ): void;
+  installing(): void;
 }
 
 export class BookSession {
@@ -29,7 +33,10 @@ export class BookSession {
   private displayedSession: string | null = null;
   private displayedLockRevision = 0;
 
-  constructor(private readonly protectedScreen: Signal<boolean>, actions: SessionActions) {
+  constructor(
+    private readonly protectedScreen: Signal<boolean>,
+    actions: SessionActions,
+  ) {
     if (desktop) {
       void this.security.connect();
       effect(() => {
@@ -37,7 +44,10 @@ export class BookSession {
         if (!state) return;
         const protectedScreen = this.protectedScreen();
         const lockRevision = state.lockRevision ?? 0;
-        if (this.displayedSession && (protectedScreen || this.displayedLockRevision !== lockRevision)) {
+        if (
+          this.displayedSession &&
+          (protectedScreen || this.displayedLockRevision !== lockRevision)
+        ) {
           this.displayedSession = null;
           for (const dialog of this.dialogs.openDialogs) {
             dialog.addPanelClass("nx-session-closing");
@@ -49,8 +59,11 @@ export class BookSession {
         }
         this.displayedLockRevision = lockRevision;
         if (protectedScreen) return;
-        if (state.session && !["locking", "working", "unlocking"].includes(state.phase)
-          && this.displayedSession !== state.session) {
+        if (
+          state.session &&
+          !["locking", "working", "unlocking"].includes(state.phase) &&
+          this.displayedSession !== state.session
+        ) {
           const focus = !this.store.book();
           this.displayedSession = state.session;
           if (state.notice && !this.showedProtectionNotice) {
@@ -71,18 +84,26 @@ export class BookSession {
     this.nativeEvent("nexora:update-exit", actions.updateExit);
     this.nativeEvent("nexora:update-progress", actions.progress);
     this.nativeEvent("nexora:update-installing", actions.installing);
-    this.nativeEvent<[string, BackupHealth]>("nexora:backup-status", ([session, health]) => {
-      if (session === currentBookSession()) this.store.applyBackupHealth(health);
-    });
-    this.nativeEvent<string>("nexora:security-error", (message) => this.snack.open(message, "Cerrar"));
+    this.nativeEvent<[string, BackupHealth]>(
+      "nexora:backup-status",
+      ([session, health]) => {
+        if (session === currentBookSession())
+          this.store.applyBackupHealth(health);
+      },
+    );
+    this.nativeEvent<string>("nexora:security-error", (message) =>
+      this.snack.open(message, "Cerrar"),
+    );
   }
 
   private nativeEvent<T>(event: string, action: (payload: T) => void) {
     void listen<T>(event, ({ payload }) => {
       if (!this.destroy.destroyed) this.zone.run(() => action(payload));
-    }).then((stop) => {
-      if (this.destroy.destroyed) stop();
-      else this.destroy.onDestroy(stop);
-    }).catch(() => {});
+    })
+      .then((stop) => {
+        if (this.destroy.destroyed) stop();
+        else this.destroy.onDestroy(stop);
+      })
+      .catch(() => {});
   }
 }

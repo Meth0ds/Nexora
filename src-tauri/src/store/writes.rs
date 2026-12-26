@@ -9,7 +9,9 @@ use std::path::Path;
 
 impl Store {
     pub async fn mutate(&mut self, action: Action) -> Result<String> {
-        if let Some(result) = self.workflow_result(&action).await? { return Ok(result); }
+        if let Some(result) = self.workflow_result(&action).await? {
+            return Ok(result);
+        }
         if let Action::RecordCashCount { draft } = &action {
             if self.cash_count_exists(draft).await? {
                 return Ok(draft.id.to_string());
@@ -17,10 +19,13 @@ impl Store {
         }
         let template_only = matches!(
             action,
-            Action::SaveMovementTemplate { .. } | Action::DeleteMovementTemplate { .. }
-                | Action::SaveMonthlyBudget { .. } | Action::SaveNamedReports { .. }
+            Action::SaveMovementTemplate { .. }
+                | Action::DeleteMovementTemplate { .. }
+                | Action::SaveMonthlyBudget { .. }
+                | Action::SaveNamedReports { .. }
                 | Action::SaveCategorySettings { .. }
-                | Action::SaveQuery { .. } | Action::DeleteQuery { .. }
+                | Action::SaveQuery { .. }
+                | Action::DeleteQuery { .. }
         );
         // Changing backup destination must remain possible when the old disk is unavailable.
         let preferences_only = matches!(action, Action::SaveReportPreferences { .. });
@@ -55,18 +60,22 @@ impl Store {
         }
         let day_protection = self.authorize_day_action(&action).await?;
         let mut transaction = StoreTransaction::begin(self).await?;
-        if let Some(result) = transaction.workflow_result(&action).await? { return Ok(result); }
-        let workflow = action.workflow_id().map(|id| {
-            super::workflows::workflow_hash(&action).map(|request| (id, request))
-        }).transpose()?;
+        if let Some(result) = transaction.workflow_result(&action).await? {
+            return Ok(result);
+        }
+        let workflow = action
+            .workflow_id()
+            .map(|id| super::workflows::workflow_hash(&action).map(|request| (id, request)))
+            .transpose()?;
         // Measure the actual SQLite delta inside the write transaction.
         // Saving an identical profile is a no-op. Never discount a failed commit.
         // Named reports and budgets are backed up, but neither changes the
         // ledger. Include their workflow receipt and backup stamp in the delta.
-        let keep_selection = preferences_only || matches!(
-            action,
-            Action::SaveNamedReports { .. } | Action::SaveMonthlyBudget { .. }
-        );
+        let keep_selection = preferences_only
+            || matches!(
+                action,
+                Action::SaveNamedReports { .. } | Action::SaveMonthlyBudget { .. }
+            );
         let previous = if keep_selection {
             Some(transaction.read_revision().await?.1)
         } else {
@@ -75,8 +84,12 @@ impl Store {
         let id = transaction.apply(action, day_protection).await?;
         if let Some((operation, request)) = workflow {
             sqlx::query("INSERT INTO workflow_operations(id,request,result) VALUES(?,?,?)")
-                .bind(operation.to_string()).bind(request).bind(&id)
-                .execute(&mut transaction.conn).await.map_err(err)?;
+                .bind(operation.to_string())
+                .bind(request)
+                .bind(&id)
+                .execute(&mut transaction.conn)
+                .await
+                .map_err(err)?;
         }
         if !preferences_only {
             if !template_only {
@@ -112,7 +125,9 @@ impl Store {
             Ok(total) if balance.checked_add(total.unwrap_or(0)).is_some() => return Ok(()),
             Ok(_) => {}
             Err(error)
-                if error.as_database_error().is_some_and(|db| db.message() == "integer overflow") => {}
+                if error
+                    .as_database_error()
+                    .is_some_and(|db| db.message() == "integer overflow") => {}
             Err(error) => return Err(err(error)),
         }
 
@@ -131,17 +146,54 @@ impl Store {
         Ok(())
     }
 
-    async fn apply(&mut self, action: Action, day_protection: super::day_protection::DayProtectionChange) -> Result<String> {
+    async fn apply(
+        &mut self,
+        action: Action,
+        day_protection: super::day_protection::DayProtectionChange,
+    ) -> Result<String> {
         match action {
-            Action::CorrectMovement { operation, draft, preview, .. } => self.correct_movement(operation, draft, preview).await,
-            Action::CloseDay { operation, draft, .. } => self.close_day(operation, draft, day_protection).await,
-            Action::ReopenDay { operation, date, revision, reason, .. } => self.reopen_day(operation, date, revision, reason, None).await,
+            Action::CorrectMovement {
+                operation,
+                draft,
+                preview,
+                ..
+            } => self.correct_movement(operation, draft, preview).await,
+            Action::CloseDay {
+                operation, draft, ..
+            } => self.close_day(operation, draft, day_protection).await,
+            Action::ReopenDay {
+                operation,
+                date,
+                revision,
+                reason,
+                ..
+            } => {
+                self.reopen_day(operation, date, revision, reason, None)
+                    .await
+            }
             Action::SaveQuery { item, .. } => self.save_query(item).await,
             Action::DeleteQuery { id, revision, .. } => self.delete_query(id, revision).await,
-            Action::SaveRecurrence { id, template, revision, schedule, .. } => self.save_recurrence(id, template, revision, schedule).await,
-            Action::HandleOccurrence { id, revision, action, .. } => self.handle_occurrence(id, revision, action).await,
+            Action::SaveRecurrence {
+                id,
+                template,
+                revision,
+                schedule,
+                ..
+            } => self.save_recurrence(id, template, revision, schedule).await,
+            Action::HandleOccurrence {
+                id,
+                revision,
+                action,
+                ..
+            } => self.handle_occurrence(id, revision, action).await,
             Action::AddAttachment { entry, path, .. } => self.add_attachment(entry, path).await,
-            Action::SaveEntryWithAttachments { entry, before_id, after_id, attachments, .. } => {
+            Action::SaveEntryWithAttachments {
+                entry,
+                before_id,
+                after_id,
+                attachments,
+                ..
+            } => {
                 if attachments.is_empty() || attachments.len() > 5 {
                     return Err("Selecciona entre uno y cinco comprobantes por operación.".into());
                 }
@@ -152,8 +204,14 @@ impl Store {
                 Ok(id)
             }
             Action::RemoveAttachment { id, .. } => self.remove_attachment(id).await,
-            Action::ImportMovements { operation, label, request_hash, entries } => {
-                self.save_import(operation, label, request_hash, entries).await
+            Action::ImportMovements {
+                operation,
+                label,
+                request_hash,
+                entries,
+            } => {
+                self.save_import(operation, label, request_hash, entries)
+                    .await
             }
             Action::RecordDocument {
                 id, revision, note, ..
@@ -169,13 +227,18 @@ impl Store {
                 id, reversed_at, ..
             } => self.recover_batch(id.to_string(), reversed_at).await,
             Action::ReverseImport { id, .. } => self.reverse_import(id).await,
-            Action::SaveCategorySettings { settings, .. } => self.save_category_settings(settings).await,
-            Action::SaveMonthlyBudget { month, revision, items, .. } => {
-                self.save_monthly_budget(&month, revision, items).await
+            Action::SaveCategorySettings { settings, .. } => {
+                self.save_category_settings(settings).await
             }
-            Action::SaveNamedReports { revision, items, .. } => {
-                self.save_named_reports(revision, items).await
-            }
+            Action::SaveMonthlyBudget {
+                month,
+                revision,
+                items,
+                ..
+            } => self.save_monthly_budget(&month, revision, items).await,
+            Action::SaveNamedReports {
+                revision, items, ..
+            } => self.save_named_reports(revision, items).await,
             Action::SaveReportPreferences { preferences } => {
                 self.save_report_preferences(preferences).await
             }
@@ -187,7 +250,9 @@ impl Store {
             Action::RecoverItem { token, .. } => self.restore_item(token).await,
             Action::RecycleDays { days } => self.set_recycle_days(days).await,
             Action::ResetPreferences { revision, .. } => self.reset_preferences(revision).await,
-            Action::UndoPreferences { reset, revision, .. } => self.undo_preferences(reset, revision).await,
+            Action::UndoPreferences {
+                reset, revision, ..
+            } => self.undo_preferences(reset, revision).await,
             Action::SaveAlerts { alerts, reset } => self.save_alerts(alerts, reset, false).await,
             Action::SaveSettings { settings } => self.save_settings(settings).await,
             Action::SaveBox { cash_box } => self.save_box(cash_box).await,

@@ -286,7 +286,9 @@ fn receipts(path: &Path) -> Outcome<Vec<PathBuf>> {
         .map(|name| {
             let file = folder.join(&name);
             let plain = name.ends_with(".adjunto")
-                && name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'.');
+                && name
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'.');
             if plain && fs::symlink_metadata(&file).is_ok_and(|m| m.is_file()) {
                 Ok(file)
             } else {
@@ -402,12 +404,22 @@ mod tests {
         let report = inspect(&src).unwrap();
         let out = export(&src, &report, tmp.path(), &root).unwrap();
         let receipts = out.parent().unwrap().join("adjuntos");
-        assert_eq!(fs::read_to_string(receipts.join("a.adjunto")).unwrap(), "uno");
+        assert_eq!(
+            fs::read_to_string(receipts.join("a.adjunto")).unwrap(),
+            "uno"
+        );
         assert_eq!(receipts.read_dir().unwrap().count(), 1);
         assert_eq!(scan(&root).entries.len(), 1);
-        for broken in [r#"["falta.adjunto"]"#, r#"["../nexora-local-1.sqlite"]"#, "roto"] {
+        for broken in [
+            r#"["falta.adjunto"]"#,
+            r#"["../nexora-local-1.sqlite"]"#,
+            "roto",
+        ] {
             fs::write(&list, broken).unwrap();
-            assert!(export(&src, &report, tmp.path(), &root).is_err(), "{broken}");
+            assert!(
+                export(&src, &report, tmp.path(), &root).is_err(),
+                "{broken}"
+            );
         }
         // Failed exports leave nothing behind.
         assert_eq!(tmp.path().read_dir().unwrap().count(), 2);

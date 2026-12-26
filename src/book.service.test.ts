@@ -10,7 +10,12 @@ const mocks = vi.hoisted(() => ({
   cancelBookJob: vi.fn(),
   paged: false,
 }));
-vi.mock("./api", () => ({ api: mocks, get usePagedLedger() { return mocks.paged; } }));
+vi.mock("./api", () => ({
+  api: mocks,
+  get usePagedLedger() {
+    return mocks.paged;
+  },
+}));
 import { BookService, SavedRefreshError } from "./book.service";
 import { IpcError } from "./ipc-error";
 import type { Book, Action, EntryView, LedgerPage } from "./types";
@@ -316,18 +321,37 @@ it("el guardado espera la última consulta si otra sustituye a su recarga", asyn
 it("lee un movimiento de otra página por ID sin sustituir el resumen ni la página visible", async () => {
   const summary = book("Paginado");
   const visible = { id: "primera", date: "2026-11-01" } as EntryView;
-  const offscreen = { id: "siguiente", date: "2026-11-01", version: 7 } as EntryView;
+  const offscreen = {
+    id: "siguiente",
+    date: "2026-11-01",
+    version: 7,
+  } as EntryView;
   const first: LedgerPage = {
-    cursor: { view: "registro", page: 0 }, entries: [visible], start: 0, has_previous: false, has_next: true,
+    cursor: { view: "registro", page: 0 },
+    entries: [visible],
+    start: 0,
+    has_previous: false,
+    has_next: true,
   };
   const last: LedgerPage = {
-    cursor: { view: "registro", page: 1 }, entries: [offscreen], start: 1, has_previous: true, has_next: false,
+    cursor: { view: "registro", page: 1 },
+    entries: [offscreen],
+    start: 1,
+    has_previous: true,
+    has_next: false,
   };
   mocks.paged = true;
-  mocks.openLedger.mockResolvedValue({ summary, page: first, movement_count: 2 });
+  mocks.openLedger.mockResolvedValue({
+    summary,
+    page: first,
+    movement_count: 2,
+  });
   mocks.ledgerEntry.mockResolvedValue(offscreen);
   mocks.ledgerPage.mockResolvedValueOnce(last).mockRejectedValueOnce(
-    new IpcError({ code: "LEDGER_OUTSIDE_QUERY", message: "Fuera del filtro" }),
+    new IpcError({
+      code: "LEDGER_OUTSIDE_QUERY",
+      message: "Fuera del filtro",
+    }),
   );
   const store = new BookService();
   expect(await store.load()).toBe(true);
@@ -344,11 +368,21 @@ it("descarta una lectura por ID que termina después de cambiar de libro", async
   mocks.paged = true;
   mocks.openLedger.mockResolvedValue({
     summary: book("Primero"),
-    page: { cursor: { view: "inicial", page: 0 }, entries: [], start: 0, has_previous: false, has_next: false },
+    page: {
+      cursor: { view: "inicial", page: 0 },
+      entries: [],
+      start: 0,
+      has_previous: false,
+      has_next: false,
+    },
     movement_count: 0,
   });
   let finish!: (entry: EntryView) => void;
-  mocks.ledgerEntry.mockReturnValue(new Promise<EntryView>((resolve) => { finish = resolve; }));
+  mocks.ledgerEntry.mockReturnValue(
+    new Promise<EntryView>((resolve) => {
+      finish = resolve;
+    }),
+  );
   const store = new BookService();
   await store.load();
   const read = store.movementById("anterior");
@@ -361,7 +395,8 @@ it("descarta una lectura por ID que termina después de cambiar de libro", async
 it("resuelve las cajas inactivas y descarta los nombres al cambiar de libro", () => {
   const store = new BookService();
   const withBox = (name: string) => ({
-    ...book(name), boxes: [{ id: "1", name, active: false }],
+    ...book(name),
+    boxes: [{ id: "1", name, active: false }],
   });
   store.book.set(withBox("Principal"));
   expect(store.boxName("1")).toBe("Principal");

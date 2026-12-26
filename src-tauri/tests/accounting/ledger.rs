@@ -165,21 +165,38 @@ async fn paginated_ledger_keeps_filtered_rows_and_real_balances_in_order() {
         serde_json::to_value(&rows).unwrap(),
         serde_json::to_value(&full.entries).unwrap()
     );
-    let mut descending = store.open_ordered_ledger(query.clone(), true).await.unwrap();
+    let mut descending = store
+        .open_ordered_ledger(query.clone(), true)
+        .await
+        .unwrap();
     let mut expected = full.entries.iter().collect::<Vec<_>>();
-    expected.sort_by(|a,b| b.entry.date.cmp(&a.entry.date));
+    expected.sort_by(|a, b| b.entry.date.cmp(&a.entry.date));
     let mut displayed = Vec::new();
     loop {
         assert_eq!(descending.page.start, displayed.len());
         assert!(descending.page.entries.len() <= 200);
         displayed.append(&mut descending.page.entries);
-        if !descending.page.has_next { break; }
-        descending.page = store.ledger_page(descending.view, LedgerTarget::Next {
-            cursor: descending.page.cursor,
-        }).await.unwrap();
+        if !descending.page.has_next {
+            break;
+        }
+        descending.page = store
+            .ledger_page(
+                descending.view,
+                LedgerTarget::Next {
+                    cursor: descending.page.cursor,
+                },
+            )
+            .await
+            .unwrap();
     }
-    assert_eq!(serde_json::to_value(&displayed).unwrap(), serde_json::to_value(expected).unwrap());
-    for (target, row) in [(LedgerTarget::First, &rows[0]), (LedgerTarget::Last, rows.last().unwrap())] {
+    assert_eq!(
+        serde_json::to_value(&displayed).unwrap(),
+        serde_json::to_value(expected).unwrap()
+    );
+    for (target, row) in [
+        (LedgerTarget::First, &rows[0]),
+        (LedgerTarget::Last, rows.last().unwrap()),
+    ] {
         let page = store.ledger_page(descending.view, target).await.unwrap();
         assert_eq!(page.focus_id.as_deref(), Some(row.entry.id.as_str()));
     }
@@ -326,21 +343,39 @@ async fn paged_calendar_keeps_empty_days_before_between_and_after_movements() {
         show_empty: true,
         ..Default::default()
     };
-    let descending = store.open_ordered_ledger(query.clone(), true).await.unwrap();
+    let descending = store
+        .open_ordered_ledger(query.clone(), true)
+        .await
+        .unwrap();
     assert_eq!(descending.page.to.as_deref(), Some("2027-07-07"));
     assert!(descending.page.entries.is_empty());
-    let latest = store.ledger_page(descending.view, LedgerTarget::Last).await.unwrap();
+    let latest = store
+        .ledger_page(descending.view, LedgerTarget::Last)
+        .await
+        .unwrap();
     assert!(latest.contains_latest && latest.has_previous);
     assert_eq!(latest.entries[0].entry.date, "2027-06-07");
-    let middle = store.ledger_page(descending.view, LedgerTarget::Date {
-        date: "2027-04-04".into(),
-    }).await.unwrap();
+    let middle = store
+        .ledger_page(
+            descending.view,
+            LedgerTarget::Date {
+                date: "2027-04-04".into(),
+            },
+        )
+        .await
+        .unwrap();
     assert!(middle.entries.is_empty());
     assert!(middle.from.as_deref().unwrap() <= "2027-04-04");
     assert!(middle.to.as_deref().unwrap() >= "2027-04-04");
-    let older = store.ledger_page(descending.view, LedgerTarget::Date {
-        date: "2026-11-06".into(),
-    }).await.unwrap();
+    let older = store
+        .ledger_page(
+            descending.view,
+            LedgerTarget::Date {
+                date: "2026-11-06".into(),
+            },
+        )
+        .await
+        .unwrap();
     assert!(older.contains_earliest);
     assert_eq!(older.entries[0].entry.date, "2026-11-06");
     let mut book = store.open_ledger(query).await.unwrap();
@@ -594,11 +629,17 @@ async fn report_preferences_keep_ledger_and_selection_valid_until_an_accounting_
             operation: uuid::Uuid::new_v4(),
             month: "2026-11".into(),
             revision: 0,
-            items: vec![BudgetLimit { category: "Luz".into(), cents: "10000".into() }],
+            items: vec![BudgetLimit {
+                category: "Luz".into(),
+                cents: "10000".into(),
+            }],
         },
     ] {
         store.mutate(action).await.unwrap();
-        let selection = store.review_ledger_selection(view, selected.version, 0).await.unwrap();
+        let selection = store
+            .review_ledger_selection(view, selected.version, 0)
+            .await
+            .unwrap();
         assert_eq!(selection.entries.len(), 1);
     }
     for paper in ["A3", "A3", "A4"] {

@@ -27,29 +27,26 @@ describe("Debe y Haber en los documentos", () => {
       "adjustment_positive",
       "adjustment_negative",
     ];
-    book.entries = kinds.map(
-      (kind, i): EntryView =>
-        ({
-          id: String(i),
-          position: i,
-          allocated: false,
-          voided: false,
-          version: 1,
-          created_at: "",
-          updated_at: "",
-          date: "2026-11-07",
-          kind,
-          concept: "Prueba",
-          cents: "100",
-          query_cents: "100",
-          balance_cents: "100",
-          boxes: [],
-          category: "",
-          notes: "",
-          allocations: [],
-          pending: false,
-        }),
-    );
+    book.entries = kinds.map((kind, i): EntryView => ({
+      id: String(i),
+      position: i,
+      allocated: false,
+      voided: false,
+      version: 1,
+      created_at: "",
+      updated_at: "",
+      date: "2026-11-07",
+      kind,
+      concept: "Prueba",
+      cents: "100",
+      query_cents: "100",
+      balance_cents: "100",
+      boxes: [],
+      category: "",
+      notes: "",
+      allocations: [],
+      pending: false,
+    }));
     const table = reportRows(book, options);
     expect(table.headers.slice(3, 5)).toEqual(["Debe", "Haber"]);
     expect(table.rows.map((r) => r.slice(3, 5))).toEqual([
@@ -70,7 +67,11 @@ import { generateXlsx, spreadsheetAmount, csvCell } from "./report-data";
 import ExcelJS from "exceljs";
 
 it("CSV y Excel explican el efectivo incorporado durante el periodo", async () => {
-  const book = preview({ ...emptyQuery(), from: "2026-11-01", to: "2026-11-30" });
+  const book = preview({
+    ...emptyQuery(),
+    from: "2026-11-01",
+    to: "2026-11-30",
+  });
   book.settings!.opening_date = "2026-11-04";
   book.settings!.opening_cents = "10000";
   book.totals.closing_cents = "10000";
@@ -93,21 +94,33 @@ it("CSV y Excel explican el efectivo incorporado durante el periodo", async () =
   const summaryLabels = summary.getColumn(1).values;
   const summaryOpening = summaryLabels.indexOf("Efectivo de apertura");
   expect(summary.getRow(summaryOpening).getCell(2).value).toBe(100);
-  expect(summary.getRow(summaryLabels.indexOf("Fecha de apertura")).getCell(2).value)
-    .toBe("04 nov 2026");
+  expect(
+    summary.getRow(summaryLabels.indexOf("Fecha de apertura")).getCell(2).value,
+  ).toBe("04 nov 2026");
 
   const csvFor = (from: string, to: string) =>
-    new TextDecoder().decode(generateCsv({ ...book, query: { ...book.query, from, to } }, options));
+    new TextDecoder().decode(
+      generateCsv({ ...book, query: { ...book.query, from, to } }, options),
+    );
   expect(csvFor("2026-11-01", "2026-11-04")).toContain("Efectivo de apertura");
   expect(csvFor("2026-11-01", "")).toContain("Efectivo de apertura");
-  expect(csvFor("2026-11-01", "2026-11-03")).not.toContain("Efectivo de apertura");
-  expect(csvFor("2026-11-04", "2026-11-30")).not.toContain("Efectivo de apertura");
-  expect(csvFor("2026-11-05", "2026-11-30")).not.toContain("Efectivo de apertura");
+  expect(csvFor("2026-11-01", "2026-11-03")).not.toContain(
+    "Efectivo de apertura",
+  );
+  expect(csvFor("2026-11-04", "2026-11-30")).not.toContain(
+    "Efectivo de apertura",
+  );
+  expect(csvFor("2026-11-05", "2026-11-30")).not.toContain(
+    "Efectivo de apertura",
+  );
   expect(csvFor("", "2026-11-30")).not.toContain("Efectivo de apertura");
-  expect(new TextDecoder().decode(generateCsv(book, { ...options, partial: true })))
-    .not.toContain("Efectivo de apertura");
+  expect(
+    new TextDecoder().decode(generateCsv(book, { ...options, partial: true })),
+  ).not.toContain("Efectivo de apertura");
   book.settings!.opening_cents = "000";
-  expect(csvFor("2026-11-01", "2026-11-30")).not.toContain("Efectivo de apertura");
+  expect(csvFor("2026-11-01", "2026-11-30")).not.toContain(
+    "Efectivo de apertura",
+  );
 });
 
 it("Excel contiene importes numéricos, texto seguro, efecto firmado y resumen del alcance", async () => {
@@ -202,7 +215,9 @@ it("CSV por bloques conserva el orden y los caracteres de las filas", () => {
   }));
   const report = { ...options, notes: true };
   const table = reportRows(book, report);
-  const expected = [table.headers, ...table.rows].map((row) => row.map(csvCell).join(";")).join("\r\n");
+  const expected = [table.headers, ...table.rows]
+    .map((row) => row.map(csvCell).join(";"))
+    .join("\r\n");
   const csv = generateCsv(book, report);
   expect(Array.from(csv.subarray(0, 3))).toEqual([239, 187, 191]);
   expect(csv.length).toBeGreaterThan(64 * 1024);
@@ -481,10 +496,15 @@ it.each([false, true])(
       await workbook.xlsx.load((await generateXlsx(book, current)) as never);
       const raw = workbook.getWorksheet("Movimientos")!;
       expect(raw.getCell("G2").value).toBe(expected);
-      const columns = Array.from({ length: raw.columnCount }, (_, i) => raw.getRow(1).getCell(i + 1).text);
+      const columns = Array.from(
+        { length: raw.columnCount },
+        (_, i) => raw.getRow(1).getCell(i + 1).text,
+      );
       const mapping = suggestImportMapping(columns);
       expect(mapping.cents).toBe(true);
-      expect(raw.getRow(2).getCell(mapping.amount! + 1).text).toBe(boxed ? "3000" : "10000");
+      expect(raw.getRow(2).getCell(mapping.amount! + 1).text).toBe(
+        boxed ? "3000" : "10000",
+      );
       expect(raw.getCell("E2").text).toBe("10000");
       expect(workbook.getWorksheet("Informe")!.getCell("C6").value).toBe(
         expected,
@@ -498,50 +518,94 @@ it.each([false, true])(
 );
 
 it("la importación mantiene los céntimos originales en archivos ajenos a Nexora", () => {
-  const headers = ["Fecha", "Concepto", "Importe céntimos", "Importe atribuible céntimos"];
-  expect(suggestImportMapping(headers)).toMatchObject({ date: 0, concept: 1, amount: 2, cents: true });
+  const headers = [
+    "Fecha",
+    "Concepto",
+    "Importe céntimos",
+    "Importe atribuible céntimos",
+  ];
+  expect(suggestImportMapping(headers)).toMatchObject({
+    date: 0,
+    concept: 1,
+    amount: 2,
+    cents: true,
+  });
 });
 
 it("respeta columnas y compensaciones en la tabla PDF, CSV y ambas rutas de Excel", async () => {
   const { pagedWorkbook, pagedCsv } = await import("./report-data");
   const { default: ExcelJS } = await import("exceljs");
   const book = preview(emptyQuery());
-  book.entries = [{
-    id:"1", position:1, allocated:true, voided:false, version:1,
-    created_at:"", updated_at:"", date:"2026-11-07", kind:"collection", concept:"Venta",
-    correction_date:"2026-12-02", query_cents:"3000", cents:"10000", balance_cents:"15000",
-    boxes:["1","2"], category:"Ventas", notes:"", pending:false,
-    allocations:[{box_id:"1",cents:"3000"},{box_id:"2",cents:"7000"}],
-  }];
-  const profile = { ...options, hide_balance:true, hide_provenance:true, corrected:true };
+  book.entries = [
+    {
+      id: "1",
+      position: 1,
+      allocated: true,
+      voided: false,
+      version: 1,
+      created_at: "",
+      updated_at: "",
+      date: "2026-11-07",
+      kind: "collection",
+      concept: "Venta",
+      correction_date: "2026-12-02",
+      query_cents: "3000",
+      cents: "10000",
+      balance_cents: "15000",
+      boxes: ["1", "2"],
+      category: "Ventas",
+      notes: "",
+      pending: false,
+      allocations: [
+        { box_id: "1", cents: "3000" },
+        { box_id: "2", cents: "7000" },
+      ],
+    },
+  ];
+  const profile = {
+    ...options,
+    hide_balance: true,
+    hide_provenance: true,
+    corrected: true,
+  };
   const expected = ["Fecha", "Concepto", "Debe", "Haber"];
   const table = reportRows(book, profile);
   expect(table.headers).toEqual(expected);
-  expect(table.widths.reduce((a,b) => a+b, 0)).toEqual(100);
+  expect(table.widths.reduce((a, b) => a + b, 0)).toEqual(100);
   expect(table.rows[0][1]).toContain("Compensado el");
-  expect(reportRows(book, {...profile,kind:"daily"}).headers).not.toContain("Saldo real al cierre");
-  const csv = new TextDecoder().decode(generateCsv(book,profile));
+  expect(reportRows(book, { ...profile, kind: "daily" }).headers).not.toContain(
+    "Saldo real al cierre",
+  );
+  const csv = new TextDecoder().decode(generateCsv(book, profile));
   expect(csv).toContain("Vista corregida");
   expect(csv).toContain("Compensado el");
   expect(csv).not.toMatch(/Procedencia|Saldo real|Efectivo de apertura/);
   const read = async () => book.entries;
   const chunks = [];
-  for await (const chunk of pagedCsv(book, profile, 1, read)) chunks.push(chunk);
+  for await (const chunk of pagedCsv(book, profile, 1, read))
+    chunks.push(chunk);
   expect(new TextDecoder().decode(chunks[0])).toEqual(csv);
-  const sheets = pagedWorkbook(book,profile,1,1,read);
+  const sheets = pagedWorkbook(book, profile, 1, 1, read);
   const workbook = new ExcelJS.Workbook();
-  await workbook.xlsx.load(await generateXlsx(book, profile) as never);
+  await workbook.xlsx.load((await generateXlsx(book, profile)) as never);
   const raw = workbook.getWorksheet("Movimientos")!;
-  const headers = Array.from({length:raw.columnCount}, (_,i) => raw.getRow(1).getCell(i+1).text);
+  const headers = Array.from(
+    { length: raw.columnCount },
+    (_, i) => raw.getRow(1).getCell(i + 1).text,
+  );
   expect(sheets[0].plan.preamble.at(-1)).toEqual(expected);
   expect(headers).toEqual(sheets[1].plan.preamble[0]);
   expect(headers.join(" ")).not.toMatch(/Saldo|Procedencia/);
-  expect(raw.getCell(2, headers.indexOf("Fecha de compensación")+1).text).toBe("2026-12-02");
+  expect(
+    raw.getCell(2, headers.indexOf("Fecha de compensación") + 1).text,
+  ).toBe("2026-12-02");
   const mapping = suggestImportMapping(headers);
-  expect(raw.getCell(2,mapping.amount!+1).text).toBe("3000");
+  expect(raw.getCell(2, mapping.amount! + 1).text).toBe("3000");
   for await (const rawRow of sheets[1].rows) {
     expect(rawRow.length).toBe(headers.length);
     expect(rawRow.at(-1)).toBe("2026-12-02");
   }
-  expect(workbook.getWorksheet("Resumen")!.getColumn(1).values.join(" ")).not.toMatch(/Saldo/);
+  expect(
+    workbook.getWorksheet("Resumen")!.getColumn(1).values.join(" "),
+  ).not.toMatch(/Saldo/);
 });

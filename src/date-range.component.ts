@@ -20,11 +20,7 @@ import {
 } from "@angular/material/datepicker";
 import { ErrorStateMatcher } from "@angular/material/core";
 import { MatFormFieldModule } from "@angular/material/form-field";
-import {
-  CalendarLayout,
-  earliestDate,
-  latestDate,
-} from "./calendar";
+import { CalendarLayout, earliestDate, latestDate } from "./calendar";
 
 import type { dateRangeForm } from "./date-range-form";
 

@@ -179,7 +179,14 @@ impl Store {
         check()?;
         let mut blocks = ReportBlocks::new()?;
         let summary = self
-            .visit_report_period(query, kind, include_notes, false, &mut check, Some(|row| blocks.push(row)))
+            .visit_report_period(
+                query,
+                kind,
+                include_notes,
+                false,
+                &mut check,
+                Some(|row| blocks.push(row)),
+            )
             .await?;
         check()?;
         blocks.publish(self, summary)

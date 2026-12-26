@@ -29,7 +29,8 @@ export interface ReportOptions {
 }
 
 export function reportOpeningCash(book: Book, options: ReportOptions) {
-  const cash = options.partial || options.hide_balance ? null : openingCashInPeriod(book);
+  const cash =
+    options.partial || options.hide_balance ? null : openingCashInPeriod(book);
   if (!cash) return null;
   const date = dateLabel(cash.date);
   const amount = money(cash.cents);
@@ -43,16 +44,24 @@ export function reportOpeningCash(book: Book, options: ReportOptions) {
 
 export interface ReportPreset {
   name: string;
-  options: Pick<ReportOptions, "kind" | "paper" | "landscape" | "corporate" | "notes" | "breakdown">;
+  options: Pick<
+    ReportOptions,
+    "kind" | "paper" | "landscape" | "corporate" | "notes" | "breakdown"
+  >;
   corrected: boolean;
   hide_balance: boolean;
   hide_provenance: boolean;
 }
 
-
 // Keep the period and selection label at the start of the scope for all renderers.
 export function reportScopeLabel(book: Book, options: ReportOptions) {
   if (options.corrected === undefined) return options.scope;
   const mode = options.corrected ? "Vista corregida" : "Vista original";
-  return options.scope + " · " + mode + " · " + new Date(book.generated_at).toLocaleString("es-ES");
+  return (
+    options.scope +
+    " · " +
+    mode +
+    " · " +
+    new Date(book.generated_at).toLocaleString("es-ES")
+  );
 }

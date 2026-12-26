@@ -3,7 +3,10 @@ import { inject as injectDevice } from "@angular/core";
 import { DeferredLoad } from "./deferred-load";
 import { MatMenuModule } from "@angular/material/menu";
 import { MatTooltipModule } from "@angular/material/tooltip";
-import { MatCheckboxModule, type MatCheckbox } from "@angular/material/checkbox";
+import {
+  MatCheckboxModule,
+  type MatCheckbox,
+} from "@angular/material/checkbox";
 import { MatButtonModule } from "@angular/material/button";
 import {
   Component,
@@ -47,7 +50,11 @@ import { Icon } from "./ui";
 import { dateLabel, debitMoney, isBookDate, isNegative, money } from "./money";
 import { kindLabels, sign } from "./domain";
 import type { EntryView, Kind, LedgerTarget } from "./types";
-import { LedgerNavigation, type LedgerAnchor, type MovementFocus } from "./ledger-navigation";
+import {
+  LedgerNavigation,
+  type LedgerAnchor,
+  type MovementFocus,
+} from "./ledger-navigation";
 export type { LedgerAnchor } from "./ledger-navigation";
 import { LedgerWindow } from "./ledger-window";
 import type { MovementDetailsData } from "./movement-details.component";
@@ -85,20 +92,25 @@ export class LedgerComponent {
   updater = inject(UpdaterService);
   dialogs = inject(MatDialog);
   private readonly licensing = inject(LicensingService);
-  readonly writesBlocked = computed(() =>
-    this.licensing.readOnly() ||
-    this.navigationBlocked() ||
-    this.store.saving() ||
-    this.store.refreshRequired() ||
-    this.store.backupBlocked() ||
-    this.updater.locked()
+  readonly writesBlocked = computed(
+    () =>
+      this.licensing.readOnly() ||
+      this.navigationBlocked() ||
+      this.store.saving() ||
+      this.store.refreshRequired() ||
+      this.store.backupBlocked() ||
+      this.updater.locked(),
   );
   viewport = viewChild.required<ElementRef<HTMLElement>>("viewport");
-  private readonly dayOrigins = viewChildren<ElementRef<HTMLTableRowElement>>("dayOrigin");
-  private readonly headers = computed(() => this.dayOrigins().map(({ nativeElement }) => nativeElement));
-  private readonly headersByDate = computed(() => new Map(
-    this.headers().map((header) => [header.dataset.day!, header]),
-  ));
+  private readonly dayOrigins =
+    viewChildren<ElementRef<HTMLTableRowElement>>("dayOrigin");
+  private readonly headers = computed(() =>
+    this.dayOrigins().map(({ nativeElement }) => nativeElement),
+  );
+  private readonly headersByDate = computed(
+    () =>
+      new Map(this.headers().map((header) => [header.dataset.day!, header])),
+  );
   narrow = toSignal(
     inject(BreakpointObserver)
       .observe("(width < 1100px)")
@@ -108,7 +120,7 @@ export class LedgerComponent {
   readonly inlinePositions = toSignal(
     inject(BreakpointObserver)
       .observe("(max-width: 600px)")
-      .pipe(map(state => state.matches)),
+      .pipe(map((state) => state.matches)),
     { initialValue: false },
   );
   readonly positionOptions = [
@@ -120,15 +132,22 @@ export class LedgerComponent {
   readingDate = signal("");
   readingLabel = computed(() => {
     const date = this.readingDate();
-    return date ? dateLabel(date, this.store.ledgerPage()
-      ? { month: "long", year: "numeric" }
-      : { day: "numeric", month: "short" }) : "";
+    return date
+      ? dateLabel(
+          date,
+          this.store.ledgerPage()
+            ? { month: "long", year: "numeric" }
+            : { day: "numeric", month: "short" },
+        )
+      : "";
   });
   canJump = signal(false);
   private frame = 0;
   private pendingFocus?: AfterRenderRef;
-  money = (value: Parameters<typeof money>[0]) => this.device.value().privacy ? "••••" : money(value);
-  debitMoney = (value: Parameters<typeof debitMoney>[0]) => this.device.value().privacy ? "••••" : debitMoney(value);
+  money = (value: Parameters<typeof money>[0]) =>
+    this.device.value().privacy ? "••••" : money(value);
+  debitMoney = (value: Parameters<typeof debitMoney>[0]) =>
+    this.device.value().privacy ? "••••" : debitMoney(value);
   isNegative = isNegative;
   sign = sign;
   summary = input(false);
@@ -165,27 +184,45 @@ export class LedgerComponent {
     if (action === "up" || action === "down") {
       this.move(entry, action === "up" ? -1 : 1);
     } else {
-      this.insert.emit({ date: entry.date, [action === "before" ? "beforeId" : "afterId"]: entry.id });
+      this.insert.emit({
+        date: entry.date,
+        [action === "before" ? "beforeId" : "afterId"]: entry.id,
+      });
     }
   }
 
   positionHint(entry: EntryView) {
-    if (this.store.filtered()) return "Quita los filtros para cambiar el orden.";
+    if (this.store.filtered())
+      return "Quita los filtros para cambiar el orden.";
     if (this.entries(entry.date).length === 1)
       return "No hay otro movimiento visible en esta jornada.";
     return "";
   }
 
   private canMove(entry: EntryView, delta: number) {
-    if (this.writesBlocked() || this.store.filtered() || entry.voided || this.isClosed(entry)) return false;
+    if (
+      this.writesBlocked() ||
+      this.store.filtered() ||
+      entry.voided ||
+      this.isClosed(entry)
+    )
+      return false;
     const rows = this.entries(entry.date);
-    const index = rows.findIndex(row => row.id === entry.id);
+    const index = rows.findIndex((row) => row.id === entry.id);
     return index >= 0 && !!rows[index + delta];
   }
 
   conceptKey(event: KeyboardEvent, entry: EntryView) {
-    if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey ||
-        event.shiftKey || this.dialogs.openDialogs.length || this.store.ledgerPageLoading()) return;
+    if (
+      event.defaultPrevented ||
+      event.isComposing ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      this.dialogs.openDialogs.length ||
+      this.store.ledgerPageLoading()
+    )
+      return;
     if (event.key === "Enter" && event.altKey) {
       event.preventDefault();
       if (!event.repeat) void this.showDetails(entry);
@@ -197,9 +234,12 @@ export class LedgerComponent {
   }
 
   focusActions(id: string) {
-    const trigger = this.navigation.row(id)?.querySelector<HTMLButtonElement>(".row-menu");
+    const trigger = this.navigation
+      .row(id)
+      ?.querySelector<HTMLButtonElement>(".row-menu");
     trigger?.focus({ preventScroll: true });
-    if (!trigger || document.activeElement === document.body) this.navigation.focusToolbar();
+    if (!trigger || document.activeElement === document.body)
+      this.navigation.focusToolbar();
     return trigger;
   }
 
@@ -210,29 +250,38 @@ export class LedgerComponent {
         import("./movement-details.component"),
         this.store.completeEntry(entry),
       ]);
-      if (this.destroy.destroyed || query !== this.store.query() || this.dialogs.openDialogs.length) return;
+      if (
+        this.destroy.destroyed ||
+        query !== this.store.query() ||
+        this.dialogs.openDialogs.length
+      )
+        return;
       const ref = this.dialogs.open<
         InstanceType<typeof MovementDetailsComponent>,
         MovementDetailsData,
         "edit" | "duplicate" | "recover" | { history: string }
-      >(
-        MovementDetailsComponent,
-        {
-          data: { entry: current, writesBlocked: this.writesBlocked, reviewCorrection },
-          width: "584px",
-          maxWidth: "calc(100vw - 24px)",
-          maxHeight: "calc(100dvh - 24px)",
-          ariaLabelledBy: "movement-detail-title",
-          autoFocus: false,
-          delayFocusTrap: false,
-          restoreFocus: false,
+      >(MovementDetailsComponent, {
+        data: {
+          entry: current,
+          writesBlocked: this.writesBlocked,
+          reviewCorrection,
         },
-      );
+        width: "584px",
+        maxWidth: "calc(100vw - 24px)",
+        maxHeight: "calc(100dvh - 24px)",
+        ariaLabelledBy: "movement-detail-title",
+        autoFocus: false,
+        delayFocusTrap: false,
+        restoreFocus: false,
+      });
       ref.afterClosed().subscribe((result) => {
         if (this.destroy.destroyed || this.dialogs.openDialogs.length) return;
         const trigger = this.focusActions(entry.id);
         if (result && typeof result === "object") {
-          this.history.emit({id: result.history, trigger: trigger ?? {focus: () => this.navigation.focusToolbar()}});
+          this.history.emit({
+            id: result.history,
+            trigger: trigger ?? { focus: () => this.navigation.focusToolbar() },
+          });
           return;
         }
         if (!result || this.writesBlocked()) return;
@@ -240,7 +289,8 @@ export class LedgerComponent {
           .get(entry.date)
           ?.find((item) => item.id === entry.id);
         if (result === "recover") {
-          if (current?.voided && !this.isClosed(current)) this.voidEntry.emit(current);
+          if (current?.voided && !this.isClosed(current))
+            this.voidEntry.emit(current);
           return;
         }
         if (!current || current.voided) return;
@@ -271,18 +321,31 @@ export class LedgerComponent {
     const end = page.entries.at(-1)?.date ?? "";
     const first = page.from ?? (start > end ? end : start);
     const last = page.to ?? (start > end ? start : end);
-    return days.filter(({ date }) => (!first || date >= first) && (!last || date <= last));
+    return days.filter(
+      ({ date }) => (!first || date >= first) && (!last || date <= last),
+    );
   });
   readonly navigation = new LedgerNavigation(
-    this.viewport, this.headersByDate, this.summary, this.narrow, this.choosingDate,
+    this.viewport,
+    this.headersByDate,
+    this.summary,
+    this.narrow,
+    this.choosingDate,
     (date) => this.expanded(date),
     (id, options) => this.focusMovement(id, options),
   );
-  navigatePage(target: LedgerTarget, control?: Pick<MovementFocus, "keepFocus">) {
+  navigatePage(
+    target: LedgerTarget,
+    control?: Pick<MovementFocus, "keepFocus">,
+  ) {
     return this.navigation.navigatePage(target, control);
   }
-  captureAnchor() { return this.navigation.captureAnchor(); }
-  resetScroll() { this.navigation.resetScroll(); }
+  captureAnchor() {
+    return this.navigation.captureAnchor();
+  }
+  resetScroll() {
+    this.navigation.resetScroll();
+  }
   restoreAnchor(anchor: LedgerAnchor, preferredFocus?: string) {
     this.navigation.restoreAnchor(anchor, preferredFocus);
   }
@@ -290,7 +353,9 @@ export class LedgerComponent {
     this.browseDate.setValue(this.readingDate() || this.store.query().from);
     this.choosingDate.set(true);
   }
-  private readonly jumpDateField = viewChild("jumpDateField", { read: ElementRef<HTMLElement> });
+  private readonly jumpDateField = viewChild("jumpDateField", {
+    read: ElementRef<HTMLElement>,
+  });
   async jumpToDate() {
     const date = this.browseDate.value;
     if (isBookDate(date)) {
@@ -307,10 +372,15 @@ export class LedgerComponent {
       day: "numeric",
       month: "short",
     };
-    return new Map(this.days().map(({ date }) => [date, {
-      caption: dateLabel(date, options),
-      selection: "Seleccionar día " + dateLabel(date),
-    }]));
+    return new Map(
+      this.days().map(({ date }) => [
+        date,
+        {
+          caption: dateLabel(date, options),
+          selection: "Seleccionar día " + dateLabel(date),
+        },
+      ]),
+    );
   });
   grouped = computed(() => {
     const map = new Map<string, EntryView[]>();
@@ -322,7 +392,9 @@ export class LedgerComponent {
     return map;
   });
   entries = (date: string) => this.grouped().get(date) ?? EMPTY_ENTRIES;
-  private virtual = computed(() => !!this.store.ledgerPage() || this.store.visibleEntries().length > 200);
+  private virtual = computed(
+    () => !!this.store.ledgerPage() || this.store.visibleEntries().length > 200,
+  );
   private ranges = signal(new Map<string, { start: number; end: number }>());
   private measured = signal(0);
   private dragging = false;
@@ -335,8 +407,7 @@ export class LedgerComponent {
     return windows;
   });
   private range(date: string) {
-    if (!this.virtual())
-      return { start: 0, end: this.entries(date).length };
+    if (!this.virtual()) return { start: 0, end: this.entries(date).length };
     // Estimated spacers reserve the full height until the first viewport calculation.
     return this.ranges().get(date) ?? EMPTY_RANGE;
   }
@@ -346,9 +417,10 @@ export class LedgerComponent {
       entries.set(date, this.entries(date).slice(start, end));
     return entries;
   });
-  renderedEntries = (date: string) => this.virtual()
-    ? this.renderedWindows().get(date) ?? EMPTY_ENTRIES
-    : this.entries(date);
+  renderedEntries = (date: string) =>
+    this.virtual()
+      ? (this.renderedWindows().get(date) ?? EMPTY_ENTRIES)
+      : this.entries(date);
   rowStart = (date: string) => this.range(date).start;
   spacerBefore = (date: string) => {
     this.measured();
@@ -359,7 +431,9 @@ export class LedgerComponent {
     const w = this.windows().get(date);
     return w ? w.offset(w.count) - w.offset(this.range(date).end) : 0;
   };
-  private newestLast = computed(() => this.store.newest() ? [...this.days()].reverse() : this.days());
+  private newestLast = computed(() =>
+    this.store.newest() ? [...this.days()].reverse() : this.days(),
+  );
   lastEntry = computed(() => {
     const days = this.newestLast();
     for (let index = days.length - 1; index >= 0; index--) {
@@ -424,13 +498,25 @@ export class LedgerComponent {
           const header = byDate.get(date);
           const model = windows.get(date);
           if (!header || !model || !this.expanded(date)) continue;
-          const rows = header.closest("tbody")!.querySelectorAll<HTMLElement>(".movement-row");
-          if (rows.length && model.measure(Array.from(rows, (row) => ({
-            index: Number(row.dataset.index),
-            height: row.getBoundingClientRect().height,
-          })))) measured = true;
+          const rows = header
+            .closest("tbody")!
+            .querySelectorAll<HTMLElement>(".movement-row");
+          if (
+            rows.length &&
+            model.measure(
+              Array.from(rows, (row) => ({
+                index: Number(row.dataset.index),
+                height: row.getBoundingClientRect().height,
+              })),
+            )
+          )
+            measured = true;
         }
-        for (let index = Math.max(0, reading - 1); index < headers.length; index++) {
+        for (
+          let index = Math.max(0, reading - 1);
+          index < headers.length;
+          index++
+        ) {
           const header = headers[index];
           const geometry = header.getBoundingClientRect();
           if (geometry.top > bounds.bottom) break;
@@ -442,7 +528,8 @@ export class LedgerComponent {
           if (range.start === range.end) continue;
           next.set(date, range);
           const oldRange = previous.get(date);
-          changed ||= oldRange?.start !== range.start || oldRange.end !== range.end;
+          changed ||=
+            oldRange?.start !== range.start || oldRange.end !== range.end;
         }
         if (measured) this.measured.update((n) => n + 1);
         if (changed || next.size !== previous.size) this.ranges.set(next);
@@ -452,8 +539,13 @@ export class LedgerComponent {
       const row = last && this.navigation.row(last.id);
       const bottom = bounds.top + viewport.clientHeight;
       const page = this.store.ledgerPage();
-      this.canJump.set((!!page && this.store.movementCount() > 0 && (!(page.contains_latest ?? !page.has_next) || !page.entries.length))
-        || !!last && (!row || !this.navigation.rowVisible(row, top, bottom)));
+      this.canJump.set(
+        (!!page &&
+          this.store.movementCount() > 0 &&
+          (!(page.contains_latest ?? !page.has_next) ||
+            !page.entries.length)) ||
+          (!!last && (!row || !this.navigation.rowVisible(row, top, bottom))),
+      );
     });
   }
 
@@ -466,7 +558,8 @@ export class LedgerComponent {
       return;
     }
     const date = options.date;
-    if (!date || !this.virtual() || this.summary() || !this.expanded(date)) return;
+    if (!date || !this.virtual() || this.summary() || !this.expanded(date))
+      return;
     const entries = this.entries(date);
     const index = entries.findIndex((entry) => entry.id === id);
     if (index < 0) return;
@@ -475,16 +568,22 @@ export class LedgerComponent {
     // A scroll event at the estimated position can otherwise replace this range.
     cancelAnimationFrame(this.frame);
     this.frame = 0;
-    this.ranges.update((ranges) => new Map(ranges).set(date, {
-      start: Math.max(0, index - 8),
-      end: Math.min(entries.length, index + 32),
-    }));
-    this.pendingFocus = afterNextRender(() => {
-      this.pendingFocus = undefined;
-      const target = this.entries(date) === entries && this.navigation.row(id);
-      if (target) this.navigation.focusRow(target, options, false);
-      this.scheduleViewport();
-    }, { injector: this.injector });
+    this.ranges.update((ranges) =>
+      new Map(ranges).set(date, {
+        start: Math.max(0, index - 8),
+        end: Math.min(entries.length, index + 32),
+      }),
+    );
+    this.pendingFocus = afterNextRender(
+      () => {
+        this.pendingFocus = undefined;
+        const target =
+          this.entries(date) === entries && this.navigation.row(id);
+        if (target) this.navigation.focusRow(target, options, false);
+        this.scheduleViewport();
+      },
+      { injector: this.injector },
+    );
   }
 
   // Material toggles the native input before emitting change. Let that render
@@ -492,17 +591,23 @@ export class LedgerComponent {
   async toggleEntry(id: string, checkbox: MatCheckbox) {
     const error = await this.store.toggle(id);
     if (!error || this.destroy.destroyed) return;
-    afterNextRender(() => {
-      checkbox.checked = this.store.isSelected(id);
-    }, { injector: this.injector });
+    afterNextRender(
+      () => {
+        checkbox.checked = this.store.isSelected(id);
+      },
+      { injector: this.injector },
+    );
   }
   async toggleDay(date: string, checkbox: MatCheckbox) {
     const error = await this.store.selectDay(this.entries(date), date);
     if (!error || this.destroy.destroyed) return;
-    afterNextRender(() => {
-      checkbox.checked = this.allSelected(date);
-      checkbox.indeterminate = this.someSelected(date);
-    }, { injector: this.injector });
+    afterNextRender(
+      () => {
+        checkbox.checked = this.allSelected(date);
+        checkbox.indeterminate = this.someSelected(date);
+      },
+      { injector: this.injector },
+    );
   }
   allSelected(date: string) {
     const count = this.store.selectedByDay().get(date) ?? 0;
@@ -512,9 +617,12 @@ export class LedgerComponent {
     const count = this.store.selectedByDay().get(date) ?? 0;
     return count > 0 && count < this.dayEntryCount(date);
   }
-  private readonly counts = computed(() => new Map(this.days().map(({ date, count }) => [date, count])));
+  private readonly counts = computed(
+    () => new Map(this.days().map(({ date, count }) => [date, count])),
+  );
   private dayEntryCount(date: string) {
-    return this.store.ledgerPage() ? this.counts().get(date) ?? 0
+    return this.store.ledgerPage()
+      ? (this.counts().get(date) ?? 0)
       : this.entries(date).length;
   }
   expanded = (date: string) => this.singleDay() || !this.collapsed().has(date);
@@ -545,14 +653,18 @@ export class LedgerComponent {
     const groups = this.virtual() ? this.renderedWindows() : this.grouped();
     for (const entries of groups.values()) {
       for (const entry of entries) {
-        if (entry.kind === "collection") labels.set(entry.id, entry.boxes.map(this.store.boxName).join(" + "));
+        if (entry.kind === "collection")
+          labels.set(entry.id, entry.boxes.map(this.store.boxName).join(" + "));
       }
     }
     return labels;
   });
   provenance(e: EntryView) {
     if (e.kind !== "collection") return kindLabels[e.kind];
-    return this.collectionLabels().get(e.id) ?? e.boxes.map(this.store.boxName).join(" + ");
+    return (
+      this.collectionLabels().get(e.id) ??
+      e.boxes.map(this.store.boxName).join(" + ")
+    );
   }
   move(entry: EntryView, delta: number) {
     if (!this.canMove(entry, delta)) return;

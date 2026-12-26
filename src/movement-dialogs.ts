@@ -9,7 +9,10 @@ import type { LedgerComponent } from "./ledger.component";
 import { isTemplateKind } from "./movement-templates";
 import type { Entry, EntryView, Kind } from "./types";
 
-type EntryOptions = Omit<EntryData, "kind" | "restoreReading" | "reveal" | "created"> & {
+type EntryOptions = Omit<
+  EntryData,
+  "kind" | "restoreReading" | "reveal" | "created"
+> & {
   trigger?: EventTarget | null;
 };
 
@@ -43,14 +46,17 @@ export class MovementDialogs {
     const parent = this.dialogs.openDialogs.at(-1);
     if (parent && !options.allocationOnly) return;
     const query = this.store.query();
-    const date = options.initial?.date ?? options.date ?? this.context.recordingDate();
+    const date =
+      options.initial?.date ?? options.date ?? this.context.recordingDate();
     // A previous session may still have an unresolved IPC read.
     this.openingIsCurrent = isCurrent;
     try {
       const [{ EntryComponent }, initial, duplicate] = await Promise.all([
         import("./entry.component"),
         options.initial ? this.store.completeEntry(options.initial) : undefined,
-        options.duplicate ? this.store.completeEntry(options.duplicate) : undefined,
+        options.duplicate
+          ? this.store.completeEntry(options.duplicate)
+          : undefined,
       ]);
       if (
         !isCurrent() ||
@@ -69,9 +75,14 @@ export class MovementDialogs {
         isCurrent,
       );
     } catch (error) {
-      if (isCurrent()) this.feedback.failure("No se pudo abrir el formulario.", errorText(error));
+      if (isCurrent())
+        this.feedback.failure(
+          "No se pudo abrir el formulario.",
+          errorText(error),
+        );
     } finally {
-      if (this.openingIsCurrent === isCurrent) this.openingIsCurrent = undefined;
+      if (this.openingIsCurrent === isCurrent)
+        this.openingIsCurrent = undefined;
     }
   }
   private showEntry(
@@ -82,7 +93,11 @@ export class MovementDialogs {
     const anchor = this.context.ledger()?.captureAnchor();
     let created: { date: string; id: string } | undefined;
     const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const ref = this.dialogs.open<InstanceType<typeof component>, EntryData, "next">(component, {
+    const ref = this.dialogs.open<
+      InstanceType<typeof component>,
+      EntryData,
+      "next"
+    >(component, {
       data: {
         ...data,
         created: (date, id) => {
@@ -101,7 +116,8 @@ export class MovementDialogs {
             });
         },
         reveal: (date, id) => {
-          if (isCurrent()) void this.context.reveal({ date, id, voided: false });
+          if (isCurrent())
+            void this.context.reveal({ date, id, voided: false });
         },
       },
       disableClose: true,
@@ -138,13 +154,19 @@ export class MovementDialogs {
     void this.openEntry(entry.kind, { duplicate: entry });
   }
   async movementTemplates(source?: EntryView) {
-    if (previewOnly || source?.voided || (source && !isTemplateKind(source.kind))) return;
+    if (
+      previewOnly ||
+      source?.voided ||
+      (source && !isTemplateKind(source.kind))
+    )
+      return;
     const isCurrent = this.context.currentBookGuard();
     try {
-      const [{ MovementTemplatesComponent, movementTemplatesDialog }, full] = await Promise.all([
-        import("./movement-templates.component"),
-        source ? this.store.completeEntry(source) : undefined,
-      ]);
+      const [{ MovementTemplatesComponent, movementTemplatesDialog }, full] =
+        await Promise.all([
+          import("./movement-templates.component"),
+          source ? this.store.completeEntry(source) : undefined,
+        ]);
       if (!isCurrent() || this.dialogs.openDialogs.length) return;
       const ref = this.dialogs.open(MovementTemplatesComponent, {
         ...movementTemplatesDialog,
@@ -157,7 +179,11 @@ export class MovementDialogs {
           });
       });
     } catch (error) {
-      if (isCurrent()) this.feedback.failure("No se pudieron abrir las plantillas.", errorText(error));
+      if (isCurrent())
+        this.feedback.failure(
+          "No se pudieron abrir las plantillas.",
+          errorText(error),
+        );
     }
   }
   private showLoadFailure(panel: string) {
@@ -167,11 +193,17 @@ export class MovementDialogs {
   async reviewPending() {
     if (this.context.views.queryUnconfirmed()) return;
     const isCurrent = this.context.currentBookGuard();
-    const pending = await import("./pending-allocations.component").catch(() => {
-      if (isCurrent()) this.showLoadFailure("los desgloses pendientes");
-    });
+    const pending = await import("./pending-allocations.component").catch(
+      () => {
+        if (isCurrent()) this.showLoadFailure("los desgloses pendientes");
+      },
+    );
     if (!pending) return;
-    if (!isCurrent() || this.dialogs.openDialogs.length || this.context.views.queryUnconfirmed())
+    if (
+      !isCurrent() ||
+      this.dialogs.openDialogs.length ||
+      this.context.views.queryUnconfirmed()
+    )
       return;
     const ref = this.dialogs.open(pending.PendingAllocationsComponent, {
       ariaLabelledBy: "pending-title",
@@ -214,8 +246,10 @@ export class MovementDialogs {
     });
     ref
       .afterClosed()
-      .subscribe((result: { id: string; date: string; voided: boolean } | undefined) => {
-        if (result && isCurrent()) void this.context.reveal(result);
-      });
+      .subscribe(
+        (result: { id: string; date: string; voided: boolean } | undefined) => {
+          if (result && isCurrent()) void this.context.reveal(result);
+        },
+      );
   }
 }

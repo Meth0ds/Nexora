@@ -19,7 +19,9 @@ export class ReportProfiles {
   readonly status = signal("");
   readonly matching = computed(() => {
     const key = this.name().trim().toLowerCase();
-    return this.collection()?.items.find(item => item.name.toLowerCase() === key);
+    return this.collection()?.items.find(
+      (item) => item.name.toLowerCase() === key,
+    );
   });
 
   constructor(
@@ -39,7 +41,9 @@ export class ReportProfiles {
     } catch (error) {
       this.collection.set(null);
       this.error.set(errorText(error));
-    } finally { this.busy.set(false); }
+    } finally {
+      this.busy.set(false);
+    }
   }
 
   apply(item: ReportPreset) {
@@ -57,12 +61,26 @@ export class ReportProfiles {
   async save(remove = false) {
     const current = this.collection();
     const name = this.name().trim();
-    if (this.busy() || this.readOnly() || !current || !name || this.session.closing() || !this.session.active) return;
+    if (
+      this.busy() ||
+      this.readOnly() ||
+      !current ||
+      !name ||
+      this.session.closing() ||
+      !this.session.active
+    )
+      return;
     const existing = this.matching();
     if (remove && !existing) return;
-    const { scope: _scope, corrected, hide_balance, hide_provenance, ...options } = this.preferences.form.getRawValue();
+    const {
+      scope: _scope,
+      corrected,
+      hide_balance,
+      hide_provenance,
+      ...options
+    } = this.preferences.form.getRawValue();
     const preset = { name, options, corrected, hide_balance, hide_provenance };
-    const items = current.items.filter(item => item !== existing);
+    const items = current.items.filter((item) => item !== existing);
     if (!remove) items.push(preset);
     this.error.set("");
     this.status.set("");
@@ -70,7 +88,10 @@ export class ReportProfiles {
     this.saving.set(true);
     try {
       const revision = await api.mutate({
-        type: "save_named_reports", operation: crypto.randomUUID(), revision: current.revision, items,
+        type: "save_named_reports",
+        operation: crypto.randomUUID(),
+        revision: current.revision,
+        items,
       });
       if (!this.session.active) return;
       this.collection.set({ revision: Number(revision), items });
@@ -78,6 +99,9 @@ export class ReportProfiles {
       this.status.set(remove ? "Perfil eliminado." : "Perfil guardado.");
     } catch (error) {
       this.error.set(errorText(error));
-    } finally { this.busy.set(false); this.saving.set(false); }
+    } finally {
+      this.busy.set(false);
+      this.saving.set(false);
+    }
   }
 }

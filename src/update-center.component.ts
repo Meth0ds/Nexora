@@ -45,7 +45,8 @@ const number = new Intl.NumberFormat("es-ES", { maximumFractionDigits: 1 });
   imports: [
     MatButtonModule,
     MatProgressBarModule,
-    MatExpansionModule, MatInputModule,
+    MatExpansionModule,
+    MatInputModule,
     MatSlideToggleModule,
     MatSelectModule,
     MatFormFieldModule,

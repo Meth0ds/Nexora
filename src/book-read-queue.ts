@@ -94,10 +94,18 @@ export class BookReadQueue {
     if (this.paging) {
       try {
         read.request = crypto.randomUUID();
-        return await api.openLedger(query, read.request, this.events.newest?.());
+        return await api.openLedger(
+          query,
+          read.request,
+          this.events.newest?.(),
+        );
       } catch (error) {
         // Demo integrations and older desktop bridges can lack the new command.
-        if (!/\b(open_ledger\b.*(?:not found|unknown|unsupported)|(?:unknown|unexpected|unsupported|comando inesperado).*\bopen_ledger\b)/i.test(errorText(error)))
+        if (
+          !/\b(open_ledger\b.*(?:not found|unknown|unsupported)|(?:unknown|unexpected|unsupported|comando inesperado).*\bopen_ledger\b)/i.test(
+            errorText(error),
+          )
+        )
           throw error;
         this.paging = false;
       }

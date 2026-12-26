@@ -113,15 +113,24 @@ test("libro extenso: jornadas, legibilidad, foco y selección en ventanas adapta
     .poll(() => page.locator(".movement-row").count())
     .toBeLessThan(150);
   const dayActions = page.getByRole("button", { name: /^Acciones del día / });
-  const order = page.getByRole("button", {name:/Invertir orden de días/});
-  await expect(dayActions.first()).toHaveAccessibleName(`Acciones del día ${recent}`);
-  await expect(page.locator(".movement-row").first()).toHaveAttribute("id", "entry-visual-500");
-  const initialBalance = await page.getByTestId("closing-balance").textContent();
+  const order = page.getByRole("button", { name: /Invertir orden de días/ });
+  await expect(dayActions.first()).toHaveAccessibleName(
+    `Acciones del día ${recent}`,
+  );
+  await expect(page.locator(".movement-row").first()).toHaveAttribute(
+    "id",
+    "entry-visual-500",
+  );
+  const initialBalance = await page
+    .getByTestId("closing-balance")
+    .textContent();
   await page.locator(".movement-row").first().getByRole("checkbox").check();
   await order.click();
   await expect(page.getByTestId("closing-balance")).toHaveText(initialBalance!);
-  await expect(page.getByRole("button", {name:"Quitar selección"})).toBeVisible();
-  await page.getByRole("button", {name:"Quitar selección"}).click();
+  await expect(
+    page.getByRole("button", { name: "Quitar selección" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Quitar selección" }).click();
   await page.reload();
   await expect(order).toContainText("Más antiguos");
   await expect(dayActions.first()).toHaveAccessibleName(
@@ -207,13 +216,17 @@ test("libro extenso: jornadas, legibilidad, foco y selección en ventanas adapta
   await page.setViewportSize({ width: 390, height: 600 });
   const ledger = page.locator(".ledger-scroll");
   for (const width of [390, 320]) {
-    await page.setViewportSize({width, height: 600});
-    expect(await ledger.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    await page.setViewportSize({ width, height: 600 });
+    expect(
+      await ledger.evaluate((el) => el.scrollWidth - el.clientWidth),
+    ).toBeLessThanOrEqual(1);
     const first = page.locator(".movement-row").first();
     await expect(first.locator(".mobile-source")).toBeVisible();
     await expect(first.locator(".balance")).toBeVisible();
     await first.scrollIntoViewIfNeeded();
-    await page.screenshot({path: info.outputPath("jornada-" + width + ".png")});
+    await page.screenshot({
+      path: info.outputPath("jornada-" + width + ".png"),
+    });
     await page.getByRole("button", { name: "Ver desglose" }).click();
     await expect(page.locator("#period-breakdown")).toBeVisible();
     await page.getByRole("button", { name: "Ocultar desglose" }).click();

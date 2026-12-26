@@ -33,25 +33,42 @@ export interface CorrectionLink {
 }
 
 export function correctionDraft(
-  entry: Pick<Entry, "id" | "version" | "date" | "allocated" | "allocations" | "cents">,
+  entry: Pick<
+    Entry,
+    "id" | "version" | "date" | "allocated" | "allocations" | "cents"
+  >,
   input: { amount: string; reason: string; date: string | null; box: string },
   today: string,
 ): CorrectionDraft {
   const corrected = parseMoney(input.amount);
   const reason = input.reason.trim();
-  if (corrected === entry.cents) throw Error("El importe coincide con el original.");
-  if (!reason || reason.length > 500) throw Error("Indica el motivo de la corrección en un máximo de 500 caracteres.");
-  if (input.date !== null &&
-      (!isBookDate(input.date) || input.date <= entry.date || input.date > today))
-    throw Error("Elige una jornada abierta posterior al movimiento y no posterior a hoy.");
+  if (corrected === entry.cents)
+    throw Error("El importe coincide con el original.");
+  if (!reason || reason.length > 500)
+    throw Error(
+      "Indica el motivo de la corrección en un máximo de 500 caracteres.",
+    );
+  if (
+    input.date !== null &&
+    (!isBookDate(input.date) || input.date <= entry.date || input.date > today)
+  )
+    throw Error(
+      "Elige una jornada abierta posterior al movimiento y no posterior a hoy.",
+    );
   if (entry.allocated) {
-    const row = entry.allocations.find(item => item.box_id === input.box);
+    const row = entry.allocations.find((item) => item.box_id === input.box);
     if (!row) throw Error("Elige la caja a la que corresponde la diferencia.");
     if (BigInt(row.cents) + BigInt(corrected) <= BigInt(entry.cents))
-      throw Error("La caja debe conservar un importe positivo. Para modificar todo el reparto, reabre la jornada.");
+      throw Error(
+        "La caja debe conservar un importe positivo. Para modificar todo el reparto, reabre la jornada.",
+      );
   }
   return {
-    id: entry.id, version: entry.version, corrected_cents: corrected, reason,
-    box_id: entry.allocated ? input.box : null, compensation_date: input.date,
+    id: entry.id,
+    version: entry.version,
+    corrected_cents: corrected,
+    reason,
+    box_id: entry.allocated ? input.box : null,
+    compensation_date: input.date,
   };
 }

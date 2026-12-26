@@ -70,65 +70,79 @@ import type { Query } from "./types";
   ],
   styleUrl: "./query-controls.component.scss",
   template: ` @if (!dayMode()) {
-    <div class="period-summary">
-      <div class="period-control">
-        <div class="month-navigation">
-          <button
-            mat-icon-button
-            aria-label="Mes anterior"
-            matTooltip="Mes anterior"
-            [disabled]="!canStepMonth(-1)"
-            (click)="step(-1)"
-          >
-            <nx-icon name="chevron" class="back-chevron" /></button
-          ><mat-form-field
-            subscriptSizing="dynamic"
-            appearance="outline"
-            class="period-field"
-            ><mat-label>Periodo</mat-label
-            ><mat-select
-              #periodSelect
-              aria-describedby="applied-period"
-              [value]="period()"
-              (selectionChange)="choosePeriod($event.value, $event.source)"
+      <div class="period-summary">
+        <div class="period-control">
+          <div class="month-navigation">
+            <button
+              mat-icon-button
+              aria-label="Mes anterior"
+              matTooltip="Mes anterior"
+              [disabled]="!canStepMonth(-1)"
+              (click)="step(-1)"
             >
-              <mat-select-trigger>{{ periodLabel() }}</mat-select-trigger>
-              @if (period() === "range") {
-                <mat-option value="range" disabled>Rango de fechas</mat-option>
-              }
-              @for (p of presets; track p[0]) {
-                <mat-option [value]="p[0]">{{ p[1] }}</mat-option>
-              }
-            </mat-select></mat-form-field
-          ><button
-            mat-icon-button
-            aria-label="Mes siguiente"
-            matTooltip="Mes siguiente"
-            [disabled]="!canStepMonth(1)"
-            (click)="step(1)"
-          >
-            <nx-icon name="chevron" />
-          </button>
+              <nx-icon name="chevron" class="back-chevron" /></button
+            ><mat-form-field
+              subscriptSizing="dynamic"
+              appearance="outline"
+              class="period-field"
+              ><mat-label>Periodo</mat-label
+              ><mat-select
+                #periodSelect
+                aria-describedby="applied-period"
+                [value]="period()"
+                (selectionChange)="choosePeriod($event.value, $event.source)"
+              >
+                <mat-select-trigger>{{ periodLabel() }}</mat-select-trigger>
+                @if (period() === "range") {
+                  <mat-option value="range" disabled
+                    >Rango de fechas</mat-option
+                  >
+                }
+                @for (p of presets; track p[0]) {
+                  <mat-option [value]="p[0]">{{ p[1] }}</mat-option>
+                }
+              </mat-select></mat-form-field
+            ><button
+              mat-icon-button
+              aria-label="Mes siguiente"
+              matTooltip="Mes siguiente"
+              [disabled]="!canStepMonth(1)"
+              (click)="step(1)"
+            >
+              <nx-icon name="chevron" />
+            </button>
+          </div>
+          <div class="effective-period">
+            <span id="applied-period">
+              {{
+                store.query().from
+                  ? dateLabel(store.query().from)
+                  : "Inicio del libro"
+              }}
+              —
+              {{
+                store.query().to
+                  ? dateLabel(store.query().to)
+                  : "Último movimiento"
+              }}
+            </span>
+            @if (store.loading()) {
+              <span role="status">Actualizando consulta…</span>
+            }
+          </div>
         </div>
-        <div class="effective-period">
-          <span id="applied-period">
-            {{ store.query().from ? dateLabel(store.query().from) : "Inicio del libro" }}
-            —
-            {{ store.query().to ? dateLabel(store.query().to) : "Último movimiento" }}
-          </span>
-          @if (store.loading()) {
-            <span role="status">Actualizando consulta…</span>
-          }
-        </div>
+        <ng-content select="nx-financial-summary" />
       </div>
-      <ng-content select="nx-financial-summary" />
-    </div>
     }
     @if (!dayMode() && monthOpen() && !rangeOpen()) {
       <div class="period-details">
         <nx-deferred-load #monthLoad feature="month" />
         @defer (when monthLoad.ready()) {
-          <nx-month-field #monthEditor [month]="month()" (monthChange)="specific($event)" />
+          <nx-month-field
+            #monthEditor
+            [month]="month()"
+            (monthChange)="specific($event)"
+          />
         }
       </div>
     }
@@ -147,8 +161,13 @@ import type { Query } from "./types";
             [formControl]="form.controls.text"
             placeholder="Concepto u observaciones"
           />
-          @if (!store.error() && form.controls.text.value.trim() !== store.query().text.trim()) {
-            <mat-hint role="status">{{ store.loading() ? "Buscando…" : "Búsqueda pendiente" }}</mat-hint>
+          @if (
+            !store.error() &&
+            form.controls.text.value.trim() !== store.query().text.trim()
+          ) {
+            <mat-hint role="status">{{
+              store.loading() ? "Buscando…" : "Búsqueda pendiente"
+            }}</mat-hint>
           }
           @if (form.controls.text.value) {
             <button
@@ -173,20 +192,29 @@ import type { Query } from "./types";
         (click)="toggleFilters()"
         [attr.aria-expanded]="expanded()"
         [attr.aria-controls]="expanded() ? 'book-filters' : null"
-        [attr.aria-describedby]="store.filtered() ? 'applied-filter-count' : null"
+        [attr.aria-describedby]="
+          store.filtered() ? 'applied-filter-count' : null
+        "
       >
         <nx-icon name="filter" /><span class="filter-label"> Filtros</span>
         @if (store.filtered()) {
-          <span class="filter-count" aria-hidden="true">{{ filterCount() }}</span>
+          <span class="filter-count" aria-hidden="true">{{
+            filterCount()
+          }}</span>
           <span class="sr-only" id="applied-filter-count">
-            {{ filterCount() }} {{ filterCount() === 1 ? "filtro aplicado" : "filtros aplicados" }}
+            {{ filterCount() }}
+            {{ filterCount() === 1 ? "filtro aplicado" : "filtros aplicados" }}
           </span>
         }</button
       ><ng-content />
     </div>
     @if (expanded()) {
-      <section class="filters-panel" id="book-filters" aria-label="Filtros de movimientos"
-        (keydown.escape)="dismissFilters($event)">
+      <section
+        class="filters-panel"
+        id="book-filters"
+        aria-label="Filtros de movimientos"
+        (keydown.escape)="dismissFilters($event)"
+      >
         <div class="filter-scope">
           @if (!dayMode()) {
             <div class="filter-date-range">
@@ -199,7 +227,9 @@ import type { Query } from "./types";
                   [attr.aria-expanded]="rangeOpen()"
                   [attr.aria-controls]="rangeOpen() ? 'book-date-range' : null"
                   (click)="toggleRange()"
-                ><nx-icon name="calendar" /> Rango de fechas</button>
+                >
+                  <nx-icon name="calendar" /> Rango de fechas
+                </button>
                 <button
                   #todayButton
                   mat-button
@@ -208,13 +238,16 @@ import type { Query } from "./types";
                   aria-describedby="applied-period"
                   [disabled]="blocked() || todaySelected(localDay())"
                   (click)="goToday(todayButton)"
-                >Hoy</button>
+                >
+                  Hoy
+                </button>
               </div>
               @if (rangeOpen()) {
                 <div id="book-date-range" (keydown.escape)="closeRange($event)">
                   <nx-deferred-load #rangeLoad feature="range" />
                   @defer (when rangeLoad.ready()) {
-                    <nx-date-range #rangeEditor
+                    <nx-date-range
+                      #rangeEditor
                       [form]="rangeForm"
                       label="Rango de fechas"
                       hint="Completa ambas fechas para aplicar el rango."
@@ -226,7 +259,11 @@ import type { Query } from "./types";
             </div>
           }
           @if (store.book()!.boxes.length) {
-            <div class="filter-boxes" role="group" aria-labelledby="box-filter-label">
+            <div
+              class="filter-boxes"
+              role="group"
+              aria-labelledby="box-filter-label"
+            >
               <span id="box-filter-label">Procedencia</span>
               @for (b of store.book()!.boxes; track b.id) {
                 <mat-checkbox
@@ -257,15 +294,26 @@ import type { Query } from "./types";
               matInput
               formControlName="category"
               autocomplete="off"
-              [matAutocomplete]="categoryOptions" />
+              [matAutocomplete]="categoryOptions"
+            />
             <mat-autocomplete #categoryOptions="matAutocomplete">
-              @for (category of suggestions(form.controls.category.value); track category) {
+              @for (
+                category of suggestions(form.controls.category.value);
+                track category
+              ) {
                 <mat-option [value]="category">{{ category }}</mat-option>
               }
             </mat-autocomplete>
           </mat-form-field>
-          @if (store.book()?.category_settings?.items?.length || form.controls.category_group.value) {
-            <mat-form-field class="category-group" appearance="outline" subscriptSizing="dynamic">
+          @if (
+            store.book()?.category_settings?.items?.length ||
+            form.controls.category_group.value
+          ) {
+            <mat-form-field
+              class="category-group"
+              appearance="outline"
+              subscriptSizing="dynamic"
+            >
               <mat-label>Filtro de categoría</mat-label>
               <mat-select formControlName="category_group">
                 <mat-option [value]="false">Categoría exacta</mat-option>
@@ -275,13 +323,25 @@ import type { Query } from "./types";
           }
           <mat-form-field subscriptSizing="dynamic" appearance="outline"
             ><mat-label>Importe mínimo</mat-label
-            ><input matInput inputmode="decimal" nxMoneyInput #minimum formControlName="min" />
+            ><input
+              matInput
+              inputmode="decimal"
+              nxMoneyInput
+              #minimum
+              formControlName="min"
+            />
             @if (form.controls.min.errors) {
               <mat-error>{{ form.controls.min.getError("amount") }}</mat-error>
             }</mat-form-field
           ><mat-form-field subscriptSizing="dynamic" appearance="outline"
             ><mat-label>Importe máximo</mat-label
-            ><input matInput inputmode="decimal" nxMoneyInput #maximum formControlName="max" />
+            ><input
+              matInput
+              inputmode="decimal"
+              nxMoneyInput
+              #maximum
+              formControlName="max"
+            />
             @if (form.controls.max.errors) {
               <mat-error>{{ form.controls.max.getError("amount") }}</mat-error>
             }
@@ -291,16 +351,26 @@ import type { Query } from "./types";
           <mat-checkbox
             [checked]="store.requestedQuery().include_voided"
             (change)="store.load({ include_voided: $event.checked })"
-          >Mostrar anulados</mat-checkbox>
+            >Mostrar anulados</mat-checkbox
+          >
           @if (!previewOnly) {
-            <button type="button" mat-button [disabled]="blocked()" (click)="recoverVoided.emit()">
+            <button
+              type="button"
+              mat-button
+              [disabled]="blocked()"
+              (click)="recoverVoided.emit()"
+            >
               <nx-icon name="restore" /> Recuperar anulados
             </button>
           }
           @if (form.invalid) {
-            <button type="button" mat-button (click)="restoreAmounts()">Restaurar importes</button>
+            <button type="button" mat-button (click)="restoreAmounts()">
+              Restaurar importes
+            </button>
           } @else {
-            <span class="automatic-hint">Los filtros se aplican automáticamente.</span>
+            <span class="automatic-hint"
+              >Los filtros se aplican automáticamente.</span
+            >
           }
           <button mat-button type="button" (click)="toggleFilters()">
             Ocultar filtros <nx-icon name="chevron" />
@@ -317,19 +387,26 @@ export class QueryControlsComponent {
   readonly dayMode = input(false);
   readonly blocked = input(false);
   private readonly periodSelect = viewChild<MatSelect>("periodSelect");
-  private readonly searchBox = viewChild.required<ElementRef<HTMLInputElement>>("searchBox");
+  private readonly searchBox =
+    viewChild.required<ElementRef<HTMLInputElement>>("searchBox");
   private readonly minimum = viewChild<ElementRef<HTMLInputElement>>("minimum");
   private readonly maximum = viewChild<ElementRef<HTMLInputElement>>("maximum");
   private filterRevision = 0;
-  private readonly filterButton = viewChild.required("filterButton", { read: MatButton });
+  private readonly filterButton = viewChild.required("filterButton", {
+    read: MatButton,
+  });
   dateLabel = dateLabel;
   private readonly rangeButton = viewChild<MatButton>("rangeButton");
   private readonly rangeEditor = viewChild<DateRangeComponent>("rangeEditor");
   private readonly monthEditor = viewChild<MonthFieldComponent>("monthEditor");
   private readonly openMonthRequested = signal(false);
   private readonly editMonth = signal(false);
-  readonly period = computed(() => inferPeriod(this.store.query(), this.localDay()));
-  readonly monthOpen = computed(() => this.editMonth() || this.period() === "specific");
+  readonly period = computed(() =>
+    inferPeriod(this.store.query(), this.localDay()),
+  );
+  readonly monthOpen = computed(
+    () => this.editMonth() || this.period() === "specific",
+  );
   readonly rangeOpen = signal(false);
   private periodEditRevision = 0;
   readonly month = signal(today().slice(0, 7));
@@ -354,7 +431,9 @@ export class QueryControlsComponent {
     min: new FormControl("", { nonNullable: true }),
     max: new FormControl("", { nonNullable: true }),
   });
-  private readonly smallWindow = toSignal(inject(BreakpointObserver).observe("(max-width: 850px)"));
+  private readonly smallWindow = toSignal(
+    inject(BreakpointObserver).observe("(max-width: 850px)"),
+  );
   periodLabel() {
     const q = this.store.query();
     const applied = this.period();
@@ -369,14 +448,19 @@ export class QueryControlsComponent {
   private readonly categoryNames = computed(() => {
     const book = this.store.book();
     const names = new Set([
-      ...(book?.category_settings?.items ?? []).flatMap(item => [item.name, ...item.aliases]),
+      ...(book?.category_settings?.items ?? []).flatMap((item) => [
+        item.name,
+        ...item.aliases,
+      ]),
       ...(book?.categories ?? []),
     ]);
-    return [...names].map(name => ({ name, search: normalizeSearch(name) }));
+    return [...names].map((name) => ({ name, search: normalizeSearch(name) }));
   });
   suggestions(value: string) {
     const search = normalizeSearch(value);
-    return this.categoryNames().filter(item => item.search.includes(search)).map(item => item.name);
+    return this.categoryNames()
+      .filter((item) => item.search.includes(search))
+      .map((item) => item.name);
   }
   filterCount() {
     const q = this.store.query();
@@ -445,8 +529,12 @@ export class QueryControlsComponent {
       });
     });
     this.form.valueChanges
-      .pipe(map(() => this.filterRevision), debounceTime(300), takeUntilDestroyed())
-      .subscribe(revision => {
+      .pipe(
+        map(() => this.filterRevision),
+        debounceTime(300),
+        takeUntilDestroyed(),
+      )
+      .subscribe((revision) => {
         if (revision === this.filterRevision) this.applyFilters();
       });
     this.rangeForm.valueChanges
@@ -460,8 +548,13 @@ export class QueryControlsComponent {
       });
   }
   clearSearch(event?: Event) {
-    if (this.blocked() || !this.form.controls.text.value ||
-        event?.defaultPrevented || (event instanceof KeyboardEvent && (event.isComposing || event.repeat))) return;
+    if (
+      this.blocked() ||
+      !this.form.controls.text.value ||
+      event?.defaultPrevented ||
+      (event instanceof KeyboardEvent && (event.isComposing || event.repeat))
+    )
+      return;
     event?.preventDefault();
     this.form.controls.text.setValue("", { emitEvent: false });
     this.form.markAsDirty();
@@ -471,16 +564,23 @@ export class QueryControlsComponent {
 
   restoreAmounts() {
     const query = this.store.query();
-    this.form.patchValue({
-      min: query.min_cents ? inputMoney(query.min_cents) : "",
-      max: query.max_cents ? inputMoney(query.max_cents) : "",
-    }, { emitEvent: false });
+    this.form.patchValue(
+      {
+        min: query.min_cents ? inputMoney(query.min_cents) : "",
+        max: query.max_cents ? inputMoney(query.max_cents) : "",
+      },
+      { emitEvent: false },
+    );
     this.minimum()?.nativeElement.focus();
     this.applyFilters();
   }
 
   dismissFilters(event: Event) {
-    if (event.defaultPrevented || (event instanceof KeyboardEvent && (event.isComposing || event.repeat))) return;
+    if (
+      event.defaultPrevented ||
+      (event instanceof KeyboardEvent && (event.isComposing || event.repeat))
+    )
+      return;
     event.preventDefault();
     this.toggleFilters();
   }
@@ -494,7 +594,9 @@ export class QueryControlsComponent {
     // Never hide an invalid amount that would block later searches.
     if (this.form.dirty) this.applyFilters();
     if (this.form.invalid) {
-      const field = this.form.controls.min.invalid ? this.minimum() : this.maximum();
+      const field = this.form.controls.min.invalid
+        ? this.minimum()
+        : this.maximum();
       field?.nativeElement.focus();
       return;
     }
@@ -513,7 +615,10 @@ export class QueryControlsComponent {
       return;
     }
     const { from, to } = this.store.query();
-    this.rangeForm.reset({ from: calendarDate(from), to: calendarDate(to) }, { emitEvent: false });
+    this.rangeForm.reset(
+      { from: calendarDate(from), to: calendarDate(to) },
+      { emitEvent: false },
+    );
     this.rangeOpen.set(true);
   }
 
@@ -532,8 +637,10 @@ export class QueryControlsComponent {
     const requested = this.store.requestedQuery();
     if (requested.from !== day || requested.to !== day) return false;
     const applied = this.store.query();
-    return this.store.loading() ||
-      (!this.store.error() && applied.from === day && applied.to === day);
+    return (
+      this.store.loading() ||
+      (!this.store.error() && applied.from === day && applied.to === day)
+    );
   }
 
   goToday(trigger: MatButton) {
@@ -595,7 +702,13 @@ export class QueryControlsComponent {
     );
   }
   range() {
-    if (this.dayMode() || this.blocked() || !this.rangeOpen() || this.rangeForm.invalid) return;
+    if (
+      this.dayMode() ||
+      this.blocked() ||
+      !this.rangeOpen() ||
+      this.rangeForm.invalid
+    )
+      return;
     const { from, to } = dateRangeValue(this.rangeForm);
     if (!isBookDate(from) || !isBookDate(to) || from > to) return;
     const requested = this.store.requestedQuery();
@@ -610,14 +723,26 @@ export class QueryControlsComponent {
     this.form.markAsPristine();
     const requested = this.store.requestedQuery();
     const keys = Object.keys(filters) as (keyof typeof filters)[];
-    if (!this.store.error() && keys.every((key) => filters[key] === requested[key]))
+    if (
+      !this.store.error() &&
+      keys.every((key) => filters[key] === requested[key])
+    )
       return;
     void this.store.load(filters);
   }
   filtersForDayChange() {
     return this.form.dirty ? this.readFilterDraft() : null;
   }
-  private readFilterDraft(): Pick<Query, "text" | "kind" | "category" | "category_group" | "without_category" | "min_cents" | "max_cents"> | null {
+  private readFilterDraft(): Pick<
+    Query,
+    | "text"
+    | "kind"
+    | "category"
+    | "category_group"
+    | "without_category"
+    | "min_cents"
+    | "max_cents"
+  > | null {
     const v = this.form.getRawValue();
     this.form.controls.min.setErrors(null, { emitEvent: false });
     this.form.controls.max.setErrors(null, { emitEvent: false });
@@ -648,15 +773,19 @@ export class QueryControlsComponent {
       this.form.controls.max.markAsTouched();
       valid = false;
     }
-    return valid ? {
-      text: v.text,
-      kind: v.kind,
-      category: v.category,
-      category_group: !!v.category && v.category_group,
-      without_category: !v.category && this.store.requestedQuery().without_category === true,
-      min_cents: min,
-      max_cents: max,
-    } : null;
+    return valid
+      ? {
+          text: v.text,
+          kind: v.kind,
+          category: v.category,
+          category_group: !!v.category && v.category_group,
+          without_category:
+            !v.category &&
+            this.store.requestedQuery().without_category === true,
+          min_cents: min,
+          max_cents: max,
+        }
+      : null;
   }
   box(id: string) {
     const boxes = this.store.requestedQuery().boxes;

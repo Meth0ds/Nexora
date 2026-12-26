@@ -226,7 +226,9 @@ pub(super) async fn mutate_and_open_ledger(
 ) -> CommandResult<crate::store::LedgerOpen> {
     let result: Result<_> = async {
         let mut store = writable_ledger(&app, &state, session, &action).await?;
-        let book = store.mutate_and_open_ordered_ledger(action, query, newest.unwrap_or(false)).await?;
+        let book = store
+            .mutate_and_open_ordered_ledger(action, query, newest.unwrap_or(false))
+            .await?;
         state.security.admit_webview(session)?;
         Ok(book)
     }

@@ -7,15 +7,21 @@ export function reportProvenance(book: Book, options: ReportOptions) {
   const names = new Map(book.boxes.map(({ id, name }) => [id, name]));
   const selected = options.boxIds?.length ? new Set(options.boxIds) : null;
   return (entry: EntryView) => {
-    const boxIds = selected ? entry.boxes.filter((id) => selected.has(id)) : entry.boxes;
+    const boxIds = selected
+      ? entry.boxes.filter((id) => selected.has(id))
+      : entry.boxes;
     if (!boxIds.length) return "Fondo general";
-    return boxIds.map((id) => {
-      const name = names.get(id) ?? id;
-      const allocation = options.breakdown
-        ? entry.allocations.find(({ box_id }) => box_id === id)
-        : undefined;
-      return allocation ? `${name}: ${money(allocation.cents)}` : name;
-    }).join(" + ") + (entry.pending ? " · Sin desglose" : "");
+    return (
+      boxIds
+        .map((id) => {
+          const name = names.get(id) ?? id;
+          const allocation = options.breakdown
+            ? entry.allocations.find(({ box_id }) => box_id === id)
+            : undefined;
+          return allocation ? `${name}: ${money(allocation.cents)}` : name;
+        })
+        .join(" + ") + (entry.pending ? " · Sin desglose" : "")
+    );
   };
 }
 
@@ -45,7 +51,9 @@ export interface ReportColumn {
 }
 
 function table<T extends string | number>(
-  columns: ReportColumn[], widths: number[], rows: Iterable<T[]>,
+  columns: ReportColumn[],
+  widths: number[],
+  rows: Iterable<T[]>,
 ) {
   return {
     columns,
@@ -125,13 +133,19 @@ export function reportTable<T extends string | number>(
   const balance = o.hide_balance
     ? null
     : !o.partial
-    ? o.corrected ? c.reference : c.balance
-    : referenceBalance
-      ? c.reference
-      : null;
+      ? o.corrected
+        ? c.reference
+        : c.balance
+      : referenceBalance
+        ? c.reference
+        : null;
   function* detailedRows() {
     const dates = new Map<string, string>();
-    const dateOptions = { day: "2-digit", month: "2-digit", year: "numeric" } as const;
+    const dateOptions = {
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+    } as const;
     for (const e of book.entries) {
       let date = dates.get(e.date);
       if (date === undefined) {
@@ -150,14 +164,29 @@ export function reportTable<T extends string | number>(
     }
   }
   return table(
-    [c.date, c.concept, ...(o.hide_provenance ? [] : [c.provenance]), c.debit, c.credit, ...(balance ? [balance] : [])],
+    [
+      c.date,
+      c.concept,
+      ...(o.hide_provenance ? [] : [c.provenance]),
+      c.debit,
+      c.credit,
+      ...(balance ? [balance] : []),
+    ],
     o.hide_provenance
-      ? balance ? [15, 40, 15, 15, 15] : [16, 48, 18, 18]
-      : balance ? [12, 27, 19, 14, 14, 14] : [12, 32, 24, 16, 16],
+      ? balance
+        ? [15, 40, 15, 15, 15]
+        : [16, 48, 18, 18]
+      : balance
+        ? [12, 27, 19, 14, 14, 14]
+        : [12, 32, 24, 16, 16],
     detailedRows(),
   );
 }
 
 export function isAggregateReport(options: ReportOptions): boolean {
-  return options.kind === "daily" || options.kind === "monthly" || options.kind === "boxes";
+  return (
+    options.kind === "daily" ||
+    options.kind === "monthly" ||
+    options.kind === "boxes"
+  );
 }

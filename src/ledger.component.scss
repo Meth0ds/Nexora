@@ -384,7 +384,10 @@
     height: auto;
     padding-inline: 8px;
   }
-  nx-icon { width: 16px; height: 16px; }
+  nx-icon {
+    width: 16px;
+    height: 16px;
+  }
 }
 .movement-row.voided .concept-button {
   color: var(--muted);
@@ -405,7 +408,6 @@
   visibility: hidden;
 }
 @media (width < 1100px) {
-
   .ledger-table .order-col,
   .ledger-table .source-col,
   .ledger-table .source-cell {
@@ -431,9 +433,15 @@
   }
 }
 @media (600px <= width < 1100px) {
-  .ledger-table { table-layout: fixed; }
-  .ledger-table th:last-child { width: 52px; }
-  .ledger-table td:last-child { padding-inline: 4px; }
+  .ledger-table {
+    table-layout: fixed;
+  }
+  .ledger-table th:last-child {
+    width: 52px;
+  }
+  .ledger-table td:last-child {
+    padding-inline: 4px;
+  }
   .ledger-table .number {
     width: clamp(96px, 17vw, 148px);
     white-space: normal;
@@ -600,8 +608,12 @@
   }
 }
 
-.today .day-header { box-shadow: inset 3px 0 var(--teal); }
-.today .day-caption strong { color: var(--teal); }
+.today .day-header {
+  box-shadow: inset 3px 0 var(--teal);
+}
+.today .day-caption strong {
+  color: var(--teal);
+}
 .closure-state {
   color: var(--teal);
   font: var(--mat-sys-label-small);
@@ -609,42 +621,84 @@
   padding: 2px 7px;
   border-radius: 12px;
 }
-.closure-state.review { color: var(--warning-text); background: var(--surface); }
+.closure-state.review {
+  color: var(--warning-text);
+  background: var(--surface);
+}
 
 @media (600px <= width < 1100px) {
-  .ledger-table { table-layout:auto }
+  .ledger-table {
+    table-layout: auto;
+  }
   .ledger-table td.number {
     white-space: nowrap;
     overflow-wrap: normal;
     width: clamp(96px, 15vw, 144px);
   }
-  .ledger-table td.concept-cell { min-width: 116px }
+  .ledger-table td.concept-cell {
+    min-width: 116px;
+  }
 }
 @media (width < 600px) {
-  .ledger-table .number { white-space:nowrap; max-width:none; overflow-wrap:normal }
-  .ledger-table .movement-row {grid-template-columns:44px minmax(0,1fr) max-content 48px}
-  .ledger-table .movement-row .balance {font-variant-numeric:tabular-nums}
+  .ledger-table .number {
+    white-space: nowrap;
+    max-width: none;
+    overflow-wrap: normal;
+  }
+  .ledger-table .movement-row {
+    grid-template-columns: 44px minmax(0, 1fr) max-content 48px;
+  }
+  .ledger-table .movement-row .balance {
+    font-variant-numeric: tabular-nums;
+  }
 }
 .movement-row:has(.concept-button:focus-visible) {
-  outline:2px solid var(--teal);
-  outline-offset:-2px;
-  background:var(--row-focus);
+  outline: 2px solid var(--teal);
+  outline-offset: -2px;
+  background: var(--row-focus);
 }
 @media (width < 460px) {
-  .ledger-table .concept-cell { grid-area: 1 / 2 / 2 / 4; }
-  .movement-row .used { grid-area: 2 / 2 / 3 / 4; }
-  .movement-row .balance { grid-area: 3 / 1 / 4 / -1; }
-  .day-divider .day-context { grid-column: 1 / 4; }
-  .day-divider .balance-rule { grid-area: 2 / 1 / 3 / -1; }
-  .summarized .day-total.debit { grid-area: 3 / 1 / 4 / -1; }
-  .summarized .day-total.credit { grid-area: 4 / 1 / 5 / -1; }
-  .summarized .day-total:is(.credit,.debit) { max-width: 100%; justify-self: end; }
+  .ledger-table .concept-cell {
+    grid-area: 1 / 2 / 2 / 4;
+  }
+  .movement-row .used {
+    grid-area: 2 / 2 / 3 / 4;
+  }
+  .movement-row .balance {
+    grid-area: 3 / 1 / 4 / -1;
+  }
+  .day-divider .day-context {
+    grid-column: 1 / 4;
+  }
+  .day-divider .balance-rule {
+    grid-area: 2 / 1 / 3 / -1;
+  }
+  .summarized .day-total.debit {
+    grid-area: 3 / 1 / 4 / -1;
+  }
+  .summarized .day-total.credit {
+    grid-area: 4 / 1 / 5 / -1;
+  }
+  .summarized .day-total:is(.credit, .debit) {
+    max-width: 100%;
+    justify-self: end;
+  }
 }
 
-.ledger-table th {background:var(--balance-surface);font-weight:550}
-.ledger-table .day-divider > td,.day-header {background:var(--balance-heading)}
-.ledger-table .day-divider > td {border-color:var(--panel-edge)}
-.ledger-table .balance-rule {border-color:var(--panel-edge)}
+.ledger-table th {
+  background: var(--balance-surface);
+  font-weight: 550;
+}
+.ledger-table .day-divider > td,
+.day-header {
+  background: var(--balance-heading);
+}
+.ledger-table .day-divider > td {
+  border-color: var(--panel-edge);
+}
+.ledger-table .balance-rule {
+  border-color: var(--panel-edge);
+}
 
 .ledger-table .row-menu[aria-expanded="true"] {
   background: var(--teal);

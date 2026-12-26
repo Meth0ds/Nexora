@@ -58,13 +58,16 @@
       @if (data.source; as original) {
         <div class="template-source wide">
           <nx-movement-summary class="compact" [entry]="original" />
-          <p>La plantilla copiará los datos que elijas. El movimiento original se conservará.</p>
+          <p>
+            La plantilla copiará los datos que elijas. El movimiento original se
+            conservará.
+          </p>
         </div>
       } @else {
-      <p class="form-intro">
-        La plantilla rellena el formulario de un movimiento. Podrás revisar los
-        datos antes de registrarlo.
-      </p>
+        <p class="form-intro">
+          La plantilla rellena el formulario de un movimiento. Podrás revisar
+          los datos antes de registrarlo.
+        </p>
       }
       <mat-form-field appearance="outline" subscriptSizing="dynamic">
         <mat-label>Nombre de la plantilla</mat-label>

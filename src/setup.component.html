@@ -4,9 +4,7 @@
     <div>
       <span class="eyebrow">Nexora</span>
       <h1>Tu libro de caja</h1>
-      <p>
-        Configura el negocio, las cajas y el efectivo inicial para empezar.
-      </p>
+      <p>Configura el negocio, las cajas y el efectivo inicial para empezar.</p>
     </div>
     <p><nx-icon name="shield" /> Tu información permanece en este equipo.</p>
   </aside>
@@ -30,10 +28,7 @@
     <nx-error [message]="error()" />
     @if (busy()) {
       <p class="muted" role="status">{{ operation() }}</p>
-      <mat-progress-bar
-        mode="indeterminate"
-        [attr.aria-label]="operation()"
-      />
+      <mat-progress-bar mode="indeterminate" [attr.aria-label]="operation()" />
     }
     <form [formGroup]="form" (ngSubmit)="next()">
       @switch (step()) {
@@ -41,8 +36,22 @@
           @if (desktop) {
             <div class="opening-choices">
               <strong>¿Ya tienes un libro?</strong>
-              <button type="button" mat-button [disabled]="busy()" (click)="chooseBook.emit()">Cambiar libro</button>
-              <button type="button" mat-button [disabled]="busy()" (click)="recoverCopy.emit()">Recuperar copia</button>
+              <button
+                type="button"
+                mat-button
+                [disabled]="busy()"
+                (click)="chooseBook.emit()"
+              >
+                Cambiar libro
+              </button>
+              <button
+                type="button"
+                mat-button
+                [disabled]="busy()"
+                (click)="recoverCopy.emit()"
+              >
+                Recuperar copia
+              </button>
             </div>
           }
           <mat-form-field appearance="outline" subscriptSizing="dynamic"
@@ -75,13 +84,18 @@
           </p>
         }
         @case (3) {
-          <nx-date-field label="Fecha de apertura" formControlName="date" required />
+          <nx-date-field
+            label="Fecha de apertura"
+            formControlName="date"
+            required
+          />
           <mat-form-field appearance="outline" subscriptSizing="dynamic"
             ><mat-label>Efectivo inicial (€)</mat-label
             ><input
               matInput
               formControlName="amount"
-              inputmode="decimal" nxMoneyInput
+              inputmode="decimal"
+              nxMoneyInput
               required
             />
             <mat-error>{{
@@ -123,9 +137,9 @@
               @switch (protection.stage()) {
                 @case ("choice") {
                   <p class="muted">
-                    El cifrado protege el libro y las copias nuevas cuando
-                    están cerrados. Al abrir Nexora, tendrás que desbloquear
-                    el libro con tu contraseña.
+                    El cifrado protege el libro y las copias nuevas cuando están
+                    cerrados. Al abrir Nexora, tendrás que desbloquear el libro
+                    con tu contraseña.
                   </p>
                   <mat-radio-group
                     class="protection-options"
@@ -138,8 +152,7 @@
                       <strong>Cifrar con contraseña</strong>
                       <span
                         >Recomendado si el equipo es compartido. Recibirás una
-                        clave de emergencia por si olvidas la
-                        contraseña.</span
+                        clave de emergencia por si olvidas la contraseña.</span
                       >
                     </mat-radio-button>
                     <mat-radio-button value="plain">
@@ -173,8 +186,8 @@
                 }
                 @case ("recovery") {
                   <p class="muted">
-                    Guarda esta clave en un gestor de contraseñas o en papel.
-                    Si pierdes la contraseña y la clave, perderás el acceso al
+                    Guarda esta clave en un gestor de contraseñas o en papel. Si
+                    pierdes la contraseña y la clave, perderás el acceso al
                     libro y a sus copias cifradas.
                   </p>
                   <code
@@ -200,7 +213,9 @@
                       Generar otra clave
                     </button>
                   </div>
-                  <p class="help" role="status">{{ protection.copyStatus() }}</p>
+                  <p class="help" role="status">
+                    {{ protection.copyStatus() }}
+                  </p>
                   <nx-security-credential
                     label="Introduce la clave que has guardado"
                     autocomplete="off"

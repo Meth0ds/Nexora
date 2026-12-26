@@ -169,7 +169,9 @@ test("la repetición de cajas y concepto solo afecta a la serie en curso", async
   await box.check();
   await amount.fill("13,25");
   await concept.fill("Impresiones");
-  await panel.getByRole("button", { name: "Qué conservar al añadir otra", exact: true }).click();
+  await panel
+    .getByRole("button", { name: "Qué conservar al añadir otra", exact: true })
+    .click();
   await panel.getByRole("checkbox", { name: "Conservar cajas" }).check();
   await panel.getByRole("checkbox", { name: "Conservar concepto" }).check();
   await panel.getByRole("button", { name: "Guardar y añadir otra" }).click();

@@ -31,9 +31,8 @@ async fn legacy_copy_round_trip_verifies_encryption_and_preserves_original() {
     let password = "Contraseña de prueba de Nexora";
     let (envelope, key) = Envelope::new(password, &security::recovery_code().unwrap()).unwrap();
     let protection = crate::store::Protection::new(envelope, key);
-    let prepare = || {
-        PreparedRestore::with_credentials(&directory, &original, None, Some(&protection.key))
-    };
+    let prepare =
+        || PreparedRestore::with_credentials(&directory, &original, None, Some(&protection.key));
     let encrypted = copies.join("Verificación local.nexora");
     let (snapshot, envelope) = prepare()
         .await
@@ -239,11 +238,17 @@ async fn an_older_copy_is_migrated_only_in_a_temporary_snapshot() {
         }
     }
     let installed = sqlx::migrate!("./migrations");
-    let next = installed.iter().map(|migration| migration.version).max().unwrap() + 1;
+    let next = installed
+        .iter()
+        .map(|migration| migration.version)
+        .max()
+        .unwrap()
+        + 1;
     std::fs::write(
         migrations.path().join(format!("{next:04}_example.sql")),
         format!("CREATE TABLE test_only (id INTEGER); PRAGMA user_version = {next};"),
-    ).unwrap();
+    )
+    .unwrap();
     let newer = Migrator::new(migrations.path()).await.unwrap();
     let inspected = Store::inspect_with_migrator(&path, &newer).await.unwrap();
     assert_eq!(inspected.path, copy.path);

@@ -41,7 +41,9 @@ export class SetupOpening {
         (await this.store.refresh()) === "applied"
       : await this.store.load();
     if (!opened && !this.destroy.destroyed)
-      throw Error("El libro ya está configurado. Reintenta actualizar la vista.");
+      throw Error(
+        "El libro ya está configurado. Reintenta actualizar la vista.",
+      );
   }
 
   private markCreated() {

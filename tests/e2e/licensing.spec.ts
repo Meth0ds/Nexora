@@ -1,4 +1,4 @@
-import {checkReportAccess} from "./report-navigation";
+import { checkReportAccess } from "./report-navigation";
 import { expect, test, type Page } from "@playwright/test";
 import { preview } from "../../src/preview";
 import { monthRange } from "../../src/money";
@@ -6,14 +6,17 @@ import { monthRange } from "../../src/money";
 const origin = "http://127.0.0.1:1422";
 const code = "NX1.050edb4e-9030-4b2a-aa80-65a0e61e4713." + "A".repeat(43);
 
-async function fixture(page: Page, {
-  empty = false,
-  pendingTransfer = false,
-  controlStartup = false,
-  approval = false,
-  dated = false,
-  waitForSeat = false,
-} = {}) {
+async function fixture(
+  page: Page,
+  {
+    empty = false,
+    pendingTransfer = false,
+    controlStartup = false,
+    approval = false,
+    dated = false,
+    waitForSeat = false,
+  } = {},
+) {
   const mock = preview({
     ...monthRange(),
     text: "",
@@ -27,7 +30,15 @@ async function fixture(page: Page, {
   });
   if (empty) mock.settings = null;
   await page.addInitScript(
-    ({ mock, code, pendingTransfer, controlStartup, approval, dated, waitForSeat }) => {
+    ({
+      mock,
+      code,
+      pendingTransfer,
+      controlStartup,
+      approval,
+      dated,
+      waitForSeat,
+    }) => {
       const hooks = window as unknown as {
         checkLicenseStartup: () => Promise<boolean>;
         recordLicenseRecovery: () => Promise<void>;
@@ -50,23 +61,29 @@ async function fixture(page: Page, {
       let licenseListener: number | undefined;
       let seatReleased = false;
       const deadline = Math.floor(Date.now() / 1000) + 10 * 86400;
-      const enable = () => Object.assign(status, {
-        state: "active",
-        canWrite: true,
-        canRefresh: true,
-        transferAvailable: false,
-        expires: dated ? deadline : deadline + 20 * 86400,
-        licenseExpiresAt: dated ? deadline : null,
-        seatUsage: { total: 3, occupied: 2 },
-      });
+      const enable = () =>
+        Object.assign(status, {
+          state: "active",
+          canWrite: true,
+          canRefresh: true,
+          transferAvailable: false,
+          expires: dated ? deadline : deadline + 20 * 86400,
+          licenseExpiresAt: dated ? deadline : null,
+          seatUsage: { total: 3, occupied: 2 },
+        });
       Object.assign(window, {
         isTauri: true,
-        releaseSeatFixture: () => { seatReleased = true; },
+        releaseSeatFixture: () => {
+          seatReleased = true;
+        },
         approveFixture: () => {
           enable();
-          if (licenseListener !== undefined) callbacks.get(licenseListener)?.({
-            event: "nexora:license", id: 1, payload: null,
-          });
+          if (licenseListener !== undefined)
+            callbacks.get(licenseListener)?.({
+              event: "nexora:license",
+              id: 1,
+              payload: null,
+            });
         },
         expireLicenseFixture: () => {
           Object.assign(status, {
@@ -76,9 +93,12 @@ async function fixture(page: Page, {
             expires: null,
             licenseExpiresAt: Math.floor(Date.now() / 1000) - 60,
           });
-          if (licenseListener !== undefined) callbacks.get(licenseListener)?.({
-            event: "nexora:license", id: 1, payload: null,
-          });
+          if (licenseListener !== undefined)
+            callbacks.get(licenseListener)?.({
+              event: "nexora:license",
+              id: 1,
+              payload: null,
+            });
         },
         __TAURI_INTERNALS__: {
           metadata: { currentWindow: { label: "main" } },
@@ -86,10 +106,14 @@ async function fixture(page: Page, {
             callbacks.set(++nextCallback, callback);
             return nextCallback;
           },
-          invoke: async (command: string, input: { code?: string; event?: string; handler?: number } = {}) => {
+          invoke: async (
+            command: string,
+            input: { code?: string; event?: string; handler?: number } = {},
+          ) => {
             switch (command) {
               case "plugin:event|listen":
-                if (input.event === "nexora:license") licenseListener = input.handler;
+                if (input.event === "nexora:license")
+                  licenseListener = input.handler;
                 return 1;
               case "plugin:event|unlisten":
                 return;
@@ -109,7 +133,9 @@ async function fixture(page: Page, {
                 return "1.6.0";
               case "license_status":
                 if (controlStartup && !(await hooks.checkLicenseStartup()))
-                  throw new Error("Estado de licencia temporalmente inaccesible");
+                  throw new Error(
+                    "Estado de licencia temporalmente inaccesible",
+                  );
                 return { ...status };
               case "plugin:dialog|open":
                 await hooks.recordLicenseRecovery();
@@ -121,8 +147,15 @@ async function fixture(page: Page, {
                     message: "Comprueba el código de activación.",
                   };
                 if (waitForSeat && !seatReleased)
-                  Object.assign(status, { state: "pending_seat", canRefresh: true });
-                else if (approval) Object.assign(status, { state: "pending_approval", canRefresh: true });
+                  Object.assign(status, {
+                    state: "pending_seat",
+                    canRefresh: true,
+                  });
+                else if (approval)
+                  Object.assign(status, {
+                    state: "pending_approval",
+                    canRefresh: true,
+                  });
                 else enable();
                 return { ...status };
               case "license_refresh":
@@ -136,7 +169,10 @@ async function fixture(page: Page, {
                 };
               case "license_deactivate":
                 if (status.state === "transfer_pending") {
-                  Object.assign(status, { state: "inactive", canRefresh: false });
+                  Object.assign(status, {
+                    state: "inactive",
+                    canRefresh: false,
+                  });
                   throw {
                     code: "LICENSE_UNLINKED",
                     message: "El equipo ya no figura en esta licencia.",
@@ -160,7 +196,15 @@ async function fixture(page: Page, {
         },
       });
     },
-    { mock, code, pendingTransfer, controlStartup, approval, dated, waitForSeat },
+    {
+      mock,
+      code,
+      pendingTransfer,
+      controlStartup,
+      approval,
+      dated,
+      waitForSeat,
+    },
   );
 }
 
@@ -194,7 +238,9 @@ test("activar, conservar acceso con una caída de red y trasladar una plaza con 
     hasText: "Caducidad del permiso sin conexión",
   });
   await expect(details.getByText("2 de 3", { exact: true })).toBeVisible();
-  await expect(details).toContainText("1 plaza disponible según la última consulta.");
+  await expect(details).toContainText(
+    "1 plaza disponible según la última consulta.",
+  );
   await expect(details).toContainText("Sin caducidad");
 
   await settings
@@ -253,42 +299,74 @@ test("el piloto pide activación para abrir un libro nuevo y ofrece recuperar un
   ).toBeVisible();
 });
 
-test("la vigencia aparece en el libro y tras caducar se mantiene la consulta", async ({ page }) => {
+test("la vigencia aparece en el libro y tras caducar se mantiene la consulta", async ({
+  page,
+}) => {
   await fixture(page, { dated: true });
   await page.goto(origin);
-  await page.evaluate(() => (window as unknown as { approveFixture(): void }).approveFixture());
+  await page.evaluate(() =>
+    (window as unknown as { approveFixture(): void }).approveFixture(),
+  );
   const licenseNotice = page.locator(".license-notice");
   await expect(licenseNotice).toContainText("La licencia caduca el");
-  await expect(page.getByRole("button", { name: "Entrada", exact: true })).toBeEnabled();
-  await page.evaluate(() => (window as unknown as { expireLicenseFixture(): void }).expireLicenseFixture());
+  await expect(
+    page.getByRole("button", { name: "Entrada", exact: true }),
+  ).toBeEnabled();
+  await page.evaluate(() =>
+    (
+      window as unknown as { expireLicenseFixture(): void }
+    ).expireLicenseFixture(),
+  );
   await expect(licenseNotice).toContainText("La licencia caducó el");
-  await expect(page.getByRole("button", { name: "Entrada", exact: true })).toBeDisabled();
+  await expect(
+    page.getByRole("button", { name: "Entrada", exact: true }),
+  ).toBeDisabled();
   await checkReportAccess(page);
   await page.getByRole("button", { name: "Gestionar licencia" }).click();
   const settings = page.getByRole("dialog", { name: "Ajustes", exact: true });
-  await expect(settings.getByRole("heading", { name: "Licencia caducada" })).toBeVisible();
-  const detail = settings.locator("dl").filter({ hasText: "Vigencia de la licencia" });
+  await expect(
+    settings.getByRole("heading", { name: "Licencia caducada" }),
+  ).toBeVisible();
+  const detail = settings
+    .locator("dl")
+    .filter({ hasText: "Vigencia de la licencia" });
   await expect(detail).toBeVisible();
   await expect(detail).not.toContainText("Caducidad del permiso sin conexión");
-  await expect(settings.getByRole("button", { name: "Actualizar autorización" })).toBeEnabled();
+  await expect(
+    settings.getByRole("button", { name: "Actualizar autorización" }),
+  ).toBeEnabled();
 });
 
-test("un equipo sin plaza conserva su código y vuelve a comprobar al liberar una", async ({ page }) => {
+test("un equipo sin plaza conserva su código y vuelve a comprobar al liberar una", async ({
+  page,
+}) => {
   await fixture(page, { empty: true, waitForSeat: true });
   await page.goto(origin);
   const activation = page.getByLabel("Código de activación", { exact: true });
   await activation.fill(code);
-  await page.getByRole("button", { name: "Activar equipo", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Todas las plazas están ocupadas" })).toBeVisible();
+  await page
+    .getByRole("button", { name: "Activar equipo", exact: true })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "Todas las plazas están ocupadas" }),
+  ).toBeVisible();
   await expect(activation).toHaveCount(0);
   const retry = page.getByRole("button", { name: "Comprobar plazas" });
   await retry.click();
   await expect(retry).toBeEnabled();
-  await page.evaluate(() => (window as unknown as { releaseSeatFixture(): void }).releaseSeatFixture());
+  await page.evaluate(() =>
+    (window as unknown as { releaseSeatFixture(): void }).releaseSeatFixture(),
+  );
   await retry.click();
-  await expect(page.getByRole("heading", { name: "Activación pendiente de aprobación" })).toBeVisible();
-  await page.evaluate(() => (window as unknown as { approveFixture(): void }).approveFixture());
-  await expect(page.getByRole("heading", { name: "Empecemos por tu negocio" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Activación pendiente de aprobación" }),
+  ).toBeVisible();
+  await page.evaluate(() =>
+    (window as unknown as { approveFixture(): void }).approveFixture(),
+  );
+  await expect(
+    page.getByRole("heading", { name: "Empecemos por tu negocio" }),
+  ).toBeVisible();
 });
 
 test("una lectura lenta o fallida de licencia conserva la recuperación durante el arranque", async ({
@@ -298,7 +376,10 @@ test("una lectura lenta o fallida de licencia conserva la recuperación durante 
   const firstRead = new Promise<boolean>((resolve) => (releaseRead = resolve));
   let permitRetry = false;
   let recoveries = 0;
-  await page.exposeFunction("checkLicenseStartup", () => permitRetry || firstRead);
+  await page.exposeFunction(
+    "checkLicenseStartup",
+    () => permitRetry || firstRead,
+  );
   await page.exposeFunction("recordLicenseRecovery", () => recoveries++);
   await fixture(page, { empty: true, controlStartup: true });
   await page.setViewportSize({ width: 390, height: 620 });
@@ -336,29 +417,45 @@ test("un traslado retirado vuelve a permitir activar el equipo sin habilitar la 
   await page.getByRole("button", { name: "Gestionar licencia" }).click();
   const settings = page.getByRole("dialog", { name: "Ajustes", exact: true });
   await settings.getByRole("button", { name: "Completar traslado" }).click();
-  await expect(settings.getByRole("alert")).toContainText("El equipo ya no figura");
+  await expect(settings.getByRole("alert")).toContainText(
+    "El equipo ya no figura",
+  );
   const input = settings.getByLabel("Código de activación", { exact: true });
   await expect(input).toBeFocused();
-  await settings.getByRole("button", { name: "Cerrar ventana", exact: true }).click();
+  await settings
+    .getByRole("button", { name: "Cerrar ventana", exact: true })
+    .click();
   await expect(entry).toBeDisabled();
   await page.getByRole("button", { name: "Gestionar licencia" }).click();
   await input.fill(code);
   await settings.getByRole("button", { name: "Activar equipo" }).click();
-  await expect(settings.getByRole("heading", { name: "Licencia activa" })).toBeVisible();
-  await settings.getByRole("button", { name: "Cerrar ventana", exact: true }).click();
+  await expect(
+    settings.getByRole("heading", { name: "Licencia activa" }),
+  ).toBeVisible();
+  await settings
+    .getByRole("button", { name: "Cerrar ventana", exact: true })
+    .click();
   await expect(entry).toBeEnabled();
 });
 
-test("una solicitud pendiente se activa en segundo plano sin volver a pegar el código", async ({ page }) => {
+test("una solicitud pendiente se activa en segundo plano sin volver a pegar el código", async ({
+  page,
+}) => {
   await fixture(page, { empty: true, approval: true });
   await page.goto(origin);
   const activation = page.getByLabel("Código de activación", { exact: true });
   await activation.fill(code);
-  await page.getByRole("button", { name: "Activar equipo", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Activación pendiente de aprobación" })).toBeVisible();
+  await page
+    .getByRole("button", { name: "Activar equipo", exact: true })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "Activación pendiente de aprobación" }),
+  ).toBeVisible();
   await expect(activation).toHaveCount(0);
   const setup = page.getByRole("heading", { name: "Empecemos por tu negocio" });
   await expect(setup).toHaveCount(0);
-  await page.evaluate(() => (window as unknown as { approveFixture: () => void }).approveFixture());
+  await page.evaluate(() =>
+    (window as unknown as { approveFixture: () => void }).approveFixture(),
+  );
   await expect(setup).toBeVisible();
 });
