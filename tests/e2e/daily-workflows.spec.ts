@@ -2666,8 +2666,11 @@ test("una regla modificada en otra sesión se actualiza sin sobrescribirla", asy
   await expect(
     panel.getByRole("checkbox", { name: "Pausar recurrencia" }),
   ).toBeChecked();
+  // The first confirmation stays in the page until its closing animation ends.
+  const discard = page.getByRole("button", { name: "Descartar", exact: true });
+  await expect(discard).toHaveCount(0);
   await refresh.click();
-  await page.getByRole("button", { name: "Descartar", exact: true }).click();
+  await discard.click();
   await expect(panel.getByText(/Mensual · Pausada/)).toBeVisible();
   expect(attempts).toBe(1);
 });

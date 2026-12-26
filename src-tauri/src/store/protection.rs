@@ -1,5 +1,4 @@
 use super::{err, Store};
-use crate::error_code::ErrorCode;
 #[cfg(any(feature = "desktop", test))]
 use crate::security::Generation;
 use crate::{
@@ -371,7 +370,7 @@ impl Store {
         if result
             .as_ref()
             .err()
-            .is_some_and(|e| !ErrorCode::WriteCommitted.is(e))
+            .is_some_and(|e| !crate::error_code::ErrorCode::WriteCommitted.is(e))
         {
             generation.rollback(directory)?;
         }
