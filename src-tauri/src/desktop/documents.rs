@@ -20,17 +20,6 @@ fn session_header(request: &tauri::ipc::Request<'_>) -> Option<Uuid> {
         .and_then(|h| h.to_str().ok())
         .and_then(|s| Uuid::parse_str(s).ok())
 }
-#[tauri::command]
-pub async fn write_export(
-    state: State<'_, AppState>,
-    path: String,
-    format: String,
-    bytes: Vec<u8>,
-    session: Option<Uuid>,
-) -> Result<()> {
-    let _store = document_session(&state, session).await?;
-    crate::exports::write_export_as(PathBuf::from(path), &format, bytes).await
-}
 fn raw_bytes(request: &tauri::ipc::Request<'_>) -> Result<Vec<u8>> {
     match request.body() {
         tauri::ipc::InvokeBody::Raw(bytes) => Ok(bytes.clone()),
@@ -212,17 +201,6 @@ pub async fn print_pdf_binary(
         run_print(app, raw_bytes(&request)?, session).await
     }.await;
     result.map_err(CommandError::from)
-}
-
-#[tauri::command]
-pub async fn print_pdf(
-    app: tauri::AppHandle,
-    state: State<'_, AppState>,
-    bytes: Vec<u8>,
-    session: Option<Uuid>,
-) -> Result<bool> {
-    state.security.admit_webview(session)?;
-    run_print(app, bytes, session).await
 }
 
 async fn run_print(app: tauri::AppHandle, bytes: Vec<u8>, session: Option<Uuid>) -> Result<bool> {

@@ -17,7 +17,6 @@ pub(crate) struct Coordinator {
     pub(super) scheduled: AtomicBool,
     pub(super) installing: AtomicBool,
     pub(super) restarting: AtomicBool,
-    pub(super) legacy: AtomicBool,
     pub(super) exit_pending: AtomicBool,
     #[cfg(target_os = "macos")]
     pub(super) bundle: std::sync::OnceLock<PathBuf>,

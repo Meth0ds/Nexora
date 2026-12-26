@@ -29,7 +29,7 @@ pub(super) fn intercept_exit(app: &tauri::AppHandle) -> bool {
 }
 
 use super::AppState;
-use crate::{domain::Result, CommandError, CommandResult};
+use crate::domain::Result;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::State;
 
@@ -73,33 +73,9 @@ fn update_reservation_releases_on_drop_and_survives_successful_handoff() {
 }
 
 #[tauri::command]
-pub async fn prepare_update(
-    state: State<'_, AppState>,
-    c: State<'_, Coordinator>,
-) -> CommandResult<String> {
-    let result: Result<_> = async {
-        let reservation = UpdatePreparation::reserve(&state.updating)?;
-        let mut store = state.store().await?;
-        let path = if store.settings().await?.is_none() {
-            String::new()
-        } else {
-            store.validate_book().await?;
-            store.recovery_backup().await?.to_string_lossy().into()
-        };
-        c.legacy.store(true, Ordering::SeqCst);
-        reservation.hand_off();
-        Ok(path)
-    }
-    .await;
-    result.map_err(CommandError::from)
-}
-
-#[tauri::command]
 pub fn finish_update(state: State<'_, AppState>, c: State<'_, Coordinator>) {
     // Book switching also uses AppState.updating. Only release our own reservation.
-    if c.legacy.swap(false, Ordering::SeqCst)
-        || (c.restarting.load(Ordering::SeqCst) && c.installing.swap(false, Ordering::SeqCst))
-    {
+    if c.restarting.load(Ordering::SeqCst) && c.installing.swap(false, Ordering::SeqCst) {
         state.updating.store(false, Ordering::SeqCst);
     }
 }

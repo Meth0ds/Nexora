@@ -350,7 +350,6 @@ pub fn run() {
             updates::coordinator::discard_release,
             updates::coordinator::schedule_update,
             updates::coordinator::install_release,
-            updates::prepare_update,
             updates::finish_update,
             updates::restart_app,
             updates::update_event,
@@ -375,7 +374,6 @@ pub fn run() {
             book_reports::prepare_report_pages,
             book_reports::report_page,
             book_reports::release_report_pages,
-            documents::write_export,
             documents::write_export_binary,
             documents::begin_stream_export,
             documents::write_csv_block,
@@ -383,7 +381,6 @@ pub fn run() {
             documents::write_xlsx_rows,
             documents::finish_stream_export,
             documents::write_encrypted_pdf,
-            documents::print_pdf,
             documents::print_pdf_binary,
             updates::update_configured
         ]))
