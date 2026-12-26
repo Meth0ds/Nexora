@@ -16,6 +16,8 @@ export interface MovementFocus {
   handle?: boolean;
   lastControl?: boolean;
   firstControl?: boolean;
+  /** Scroll to the row without taking the keyboard focus from another control. */
+  keepFocus?: boolean;
 }
 
 export class LedgerNavigation {
@@ -33,7 +35,7 @@ export class LedgerNavigation {
     private readonly focusMovement: (id: string, options?: MovementFocus) => void,
   ) {}
 
-  async navigatePage(target: LedgerTarget, control?: Pick<MovementFocus, "firstControl" | "lastControl">) {
+  async navigatePage(target: LedgerTarget, control?: Pick<MovementFocus, "firstControl" | "lastControl" | "keepFocus">) {
     const page = await this.store.readLedgerPage(target);
     if (!page || this.destroy.destroyed) return false;
     this.choosingDate.set(false);
@@ -55,7 +57,7 @@ export class LedgerNavigation {
       }
       if (entry && this.expanded(entry.date) && !this.summary()) {
         this.focusMovement(entry.id, { date: entry.date, ...control });
-      } else {
+      } else if (!control?.keepFocus) {
         this.viewport().nativeElement.focus();
       }
     }, { injector: this.injector });
@@ -172,7 +174,7 @@ export class LedgerNavigation {
         ? row.querySelector<HTMLButtonElement>(".row-menu")
         : handle || row.querySelector<HTMLButtonElement>(".concept-button");
     if (options.jump) viewport.scrollIntoView({ block: "nearest", inline: "nearest" });
-    target?.focus({ preventScroll: true });
+    if (!options.keepFocus) target?.focus({ preventScroll: true });
     const bounds = row.getBoundingClientRect();
     const top = this.contentTop(viewport);
     const bottom = viewport.getBoundingClientRect().top + viewport.clientHeight;

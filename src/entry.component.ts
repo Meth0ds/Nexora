@@ -75,6 +75,8 @@ export interface EntryData {
   afterId?: string;
   restoreReading?: () => void;
   reveal?: (date: string, id: string) => void;
+  /** Report a new movement that belongs to the current view. Returns whether the list will show it. */
+  created?: (date: string, id: string) => boolean;
 }
 @Component({
   standalone: true,
@@ -637,7 +639,9 @@ export class EntryComponent implements OnDestroy {
       const saved = this.store.visibleMovement(savedId);
       const postedBalance = saved?.balance_cents ?? book.saved_balance_cents;
       if (saved) this.store.highlight(saved.id);
-      const reveal = !!savedId && !saved;
+      const shown = !old && !!savedId && (location === "visible" || location === "in-query") &&
+        !!this.data.created?.(entry.date, savedId);
+      const reveal = !!savedId && !saved && !shown;
       const note = this.feedback.success(
         (location === "outside"
           ? "Guardado fuera de la consulta actual."

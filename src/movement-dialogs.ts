@@ -9,7 +9,7 @@ import type { LedgerComponent } from "./ledger.component";
 import { isTemplateKind } from "./movement-templates";
 import type { Entry, EntryView, Kind } from "./types";
 
-type EntryOptions = Omit<EntryData, "kind" | "restoreReading" | "reveal"> & {
+type EntryOptions = Omit<EntryData, "kind" | "restoreReading" | "reveal" | "created"> & {
   trigger?: EventTarget | null;
 };
 
@@ -80,11 +80,21 @@ export class MovementDialogs {
     isCurrent: () => boolean,
   ) {
     const anchor = this.context.ledger()?.captureAnchor();
+    let created: { date: string; id: string } | undefined;
     const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const ref = this.dialogs.open<InstanceType<typeof component>, EntryData, "next">(component, {
       data: {
         ...data,
+        created: (date, id) => {
+          if (this.context.views.summary()) return false;
+          created = { date, id };
+          return true;
+        },
         restoreReading: () => {
+          if (created) {
+            this.context.views.revealSaved(created.date, created.id, true);
+            return;
+          }
           if (anchor)
             requestAnimationFrame(() => {
               if (isCurrent()) this.context.ledger()?.restoreAnchor(anchor);
@@ -113,6 +123,11 @@ export class MovementDialogs {
         if (!isCurrent()) return;
         const ledger = this.context.ledger();
         const source = data.initial ?? data.duplicate;
+        if (created && !this.context.views.summary()) {
+          // Without a source row the dialog has already returned the focus to its trigger.
+          this.context.views.revealSaved(created.date, created.id, !source);
+          return;
+        }
         if (ledger && anchor) ledger.restoreAnchor(anchor, source?.id);
         else if (source) document.getElementById("ledger-toolbar")?.focus();
       });

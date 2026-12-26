@@ -278,7 +278,9 @@ export class LedgerComponent {
     (date) => this.expanded(date),
     (id, options) => this.focusMovement(id, options),
   );
-  navigatePage(target: LedgerTarget) { return this.navigation.navigatePage(target); }
+  navigatePage(target: LedgerTarget, control?: Pick<MovementFocus, "keepFocus">) {
+    return this.navigation.navigatePage(target, control);
+  }
   captureAnchor() { return this.navigation.captureAnchor(); }
   resetScroll() { this.navigation.resetScroll(); }
   restoreAnchor(anchor: LedgerAnchor, preferredFocus?: string) {

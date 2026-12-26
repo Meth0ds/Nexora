@@ -168,7 +168,7 @@ export class BookViewNavigation {
     }
     this.collapsed.update((s) => {
       const n = new Set(s);
-      n.has(date) ? n.delete(date) : n.add(date);
+      if (!n.delete(date)) n.add(date);
       return n;
     });
   }
@@ -196,7 +196,13 @@ export class BookViewNavigation {
     const last = ledger?.lastEntry();
     if (last) this.revealMovement(last.date, last.id);
   }
-  private revealMovement(date: string, id?: string) {
+  /** Bring a movement that was just saved into view. The daily summary has no rows to show. */
+  revealSaved(date: string, id: string, keepFocus: boolean) {
+    if (this.summary() || this.viewPending()) return;
+    this.store.highlight(id);
+    this.revealMovement(date, id, keepFocus);
+  }
+  private revealMovement(date: string, id?: string, keepFocus = false) {
     this.showMovements();
     this.expandForReveal(date);
     const query = this.store.query();
@@ -206,9 +212,9 @@ export class BookViewNavigation {
       const target = id ?? ledger?.entries(date).at(-1)?.id;
       if (!target) return;
       if (this.store.ledgerPage() && !ledger?.entries(date).some((entry) => entry.id === target)) {
-        void ledger?.navigatePage({ type: "movement", id: target });
+        void ledger?.navigatePage({ type: "movement", id: target }, { keepFocus });
       } else {
-        ledger?.focusMovement(target, { date, jump: true });
+        ledger?.focusMovement(target, { date, jump: true, keepFocus });
       }
     });
   }
