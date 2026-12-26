@@ -65,6 +65,8 @@ Abre **Ver detalle** en el menú de un movimiento para consultar su importe orig
 
 Abre **Más acciones del libro → Plantillas de movimientos** para crear, buscar, editar o eliminar plantillas. También puedes elegir **Guardar como plantilla** en el menú de un movimiento activo. Una plantilla puede tener un importe fijo o pedirlo cada vez. Las recaudaciones admiten un total sin desglose o importes por caja. Si alguna caja deja de estar activa, Nexora te pedirá que revises la selección y el reparto.
 
+Al guardar un movimiento nuevo, el libro se desplaza hasta él para que lo veas en la lista. Si no coincide con la consulta actual, Nexora mantiene tu posición y ofrece **Ver movimiento**.
+
 Pulsa **Usar plantilla** al abrir una entrada o una salida. Se abre un borrador editable y el saldo solo cambia al guardar el movimiento. Las plantillas se guardan en el libro y viajan con sus copias de seguridad.
 
 En el menú de más acciones del libro, **Ajustar el fondo** permite registrar diferencias justificadas, separadas de entradas y salidas ordinarias. Explica el motivo en el concepto.
@@ -170,7 +172,7 @@ Cuando una actualización necesita cambiar la estructura del libro, Nexora guard
 
 En **Copias recientes** puedes activar **Solo copias anteriores a actualizaciones**. Al elegir una, Nexora comprueba su contenido y muestra los datos de la copia antes de pedir confirmación.
 
-En **Ajustes → Copias de seguridad** puedes revisar la última copia local y la última copia en la carpeta configurada. Nexora verifica una copia local después de cada cambio del libro. Conserva las 30 copias más recientes y, cuando existen, conserva también la última de cada uno de los últimos siete días. Mientras Nexora está abierto, envía la versión local más reciente a la carpeta configurada tras unos 30 segundos sin cambios. Si sigues trabajando, inicia el envío aproximadamente cada dos minutos.
+En **Ajustes → Copias de seguridad** puedes revisar la última copia local y la última copia en la carpeta configurada. Nexora verifica una copia local después de cada cambio del libro. Conserva las 30 copias más recientes y, cuando existen, conserva también la última de cada uno de los últimos siete días. Si juntas superan 1 GB, retira antes las más antiguas, pero siempre conserva la última y las diarias. Los comprobantes se guardan una sola vez en la carpeta `adjuntos`, junto a las copias recientes: no la borres ni muevas una copia reciente sin ella. Las copias de la carpeta configurada están completas y se pueden llevar a otro equipo. En esta pantalla también ves cuánto ocupan las copias recientes y un aviso cuando queda poco espacio en el disco. Mientras Nexora está abierto, envía la versión local más reciente a la carpeta configurada tras unos 30 segundos sin cambios. Si sigues trabajando, inicia el envío aproximadamente cada dos minutos.
 
 Si aparece **Último cambio guardado · Copia pendiente**, el movimiento ya está en el libro. Usa **Reintentar copia**, elige una carpeta accesible o crea una copia manual. Cuando exista una copia verificada de ese cambio, Nexora permitirá registrar movimientos otra vez.
 
