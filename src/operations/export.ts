@@ -58,7 +58,8 @@ export async function sheet(data: Table, options: Options) {
         19,
         Math.min(
           54,
-          ...data.slice(0, 100).map((row) => (row[i] || "").length + 3),
+          Math.max(...data.slice(0, 100).map((row) => (row[i] || "").length)) +
+            3,
         ),
       )),
   );

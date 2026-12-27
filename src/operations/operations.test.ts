@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { unzipSync, strFromU8 } from "fflate";
 import { PDFDocument } from "pdf-lib";
 import ExcelJS from "exceljs";
-import { archive, csv } from "./export";
+import { archive, csv, sheet } from "./export";
 import {
   balances,
   delta,
@@ -96,6 +96,18 @@ describe("operaciones", () => {
     expect(wb.worksheets[0].getRow(6).getCell(5).value).toBe(-1250.5);
     expect(wb.worksheets[0].lastRow?.getCell(12).value).toBe("0");
     expect(wb.worksheets[0].getRow(6).getCell(12).value).toBe("-125050");
+  });
+  it("ajusta cada columna de Excel a su texto más largo", async () => {
+    const long = { ...r, concept: "Reparación de la cámara frigorífica" };
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(
+      (await sheet(journal([r, long, { ...r, notes: "x".repeat(200) }]), o))
+        .buffer,
+    );
+    const width = (column: number) => wb.worksheets[0].getColumn(column).width;
+    expect(width(1)).toBe(19);
+    expect(width(2)).toBe(long.concept.length + 3);
+    expect(width(10)).toBe(54);
   });
   it("excluye documentos por defecto y rechaza adjuntos alterados o externos", async () => {
     const data = unzipSync(await archive(o, rows, [], read));
