@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { newCategory, type CategorySettings } from "../../src/category-model";
 import { preview } from "../../src/preview";
 import { monthRange, today } from "../../src/money";
 import type { Query } from "../../src/types";
@@ -1308,6 +1309,79 @@ test("el presupuesto conserva ambos gastos al guardar un límite desde la vista 
   await panel.getByText("Corregida", { exact: true }).click();
   await expect(row).toContainText("Gasto 80,00");
   await expect(row.locator(".remaining")).toContainText("70,00");
+});
+
+test("los presupuestos siguen las categorías y conservan el límite sin guardar", async ({
+  page,
+}) => {
+  let settings: CategorySettings = {
+    revision: 1,
+    items: [newCategory("Compras")],
+    rules: [],
+    limit_cents: "",
+  };
+  const saved: { items: unknown; revision: number }[] = [];
+  const category = () => settings.items[0].name;
+  const book = (query: Query) => ({
+    ...preview(query),
+    category_settings: settings,
+    categories: [],
+  });
+  await page.route("**/bridge/get_book", (route) =>
+    route.fulfill({ json: book(route.request().postDataJSON().query) }),
+  );
+  await page.route("**/bridge/mutate_and_get_book", (route) => {
+    const { action, query } = route.request().postDataJSON();
+    settings = { ...action.settings, revision: 2 };
+    return route.fulfill({ json: book(query) });
+  });
+  await page.route("**/bridge/monthly_budget", (route) =>
+    route.fulfill({
+      json: {
+        revision: 4,
+        items: [{ category: category(), cents: "12000" }],
+        spent: { [category()]: "8000" },
+        original_spent: { [category()]: "8000" },
+      },
+    }),
+  );
+  await page.route("**/bridge/mutate", (route) => {
+    saved.push(route.request().postDataJSON().action);
+    return route.fulfill({ json: "5" });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Ajustes", exact: true }).click();
+  const panel = page.getByRole("dialog", { name: "Ajustes", exact: true });
+  const budgets = panel.getByRole("button", { name: /^Presupuestos/ });
+  await budgets.click();
+  const rows = panel.locator(".budget-row");
+  await rows.filter({ hasText: "Compras" }).locator("input").fill("150");
+
+  await panel.getByRole("button", { name: /^Categorías/ }).click();
+  await panel.getByRole("button", { name: "Editar Compras" }).click();
+  await panel.getByLabel("Nombre de categoría").fill("Suministros");
+  await panel.getByRole("button", { name: "Aplicar al borrador" }).click();
+  await panel.getByRole("button", { name: "Nueva categoría" }).click();
+  await panel.getByLabel("Nombre de categoría").fill("Limpieza");
+  await panel.getByRole("button", { name: "Aplicar al borrador" }).click();
+  await panel
+    .getByRole("button", { name: "Guardar categorías y reglas" })
+    .click();
+  await expect(panel.getByText("Categorías y reglas guardadas.")).toBeVisible();
+
+  await budgets.click();
+  await expect(rows.filter({ hasText: "Limpieza" })).toBeVisible();
+  await expect(rows.filter({ hasText: "Compras" })).toHaveCount(0);
+  await expect(
+    rows.filter({ hasText: "Suministros" }).locator("input"),
+  ).toHaveValue("150");
+  await panel
+    .getByRole("button", { name: "Guardar cambios", exact: true })
+    .click();
+  await expect(panel.getByText("Presupuesto mensual guardado.")).toBeVisible();
+  expect(saved).toMatchObject([
+    { revision: 4, items: [{ category: "Suministros", cents: "15000" }] },
+  ]);
 });
 
 test("el historial muestra ambos cambios y abre una versión fuera de la primera página", async ({

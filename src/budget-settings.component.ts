@@ -4,9 +4,11 @@ import {
   Component,
   computed,
   DestroyRef,
+  effect,
   inject,
   signal,
   output,
+  untracked,
 } from "@angular/core";
 import { MatButtonModule } from "@angular/material/button";
 import { MatFormFieldModule } from "@angular/material/form-field";
@@ -23,6 +25,7 @@ import { LicensingService } from "./licensing.service";
 import {
   budgetRows,
   budgetTotals,
+  keepBudgetEdits,
   type BudgetRow,
   type MonthlyBudget,
 } from "./budget-model";
@@ -100,8 +103,18 @@ export class BudgetSettingsComponent {
   });
   readonly money = money;
 
+  // The panel stays mounted while categories are edited in another section.
+  private readonly categories = computed(
+    () => this.store.book()?.category_settings?.revision,
+  );
+  private loadedCategories?: number;
+
   constructor() {
     void this.load(this.month());
+    effect(() => {
+      if (this.categories() === this.loadedCategories || this.busy()) return;
+      untracked(() => void this.read());
+    });
   }
 
   async load(month: string) {
@@ -115,9 +128,18 @@ export class BudgetSettingsComponent {
       this.error.set("Elige un mes entre enero de 1900 y diciembre de 9999.");
       return;
     }
+    await this.read();
+  }
+
+  private async read() {
     this.busy.set(true);
+    this.error.set("");
+    this.message.set("");
+    this.loadedCategories = this.categories();
     try {
-      const result = await call<MonthlyBudget>("monthly_budget", { month });
+      const result = await call<MonthlyBudget>("monthly_budget", {
+        month: this.month(),
+      });
       if (this.destroy.destroyed) return;
       const book = this.store.book();
       const catalog = book?.category_settings;
@@ -131,7 +153,16 @@ export class BudgetSettingsComponent {
         ...names,
         ...(catalog?.items.map((item) => item.name) ?? []),
       ].filter((name) => !archived.has(name));
-      this.draft.set(budgetRows(result, available));
+      const { rows, dropped } = keepBudgetEdits(
+        budgetRows(result, available),
+        this.draft(),
+        (name) => categoryName(name, catalog),
+      );
+      this.draft.set(rows);
+      if (dropped)
+        this.message.set(
+          "Las categorías han cambiado. Revisa los límites que no habías guardado.",
+        );
       this.revision = result.revision;
       this.loaded.set(true);
     } catch (error) {

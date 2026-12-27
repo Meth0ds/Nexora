@@ -43,6 +43,38 @@ export function budgetRows(
     });
 }
 
+/**
+ * Carry unsaved limits over to rows read after the categories changed. A limit
+ * typed for one category cannot stand for the whole group it was merged into.
+ */
+export function keepBudgetEdits(
+  rows: BudgetRow[],
+  previous: BudgetRow[],
+  currentName: (category: string) => string,
+) {
+  const sources = new Map<string, BudgetRow[]>();
+  for (const row of previous) {
+    const name = currentName(row.category);
+    sources.set(name, [...(sources.get(name) ?? []), row]);
+  }
+  const edits = new Map<string, string>();
+  let dropped = false;
+  const names = new Set(rows.map((row) => row.category));
+  for (const [category, group] of sources) {
+    if (!group.some((row) => row.input !== row.saved)) continue;
+    if (group.length === 1 && names.has(category))
+      edits.set(category, group[0].input);
+    else dropped = true;
+  }
+  return {
+    rows: rows.map((row) => ({
+      ...row,
+      input: edits.get(row.category) ?? row.input,
+    })),
+    dropped,
+  };
+}
+
 export function budgetTotals(row: BudgetRow) {
   try {
     const limit = row.input.trim() ? BigInt(parseMoney(row.input, true)) : null;
