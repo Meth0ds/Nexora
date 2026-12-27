@@ -33,6 +33,7 @@ import { CashDenominationsComponent } from "./cash-denominations.component";
 import { DayHistoryComponent } from "./day-history.component";
 import { denominationCount } from "./denomination-count";
 import { errorCode } from "./ipc-error";
+import { RetryOperation } from "./retry-operation";
 import {
   dateLabel,
   inputMoney,
@@ -96,7 +97,7 @@ export class DayClosureComponent implements OnInit {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly injector = inject(Injector);
   private readonly session = currentBookSession();
-  private operation?: { payload: string; id: string };
+  private readonly operation = new RetryOperation();
 
   readonly review = signal<DayReview | null>(null);
   readonly step = signal<Step>("edit");
@@ -428,14 +429,6 @@ export class DayClosureComponent implements OnInit {
     this.repeatKey = "";
   }
 
-  private identity(payload: object) {
-    const serial = JSON.stringify(payload);
-    if (this.operation?.payload === serial) return this.operation.id;
-    const id = crypto.randomUUID();
-    this.operation = { payload: serial, id };
-    return id;
-  }
-
   async confirmClose(day: DayReview) {
     if (this.step() !== "confirm" || !this.canConfirm(day)) return;
     const count = {
@@ -454,7 +447,7 @@ export class DayClosureComponent implements OnInit {
       box_count: this.boxCount().rows,
       count,
     };
-    const operation = this.identity({ type: "close_day", draft });
+    const operation = this.operation.id({ type: "close_day", draft });
     await this.submit(
       {
         type: "close_day",
@@ -474,7 +467,7 @@ export class DayClosureComponent implements OnInit {
       reason: this.reopenReason().trim(),
     };
     await this.submit(
-      { ...payload, operation: this.identity(payload) },
+      { ...payload, operation: this.operation.id(payload) },
       "Jornada reabierta",
     );
   }
@@ -496,6 +489,7 @@ export class DayClosureComponent implements OnInit {
       } finally {
         this.currentKey = "";
       }
+      this.operation.saved();
       if (!this.active()) return;
       this.clearCredentials();
       this.changed.emit();
