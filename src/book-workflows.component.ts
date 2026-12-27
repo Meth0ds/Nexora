@@ -29,6 +29,7 @@ import { MatSelectModule } from "@angular/material/select";
 import { api, call } from "./api";
 import { BookService, errorText } from "./book.service";
 import { errorCode } from "./ipc-error";
+import { RetryOperation } from "./retry-operation";
 import { LicensingService } from "./licensing.service";
 import { ErrorMessage, Icon } from "./ui";
 import { ConfirmComponent } from "./confirm.component";
@@ -509,7 +510,7 @@ export class BookWorkflowsComponent {
   pinned = false;
   useCurrentQuery = false;
   private refresh = false;
-  private lastOperation?: { key: string; id: string };
+  private readonly operation = new RetryOperation();
 
   constructor() {
     if (this.data.mode === "day") {
@@ -758,7 +759,7 @@ export class BookWorkflowsComponent {
     };
     return this.run(
       async () => {
-        const operation = this.operation({
+        const operation = this.operation.id({
           type: "save_query",
           item,
           id: prior?.id,
@@ -770,6 +771,7 @@ export class BookWorkflowsComponent {
             item: { ...item, id: prior?.id ?? operation },
           },
         });
+        this.operation.saved();
         this.edit(null);
         this.queryRefreshPending.set(true);
         await this.reload();
@@ -796,17 +798,12 @@ export class BookWorkflowsComponent {
     );
   }
 
-  private operation(action: object) {
-    const key = JSON.stringify(action);
-    if (this.lastOperation?.key === key) return this.lastOperation.id;
-    const id = crypto.randomUUID();
-    this.lastOperation = { key, id };
-    return id;
-  }
-  private mutate(action: object) {
-    return call<string>("mutate", {
-      action: { ...action, operation: this.operation(action) },
+  private async mutate(action: object) {
+    const saved = await call<string>("mutate", {
+      action: { ...action, operation: this.operation.id(action) },
     });
+    this.operation.saved();
+    return saved;
   }
   finish() {
     this.ref.close(this.refresh ? { refresh: true } : undefined);

@@ -2483,6 +2483,56 @@ test("una regla nueva parte de la primera plantilla y protege la edición", asyn
   ]);
 });
 
+test("dos recurrencias iguales se guardan como reglas distintas", async ({
+  page,
+}) => {
+  const template: MovementTemplate = {
+    id: "alquiler",
+    name: "Alquiler del local",
+    kind: "expense",
+    version: 1,
+    category: "",
+    concept: "Alquiler",
+    notes: "",
+    fixed_cents: "92000",
+    split: false,
+    boxes: [],
+    allocations: [],
+  };
+  const changes: { operation: string; id: string }[] = [];
+  let fail = true;
+  await desktop(page, preview(query), false, false, [template], {
+    recurrenceWrite: (action) => {
+      changes.push(action as { operation: string; id: string });
+      if (fail) {
+        fail = false;
+        throw new Error("Fallo de prueba");
+      }
+    },
+  });
+  await page.getByRole("button", { name: "Más acciones del libro" }).click();
+  await page.getByRole("menuitem", { name: "Movimientos recurrentes" }).click();
+  const panel = page.getByRole("dialog", { name: "Movimientos recurrentes" });
+  const create = panel.getByRole("button", { name: "Nueva recurrencia" });
+  const save = panel.getByRole("button", { name: "Guardar regla" });
+  for (let round = 0; round < 2; round++) {
+    await create.click();
+    await panel.getByRole("combobox", { name: "Plantilla" }).click();
+    await page.getByRole("option", { name: "Alquiler del local" }).click();
+    await save.click();
+    if (round === 0) {
+      await expect(panel.getByRole("alert")).toContainText("Fallo de prueba");
+      await save.click();
+    }
+    await expect(create).toBeVisible();
+  }
+  expect(changes).toHaveLength(3);
+  // A retry repeats the failed operation. Another rule is a new one.
+  expect(changes[1].operation).toBe(changes[0].operation);
+  expect(changes[2].operation).not.toBe(changes[1].operation);
+  expect(changes[2].id).not.toBe(changes[1].id);
+});
+
 test("vencimientos por fecha, búsqueda, reprogramación y revisión del desglose", async ({
   page,
 }, info) => {

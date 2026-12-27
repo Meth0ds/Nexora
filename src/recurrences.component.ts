@@ -36,6 +36,7 @@ import {
 } from "./money";
 import { ErrorMessage, Icon } from "./ui";
 import { errorCode } from "./ipc-error";
+import { RetryOperation } from "./retry-operation";
 import type { MovementTemplate } from "./types";
 
 import { afterNextRender, computed, ElementRef, Injector } from "@angular/core";
@@ -118,7 +119,7 @@ export class RecurrencesComponent {
   activityDate = today();
   amount = "";
   splitAmounts: Record<string, string> = {};
-  private lastOperation?: { key: string; id: string };
+  private readonly operation = new RetryOperation();
 
   private readonly injector = inject(Injector);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
@@ -538,7 +539,7 @@ export class RecurrencesComponent {
           paused: this.paused,
         },
       };
-      const operation = this.operation({ ...action, id: current?.id });
+      const operation = this.operation.id({ ...action, id: current?.id });
       try {
         await call("mutate", {
           action: { ...action, operation, id: current?.id ?? operation },
@@ -547,6 +548,7 @@ export class RecurrencesComponent {
         if (errorCode(error) === "CONFLICT") this.stale.set(true);
         throw error;
       }
+      this.operation.saved();
       this.changed.set(true);
       this.refreshPending.set(true);
       this.configuring.set(false);
@@ -617,7 +619,7 @@ export class RecurrencesComponent {
       };
       try {
         await call("mutate", {
-          action: { ...action, operation: this.operation(action) },
+          action: { ...action, operation: this.operation.id(action) },
         });
       } catch (error) {
         if ("cents" in item && errorCode(error) === "DAY_CLOSED")
@@ -625,6 +627,7 @@ export class RecurrencesComponent {
         if (errorCode(error) === "CONFLICT") this.stale.set(true);
         throw error;
       }
+      this.operation.saved();
       this.changed.set(true);
       this.refreshPending.set(true);
       // Handling an occurrence advances this rule by one revision. Keep any
@@ -665,13 +668,5 @@ export class RecurrencesComponent {
       category: this.preferred(template),
       template_version: template.version,
     };
-  }
-
-  private operation(action: object) {
-    const key = JSON.stringify(action);
-    if (this.lastOperation?.key === key) return this.lastOperation.id;
-    const id = crypto.randomUUID();
-    this.lastOperation = { key, id };
-    return id;
   }
 }
