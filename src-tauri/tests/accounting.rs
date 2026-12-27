@@ -4291,6 +4291,68 @@ async fn protected_day_preserves_optional_counts_and_requires_authorization_on_e
 }
 
 #[tokio::test]
+async fn a_corrected_clock_never_leaves_a_protected_day_locked_for_years() {
+    let (_directory, mut store) = setup().await;
+    let day = "2026-11-06";
+    let key = "clave de cierre de prueba";
+    save(&mut store, collection(day, "30000", false)).await;
+    let mut close = serde_json::to_value(close_fixture_day(&mut store, day).await).unwrap();
+    close["draft"]["protection"] = "set".into();
+    close["credentials"] = serde_json::json!({"next":key});
+    store
+        .mutate(serde_json::from_value(close).unwrap())
+        .await
+        .unwrap();
+    let reopen = |key: &str| {
+        serde_json::from_value::<Action>(serde_json::json!({
+            "type":"reopen_day","operation":Uuid::new_v4(),"date":day,"revision":1,
+            "reason":"Revisión","credentials":{"current":key}
+        }))
+        .unwrap()
+    };
+    for _ in 0..3 {
+        assert!(store
+            .mutate(reopen("una clave incorrecta válida"))
+            .await
+            .is_err());
+    }
+    // The failures were recorded while the computer clock was ten years ahead.
+    sqlx::query("UPDATE day_access_attempts SET retry_after=retry_after+315360000 WHERE day=?")
+        .bind(day)
+        .execute(&mut store.conn)
+        .await
+        .unwrap();
+    let error = store.mutate(reopen(key)).await.unwrap_err();
+    assert!(error.starts_with("NEXORA_DAY_THROTTLED"), "{error}");
+    let now = chrono::Utc::now().timestamp();
+    let retry_after: i64 =
+        sqlx::query_scalar("SELECT retry_after FROM day_access_attempts WHERE day=?")
+            .bind(day)
+            .fetch_one(&mut store.conn)
+            .await
+            .unwrap();
+    assert!(
+        (now + 1..=now + 120).contains(&retry_after),
+        "faltan {} s",
+        retry_after - now
+    );
+    // A later attempt must not start the wait again.
+    sqlx::query("UPDATE day_access_attempts SET retry_after=? WHERE day=?")
+        .bind(now + 30)
+        .bind(day)
+        .execute(&mut store.conn)
+        .await
+        .unwrap();
+    assert!(store.mutate(reopen(key)).await.is_err());
+    let kept: i64 = sqlx::query_scalar("SELECT retry_after FROM day_access_attempts WHERE day=?")
+        .bind(day)
+        .fetch_one(&mut store.conn)
+        .await
+        .unwrap();
+    assert_eq!(kept, now + 30);
+}
+
+#[tokio::test]
 async fn closing_day_needs_no_note_even_with_a_pending_collection_and_an_adjustment() {
     let (_directory, mut store) = setup().await;
     let day = "2026-11-06";

@@ -84,6 +84,8 @@ fn hash(secret: &DaySecret) -> Result<String> {
         .map_err(err)
 }
 
+const MAX_WAIT: i64 = 120;
+
 fn verify(secret: &DaySecret, encoded: &str) -> Result<bool> {
     let parsed =
         PasswordHash::new(encoded).map_err(|_| "La protección de la jornada no se puede leer.")?;
@@ -176,15 +178,12 @@ impl Store {
         let attempt = self.day_access_attempt(day).await?;
         if let Some(attempt) = &attempt {
             if attempt.retry_after > time {
-                let seconds = attempt.retry_after - time;
-                self.record_day_access(
-                    day,
-                    attempt.failures,
-                    attempt.retry_after,
-                    seconds,
-                    "delayed",
-                )
-                .await?;
+                // A clock that ran ahead leaves a time far in the future. Saving
+                // the shorter wait lets it end once the clock is corrected.
+                let retry_after = attempt.retry_after.min(time + MAX_WAIT);
+                let seconds = retry_after - time;
+                self.record_day_access(day, attempt.failures, retry_after, seconds, "delayed")
+                    .await?;
                 return Err(format!(
                     "NEXORA_DAY_THROTTLED:Espera {seconds} s antes de volver a intentarlo."
                 ));
@@ -202,7 +201,7 @@ impl Store {
         let delay = if failures < 3 {
             0
         } else {
-            (1_i64 << (failures - 2)).min(120)
+            (1_i64 << (failures - 2)).min(MAX_WAIT)
         };
         let retry_after = chrono::Utc::now().timestamp() + delay;
         self.record_day_access(day, failures, retry_after, delay, "rejected")
