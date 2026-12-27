@@ -37,3 +37,8 @@ jobs:
         env:
           PREVIOUS: ${{ inputs.previous }}
         run: node scripts/windows-candidate.mjs
+      - name: Probar el motor y el cifrado compilados con el mismo OpenSSL
+        run: |
+          if (!(Test-Path candidate/Nexora-motor-pruebas.exe)) { throw 'Faltan las pruebas del motor en el borrador' }
+          ./candidate/Nexora-motor-pruebas.exe
+          if ($LASTEXITCODE) { throw 'Han fallado las pruebas del motor' }
