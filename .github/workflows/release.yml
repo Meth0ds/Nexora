@@ -91,7 +91,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           APPLE_SIGNING_IDENTITY: "-"
         with:
-          tagName: v__VERSION__
+          tagName: candidate-v__VERSION__
           releaseName: Nexora v__VERSION__
           releaseBody: Borrador Windows x64 y macOS Apple Silicon. Firmado por el actualizador, sin certificados comerciales. Verificar ambos paquetes antes de promocionar.
           releaseDraft: true
@@ -113,9 +113,9 @@ jobs:
         run: |
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
           $path = "src-tauri/target/x86_64-pc-windows-msvc/release/bundle/windows-update/Nexora_${version}_x64-update.exe"
-          $draft = gh release view "v$version" --json isDraft --jq .isDraft
+          $draft = gh release view "candidate-v$version" --json isDraft --jq .isDraft
           if ($LASTEXITCODE -ne 0 -or $draft -ne "true") { throw "Se requiere un borrador privado." }
-          gh release upload "v$version" $path "$path.sig" --clobber
+          gh release upload "candidate-v$version" $path "$path.sig" --clobber
 
       - name: Firmar y subir Rescate al borrador
         shell: bash
@@ -123,11 +123,11 @@ jobs:
           version=$(node -p 'require("./package.json").version')
           for file in src-tauri/rescue/Nexora-Rescate-*; do
             node node_modules/@tauri-apps/cli/tauri.js signer sign --app-version "$version" "$file"
-            gh release upload "v$version" "$file" "$file.sig" --clobber
+            gh release upload "candidate-v$version" "$file" "$file.sig" --clobber
           done
           if [[ "$RUNNER_OS" == Windows ]]; then
             cp "$NEXORA_TEST_PROFILE/nexora.sqlite" synthetic.sqlite
-            gh release upload "v$version" synthetic.sqlite --clobber
+            gh release upload "candidate-v$version" synthetic.sqlite --clobber
           else
             python3 scripts/smoke-macos.py --fixture "$NEXORA_TEST_PROFILE/nexora.sqlite" --upgrade
           fi
@@ -161,4 +161,4 @@ jobs:
         run: |
           version=$(node -p 'require("./package.json").version')
           node scripts/publish-release.mjs "$version"
-          gh release upload "v$version" "$NEXORA_PREPARE_POLICY_DIR/policy.json" "$NEXORA_PREPARE_POLICY_DIR/policy.json.sig" --clobber
+          gh release upload "candidate-v$version" "$NEXORA_PREPARE_POLICY_DIR/policy.json" "$NEXORA_PREPARE_POLICY_DIR/policy.json.sig" --clobber

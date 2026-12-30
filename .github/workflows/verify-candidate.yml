@@ -29,9 +29,11 @@ jobs:
           PREVIOUS: ${{ inputs.previous }}
         run: |
           if ($env:VERSION -notmatch '^\d+\.\d+\.\d+$' -or $env:PREVIOUS -notmatch '^\d+\.\d+\.\d+$') { throw 'Versión inválida' }
-          gh release download "v$env:VERSION" --pattern '*.exe*' --pattern 'synthetic.sqlite' --dir candidate
+          gh release download "candidate-v$env:VERSION" --pattern '*.exe*' --pattern 'synthetic.sqlite' --dir candidate
           if ($LASTEXITCODE) { throw 'No se pudo leer el borrador' }
-          gh release download "v$env:PREVIOUS" --repo Meth0ds/Nexora-releases --pattern '*x64-setup.exe*' --dir candidate
+          # Hasta la 1.7.8 los instaladores se publicaron en el repositorio anterior.
+          $origin = if ([version]$env:PREVIOUS -le [version]'1.7.8') { 'Meth0ds/Nexora-releases' } else { 'Meth0ds/Nexora' }
+          gh release download "v$env:PREVIOUS" --repo $origin --pattern '*x64-setup.exe*' --dir candidate
           if ($LASTEXITCODE) { throw 'No se pudo leer la versión anterior' }
       - name: Instalar, actualizar, abrir y comparar los libros
         env:

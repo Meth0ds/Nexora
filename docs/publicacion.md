@@ -1,22 +1,26 @@
 # Publicación y actualizaciones
 
-## Repositorios conectados
+## Un solo repositorio
 
 GitHub Actions está desactivado por petición del propietario. Los archivos de flujo se conservan con activación manual únicamente; subir código o etiquetas no inicia compilaciones. La compilación y firma local y las descargas públicas funcionan de forma independiente. Para reactivarlo en el futuro, habilita los flujos desde Actions y ejecútalos manualmente.
 
-- Código privado: https://github.com/Meth0ds/Nexora
-- Distribución pública: https://github.com/Meth0ds/Nexora-releases
-- Manifiesto de actualización: https://github.com/Meth0ds/Nexora-releases/releases/latest/download/latest.json
+- Código, instaladores y actualizaciones: https://github.com/Meth0ds/Nexora
+- Manifiesto de actualización: https://github.com/Meth0ds/Nexora/releases/latest/download/latest.json
+- Aviso para las versiones instaladas hasta la 1.7.8: https://github.com/Meth0ds/Nexora-releases
 
-Los secretos de firma están configurados en el repositorio privado. La clave pública se incluye en la aplicación. Las claves privadas locales se conservan en la carpeta `.nexora/signing` del perfil del propietario y deben respaldarse de forma segura; no forman parte del repositorio.
+**No borres, archives ni hagas privado `Nexora-releases`.** Las versiones hasta la 1.7.8 solo buscan ahí. Al publicar, el script crea en él una versión que contiene únicamente `latest.json`, con los enlaces a los paquetes de este repositorio. La política firmada caduca a los 90 días, así que ese aviso debe renovarse con cada publicación. Los instaladores anteriores a la unión permanecen en su sitio.
 
-El flujo de GitHub construye y firma una versión en el repositorio privado. Después se promociona el instalador al repositorio público con `node scripts/publish-release.mjs 1.0.0 --publish`, usando una sesión de GitHub CLI con acceso a ambos repositorios. Este paso evita guardar en Actions un token de acceso amplio a la cuenta. Sin `--publish`, la promoción queda como borrador para revisión. El script verifica la firma criptográfica de todos los paquetes locales y los del manifiesto previo, y conserva ambas plataformas en el borrador. Una consulta de GitHub fallida o un manifiesto inválido detiene el proceso. Las versiones publicadas son inmutables: hay que incrementar la versión para distribuir cambios. Los binarios y firmas se suben y se descargan para comprobar sus bytes antes de subir `latest.json`, que se promociona al final. `--publish` exige que existan Windows x64 y macOS Apple Silicon en el mismo manifiesto.
+Si la publicación termina pero falla el aviso, repite solo ese paso con `node scripts/publish-release.mjs <versión> --legacy`.
+
+Los secretos de firma están configurados en el repositorio y no son visibles aunque el código sea público. La variable `NEXORA_UPDATER_ENDPOINT` debe contener el manifiesto de este repositorio antes de usar el flujo de instaladores. La clave pública se incluye en la aplicación. Las claves privadas locales se conservan en la carpeta `.nexora/signing` del perfil del propietario y deben respaldarse de forma segura; no forman parte del repositorio.
+
+El flujo de GitHub construye y firma una versión en un borrador con la etiqueta `candidate-v<versión>`, que solo ven los propietarios y nunca se publica. La versión pública usa `v<versión>`, que debe existir en GitHub antes de publicar. El instalador se promociona con `node scripts/publish-release.mjs 1.0.0 --publish`, usando una sesión de GitHub CLI con acceso a los dos repositorios. Sin `--publish`, la promoción queda como borrador para revisión. El script verifica la firma criptográfica de todos los paquetes locales y los del manifiesto previo, y conserva ambas plataformas en el borrador. Una consulta de GitHub fallida o un manifiesto inválido detiene el proceso. Las versiones publicadas son inmutables: hay que incrementar la versión para distribuir cambios. Los binarios y firmas se suben y se descargan para comprobar sus bytes antes de subir `latest.json`, que se promociona al final. `--publish` exige que existan Windows x64 y macOS Apple Silicon en el mismo manifiesto.
 
 El instalador local se puede compilar y usar sin GitHub. La conexión a un canal de distribución requiere un repositorio real y una clave de firma; esos valores no se pueden deducir del proyecto vacío.
 
 ## Preparación del repositorio
 
-1. Sube el código a un repositorio de GitHub. Si el código es privado, utiliza un repositorio público de distribución o un servidor HTTPS para los instaladores; no incluyas credenciales privadas en la aplicación.
+1. Sube el código a un repositorio público de GitHub. No incluyas credenciales privadas en la aplicación.
 2. Protege la rama principal y crea el entorno `production` para el flujo de publicación.
 3. Genera una clave del actualizador mediante `node scripts/npm.mjs exec -- tauri signer generate`. Guarda la clave privada fuera del repositorio y conserva una copia segura.
 4. Configura los secretos `TAURI_SIGNING_PRIVATE_KEY` y `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
@@ -27,8 +31,6 @@ El script `scripts/configure-updater.mjs` valida HTTPS y genera una configuraci�
 ## Publicar
 
 Actualiza de forma coherente la versión en `package.json`, su lockfile, `src-tauri/Cargo.toml`, su lockfile y `src-tauri/tauri.conf.json`. Ejecuta las pruebas y crea una etiqueta `v1.0.1`, por ejemplo. El flujo manual de instaladores compila en Windows x64 y macOS Apple Silicon y crea un borrador privado con instaladores, firmas y manifiesto. Revisa el borrador y publica cuando corresponda.
-
-Para código y distribución en repositorios distintos, adapta `owner`, `repo` y el token de publicación del paso `tauri-action` al repositorio de distribución. El token debe tener únicamente los permisos necesarios para escribir Releases allí.
 
 En macOS hay dos artefactos: `Nexora_<versión>_aarch64.dmg` para instalación manual y `Nexora.app.tar.gz` para el actualizador. La promoción normaliza el segundo como `Nexora_<versión>_aarch64.app.tar.gz`, con su `.sig` y una entrada `darwin-aarch64` en el manifiesto. El `.dmg` es obligatorio cuando se incorpora un paquete macOS. Se generan juntos con `TAURI_SIGNING_PRIVATE_KEY=<ruta o contenido> TAURI_SIGNING_PRIVATE_KEY_PASSWORD=<password> npm run desktop:build -- --config src-tauri/tauri.release.conf.json`. Si la clave privada no corresponde a la `pubkey` de `tauri.conf.json`, la aplicación rechaza la actualización.
 
@@ -66,7 +68,7 @@ Antes de publicar, ensaya dos saltos con perfiles sintéticos y una clave de pru
 
 ## Candidatos desde la 1.7.3
 
-El flujo manual **Validar instaladores firmados en Windows** se inicia en main con las versiones candidata y anterior, sin prefijo v. Usa un borrador privado que contiene los dos instaladores, sus firmas y un archivo de prueba llamado synthetic.sqlite del esquema 8 generado por create_v164_installer_profile. Usa exclusivamente datos ficticios con la ruta de copias sustituida por una ruta de prueba. El trabajo no requiere la clave privada. Instala la versión anterior, comprueba los datos, aplica el paquete ligero con el registro del intento simulado y compara la primera apertura y el ejecutable con el instalador completo. El borrador incluye también Nexora-motor-pruebas.exe, las pruebas de la biblioteca compiladas con `cargo xwin test --no-default-features --lib --no-run` y el mismo OpenSSL que el instalador. El flujo las ejecuta para comprobar los libros cifrados en Windows. En macOS usa scripts/smoke-macos.py con --fixture, --catalog, --upgrade, --from-version y --handoff sobre el paquete final.
+El flujo manual **Validar instaladores firmados en Windows** se inicia en main con las versiones candidata y anterior, sin prefijo v. Usa el borrador `candidate-v<versión>`, que contiene los dos instaladores, sus firmas y un archivo de prueba llamado synthetic.sqlite del esquema 8 generado por create_v164_installer_profile. Usa exclusivamente datos ficticios con la ruta de copias sustituida por una ruta de prueba. El trabajo no requiere la clave privada. Instala la versión anterior, comprueba los datos, aplica el paquete ligero con el registro del intento simulado y compara la primera apertura y el ejecutable con el instalador completo. El borrador incluye también Nexora-motor-pruebas.exe, las pruebas de la biblioteca compiladas con `cargo xwin test --no-default-features --lib --no-run` y el mismo OpenSSL que el instalador. El flujo las ejecuta para comprobar los libros cifrados en Windows. En macOS usa scripts/smoke-macos.py con --fixture, --catalog, --upgrade, --from-version y --handoff sobre el paquete final.
 
 Para publicar con scripts/publish-release.mjs, proporciona TAURI_SIGNING_PRIVATE_KEY_PATH y TAURI_SIGNING_PRIVATE_KEY_PASSWORD mediante el entorno de firma local. El publicador genera una política firmada con la misma identidad del canal estable. NEXORA_ROLLOUT indica el porcentaje de equipos admitidos, 100 por defecto. NEXORA_REVOKED=true bloquea el candidato para clientes compatibles que reciban esa política. La secuencia se basa en los segundos UTC y la vigencia es de 90 días. Mantén el reloj de publicación sincronizado. Antes del vencimiento conviene proporcionar una versión posterior para quienes sigan en una versión más antigua.
 

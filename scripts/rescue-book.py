@@ -116,7 +116,7 @@ def main():
         for copy in inventory(args.perfil):
             print(copy)
         print("Usa --copia para inspeccionar y --destino para duplicar sin reemplazar el libro.")
-        print("Instaladores oficiales: https://github.com/Meth0ds/Nexora-releases/releases/latest")
+        print("Instaladores oficiales: https://github.com/Meth0ds/Nexora/releases/latest")
 
 
 if __name__ == "__main__":

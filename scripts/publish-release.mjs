@@ -42,6 +42,50 @@ export function validateMacUpdater(path, version) {
   }
 }
 
+// Versions up to 1.7.8 only look for updates here. It keeps no packages of its
+// own: each release holds the signed manifest that points to the main repository.
+export const legacyRepository = "Meth0ds/Nexora-releases";
+
+function findRelease(run, repository, tag) {
+  try {
+    return JSON.parse(run(["api", `repos/${repository}/releases/tags/${tag}`]));
+  } catch (error) {
+    if (String(error.stderr ?? "").includes("(HTTP 404)")) return;
+    throw new Error(
+      "No se ha podido consultar la release anterior. Publicación detenida.",
+      { cause: error },
+    );
+  }
+}
+
+function pointLegacy({ run, version, distribution, manifestPath }) {
+  const tag = `v${version}`;
+  const existing = findRelease(run, legacyRepository, tag);
+  if (existing) {
+    if (
+      existing.draft ||
+      !existing.assets?.some(({ name }) => name === "latest.json")
+    )
+      throw new Error(
+        `Revisa ${tag} en ${legacyRepository}: no contiene el manifiesto publicado.`,
+      );
+    return;
+  }
+  run([
+    "release",
+    "create",
+    tag,
+    manifestPath,
+    "--repo",
+    legacyRepository,
+    "--title",
+    `Nexora ${version}`,
+    "--notes",
+    `Instaladores y novedades: https://github.com/${distribution}/releases/tag/${tag}`,
+    "--latest",
+  ]);
+}
+
 export function publishRelease({
   argv = process.argv.slice(2),
   env = process.env,
@@ -49,8 +93,7 @@ export function publishRelease({
   run,
   checkMacArchive = validateMacUpdater,
 } = {}) {
-  const source = "Meth0ds/Nexora";
-  const distribution = "Meth0ds/Nexora-releases";
+  const distribution = "Meth0ds/Nexora";
   const packageVersion = readVersion(root);
   const version =
     argv.find((a) => /^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/.test(a)) ??
@@ -60,6 +103,8 @@ export function publishRelease({
       "La versión solicitada no coincide con los manifiestos del código.",
     );
   const tag = `v${version}`;
+  // The private draft under test never shares the tag of the public release.
+  const candidate = `candidate-${tag}`;
   const githubEnv = { ...process.env };
   for (const name of Object.keys(githubEnv)) {
     if (name.startsWith("TAURI_SIGNING_")) delete githubEnv[name];
@@ -72,17 +117,34 @@ export function publishRelease({
     });
   const policyDirectory = env.NEXORA_PREPARE_POLICY_DIR;
   const complete = argv.includes("--publish") || !!policyDirectory;
-  let existing;
-  try {
-    existing = JSON.parse(
-      run(["api", `repos/${distribution}/releases/tags/${tag}`]),
-    );
-  } catch (error) {
-    if (!String(error.stderr ?? "").includes("(HTTP 404)"))
-      throw new Error(
-        "No se ha podido consultar la release anterior. Publicación detenida.",
-        { cause: error },
+  const existing = findRelease(run, distribution, tag);
+  if (argv.includes("--legacy")) {
+    if (!existing || existing.draft)
+      throw new Error("Publica la versión antes de avisar a las anteriores.");
+    const directory = mkdtempSync(join(tmpdir(), "nexora-legacy-"));
+    try {
+      run([
+        "release",
+        "download",
+        tag,
+        "--repo",
+        distribution,
+        "--dir",
+        directory,
+        "--pattern",
+        "latest.json",
+      ]);
+      const manifestPath = join(directory, "latest.json");
+      const manifest = validateManifest(
+        JSON.parse(readFileSync(manifestPath, "utf8")),
+        version,
+        distribution,
       );
+      pointLegacy({ run, version, distribution, manifestPath });
+      return manifest;
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
   }
   if (existing && !existing.draft)
     throw new Error(
@@ -102,9 +164,9 @@ export function publishRelease({
       run([
         "release",
         "download",
-        tag,
+        candidate,
         "--repo",
-        source,
+        distribution,
         "--dir",
         input,
         "--pattern",
@@ -377,6 +439,7 @@ export function publishRelease({
         "--notes-file",
         notesPath,
         "--draft",
+        "--verify-tag",
       ]);
     run([
       "release",
@@ -440,7 +503,7 @@ export function publishRelease({
       throw new Error(
         "El manifiesto remoto no coincide. El borrador no se publicará.",
       );
-    if (argv.includes("--publish"))
+    if (argv.includes("--publish")) {
       run([
         "release",
         "edit",
@@ -450,6 +513,15 @@ export function publishRelease({
         "--draft=false",
         "--latest",
       ]);
+      try {
+        pointLegacy({ run, version, distribution, manifestPath });
+      } catch (error) {
+        throw new Error(
+          `Nexora ${version} está publicada, pero las versiones anteriores a la unión de repositorios aún no la ven. Repite con --legacy.`,
+          { cause: error },
+        );
+      }
+    }
     console.log(`https://github.com/${distribution}/releases/tag/${tag}`);
     console.log(
       `Plataformas verificadas: ${Object.keys(platforms).join(", ")}`,

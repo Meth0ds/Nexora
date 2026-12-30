@@ -21,7 +21,7 @@ import {
   verifyUpdaterSignature,
 } from "./release-safety.mjs";
 import { preparePdfium, verifiedArchive } from "./prepare-pdfium.mjs";
-import { publishRelease } from "./publish-release.mjs";
+import { legacyRepository, publishRelease } from "./publish-release.mjs";
 
 function signed(
   bytes,
@@ -171,23 +171,19 @@ test("manifest rejects wrong version, unknown platforms and foreign artifact URL
       platforms: {
         "windows-x86_64": {
           signature: f.signature,
-          url: `https://github.com/Meth0ds/Nexora-releases/releases/download/v${f.version}/${f.name}`,
+          url: `https://github.com/Meth0ds/Nexora/releases/download/v${f.version}/${f.name}`,
         },
       },
     };
-    assert.equal(validateManifest(m, f.version, "Meth0ds/Nexora-releases"), m);
+    assert.equal(validateManifest(m, f.version, "Meth0ds/Nexora"), m);
     assert.throws(() =>
-      validateManifest(
-        { ...m, version: "0.0.1" },
-        f.version,
-        "Meth0ds/Nexora-releases",
-      ),
+      validateManifest({ ...m, version: "0.0.1" }, f.version, "Meth0ds/Nexora"),
     );
     assert.throws(() =>
       validateManifest(
         { ...m, platforms: { "darwin-x86_64": m.platforms["windows-x86_64"] } },
         f.version,
-        "Meth0ds/Nexora-releases",
+        "Meth0ds/Nexora",
       ),
     );
     assert.throws(() =>
@@ -202,7 +198,7 @@ test("manifest rejects wrong version, unknown platforms and foreign artifact URL
           },
         },
         f.version,
-        "Meth0ds/Nexora-releases",
+        "Meth0ds/Nexora",
       ),
     );
   } finally {
@@ -351,7 +347,7 @@ test("staging Windows preserves and re-verifies an existing macOS platform", () 
       platforms: {
         "darwin-aarch64": {
           signature: mac.signature,
-          url: `https://github.com/Meth0ds/Nexora-releases/releases/download/v${f.version}/${legacy}`,
+          url: `https://github.com/Meth0ds/Nexora/releases/download/v${f.version}/${legacy}`,
         },
       },
     };
@@ -361,12 +357,24 @@ test("staging Windows preserves and re-verifies an existing macOS platform", () 
       [legacy + ".sig", Buffer.from(mac.signature)],
     ]);
     let published = false;
+    let pointed = false;
     const run = (args) => {
+      if (args[0] === "api" && args[1].includes("/Nexora-releases/"))
+        throw Object.assign(new Error("missing"), {
+          stderr: "gh: Not Found (HTTP 404)",
+        });
       if (args[0] === "api")
         return JSON.stringify({
           draft: true,
           assets: [...remote.keys()].map((name) => ({ name })),
         });
+      if (args[1] === "create") {
+        // Installed versions only know the old repository: it points here last.
+        assert.equal(published, true);
+        assert.equal(args[args.indexOf("--repo") + 1], legacyRepository);
+        assert.deepEqual(readFileSync(args[3]), remote.get("latest.json"));
+        pointed = true;
+      }
       if (args[1] === "upload")
         for (const path of args.slice(3, args.indexOf("--repo")))
           remote.set(basename(path), readFileSync(path));
@@ -400,6 +408,7 @@ test("staging Windows preserves and re-verifies an existing macOS platform", () 
       /Nexora_1\.5\.1_aarch64\.app\.tar\.gz$/,
     );
     assert.equal(published, true);
+    assert.equal(pointed, true);
   } finally {
     f.cleanup();
   }
@@ -545,13 +554,13 @@ test("a signed macOS archive containing AppleDouble is rejected before upload", 
 test("historical Windows manifests still resolve to their offline installer", () => {
   const f = fixture();
   try {
-    const url = `https://github.com/Meth0ds/Nexora-releases/releases/download/v${f.version}/${f.name.replace("-update.exe", "-setup.exe")}`;
+    const url = `https://github.com/Meth0ds/Nexora/releases/download/v${f.version}/${f.name.replace("-update.exe", "-setup.exe")}`;
     const manifest = {
       version: f.version,
       platforms: { "windows-x86_64": { signature: f.signature, url } },
     };
     assert.equal(
-      validateManifest(manifest, f.version, "Meth0ds/Nexora-releases"),
+      validateManifest(manifest, f.version, "Meth0ds/Nexora"),
       manifest,
     );
   } finally {
@@ -686,4 +695,69 @@ test("una herramienta de rescate sin firma o alterada no llega al borrador", () 
   } finally {
     f.cleanup();
   }
+});
+
+test("un aviso fallido en el repositorio anterior se repite sin volver a publicar", () => {
+  const f = fixture();
+  try {
+    const manifest = {
+      version: f.version,
+      notes: "Notas",
+      platforms: {
+        "windows-x86_64": {
+          signature: "firma",
+          url: `https://github.com/Meth0ds/Nexora/releases/download/v${f.version}/${f.name}`,
+        },
+      },
+    };
+    const mutations = [];
+    let pointed = false;
+    const run = (args) => {
+      if (args[0] === "api") {
+        if (args[1].includes("/Nexora-releases/") && !pointed)
+          throw Object.assign(new Error("missing"), {
+            stderr: "gh: Not Found (HTTP 404)",
+          });
+        return JSON.stringify({
+          draft: false,
+          assets: [{ name: "latest.json" }],
+        });
+      }
+      if (args[1] === "download") {
+        assert.equal(args[args.indexOf("--repo") + 1], "Meth0ds/Nexora");
+        writeFileSync(
+          join(args[args.indexOf("--dir") + 1], "latest.json"),
+          JSON.stringify(manifest),
+        );
+        return "";
+      }
+      mutations.push(args);
+      pointed = true;
+      return "";
+    };
+    const again = () =>
+      publishRelease({ root: f.root, argv: ["--legacy"], run });
+    again();
+    again();
+    assert.equal(mutations.length, 1);
+    assert.deepEqual(mutations[0].slice(0, 3), [
+      "release",
+      "create",
+      `v${f.version}`,
+    ]);
+    manifest.platforms["windows-x86_64"].url = "https://example.com/otro.exe";
+    pointed = false;
+    assert.throws(again, /URL de paquete/);
+    assert.equal(mutations.length, 1);
+  } finally {
+    f.cleanup();
+  }
+});
+test("la aplicación busca y el publicador distribuye en el mismo repositorio", () => {
+  const config = JSON.parse(
+    readFileSync(new URL("../src-tauri/tauri.conf.json", import.meta.url)),
+  );
+  assert.deepEqual(config.plugins.updater.endpoints, [
+    "https://github.com/Meth0ds/Nexora/releases/latest/download/latest.json",
+  ]);
 });
