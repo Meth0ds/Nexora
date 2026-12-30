@@ -1,3 +1,5 @@
+import { plainError } from "./plain-error";
+
 export interface CommandFailure {
   code: string;
   message: string;
@@ -37,8 +39,15 @@ function failure(value: unknown): CommandFailure {
     };
   return { code: "OPERATION_FAILED", message };
 }
+/** The failure as the user should read it. */
 export function errorText(value: unknown): string {
-  return failure(value).message;
+  // Script errors keep their kind only in their name.
+  return plainError(
+    value instanceof Error &&
+      /^(Type|Reference|Range|Syntax)Error$/.test(value.name)
+      ? `${value.name}: ${value.message}`
+      : failure(value).message,
+  );
 }
 export function errorCode(value: unknown): string {
   return failure(value).code;

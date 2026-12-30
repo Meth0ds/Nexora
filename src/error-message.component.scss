@@ -34,6 +34,14 @@ pre {
   color: var(--text);
   border: 1px solid var(--danger-border);
   padding: 12px;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   user-select: text;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.actions:empty {
+  display: none;
 }
