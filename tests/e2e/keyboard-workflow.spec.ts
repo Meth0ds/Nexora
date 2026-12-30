@@ -118,7 +118,8 @@ for (const entryDate of ["current", "today", "last"]) {
       expect(
         await balance.evaluate((cell) => {
           const range = document.createRange();
-          range.selectNodeContents(cell);
+          // The amount alone, without the line drawn beside it.
+          range.selectNodeContents(cell.lastChild!);
           return (
             cell.scrollWidth <= cell.clientWidth + 1 &&
             new Set(

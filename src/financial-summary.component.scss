@@ -1,228 +1,117 @@
 :host {
   display: block;
   flex-shrink: 0;
+  min-width: 0;
+  container-type: inline-size;
 }
-
 .summary {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
-  align-items: center;
-  gap: var(--space-4);
-  min-height: 52px;
-  padding: 4px 12px;
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 6px 44px;
 }
-
 .closing {
   display: grid;
-  gap: 3px;
   min-width: 0;
-  padding-inline-start: var(--space-3);
 }
-
 .breakdown {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 125px), 1fr));
-  gap: 8px 16px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 32px;
   margin: 0;
-  padding-inline-start: var(--space-4);
-  border-inline-start: 1px solid var(--line);
+  padding-bottom: 1px;
 }
-
 span,
 dt {
   display: flex;
   align-items: center;
-  gap: 5px;
-  font-size: 12px;
+  gap: 4px;
+  font-size: 13px;
+  line-height: 18px;
   color: var(--muted);
 }
-
 nx-icon {
-  width: 16px;
-  height: 16px;
+  width: 15px;
+  height: 15px;
+  color: var(--teal);
 }
-
 strong,
+b,
 dd {
   margin: 0;
   color: var(--text);
-  font-size: clamp(15px, 1.5vw, 21px);
-  line-height: 1.25;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
-  letter-spacing: -0.3px;
+  white-space: nowrap;
 }
-
+dd {
+  font-size: 18px;
+  line-height: 24px;
+  letter-spacing: -0.2px;
+}
 dd span {
-  margin-block-start: 2px;
   font-weight: 400;
-  letter-spacing: normal;
-  line-height: 1.35;
+  letter-spacing: 0;
 }
-
+// The one large figure of the app
 .closing strong {
-  font-size: clamp(21px, 2.2vw, 28px);
+  // Inline digits: copied, the amount stays on one line.
+  display: inline-block;
+  overflow: hidden;
   color: var(--navy);
+  font-size: clamp(30px, 6.2cqi, 40px);
+  line-height: 1.12;
+  letter-spacing: -0.035em;
+  i {
+    display: inline-block;
+    font-style: normal;
+    white-space: pre;
+  }
 }
-
+.net-change {
+  flex-wrap: wrap;
+  gap: 2px 6px;
+}
 .income {
   color: var(--positive);
 }
-
 .negative,
 .closing strong.negative {
   color: var(--negative);
 }
-
-@media (max-width: 780px), (max-height: 580px) {
-  .summary {
-    gap: 6px var(--space-3);
-    padding: 8px var(--space-3);
-    min-height: 0;
-  }
-
-  .closing {
-    gap: 2px;
-  }
-
-  .breakdown {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 100px), 1fr));
-    gap: 4px 10px;
-    padding-inline-start: var(--space-3);
-  }
+.breakdown-toggle {
+  display: none;
 }
 
-@media (max-width: 540px) {
+@container (width < 560px) {
   .summary {
-    grid-template-columns: minmax(0, 1fr);
+    justify-content: space-between;
+    gap: 6px 12px;
   }
-
-  .closing {
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: baseline;
-    gap: var(--space-2);
+  .breakdown-toggle {
+    display: inline-flex;
   }
-
   .breakdown {
-    padding: 6px 0 0;
-    border-inline-start: 0;
-    border-block-start: 1px solid var(--line);
+    display: none;
+    flex-basis: 100%;
+  }
+  .breakdown.expanded {
+    display: flex;
   }
 }
-
+// Small phones: the change waits with the rest of the breakdown.
+@media (width < 600px) and (max-height: 700px) {
+  .net-change.folded {
+    display: none;
+  }
+}
+@media (max-height: 580px) {
+  .closing strong {
+    font-size: 26px;
+  }
+}
 @media (forced-colors: active) {
   .closing strong {
     color: CanvasText;
   }
-}
-
-.breakdown-toggle {
-  display: none;
-}
-@media (max-width: 850px) {
-  .summary {
-    grid-template-columns: minmax(0, 1fr) auto;
-    padding-inline: 0;
-  }
-  .closing {
-    grid-template-columns: 1fr;
-    padding: 0;
-  }
-  .breakdown-toggle {
-    display: inline-flex;
-  }
-  .breakdown {
-    display: none;
-    grid-column: 1 / -1;
-  }
-  .breakdown.expanded {
-    display: grid;
-  }
-}
-
-.net-change {
-  flex-wrap: wrap;
-  gap: 2px 6px;
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
-}
-.net-change b {
-  font-weight: 600;
-}
-
-:host {
-  min-width: 0;
-  container-type: inline-size;
-}
-.closing strong,
-.net-change b,
-dd {
-  white-space: nowrap;
-  overflow-wrap: normal;
-  font-variant-numeric: tabular-nums;
-}
-@media (min-width: 851px) {
-  .summary {
-    grid-template-columns: minmax(max-content, 1fr) minmax(0, 3fr);
-  }
-}
-@media (min-width: 851px) {
-  .breakdown {
-    display: flex;
-    flex-wrap: wrap;
-  }
-}
-.breakdown > div {
-  flex: 1 1 115px;
-  min-width: max-content;
-}
-@container (max-width: 555px) {
-  .summary {
-    grid-template-columns: minmax(0, 1fr) auto;
-    padding-inline: 8px;
-  }
-  .closing {
-    padding: 0;
-  }
-  .closing strong {
-    font-size: clamp(16px, 4.2cqi, 21px);
-  }
-  .breakdown-toggle {
-    display: inline-flex;
-  }
-  .breakdown {
-    display: none;
-    grid-column: 1 / -1;
-    border-inline-start: 0;
-    padding: 0;
-  }
-  .breakdown.expanded {
-    display: flex;
-  }
-}
-@container (max-width: 340px) {
-  .summary {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    justify-content: space-between;
-  }
-  .closing {
-    max-width: 100%;
-  }
-  .breakdown {
-    flex-basis: 100%;
-  }
-  .breakdown > div {
-    min-width: 0;
-    flex-basis: 100%;
-  }
-}
-
-.breakdown dt nx-icon {
-  color: var(--teal);
-}
-.breakdown dt:has(+ .negative) nx-icon {
-  color: var(--negative);
 }

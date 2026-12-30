@@ -194,8 +194,8 @@ test("una consulta reabre con el último tipo de informe guardado", async ({
   const report = page.getByRole("dialog", { name: "Preparar informe" });
   expect((await request).postDataJSON().reportKind).toBe("monthly");
   await expect(
-    report.getByRole("combobox", { name: "Tipo de informe", exact: true }),
-  ).toHaveText("Resumen mensual");
+    report.getByRole("radio", { name: "Resumen mensual", exact: true }),
+  ).toBeChecked();
 });
 
 test("una exportación por caja solo desglosa las cajas filtradas", async ({

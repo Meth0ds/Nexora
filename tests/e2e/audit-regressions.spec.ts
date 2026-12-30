@@ -905,14 +905,10 @@ test("cancelar o terminar CSV conserva las opciones capturadas y procesa la últ
   );
   await startCsv();
 
-  const kind = dialog.getByRole("combobox", { name: "Tipo de informe" });
   for (const label of ["Resumen diario", "Resumen mensual"]) {
-    await kind.click();
-    await page.getByRole("option", { name: label, exact: true }).click();
-    await expect(
-      page.getByRole("listbox", { includeHidden: true }),
-    ).toHaveCount(0);
-    await expect(kind).toHaveText(label);
+    const kind = dialog.getByRole("radio", { name: label, exact: true });
+    await kind.check();
+    await expect(kind).toBeChecked();
     await dialog.locator("form").dispatchEvent("submit");
   }
   expect(snapshots).toEqual(["detailed"]);

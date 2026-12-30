@@ -33,7 +33,7 @@ En **Documentos** puedes alternar entre tarjetas y lista. Usa los contadores de 
 - En **Gastos sin justificante**, pulsa **Adjuntar** junto al gasto que corresponda.
 - Para descargar varios archivos, marca sus casillas y pulsa **Descargar selección**. Al cambiar los filtros se conservan los documentos seleccionados. Revisa cuántos quedan fuera de la vista, porque esos archivos también irán en el ZIP. Usa **Quitar selección** para empezar de nuevo. El ZIP de esta descarga contiene los documentos elegidos, su índice y un manifiesto de control sin saldos ni totales del libro.
 
-En **Informes → Informes por periodo** elige un informe y revisa la muestra de hasta 50 filas. La descarga recoge el periodo completo. Puedes marcar favoritos y elegir las columnas del libro. La cabecera personalizada y el logotipo PNG del PDF son temporales. **Comparar periodos** utiliza los filtros del libro y permite elegir periodos naturales o fechas personalizadas. Los descuadres se calculan sobre cierres vigentes del periodo con recuento original.
+En **Informes → Informes por periodo** elige un informe de la lista y revisa la muestra de hasta 50 filas. La descarga recoge el periodo completo. Puedes marcar favoritos, que pasan al principio de la lista, y elegir las columnas del libro. La cabecera personalizada y el logotipo PNG del PDF son temporales. **Comparar periodos** utiliza los filtros del libro y permite elegir periodos naturales o fechas personalizadas. Los descuadres se calculan sobre cierres vigentes del periodo con recuento original.
 
 En **Informes → Paquete de asesoría** prepara la entrega en cinco pasos.
 
@@ -99,7 +99,7 @@ Deja el límite vacío para quitarlo. Si introduces **0 €**, cualquier gasto c
 
 Usa las flechas para ir al mes anterior o siguiente y **Periodo** para elegir un mes o un periodo rápido. Pulsa **Rango de fechas** para elegir **Desde** y **Hasta** en el calendario o escribirlas en formato **DD/MM/AAAA**. El rango se aplica automáticamente cuando las dos fechas son válidas e incluye ambos días.
 
-La búsqueda y los filtros de clase, categorías, importes y procedencia se combinan con el rango. En **Categoría**, puedes buscar sin tildes, recorrer las sugerencias con las flechas y elegir una con Intro. El libro conserva la consulta anterior mientras completas un intervalo o corriges un importe. **Limpiar filtros** quita los filtros de movimientos y conserva el periodo elegido.
+La búsqueda y los filtros de clase, categorías, importes y procedencia se combinan con el rango. En **Categoría**, puedes buscar sin tildes, recorrer las sugerencias con las flechas y elegir una con Intro. El libro conserva la consulta anterior mientras completas un intervalo o corriges un importe. Los filtros aplicados se muestran encima de la lista y puedes quitarlos uno a uno. **Limpiar filtros** quita los filtros de movimientos y conserva el periodo elegido.
 
 Los importes del resumen superior corresponden al fondo real en el periodo. La banda de consulta muestra únicamente los importes filtrados. Una consulta por caja representa recaudación atribuida, no dinero que permanezca físicamente en esa caja.
 
@@ -141,15 +141,15 @@ Cuando llegue el aviso, revisa el concepto, la fecha, el importe y el reparto en
 
 ## Cambiar de libro
 
-Usa **Libros** en el encabezado para abrir otro libro, crear uno o importar una copia como libro nuevo. Al cambiar, Nexora vuelve a abrirse con el libro seleccionado. Cada libro tiene su propio cifrado, clave de emergencia y carpeta de copias.
+Usa **Libros**, junto al nombre del negocio, para abrir otro libro, crear uno o importar una copia como libro nuevo. Al cambiar, Nexora vuelve a abrirse con el libro seleccionado. Cada libro tiene su propio cifrado, clave de emergencia y carpeta de copias.
 
 ## Imprimir y exportar
 
-Selecciona días o movimientos y pulsa **Informe de selección** para incluir solo esos registros. La selección se conserva al cambiar de periodo o aplicar filtros. **Revisar selección** permite comprobar los registros por fecha, identificar los que están fuera de la consulta y quitar los que no quieras incluir. Si eliges **Movimientos seleccionados**, el resumen del informe indica cuántos de los registros incluidos quedan fuera de la consulta visible en el libro.
+Selecciona días o movimientos y pulsa **Informe de selección** para incluir solo esos registros. Responde toda la celda de la casilla, no solo el cuadro. Para marcar varios seguidos, marca el primero y pulsa Mayús + clic en el último. La barra que aparece al pie de la lista reúne las acciones y los totales de lo seleccionado. La selección se conserva al cambiar de periodo o aplicar filtros. **Revisar** permite comprobar los registros por fecha, identificar los que están fuera de la consulta y quitar los que no quieras incluir. Si eliges **Movimientos seleccionados**, el resumen del informe indica cuántos de los registros incluidos quedan fuera de la consulta visible en el libro.
 
-Si seleccionas dos o más movimientos de una jornada, junto al informe aparecen las **Entradas**, las **Salidas** y el **Neto**. Se usan los importes completos y los anulados tienen efecto cero. Los ajustes se incluyen según aumenten o reduzcan el fondo.
+Si seleccionas dos o más movimientos de una jornada, en esa barra aparecen las **Entradas**, las **Salidas** y el **Neto**. Se usan los importes completos y los anulados tienen efecto cero. Los ajustes se incluyen según aumenten o reduzcan el fondo.
 
-Elige el tipo de informe, el papel y la orientación. La vista previa se actualiza automáticamente y muestra el PDF que se guardará o imprimirá. Usa las flechas o escribe un número para cambiar de página. Los controles de zoom permiten ampliar el documento y volver a ajustarlo al ancho disponible. En una ventana estrecha, alterna entre **Opciones** y **Vista previa**. Los informes parciales omiten el saldo acumulado y explican el alcance. Excel incluye una hoja del informe y otra con registros y cantidades exactas en céntimos. CSV usa punto y coma y codificación UTF-8.
+Los informes ocupan toda la ventana: a la izquierda eliges el contenido y uno de los siete tipos, y a la derecha ves el documento completo, con todas sus páginas seguidas. Desplázate para leerlo o escribe un número de página para ir a ella. Con la lupa, o con **Cmd + F** en macOS y **Ctrl + F** en Windows, buscas un concepto o un importe dentro del documento. No importan las mayúsculas, los acentos ni el punto de los miles. **Intro** va al resultado siguiente y **Mayús + Intro** al anterior. El papel y la orientación están en **Presentación y detalle**. En ventanas estrechas, cambia entre **Opciones** y **Vista previa**. La vista previa se actualiza automáticamente y muestra el PDF que se guardará o imprimirá. Usa las flechas o escribe un número para cambiar de página. Los controles de zoom permiten ampliar el documento y volver a ajustarlo al ancho disponible. En una ventana estrecha, alterna entre **Opciones** y **Vista previa**. Los informes parciales omiten el saldo acumulado y explican el alcance. Excel incluye una hoja del informe y otra con registros y cantidades exactas en céntimos. CSV usa punto y coma y codificación UTF-8.
 
 Si el periodo comienza antes de abrir el libro y abarca la fecha de apertura, el desglose del libro y los informes del fondo general muestran cuándo se incorporó el efectivo inicial. Ese efectivo figura por separado de las entradas registradas durante el periodo.
 
@@ -159,7 +159,7 @@ Al pulsar **Imprimir** en un libro cifrado, Nexora avisa de que la impresora rec
 
 ## Encontrar y guardar ajustes
 
-Abre **Ajustes** y pulsa Ctrl + F o ⌘ + F. Escribe, por ejemplo, «saldo mínimo», «densidad» o «carpeta de copias» y pulsa Intro para ir al primer resultado. También puedes recorrerlos con ↑ y ↓. Esc borra la búsqueda y devuelve el foco al buscador. En ventanas estrechas, **Volver a Ajustes** recupera el índice sin perder lo que estás editando.
+**Ajustes** está al pie del menú lateral. En ventanas estrechas lo encontrarás arriba, en el icono del engranaje. Ocupa toda la ventana: a la izquierda están las secciones y a la derecha, las opciones de la que elijas. Para volver al libro, pulsa **Cerrar ventana** o Esc. Abre **Ajustes** y pulsa Ctrl + F o ⌘ + F. Escribe, por ejemplo, «saldo mínimo», «densidad» o «carpeta de copias» y pulsa Intro para ir al primer resultado. También puedes recorrerlos con ↑ y ↓. Esc borra la búsqueda y devuelve el foco al buscador. En ventanas estrechas, **Volver a Ajustes** recupera el índice sin perder lo que estás editando.
 
 - **Este libro** reúne el negocio, las cajas, las categorías, los presupuestos y los avisos. En **Cajas**, despliega una fila para editarla. Puedes filtrar por **Sin guardar**. Desde **Avisos → Configurar importe** se accede al límite de confirmación, que se guarda junto con las reglas de registro.
 - **Este equipo** incluye Apariencia, Espacio de trabajo y Atajos de teclado. Los cambios se aplican al momento. **Deshacer** revierte el último cambio indicado.
@@ -220,7 +220,7 @@ Antes de usar el libro con datos reales, introduce tus saldos iniciales correcto
 
 ## Columnas del libro
 
-Abre **Opciones de visualización** para ajustar las columnas o el tamaño. En **Ajustes → Apariencia**, elige el tema y el color de acento. Los perfiles **Cómodo**, **Compacto** y **Letra grande** combinan texto, densidad y ancho de importes. Si la combinación queda fuera de estos perfiles, se indica **Personalizado**. **Deshacer** recupera los valores anteriores al último cambio en este equipo.
+Abre **Opciones de visualización** para ajustar las columnas o el tamaño. En **Ajustes → Apariencia**, elige el tema y el color de acento con sus muestras. Los perfiles **Cómodo**, **Compacto** y **Letra grande** combinan texto, densidad y ancho de importes. Si la combinación queda fuera de estos perfiles, se indica **Personalizado**. **Deshacer** recupera los valores anteriores al último cambio en este equipo.
 
 **Debe** muestra las salidas de efectivo y **Haber** las entradas. Esta correspondencia se utiliza en pantalla, PDF, Excel y CSV. Los ajustes se identifican por su clase y el saldo mantiene su cálculo habitual.
 
@@ -234,7 +234,7 @@ En **Cambiar fecha de registro**, elige **Usar hoy** para fijar la fecha de hoy 
 
 Abre **Actualizaciones** desde Herramientas, desde Ajustes o desde el aviso de la ventana principal. Pulsa **Buscar actualizaciones** y revisa las novedades antes de descargar. Puedes cerrar el panel y seguir trabajando. Si interrumpes la descarga, Nexora intentará continuarla cuando el servidor permita recuperar el mismo paquete.
 
-Cuando esté lista, guarda los cambios pendientes. **Reiniciar y actualizar** cierra Nexora para aplicar el paquete y volver a abrir la aplicación. **Actualizar al salir** deja la instalación pendiente hasta que salgas de Nexora. En macOS, cerrar la ventana puede dejar la aplicación abierta. Usa **Salir de Nexora** para terminar la sesión.
+Cuando esté lista verás **Actualización pendiente**. Guarda los cambios antes de continuar. Al instalar, Nexora comprueba primero si se ha publicado otra versión después de tu descarga. Si la hay, la descarga e instala esa. Sin conexión instala la que ya tienes. **Reiniciar y actualizar** cierra Nexora para aplicar el paquete y volver a abrir la aplicación. **Actualizar al salir** deja la instalación pendiente hasta que salgas de Nexora. En macOS, cerrar la ventana puede dejar la aplicación abierta. Usa **Salir de Nexora** para terminar la sesión.
 
 En **Preferencias de este equipo** puedes cambiar los avisos, la descarga en segundo plano, la recuperación de la vista y el periodo y la presentación de novedades. La descarga automática requiere que esté activada la búsqueda al abrir.
 

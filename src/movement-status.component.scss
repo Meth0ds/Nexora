@@ -22,7 +22,7 @@ mat-dialog-actions {
     )
   );
 }
-@media (max-width: 420px) {
+@media (width < 440px) {
   mat-dialog-content,
   mat-dialog-actions {
     padding-inline: 16px;

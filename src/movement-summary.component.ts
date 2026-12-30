@@ -85,7 +85,7 @@ import { Icon } from "./ui";
       height: 18px;
     }
     .debit {
-      color: var(--negative);
+      color: var(--navy);
     }
     .voided {
       color: var(--muted);

@@ -181,7 +181,7 @@ import type { CashBox } from "./types";
     }
     .create {
       background: var(--surface-subtle);
-      border-radius: 16px;
+      border-radius: var(--radius-surface);
       padding: 18px;
       margin-bottom: 24px;
     }
@@ -202,7 +202,7 @@ import type { CashBox } from "./types";
     }
     mat-accordion .mat-expansion-panel.nx-disclosure {
       margin: 8px 0;
-      border-radius: 12px;
+      border-radius: var(--radius-surface);
     }
     mat-panel-title {
       min-width: 0;

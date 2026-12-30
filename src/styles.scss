@@ -1,6 +1,8 @@
 @use "./tokens";
 @use "./theme";
 @use "./accessibility";
+@use "./microinteractions";
+@use "./icon-gestures";
 
 * {
   box-sizing: border-box;
@@ -9,16 +11,13 @@ body {
   margin: 0;
   background: var(--page);
   color: var(--text);
-  font-family: Roboto, system-ui, sans-serif;
+  font-family: Figtree, system-ui, sans-serif;
   font-size: 14px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .theme-reveal .theme-picker-panel.mat-select-panel-exit {
-    visibility: hidden;
-  }
   :root.theme-reveal::view-transition {
     pointer-events: none;
   }
@@ -272,6 +271,11 @@ legend {
 .panel-header .eyebrow {
   margin-bottom: var(--space-1);
 }
+// Every dialog names itself with the same voice.
+.mat-mdc-dialog-container h2 {
+  --mat-sys-title-large: 600 20px/28px var(--mat-sys-title-large-font);
+  letter-spacing: -0.02em;
+}
 .mat-mdc-dialog-container h2.dialog-heading {
   flex-shrink: 0;
   margin: 0;
@@ -290,7 +294,7 @@ h2.dialog-heading::before {
 .mat-mdc-dialog-container h2.dialog-heading + .mat-mdc-dialog-content {
   padding-block-start: var(--space-4);
 }
-@media (max-width: 470px) {
+@media (width < 600px) {
   .mat-mdc-dialog-container h2.dialog-heading {
     padding-inline: var(--space-4);
   }
@@ -374,7 +378,7 @@ kbd {
   border-radius: 4px;
   padding: 1px 5px;
   font:
-    12px/1.5 Roboto,
+    12px/1.5 Figtree,
     sans-serif;
   background: var(--surface);
 }
@@ -476,7 +480,7 @@ kbd {
   display: table;
   table-layout: fixed;
   font:
-    14px/1.5 Roboto,
+    14px/1.5 Figtree,
     sans-serif;
   border-radius: var(--radius-control);
   overflow: hidden;
@@ -502,20 +506,10 @@ kbd {
   pointer-events: none;
 }
 
-.settings-overlay {
-  --settings-inset: 32px;
-}
-
-@media (max-width: 760px) {
-  .settings-overlay {
-    --settings-inset: 0px;
-  }
-}
-
-@media (max-width: 760px) {
-  .settings-overlay {
-    --mat-dialog-container-shape: 0px;
-  }
+// Settings and reports are places of their own, with the whole window.
+:is(.settings-overlay, .report-overlay).mat-mdc-dialog-panel
+  .mat-mdc-dialog-surface {
+  border-radius: 0;
 }
 .hide-source .ledger-table :is(.source-cell, .source-col, .mobile-source),
 .hide-balance .ledger-table .balance-rule {
@@ -534,4 +528,20 @@ kbd {
 }
 :root[data-ledger-width] .ledger-table :is(td.number, .concept-button) {
   font-size: calc(14px * var(--ledger-scale, 1));
+}
+
+// On a phone every dialog rises from the bottom edge and uses the full width.
+@media (width < 600px) {
+  .cdk-overlay-pane.mat-mdc-dialog-panel {
+    align-self: flex-end;
+    width: 100% !important;
+    max-width: 100vw !important;
+    max-height: calc(100dvh - 20px) !important;
+    margin-block: auto 0 !important;
+    --mat-dialog-container-shape: 22px 22px 0 0;
+  }
+  .cdk-overlay-pane:is(.settings-overlay, .report-overlay) {
+    height: 100dvh !important;
+    max-height: 100dvh !important;
+  }
 }

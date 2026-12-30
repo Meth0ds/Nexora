@@ -124,7 +124,7 @@ import type { BookNavigationComponent } from "./book-navigation.component";
       padding-inline: 8px;
     }
     button[mat-list-item] {
-      border-radius: 10px;
+      border-radius: var(--radius-control);
     }
     button[aria-current] {
       background: var(--nav-selected);

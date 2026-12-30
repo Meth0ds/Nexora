@@ -55,7 +55,7 @@ ul {
   margin: 0;
 }
 .items {
-  border-radius: 16px;
+  border-radius: var(--radius-surface);
   border: 1px solid var(--hairline);
   padding-inline: 12px;
   max-block-size: 304px;
@@ -74,7 +74,7 @@ li {
   place-items: center;
   background: color-mix(in srgb, var(--tag) 14%, var(--surface));
   border: 1px solid color-mix(in srgb, var(--tag) 44%, var(--surface));
-  border-radius: 12px;
+  border-radius: var(--radius-surface);
   inline-size: 38px;
   block-size: 38px;
   font-size: 18px;
@@ -131,7 +131,7 @@ li:last-child {
 .editor-heading {
   padding: 14px 18px;
   background: var(--canvas);
-  border-radius: 16px;
+  border-radius: var(--radius-surface);
   margin-bottom: 4px;
 }
 .editor-heading > div {
@@ -176,7 +176,7 @@ li:last-child {
   width: 44px;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius-control);
   padding: 3px;
   cursor: pointer;
 }
@@ -196,7 +196,7 @@ li:last-child {
   padding: 6px 14px;
   margin: 0;
   background: var(--canvas);
-  border-radius: 14px;
+  border-radius: var(--radius-surface);
 }
 .merge-info {
   padding: 14px;

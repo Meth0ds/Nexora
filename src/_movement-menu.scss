@@ -4,7 +4,7 @@
 .movement-menu.mat-mdc-menu-panel {
   @include mat.menu-overrides(
     (
-      container-shape: 18px,
+      container-shape: 16px,
       container-color: var(--surface),
       container-elevation-shadow: 0 6px 24px var(--elevation-shadow),
       item-label-text-color: var(--text),
@@ -24,7 +24,7 @@
     width: calc(100% - 16px);
     margin-inline: 8px;
     min-height: 44px;
-    border-radius: 10px;
+    border-radius: var(--radius-control);
     line-height: 1.4;
     white-space: normal;
     &:focus-visible {

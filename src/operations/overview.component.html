@@ -75,6 +75,7 @@
                 fill="url(#cashFill)"
               />
               <polyline
+                pathLength="1"
                 [attr.points]="path()"
                 stroke="currentColor"
                 stroke-width="3"
@@ -141,11 +142,9 @@
                 <span
                   >{{ r.concept }}<small>{{ date(r.date) }}</small></span
                 >
-                <strong
-                  [class.negative]="delta(r) < 0"
-                  [class.positive]="delta(r) > 0"
-                  >{{ money(delta(r)) }}</strong
-                >
+                <strong [class.positive]="delta(r) > 0">{{
+                  money(delta(r))
+                }}</strong>
               </span>
             </button>
           } @empty {

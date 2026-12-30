@@ -1,19 +1,71 @@
 @use "@angular/material" as mat;
+@use "./choice-chips" as *;
+
 :host {
   display: block;
   flex-shrink: 0;
 }
+
+// Period and figures sit on the page, above the book
 .period-summary {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
-  padding: 4px 12px;
-  background: var(--mat-sys-surface-container-low);
-  border-bottom: 1px solid var(--line);
+  gap: 8px 32px;
+  padding: 4px 0 14px;
+}
+.period-control {
+  min-width: 0;
+}
+.month-navigation {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-inline-start: -8px;
+}
+.month-navigation .period-field {
+  width: 214px;
+  flex: 0 0 auto;
+  background: var(--surface);
+  border-radius: var(--radius-control);
+  @include mat.form-field-overrides(
+    (
+      container-height: 44px,
+      container-vertical-padding: 10px,
+    )
+  );
+  @include mat.select-overrides(
+    (
+      trigger-text-size: 17px,
+      trigger-text-weight: 600,
+    )
+  );
+}
+.back-chevron {
+  transform: rotate(180deg);
+}
+.effective-period {
+  display: grid;
+  text-align: center;
+  padding-block-start: 4px;
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
+}
+.period-details {
+  padding: 0 0 14px;
+}
+.period-details nx-month-field {
+  display: block;
+  width: min(100%, 240px);
 }
 @media (prefers-reduced-motion: no-preference) {
   .period-summary {
     animation: period-summary-in var(--motion-panel) var(--motion-ease-out);
+  }
+  .filters-panel {
+    animation: filters-in 240ms var(--motion-emphasized);
   }
 }
 @keyframes period-summary-in {
@@ -22,66 +74,48 @@
     transform: translateY(-4px);
   }
 }
-@media (max-width: 599px) {
-  .period-summary {
-    grid-template-columns: minmax(0, 1fr);
+@keyframes filters-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
   }
 }
+
+// One row: views, search and filters
 .query-toolbar {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
-  padding: 8px 16px;
-  min-height: 56px;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  padding: 8px 12px;
+  border-radius: var(--radius-surface) var(--radius-surface) 0 0;
+  border-bottom: 1px solid var(--row-divider);
+  background: var(--surface);
   @include mat.form-field-overrides(
     (
-      container-height: 44px,
-      container-vertical-padding: 10px,
+      container-height: 40px,
+      container-vertical-padding: 8px,
     )
   );
 }
-.period-control {
-  min-width: 0;
-}
-.month-navigation {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  flex-shrink: 0;
-}
-.month-navigation .period-field {
-  width: 220px;
-  flex: 0 0 220px;
-}
-.back-chevron {
-  transform: rotate(180deg);
-}
 .search-form {
-  flex: 1;
-  min-width: 180px;
+  flex: 1 1 200px;
+  min-width: 0;
 }
 .search-form mat-form-field {
   width: 100%;
 }
 .query-toolbar nx-icon[matPrefix] {
-  margin: 0 10px 0 12px;
-}
-.effective-period {
-  display: grid;
-  text-align: center;
-  padding-block-start: var(--space-1);
+  margin: 0 8px 0 12px;
   color: var(--muted);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  line-height: 16px;
 }
-.period-details {
-  padding: 8px 16px 12px;
-  background: var(--mat-sys-surface-container-low);
-  border-bottom: 1px solid var(--line);
+.filter-toggle nx-icon {
+  margin-inline-end: 6px;
 }
-.period-details nx-month-field {
-  width: min(100%, 240px);
+.filter-toggle[aria-expanded="true"],
+.filter-date-actions button[aria-expanded="true"] {
+  background: var(--nav-selected);
+  color: var(--teal);
 }
 .filter-count {
   display: inline-block;
@@ -94,16 +128,13 @@
   line-height: 20px;
   text-align: center;
 }
-.filter-toggle[aria-expanded="true"],
-.filter-date-actions button[aria-expanded="true"] {
-  background: var(--nav-selected);
-  border-color: var(--teal);
-}
+
+// Filters: when, where from, and what
 .filters-panel {
   container-type: inline-size;
-  padding: 8px 16px 4px;
-  background: var(--balance-surface);
-  border-top: 1px solid var(--panel-edge);
+  padding: 16px 20px 8px;
+  background: var(--balance-heading);
+  border-bottom: 1px solid var(--row-divider);
   @include mat.form-field-overrides(
     (
       container-height: 44px,
@@ -111,45 +142,48 @@
     )
   );
 }
-.filter-scope,
-.filter-date-range,
-.filter-date-actions,
-.filter-boxes,
-.filter-footer {
+.filter-scope {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 16px 32px;
+  margin-bottom: 18px;
+}
+.filter-group-label,
+#box-filter-label {
+  display: block;
+  flex-basis: 100%;
+  margin-bottom: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.filter-date-range {
+  display: grid;
+  max-width: 100%;
+  gap: 10px;
+}
+.filter-date-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-}
-.filter-scope {
-  gap: 8px 16px;
-  margin-bottom: 12px;
-}
-.filter-date-range {
-  max-width: 100%;
-  gap: 12px;
-}
-.filter-date-actions {
-  gap: 4px;
-}
-.filter-date-actions nx-icon {
-  margin-inline-end: 4px;
+  gap: 4px 8px;
+  button {
+    background: var(--surface);
+  }
+  nx-icon {
+    margin-inline-end: 4px;
+  }
 }
 #book-date-range {
   width: min(100%, 336px);
 }
 .filter-boxes {
-  flex: 1 1 400px;
   min-width: 0;
-  gap: 0 8px;
-}
-#box-filter-label {
-  font: var(--mat-sys-label-large);
-  color: var(--muted);
-}
-.filter-boxes mat-checkbox {
-  min-inline-size: 0;
-  max-inline-size: 100%;
-  overflow-wrap: anywhere;
+  @include choice-chips;
+  #box-filter-label {
+    margin-bottom: -2px;
+  }
 }
 .filter-fields {
   display: grid;
@@ -164,12 +198,14 @@
 }
 .filter-fields mat-form-field {
   min-width: 0;
-  background: var(--surface);
-  border-radius: var(--radius-control);
+  --mat-form-field-outlined-label-text-populated-size: 12px;
 }
 .filter-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 0 12px;
-  margin-top: 4px;
+  margin-top: 8px;
 }
 .filter-footer button:last-child {
   margin-inline-start: auto;
@@ -178,23 +214,19 @@
   transform: rotate(-90deg);
 }
 .automatic-hint {
-  font: var(--mat-sys-body-small);
+  font-size: 13px;
   color: var(--muted);
 }
-@container (max-width: 899px) {
+@container (width < 840px) {
+  .filter-scope {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .filter-fields,
   .filter-fields:has(.category-group) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .category-group {
     grid-column: 1 / -1;
-  }
-}
-@container (max-width: 710px) {
-  .filter-fields {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  #box-filter-label {
-    flex-basis: 100%;
   }
   .automatic-hint {
     order: 1;
@@ -202,7 +234,7 @@
     padding-bottom: 8px;
   }
 }
-@container (max-width: 350px) {
+@container (width < 340px) {
   .filter-fields,
   .filter-fields:has(.category-group) {
     grid-template-columns: minmax(0, 1fr);
@@ -211,85 +243,72 @@
     padding-inline: 4px;
   }
 }
-@media (max-width: 1100px) {
-  .query-toolbar {
-    gap: var(--space-2);
-    padding-inline: var(--space-3);
+
+@media (width < 1100px) {
+  .period-summary {
+    column-gap: 20px;
   }
-  .search-form {
-    min-width: 160px;
-  }
-}
-@media (max-width: 700px) {
-  .query-toolbar {
-    flex-wrap: wrap;
-  }
-  .search-form {
-    min-width: 120px;
-    max-width: none;
-  }
-  .filters-panel {
-    padding-inline: 12px;
+  .month-navigation .period-field {
+    width: 206px;
   }
 }
-@media (max-width: 460px) {
-  .month-navigation {
-    width: 100%;
+@media (width < 840px) {
+  .month-navigation .period-field {
+    width: 156px;
+  }
+}
+@media (width < 600px) {
+  .period-summary {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 10px 16px 12px;
+    gap: 6px;
+  }
+  .period-details {
+    padding-inline: 16px;
   }
   .month-navigation .period-field {
     width: auto;
     min-width: 0;
     flex: 1;
   }
+  .query-toolbar {
+    padding: 8px 12px;
+  }
   .search-form {
-    min-width: 0;
+    flex-basis: 120px;
   }
-  .query-toolbar > button[mat-stroked-button] {
-    padding-inline: var(--space-2);
+  .filter-toggle {
+    min-width: 44px;
+    padding-inline: 10px;
   }
-  .query-toolbar nx-icon[matPrefix] {
-    margin-inline: var(--space-2);
+  .filters-panel {
+    padding: 14px 16px 6px;
   }
 }
-
-@media (max-width: 379px) {
+@media (width < 380px) {
   .filter-label {
     display: none;
   }
-  .query-toolbar .filter-toggle {
-    min-width: 40px;
-  }
-  .query-toolbar {
-    gap: 4px;
+  .filter-toggle nx-icon {
+    margin: 0;
   }
 }
-
-@media (max-height: 580px) and (min-width: 701px) {
+@media (max-height: 580px) and (width >= 600px) {
+  .period-summary {
+    padding-bottom: 6px;
+  }
   .query-toolbar {
-    min-height: 44px;
     padding-block: 2px;
   }
-  .month-navigation .period-field {
-    width: 210px;
-    flex-basis: 210px;
-  }
 }
 
-@media (min-width: 600px) and (max-width: 850px) {
-  .period-summary {
-    grid-template-columns: minmax(0, max-content) minmax(176px, 1fr);
-    column-gap: var(--space-2);
+// On a phone, whatever is said twice gives its place to one more movement.
+@media (width < 600px) {
+  .effective-period.told {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
-  .month-navigation .period-field {
-    width: 156px;
-    flex-basis: 156px;
-  }
-}
-
-.period-summary {
-  background: var(--balance-surface);
-  border-color: var(--panel-edge);
-}
-.query-toolbar {
-  border-color: var(--row-divider);
 }

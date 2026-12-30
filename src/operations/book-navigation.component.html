@@ -13,6 +13,7 @@
     class="rail"
     [class.expanded]="expanded()"
     aria-label="Secciones del libro"
+    #railElement
   >
     <div class="rail-head">
       @if (expanded()) {
@@ -30,9 +31,10 @@
         matTooltipPosition="right"
         (click)="toggleRail()"
       >
-        <nx-icon name="view" />
+        <nx-icon name="sidebar" />
       </button>
     </div>
+    <span class="marker" #marker aria-hidden="true"></span>
     @for (item of items(); track item.id) {
       @if (item.id === "tasks") {
         <mat-divider />
@@ -99,6 +101,23 @@
         ><nx-icon name="more" />
         @if (expanded()) {
           Herramientas<nx-icon class="next" name="chevron" />
+        }
+      </span>
+    </button>
+    <button
+      mat-button
+      class="rail-item"
+      aria-label="Ajustes"
+      matTooltip="Ajustes"
+      [matTooltipDisabled]="expanded()"
+      matTooltipPosition="right"
+      aria-haspopup="dialog"
+      (click)="settings.emit()"
+    >
+      <span class="rail-label"
+        ><nx-icon name="settings" />
+        @if (expanded()) {
+          Ajustes
         }
       </span>
     </button>

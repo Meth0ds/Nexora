@@ -69,7 +69,8 @@
   }
   @if (notice()) {
     <div class="day-notice" role="status" tabindex="-1" id="day-notice">
-      <nx-icon name="check" /><strong>{{ notice() }}</strong>
+      <span class="seal"><nx-icon name="check" /></span
+      ><strong>{{ notice() }}</strong>
     </div>
   }
   @if (record) {
@@ -666,7 +667,7 @@
         @if (!readOnly() && record.state !== "open") {
           <button
             id="start-reopen"
-            [matButton]="closed ? 'filled' : 'outlined'"
+            matButton="outlined"
             [disabled]="busy() || conflict()"
             (click)="startReopen()"
           >

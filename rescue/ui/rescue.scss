@@ -181,7 +181,7 @@ code {
 .actions {
   flex-wrap: wrap;
 }
-@media (max-width: 800px) {
+@media (width < 840px) {
   .app-header {
     padding: 0 16px;
     gap: 12px;
@@ -192,5 +192,25 @@ code {
   #detail {
     padding: 16px;
     gap: 12px;
+  }
+}
+// Narrow window: the copies first and the detail below, in one scroll.
+@media (width < 600px) {
+  .privacy {
+    display: none;
+  }
+  main {
+    display: block;
+    overflow: auto;
+  }
+  .sidebar {
+    border-inline-end: 0;
+    border-block-end: 1px solid var(--line);
+  }
+  #list {
+    max-height: 40dvh;
+  }
+  .content {
+    overflow: visible;
   }
 }

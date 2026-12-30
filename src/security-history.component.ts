@@ -197,7 +197,7 @@ import type {
       dd {
         margin: 0;
       }
-      @media (max-width: 480px) {
+      @media (width < 600px) {
         .security-filters {
           grid-template-columns: 1fr;
         }

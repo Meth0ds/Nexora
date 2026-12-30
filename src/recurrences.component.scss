@@ -166,7 +166,7 @@ mat-button-toggle {
     margin-inline-start: auto;
   }
 }
-@media (max-width: 485px) {
+@media (width < 600px) {
   mat-dialog-content.mat-mdc-dialog-content {
     padding: 16px;
   }

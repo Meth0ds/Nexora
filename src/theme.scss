@@ -11,9 +11,9 @@
   );
 }
 @font-face {
-  font-family: Roboto;
-  src: url("/fonts/roboto-latin-wght-normal.woff2") format("woff2");
-  font-weight: 100 900;
+  font-family: Figtree;
+  src: url("/fonts/figtree-latin-wght-normal.woff2") format("woff2");
+  font-weight: 300 900;
   font-display: swap;
 }
 html {
@@ -24,8 +24,35 @@ html {
         primary: nexora.$primary-palette,
         tertiary: nexora.$tertiary-palette,
       ),
-      typography: Roboto,
+      typography: Figtree,
       density: 0,
+    ),
+    (
+      surface: #eff4f5,
+      surface-container-lowest: #fff,
+      surface-container-low: #f3f7f8,
+      surface-container: #ebf1f3,
+      surface-container-high: #e4ecee,
+      surface-container-highest: #dce6e9,
+      on-surface: #0b2a3c,
+      on-surface-variant: #4a6472,
+      outline: #6f8794,
+      outline-variant: #d5e0e4,
+      secondary-container: #d3eeea,
+      on-secondary-container: #0a4741,
+    )
+  );
+  // Figtree is already open; Material's tracking for Roboto would loosen it.
+  @include mat.theme-overrides(
+    (
+      body-large-tracking: 0,
+      body-medium-tracking: 0,
+      body-small-tracking: 0,
+      label-large-tracking: 0,
+      label-medium-tracking: 0,
+      label-small-tracking: 0,
+      title-medium-tracking: 0,
+      title-small-tracking: 0,
     )
   );
 }
@@ -40,18 +67,18 @@ html[data-theme="dark"] {
       ),
     ),
     (
-      surface: #11171d,
-      surface-dim: #11171d,
-      surface-bright: #33404a,
-      surface-container-lowest: #151d24,
-      surface-container-low: #1b242c,
-      surface-container: #202b34,
-      surface-container-high: #27343e,
-      surface-container-highest: #303e48,
-      on-surface: #e7edf2,
-      on-surface-variant: #b7c4ce,
-      outline: #8d9da8,
-      outline-variant: #3e4e5a,
+      surface: #0a161d,
+      surface-dim: #0a161d,
+      surface-bright: #2a4250,
+      surface-container-lowest: #10212b,
+      surface-container-low: #142935,
+      surface-container: #19303d,
+      surface-container-high: #1f3947,
+      surface-container-highest: #274352,
+      on-surface: #e6f0f3,
+      on-surface-variant: #a9bfca,
+      outline: #7f98a5,
+      outline-variant: #2b4452,
       secondary-container: #18433e,
       on-secondary-container: #b9eee1,
     )
@@ -86,9 +113,15 @@ $accents: (
   }
   :root[data-accent="#{$key}"] {
     --teal: #{list.nth($pair, 1)};
+    @if $key != "teal" {
+      --thread: #{list.nth($pair, 1)};
+    }
   }
   :root[data-theme="dark"][data-accent="#{$key}"] {
     --teal: #{list.nth($pair, 2)};
+    @if $key != "teal" {
+      --thread: #{list.nth($pair, 2)};
+    }
   }
 }
 :root[data-accent] {
@@ -106,7 +139,7 @@ $accents: (
   );
 }
 :root[data-theme="dark"][data-accent] {
-  --action-text: #102733;
+  --action-text: #06231f;
 }
 .view-switch {
   @include mat.button-toggle-overrides(
@@ -144,15 +177,15 @@ $accents: (
 .entry-overlay {
   @include mat.dialog-overrides(
     (
-      container-shape: 16px 0 0 16px,
+      container-shape: 22px 0 0 22px,
     )
   );
 }
-@media (max-width: 1099px) {
+@media (width < 1100px) {
   .entry-overlay {
     @include mat.dialog-overrides(
       (
-        container-shape: 16px,
+        container-shape: 22px,
       )
     );
   }
@@ -197,7 +230,7 @@ $accents: (
   @include mat.menu-overrides(
     (
       container-color: var(--surface),
-      container-shape: 14px,
+      container-shape: 16px,
       container-elevation-shadow: 0 6px 26px var(--elevation-shadow),
     )
   );
@@ -206,9 +239,8 @@ $accents: (
 .workspace-menu.mat-mdc-menu-panel {
   width: min(272px, calc(100vw - 24px));
 }
-.app-shell,
-nx-setup,
-mat-dialog-container {
+// Everywhere: the book, the assistant, the lock screen, overlays and Rescate.
+body {
   @include mat.form-field-overrides(
     (
       outlined-container-shape: 10px,
@@ -259,16 +291,16 @@ mat-dialog-container {
   @include mat.dialog-overrides(
     (
       container-color: var(--surface),
-      container-shape: 18px,
+      container-shape: 22px,
       subhead-color: var(--navy),
-      subhead-weight: 550,
+      subhead-weight: 600,
     )
   );
 }
 .mat-mdc-menu-panel {
   @include mat.menu-overrides(
     (
-      container-shape: 12px,
+      container-shape: 16px,
       container-color: var(--surface),
     )
   );
@@ -295,7 +327,7 @@ mat-dialog-container {
     line-height: 1.45;
     overflow-wrap: anywhere;
   }
-  @media (max-width: 480px) {
+  @media (width < 600px) {
     .mat-expansion-panel-body {
       padding-inline: 12px;
     }

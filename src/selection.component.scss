@@ -90,7 +90,7 @@ mat-dialog-actions > button {
 mat-dialog-actions > nx-selection-totals {
   margin-inline-end: auto;
 }
-@media (max-width: 460px) {
+@media (width < 600px) {
   mat-dialog-actions > nx-selection-totals {
     flex-basis: 100%;
   }

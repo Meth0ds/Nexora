@@ -67,7 +67,7 @@ import { Icon } from "./ui";
     figure {
       margin: 0;
       border: 1px solid var(--panel-edge);
-      border-radius: 16px;
+      border-radius: var(--radius-surface);
       overflow: hidden;
       background: var(--surface);
       --amount: 18%;
@@ -139,11 +139,11 @@ import { Icon } from "./ui";
       color: var(--positive);
     }
     .expense {
-      color: var(--negative);
+      color: var(--text);
     }
     .income,
     .expense {
-      font-weight: 550;
+      font-weight: 600;
     }
     .label {
       position: absolute;
@@ -160,6 +160,7 @@ import { Icon } from "./ui";
         flex-basis: 60%;
       }
       .large .source {
+        flex: 1 1 30%;
         text-align: end;
       }
       .large .num {
@@ -187,6 +188,7 @@ import { Icon } from "./ui";
         flex-basis: 60%;
       }
       .source {
+        flex: 1 1 30%;
         text-align: end;
       }
       .num {

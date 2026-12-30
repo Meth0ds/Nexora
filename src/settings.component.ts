@@ -16,7 +16,6 @@ import { MatFormFieldModule } from "@angular/material/form-field";
 import { MatInputModule } from "@angular/material/input";
 import { MatProgressBarModule } from "@angular/material/progress-bar";
 import { MatSelectModule } from "@angular/material/select";
-import { MatTooltipModule } from "@angular/material/tooltip";
 import {
   afterNextRender,
   viewChild,
@@ -70,7 +69,6 @@ import {
   type SettingsSection,
 } from "./settings-index";
 import { SettingsShortcuts } from "./settings-shortcuts.component";
-import { SettingsSectionArt } from "./settings-section-art.component";
 import { SettingsLedgerPreview } from "./settings-ledger-preview.component";
 import { SettingsPreferences } from "./settings-preferences";
 import { MatButtonToggleModule } from "@angular/material/button-toggle";
@@ -89,7 +87,6 @@ interface SettingsDialogData {
   standalone: true,
   imports: [
     SettingsShortcuts,
-    SettingsSectionArt,
     SettingsLedgerPreview,
     MatExpansionModule,
     MatButtonToggleModule,
@@ -106,7 +103,6 @@ interface SettingsDialogData {
     MatFormFieldModule,
     MatInputModule,
     MatProgressBarModule,
-    MatTooltipModule,
     MatSelectModule,
     ReactiveFormsModule,
     Icon,
@@ -297,6 +293,11 @@ export class SettingsComponent {
   readonly compactProfiles = toSignal(
     inject(BreakpointObserver).observe("(max-width: 860px)"),
   );
+  readonly themes = [
+    ["system", "Sistema"],
+    ["light", "Claro"],
+    ["dark", "Oscuro"],
+  ] as const;
   readonly accentLabels = {
     teal: "Verde Nexora",
     blue: "Azul tinta",

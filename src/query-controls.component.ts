@@ -70,7 +70,7 @@ import type { Query } from "./types";
   ],
   styleUrl: "./query-controls.component.scss",
   template: ` @if (!dayMode()) {
-      <div class="period-summary">
+      <div class="period-summary" [attr.inert]="blocked() ? '' : null">
         <div class="period-control">
           <div class="month-navigation">
             <button
@@ -112,7 +112,7 @@ import type { Query } from "./types";
               <nx-icon name="chevron" />
             </button>
           </div>
-          <div class="effective-period">
+          <div class="effective-period" [class.told]="wholeMonth()">
             <span id="applied-period">
               {{
                 store.query().from
@@ -135,7 +135,7 @@ import type { Query } from "./types";
       </div>
     }
     @if (!dayMode() && monthOpen() && !rangeOpen()) {
-      <div class="period-details">
+      <div class="period-details" [attr.inert]="blocked() ? '' : null">
         <nx-deferred-load #monthLoad feature="month" />
         @defer (when monthLoad.ready()) {
           <nx-month-field
@@ -147,8 +147,10 @@ import type { Query } from "./types";
       </div>
     }
     <div class="query-toolbar">
+      <ng-content select="[ledger-toolbar]" />
       <form
         class="search-form"
+        [attr.inert]="blocked() ? '' : null"
         (submit)="$event.preventDefault(); applyFilters()"
       >
         <mat-form-field subscriptSizing="dynamic" appearance="outline"
@@ -187,8 +189,9 @@ import type { Query } from "./types";
         #filterButton
         class="filter-toggle"
         matTooltip="Filtros"
-        mat-stroked-button
+        mat-button
         aria-label="Filtros"
+        [attr.inert]="blocked() ? '' : null"
         (click)="toggleFilters()"
         [attr.aria-expanded]="expanded()"
         [attr.aria-controls]="expanded() ? 'book-filters' : null"
@@ -198,9 +201,9 @@ import type { Query } from "./types";
       >
         <nx-icon name="filter" /><span class="filter-label"> Filtros</span>
         @if (store.filtered()) {
-          <span class="filter-count" aria-hidden="true">{{
-            filterCount()
-          }}</span>
+          @for (count of [filterCount()]; track count) {
+            <span class="filter-count" aria-hidden="true">{{ count }}</span>
+          }
           <span class="sr-only" id="applied-filter-count">
             {{ filterCount() }}
             {{ filterCount() === 1 ? "filtro aplicado" : "filtros aplicados" }}
@@ -212,35 +215,41 @@ import type { Query } from "./types";
       <section
         class="filters-panel"
         id="book-filters"
+        [attr.inert]="blocked() ? '' : null"
         aria-label="Filtros de movimientos"
         (keydown.escape)="dismissFilters($event)"
       >
         <div class="filter-scope">
           @if (!dayMode()) {
             <div class="filter-date-range">
-              <div class="filter-date-actions">
-                <button
-                  #rangeButton
-                  mat-stroked-button
-                  type="button"
-                  aria-describedby="applied-period"
-                  [attr.aria-expanded]="rangeOpen()"
-                  [attr.aria-controls]="rangeOpen() ? 'book-date-range' : null"
-                  (click)="toggleRange()"
-                >
-                  <nx-icon name="calendar" /> Rango de fechas
-                </button>
-                <button
-                  #todayButton
-                  mat-button
-                  disabledInteractive
-                  type="button"
-                  aria-describedby="applied-period"
-                  [disabled]="blocked() || todaySelected(localDay())"
-                  (click)="goToday(todayButton)"
-                >
-                  Hoy
-                </button>
+              <div>
+                <span class="filter-group-label">Fechas</span>
+                <div class="filter-date-actions">
+                  <button
+                    #rangeButton
+                    mat-button
+                    type="button"
+                    aria-describedby="applied-period"
+                    [attr.aria-expanded]="rangeOpen()"
+                    [attr.aria-controls]="
+                      rangeOpen() ? 'book-date-range' : null
+                    "
+                    (click)="toggleRange()"
+                  >
+                    <nx-icon name="calendar" /> Rango de fechas
+                  </button>
+                  <button
+                    #todayButton
+                    mat-button
+                    disabledInteractive
+                    type="button"
+                    aria-describedby="applied-period"
+                    [disabled]="blocked() || todaySelected(localDay())"
+                    (click)="goToday(todayButton)"
+                  >
+                    Hoy
+                  </button>
+                </div>
               </div>
               @if (rangeOpen()) {
                 <div id="book-date-range" (keydown.escape)="closeRange($event)">
@@ -404,6 +413,14 @@ export class QueryControlsComponent {
   readonly period = computed(() =>
     inferPeriod(this.store.query(), this.localDay()),
   );
+  /** The field already names the month, so its first and last day add nothing. */
+  readonly wholeMonth = computed(() => {
+    const { from, to } = this.store.query();
+    if (!from?.endsWith("-01") || !to) return false;
+    const next = new Date(to + "T12:00:00");
+    next.setDate(next.getDate() + 1);
+    return from.slice(0, 7) === to.slice(0, 7) && next.getDate() === 1;
+  });
   readonly monthOpen = computed(
     () => this.editMonth() || this.period() === "specific",
   );

@@ -2033,7 +2033,7 @@ test("la selección y el informe identifican los movimientos fuera de la consult
       });
     },
   });
-  const totals = page.locator(".selection-report-actions nx-selection-totals");
+  const totals = page.locator(".selection-info nx-selection-totals");
   const currentMovement = page.getByRole("checkbox", {
     name: "Seleccionar Compra del mes",
     exact: true,
@@ -2114,8 +2114,7 @@ test("la selección y el informe identifican los movimientos fuera de la consult
     "1 fuera de la consulta actual",
   );
   await expect(report.locator(".report-filters")).toHaveCount(0);
-  await report.getByRole("combobox", { name: "Contenido" }).click();
-  await page.getByRole("option", { name: "Consulta completa" }).click();
+  await report.getByRole("radio", { name: "Consulta completa" }).check();
   await expect(
     report.getByText("1 filtro activo", { exact: true }),
   ).toBeVisible();
@@ -2162,17 +2161,14 @@ test("las preferencias tardías completan el informe y solo se guarda la opción
   });
   await currentReport(page);
   const report = page.getByRole("dialog", { name: "Preparar informe" });
-  const kind = report.getByRole("combobox", { name: "Tipo de informe" });
-  await kind.click();
-  await page
-    .getByRole("option", { name: "Resumen diario", exact: true })
-    .click();
+  const kind = report.getByRole("radio", { name: "Resumen diario" });
+  await kind.check();
   await report.getByRole("button", { name: "Presentación y detalle" }).click();
   const paper = report.getByRole("combobox", { name: "Papel" });
   await expect(paper).toHaveText("A4");
   release();
   await expect(paper).toHaveText("A3");
-  await expect(kind).toHaveText("Resumen diario");
+  await expect(kind).toBeChecked();
   await expect(
     report.getByRole("checkbox", { name: "Orientación horizontal" }),
   ).toBeChecked();

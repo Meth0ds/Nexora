@@ -151,7 +151,7 @@ import { Icon } from "./ui";
       </div>
       <div>
         <dt><nx-icon name="up" /> Salidas</dt>
-        <dd class="negative">{{ debitMoney(totals().outgoing_cents) }}</dd>
+        <dd>{{ debitMoney(totals().outgoing_cents) }}</dd>
       </div>
       @if (totals().adjustment_cents !== "0") {
         <div>

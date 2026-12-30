@@ -3,14 +3,18 @@ import { inject as injectDevice } from "@angular/core";
 import {
   ChangeDetectionStrategy,
   Component,
+  ElementRef,
+  afterRenderEffect,
   computed,
   input,
   signal,
+  viewChild,
 } from "@angular/core";
 import type { Book } from "./types";
 import { dateLabel, money, debitMoney, isNegative } from "./money";
 import { openingCashInPeriod } from "./domain";
 import { MatButtonModule } from "@angular/material/button";
+import { motionAllowed } from "./motion";
 import { Icon } from "./ui";
 @Component({
   selector: "nx-financial-summary",
@@ -23,9 +27,13 @@ import { Icon } from "./ui";
       ><strong
         data-testid="closing-balance"
         [class.negative]="isNegative(totals().closing_cents)"
-        >{{ money(totals().closing_cents) }}</strong
+        #figure
       >
-      <span class="net-change"
+        @for (character of closing(); track $index) {
+          <i>{{ character }}</i>
+        }
+      </strong>
+      <span class="net-change" [class.folded]="!expanded()"
         >Variación neta
         <b [class.negative]="change() < 0" [class.income]="change() > 0">{{
           money(change())
@@ -60,7 +68,7 @@ import { Icon } from "./ui";
       </div>
       <div>
         <dt><nx-icon name="up" /> Salidas</dt>
-        <dd class="negative">{{ debitMoney(totals().outgoing_cents) }}</dd>
+        <dd>{{ debitMoney(totals().outgoing_cents) }}</dd>
       </div>
       @if (totals().adjustment_cents !== "0") {
         <div>
@@ -88,4 +96,38 @@ export class FinancialSummaryComponent {
   debitMoney = (value: Parameters<typeof debitMoney>[0]) =>
     this.device.value().privacy ? "••••" : debitMoney(value);
   isNegative = isNegative;
+  readonly closing = computed(() => [
+    ...this.money(this.totals().closing_cents),
+  ]);
+  private readonly figure = viewChild<ElementRef<HTMLElement>>("figure");
+  private shown?: { text: string[]; cents: bigint };
+  constructor() {
+    // The digits that change roll in from the side the balance moves to. The
+    // text is right from the first frame, for readers and for screen readers.
+    afterRenderEffect(() => {
+      const text = this.closing();
+      const cents = BigInt(this.totals().closing_cents);
+      const before = this.shown;
+      this.shown = { text, cents };
+      const digits = this.figure()?.nativeElement.children;
+      if (!before || !digits || before.cents === cents || !motionAllowed())
+        return;
+      const from = cents > before.cents ? "70%" : "-70%";
+      const shift = before.text.length - text.length;
+      for (let index = 0; index < text.length; index++)
+        if (before.text[index + shift] !== text[index])
+          digits[index].animate(
+            [
+              { transform: `translateY(${from})`, opacity: 0 },
+              { transform: "none", opacity: 1 },
+            ],
+            {
+              duration: 420,
+              delay: index * 22,
+              easing: "cubic-bezier(0.05, 0.7, 0.1, 1)",
+              fill: "backwards",
+            },
+          );
+    });
+  }
 }

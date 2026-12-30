@@ -1,10 +1,13 @@
 @use "@angular/material" as mat;
+
+// Shared widths: 1100 (full table), 600 (each movement becomes a card row).
 :host {
   display: flex;
   flex-direction: column;
   flex: 1;
   min-height: 0;
   min-width: 0;
+  overflow-x: clip;
 }
 .concept-cell .mobile-source,
 .mobile-label {
@@ -17,6 +20,8 @@
   overscroll-behavior-inline: contain;
   scroll-padding-top: 44px;
   scrollbar-gutter: stable;
+  // Room under the last row for the selection bar.
+  padding-bottom: var(--ledger-tail, 0);
 }
 .ledger-pages,
 .ledger-jump-date {
@@ -37,6 +42,8 @@
 .ledger-page-error {
   margin: 4px 12px;
 }
+
+// Table
 .ledger-table {
   border-collapse: collapse;
   table-layout: auto;
@@ -50,9 +57,9 @@
   position: sticky;
   top: 0;
   z-index: 3;
-  background: var(--surface-subtle);
-  border-bottom: 1px solid var(--line);
-  font-size: 12px;
+  background: var(--surface);
+  box-shadow: inset 0 -1px var(--line);
+  font-size: 13px;
   font-weight: 500;
   text-align: left;
   color: var(--muted);
@@ -64,7 +71,6 @@
 }
 .ledger-table td {
   height: var(--row);
-  border-bottom: 1px solid var(--row-divider);
   transition: background-color var(--motion-fast);
 }
 .ledger-table .virtual-spacer td {
@@ -83,9 +89,17 @@
 .ledger-table .check-col,
 .ledger-table td:first-child,
 .cdk-drag-preview td:first-child {
-  width: 44px;
-  min-width: 44px;
-  padding: 0 4px;
+  width: 52px;
+  min-width: 52px;
+  padding: 0 0 0 8px;
+}
+// The whole cell answers, not only the square.
+.pick-cell {
+  cursor: pointer;
+  user-select: none;
+}
+.pick-cell:hover {
+  --mat-checkbox-unselected-icon-color: var(--teal);
 }
 .ledger-table .order-col,
 .cdk-drag-preview .order-col {
@@ -93,40 +107,40 @@
   min-width: 64px;
   padding-left: 0;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 .ledger-table th:last-child,
 .ledger-table td:last-child,
 .cdk-drag-preview td:last-child {
-  width: 44px;
-  min-width: 44px;
+  width: 48px;
+  min-width: 48px;
   padding: 0 4px;
 }
-.ledger-table .source-col {
-  width: 180px;
+.ledger-table .source-col,
+.source-cell {
+  width: 190px;
   min-width: 150px;
 }
 .source-cell {
-  width: 180px;
   max-width: 220px;
-  min-width: 150px;
-  font-size: 12px;
+  font-size: 14px;
   color: var(--muted);
   overflow-wrap: anywhere;
-  line-height: 1.5;
+  line-height: 1.35;
 }
 .ledger-table .number,
 .cdk-drag-preview .number {
   text-align: right;
   white-space: nowrap;
-  font-size: 14px;
-  width: 144px;
-  min-width: 144px;
+  font-size: 15px;
+  width: 136px;
+  min-width: 136px;
   font-variant-numeric: tabular-nums;
 }
 .ledger-table th.number {
-  font-size: 12px;
+  font-size: 13px;
 }
 .concept-heading {
   display: flex;
@@ -136,71 +150,136 @@
 }
 .reading-date {
   color: var(--teal);
-  font-weight: 500;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 .ledger-table .balance-rule,
 .cdk-drag-preview .balance-rule {
-  border-left: 1px solid var(--line);
-  background: var(--balance-surface);
   font-weight: 600;
 }
 .ledger-table th.balance-rule {
   color: var(--navy);
-  background: var(--balance-heading);
-}
-.ledger-table .balance {
-  color: var(--text);
 }
 .ledger-table .credit,
 .cdk-drag-preview .credit {
   color: var(--positive);
 }
-.ledger-table .debit,
+.ledger-table .number:is(.outgoing, .incoming):not(.used) {
+  color: var(--line);
+}
+// Red is kept for what needs attention: a balance below zero.
 .ledger-table .balance.negative,
-.cdk-drag-preview .debit,
+.day-total.negative,
 .cdk-drag-preview .negative {
   color: var(--negative);
 }
+
+// The balance as a line that crosses the movements of the day
+.ledger-table .balance:has(.thread) {
+  position: relative;
+}
+@media (width >= 600px) {
+  :host:has(.thread) .ledger-table .balance-rule {
+    width: 214px;
+    min-width: 214px;
+  }
+  // Whatever the amount and the text size, the line keeps its own room.
+  .ledger-table .balance:has(.thread) {
+    padding-inline-start: 92px;
+  }
+}
+.thread {
+  position: absolute;
+  inset: 0 auto 0 14px;
+  width: 64px;
+  pointer-events: none;
+  svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+  }
+  path {
+    fill: none;
+    stroke: var(--thread);
+    stroke-width: 2.5px;
+    stroke-linecap: round;
+    vector-effect: non-scaling-stroke;
+  }
+  i {
+    position: absolute;
+    z-index: 1;
+    bottom: -5px;
+    width: 10px;
+    height: 10px;
+    margin-left: -5px;
+    border-radius: 50%;
+    background: var(--thread);
+    box-shadow: 0 0 0 3px var(--surface);
+  }
+  // A closed day is sealed with a ring.
+  i.closed {
+    background: var(--surface);
+    box-shadow:
+      inset 0 0 0 3px var(--thread),
+      0 0 0 3px var(--surface);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .highlighted .thread path {
+    stroke-dasharray: 1;
+    animation: thread-draw 520ms 120ms cubic-bezier(0.4, 0, 0.2, 1) backwards;
+  }
+  .highlighted .thread i {
+    animation: thread-end 320ms 560ms cubic-bezier(0.3, 1.6, 0.6, 1) backwards;
+  }
+}
+@keyframes thread-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes thread-end {
+  from {
+    transform: scale(0);
+  }
+}
+
+// Days
 .ledger-table .day-divider > td {
-  height: 44px;
-  background: var(--surface-subtle);
-  border-bottom: 1px solid var(--line);
+  height: 42px;
+  background: var(--balance-heading);
 }
 .ledger-table .day-divider > .day-context {
   padding: 0;
   width: auto;
 }
-.ledger-table .day-divider > .balance-rule {
-  background: var(--balance-heading);
-}
 .day-total {
-  font-weight: 500;
-}
-.day-total.negative {
-  color: var(--negative);
+  font-weight: 600;
 }
 .day-adjustment {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted);
   white-space: nowrap;
   margin-left: var(--space-2);
-}
-.day-group + .day-group {
-  border-top: 1px solid var(--line);
 }
 .day-header {
   display: flex;
   align-items: center;
   gap: var(--space-1);
-  min-height: 44px;
-  padding: 2px 4px;
+  min-height: 42px;
+  padding: 1px 4px 1px 8px;
   box-shadow: inset 3px 0 transparent;
-  background: var(--surface-subtle);
+}
+.day-active .day-header,
+.today .day-header {
+  box-shadow: inset 3px 0 var(--teal);
 }
 .day-active .day-header {
-  box-shadow: inset 3px 0 var(--teal);
   background: var(--selected);
 }
 .day-toggle {
@@ -209,16 +288,16 @@
   gap: var(--space-2);
   border: 0;
   background: none;
-  padding: 6px 0;
+  padding: 6px 10px 6px 4px;
   text-align: left;
   color: var(--text);
   min-height: 36px;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   transition: background-color var(--motion-fast);
 }
 .day-toggle:hover,
 .drag-handle:not(:disabled):hover {
-  background: var(--hover);
+  background: var(--pressed);
 }
 .day-toggle:active,
 .drag-handle:not(:disabled):active {
@@ -230,14 +309,14 @@
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
-  column-gap: var(--space-2);
+  column-gap: 10px;
 }
 .day-toggle strong {
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 600;
 }
 .day-meta {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted);
 }
 .day-toggle nx-icon {
@@ -248,21 +327,31 @@
 .day-toggle nx-icon.expanded {
   transform: rotate(90deg);
 }
+.today .day-caption strong,
 .recording-day {
-  font-size: 12px;
-  font-weight: 600;
   color: var(--teal);
+}
+.recording-day {
+  font-weight: 600;
   white-space: nowrap;
 }
+.closure-state {
+  color: var(--teal);
+  font: var(--mat-sys-label-medium);
+  background: var(--selected);
+  padding: 2px 8px;
+  border-radius: var(--radius-control);
+}
+.closure-state.review {
+  color: var(--warning-text);
+  background: var(--warning-surface);
+}
+
+// Movements
 .concept-cell {
   position: relative;
   min-width: 220px;
   width: 100%;
-  padding-right: 12px;
-}
-.ledger-table td.concept-cell,
-.cdk-drag-preview td.concept-cell {
-  padding-right: 12px;
 }
 .concept-button {
   display: block;
@@ -271,7 +360,7 @@
   text-align: left;
   padding: 0;
   width: 100%;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 500;
   line-height: 20px;
   color: var(--text);
@@ -295,8 +384,8 @@
 .concept-cell small,
 .source-cell small {
   display: block;
-  font-size: 12px;
-  line-height: 18px;
+  font-size: 13px;
+  line-height: 17px;
   color: var(--muted);
   overflow-wrap: anywhere;
 }
@@ -304,7 +393,6 @@
   color: var(--muted);
 }
 :host-context(.compact) .row-menu {
-  color: var(--muted);
   @include mat.icon-button-overrides(
     (
       state-layer-size: 32px,
@@ -323,7 +411,7 @@
   min-width: 32px;
   min-height: 32px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: none;
   color: var(--drag-handle);
   cursor: grab;
@@ -338,7 +426,6 @@
 }
 .drag-handle:hover {
   color: var(--teal);
-  background: var(--selected);
 }
 .drag-handle:disabled {
   opacity: 0.45;
@@ -349,10 +436,9 @@
 }
 .source-cell .pending-label {
   display: inline-block;
-  margin-top: var(--space-1);
-  padding: 2px 6px;
-  border: 1px solid var(--warning-border);
-  border-radius: 4px;
+  margin-top: 2px;
+  padding: 1px 7px;
+  border-radius: 6px;
   background: var(--warning-surface);
   color: var(--warning-text);
 }
@@ -362,17 +448,14 @@
 .movement-row:focus-within td {
   background: var(--row-focus);
 }
+.movement-row.highlighted td {
+  background: var(--row-highlight);
+}
 .movement-row.selected td {
   background: var(--selected);
 }
 .movement-row.selected td:first-child {
   box-shadow: inset 3px 0 var(--teal);
-}
-.movement-row.highlighted td {
-  background: var(--row-highlight);
-}
-.movement-row.highlighted td.concept-cell {
-  box-shadow: inset 3px 0 var(--row-highlight-edge);
 }
 .voided-actions {
   display: flex;
@@ -399,6 +482,9 @@
 .cdk-drag-preview {
   table-layout: fixed;
 }
+.cdk-drag-preview .thread {
+  display: none;
+}
 .ledger-table .cdk-drag-placeholder td {
   color: transparent;
   background: var(--selected);
@@ -407,10 +493,21 @@
 .cdk-drag-placeholder td > * {
   visibility: hidden;
 }
+.movement-row:has(.concept-button:focus-visible) {
+  outline: 2px solid var(--teal);
+  outline-offset: -2px;
+  background: var(--row-focus);
+}
+.ledger-table .row-menu[aria-expanded="true"] {
+  background: var(--teal);
+  color: var(--action-text);
+}
+.movement-row:has(.row-menu[aria-expanded="true"]) td {
+  background: var(--row-focus);
+}
+
 @media (width < 1100px) {
-  .ledger-table .order-col,
-  .ledger-table .source-col,
-  .ledger-table .source-cell {
+  .ledger-table :is(.order-col, .source-col, .source-cell) {
     display: none;
   }
   .ledger-table th,
@@ -422,8 +519,7 @@
     min-width: 104px;
   }
   .ledger-table td.concept-cell {
-    min-width: 164px;
-    padding-right: var(--space-2);
+    min-width: 116px;
   }
   .day-caption {
     display: grid;
@@ -433,19 +529,16 @@
   }
 }
 @media (600px <= width < 1100px) {
-  .ledger-table {
-    table-layout: fixed;
+  :host:has(.thread) .ledger-table .balance-rule {
+    width: 176px;
+    min-width: 176px;
   }
-  .ledger-table th:last-child {
-    width: 52px;
+  .ledger-table .balance:has(.thread) {
+    padding-inline-start: 68px;
   }
-  .ledger-table td:last-child {
-    padding-inline: 4px;
-  }
-  .ledger-table .number {
-    width: clamp(96px, 17vw, 148px);
-    white-space: normal;
-    overflow-wrap: anywhere;
+  .thread {
+    left: 8px;
+    width: 48px;
   }
 }
 @media (max-height: 580px) {
@@ -453,16 +546,169 @@
     height: min(var(--row), 40px);
     padding-block: 2px;
   }
-
   .ledger-table .day-divider > td,
   .day-header {
     height: auto;
     min-height: 40px;
   }
-
   .day-header,
   .day-toggle {
     padding-block: 0;
+  }
+}
+
+// Phone: what on the left, how much on the right, always on the same edge
+@media (width < 600px) {
+  .ledger-scroll {
+    scrollbar-gutter: auto;
+    max-height: none;
+    overflow: visible;
+  }
+  .ledger-table,
+  .day-group {
+    display: block;
+  }
+  .ledger-table thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .movement-row,
+  .day-divider {
+    position: relative;
+    display: grid;
+    grid-template-columns: 48px minmax(0, 1fr) max-content 44px;
+    align-items: center;
+    min-height: 60px;
+    padding-block: 6px;
+  }
+  .movement-row:has(.thread) {
+    padding-inline-end: 30px;
+  }
+  .day-group:has(.thread) .day-divider {
+    padding-inline-end: 30px;
+  }
+  .ledger-table :is(.movement-row, .day-divider) > td {
+    width: auto;
+    min-width: 0;
+    height: auto;
+    padding: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  .ledger-table .movement-row > td:first-child {
+    grid-area: 1 / 1 / 3;
+    align-self: stretch;
+    display: grid;
+    place-items: center;
+  }
+  .ledger-table .concept-cell {
+    grid-area: 1 / 2 / 3;
+    padding-right: 10px;
+  }
+  // The text answers over the whole cell, not only on the letters.
+  .concept-button::after {
+    content: "";
+    position: absolute;
+    inset: -4px 0;
+  }
+  .ledger-table :is(.movement-row, .day-divider) > td:last-child {
+    grid-area: 1 / 4 / 3;
+    justify-self: end;
+  }
+  .ledger-table .movement-row :is(.outgoing, .incoming):not(.used) {
+    display: none;
+  }
+  .ledger-table .movement-row .used {
+    grid-area: 1 / 3;
+    align-self: end;
+    font-weight: 600;
+    line-height: 20px;
+  }
+  .ledger-table .movement-row .balance {
+    grid-area: 2 / 3;
+    align-self: start;
+    position: static;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 18px;
+    color: var(--muted);
+  }
+  .ledger-table .movement-row .balance.negative {
+    color: var(--negative);
+  }
+  .mobile-label {
+    display: inline;
+  }
+  .concept-cell .mobile-source {
+    display: block;
+  }
+  .thread {
+    inset: 0 8px 0 auto;
+    width: 24px;
+  }
+  .day-divider {
+    min-height: 46px;
+    padding-block: 2px;
+    background: var(--balance-heading);
+  }
+  .day-divider .day-context {
+    grid-column: 1 / 3;
+  }
+  .ledger-table .day-divider > td:last-child {
+    grid-area: 1 / 4;
+  }
+  .day-divider .day-header {
+    flex-wrap: wrap;
+    padding-left: 4px;
+  }
+  .day-divider .balance-rule {
+    grid-area: 1 / 3;
+  }
+  .day-divider:not(.summarized) .day-total:not(.balance-rule) {
+    display: none;
+  }
+  .movement-row.selected {
+    background: var(--selected);
+    box-shadow: inset 3px 0 var(--teal);
+  }
+  .movement-row.highlighted {
+    background: var(--row-highlight);
+  }
+  .movement-row .incoming.used.signed::before {
+    content: "+";
+  }
+  .ledger-table .summarized .day-total:is(.debit, .credit) {
+    grid-row: 2;
+    grid-column: 1 / 3;
+    justify-self: start;
+    font-size: 13px;
+    font-weight: 500;
+    padding: 0 0 6px 52px;
+  }
+  .ledger-table .summarized .day-total.credit {
+    grid-column: 3 / 5;
+    justify-self: end;
+    padding: 0 44px 6px 0;
+  }
+  .ledger-table .summarized .day-total.debit::before {
+    content: "Salidas ";
+    color: var(--muted);
+  }
+  .ledger-table .summarized .day-total.credit::before {
+    content: "Entradas ";
+    color: var(--muted);
+  }
+}
+@media (width < 380px) {
+  .movement-row,
+  .day-divider {
+    grid-template-columns: 40px minmax(0, 1fr) max-content 40px;
+  }
+  .mobile-label {
+    display: none;
   }
 }
 
@@ -478,232 +724,15 @@
   }
   .recording-day,
   .source-cell .pending-label {
-    border-color: CanvasText;
+    border: 1px solid CanvasText;
     background: Canvas;
     color: CanvasText;
   }
-  .ledger-table .balance-rule {
-    border-color: CanvasText;
+  .thread path {
+    stroke: CanvasText;
   }
-}
-
-@media (width < 600px) {
-  .ledger-scroll {
-    scrollbar-gutter: auto;
-    max-height: 75dvh;
+  .thread i {
+    background: CanvasText;
+    forced-color-adjust: none;
   }
-  .ledger-table {
-    display: block;
-    min-width: 0;
-  }
-  .ledger-table thead {
-    position: absolute;
-    clip-path: inset(50%);
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-  }
-  .day-group {
-    display: block;
-  }
-  .movement-row,
-  .day-divider {
-    display: grid;
-    grid-template-columns: 44px minmax(0, 1fr) minmax(0, auto) 48px;
-    align-items: center;
-    padding-block: 4px;
-    border-bottom: 1px solid var(--line);
-  }
-  .ledger-table :is(.movement-row, .day-divider) > td {
-    width: auto;
-    min-width: 0;
-    height: auto;
-    border: 0;
-    padding: 0 3px;
-    background: transparent;
-  }
-  .movement-row > td:first-child {
-    grid-area: 1 / 1 / 3;
-  }
-  .ledger-table .concept-cell {
-    grid-area: 1 / 2 / 3;
-  }
-  .movement-row > td:last-child {
-    grid-area: 1 / 4 / 3;
-  }
-  .movement-row .outgoing,
-  .movement-row .incoming {
-    display: none;
-  }
-  .movement-row .used {
-    display: block;
-    grid-area: 1 / 3;
-  }
-  .movement-row .balance {
-    grid-area: 2 / 3;
-  }
-  .ledger-table .number {
-    max-width: 32vw;
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-  .ledger-table .movement-row .balance {
-    font: var(--mat-sys-body-small);
-    font-variant-numeric: tabular-nums;
-  }
-  .mobile-label,
-  .concept-cell .mobile-source {
-    display: inline;
-  }
-  .mobile-label,
-  .concept-cell .mobile-source {
-    color: var(--muted);
-  }
-  .day-divider {
-    background: var(--surface-subtle);
-  }
-  .day-context {
-    grid-column: 1 / 3;
-  }
-  .day-divider:not(.summarized) .day-total:not(.balance-rule) {
-    display: none;
-  }
-  .day-divider .day-header {
-    flex-wrap: wrap;
-  }
-  .movement-row.selected {
-    background: var(--selected);
-  }
-  .movement-row.highlighted {
-    outline: 1px solid var(--teal);
-    outline-offset: -1px;
-  }
-  .movement-row .incoming.used.signed::before {
-    content: "+";
-  }
-  .summarized .day-total:is(.debit, .credit) {
-    display: inline-block;
-    grid-row: 2;
-    grid-column: 1 / -1;
-    justify-self: start;
-    max-width: 48%;
-    font: var(--mat-sys-body-small);
-    font-variant-numeric: tabular-nums;
-    padding: 4px 8px;
-  }
-  .summarized .day-total.credit {
-    justify-self: end;
-  }
-  .summarized .day-total.debit::before {
-    content: "Salidas ";
-  }
-  .summarized .day-total.credit::before {
-    content: "Entradas ";
-  }
-  .day-divider .balance-rule {
-    grid-area: 1 / 3;
-  }
-  .day-divider > td:last-child {
-    grid-area: 1 / 4;
-  }
-}
-
-.today .day-header {
-  box-shadow: inset 3px 0 var(--teal);
-}
-.today .day-caption strong {
-  color: var(--teal);
-}
-.closure-state {
-  color: var(--teal);
-  font: var(--mat-sys-label-small);
-  background: var(--selected);
-  padding: 2px 7px;
-  border-radius: 12px;
-}
-.closure-state.review {
-  color: var(--warning-text);
-  background: var(--surface);
-}
-
-@media (600px <= width < 1100px) {
-  .ledger-table {
-    table-layout: auto;
-  }
-  .ledger-table td.number {
-    white-space: nowrap;
-    overflow-wrap: normal;
-    width: clamp(96px, 15vw, 144px);
-  }
-  .ledger-table td.concept-cell {
-    min-width: 116px;
-  }
-}
-@media (width < 600px) {
-  .ledger-table .number {
-    white-space: nowrap;
-    max-width: none;
-    overflow-wrap: normal;
-  }
-  .ledger-table .movement-row {
-    grid-template-columns: 44px minmax(0, 1fr) max-content 48px;
-  }
-  .ledger-table .movement-row .balance {
-    font-variant-numeric: tabular-nums;
-  }
-}
-.movement-row:has(.concept-button:focus-visible) {
-  outline: 2px solid var(--teal);
-  outline-offset: -2px;
-  background: var(--row-focus);
-}
-@media (width < 460px) {
-  .ledger-table .concept-cell {
-    grid-area: 1 / 2 / 2 / 4;
-  }
-  .movement-row .used {
-    grid-area: 2 / 2 / 3 / 4;
-  }
-  .movement-row .balance {
-    grid-area: 3 / 1 / 4 / -1;
-  }
-  .day-divider .day-context {
-    grid-column: 1 / 4;
-  }
-  .day-divider .balance-rule {
-    grid-area: 2 / 1 / 3 / -1;
-  }
-  .summarized .day-total.debit {
-    grid-area: 3 / 1 / 4 / -1;
-  }
-  .summarized .day-total.credit {
-    grid-area: 4 / 1 / 5 / -1;
-  }
-  .summarized .day-total:is(.credit, .debit) {
-    max-width: 100%;
-    justify-self: end;
-  }
-}
-
-.ledger-table th {
-  background: var(--balance-surface);
-  font-weight: 550;
-}
-.ledger-table .day-divider > td,
-.day-header {
-  background: var(--balance-heading);
-}
-.ledger-table .day-divider > td {
-  border-color: var(--panel-edge);
-}
-.ledger-table .balance-rule {
-  border-color: var(--panel-edge);
-}
-
-.ledger-table .row-menu[aria-expanded="true"] {
-  background: var(--teal);
-  color: var(--mat-sys-on-primary);
-}
-.movement-row:has(.row-menu[aria-expanded="true"]) td {
-  background: var(--row-focus);
 }

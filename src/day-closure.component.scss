@@ -61,7 +61,7 @@ h4 {
 }
 .state {
   padding: 3px 10px;
-  border-radius: 16px;
+  border-radius: var(--radius-surface);
   color: var(--teal);
   background: var(--tint);
   &.closed {
@@ -114,7 +114,7 @@ p {
   }
 }
 .progress-label + mat-progress-bar {
-  border-radius: 8px;
+  border-radius: var(--radius-control);
 }
 .count-method {
   margin: 12px 0;
@@ -128,7 +128,7 @@ p {
   margin-block: 14px;
   background: var(--surface-subtle);
   padding: 16px;
-  border-radius: 16px;
+  border-radius: var(--radius-surface);
 }
 .comparison,
 .box-grid,
@@ -148,7 +148,7 @@ p {
   }
   strong {
     font: var(--mat-sys-headline-small);
-    font-weight: 550;
+    font-weight: 600;
     color: var(--navy);
     font-variant-numeric: tabular-nums;
   }
@@ -170,13 +170,13 @@ p {
   }
   &.unbalanced {
     border: 0;
-    border-radius: 10px;
+    border-radius: var(--radius-control);
     padding: 10px 12px;
   }
 }
 .day-notice,
 .warning {
-  border-radius: 12px;
+  border-radius: var(--radius-surface);
   padding: 12px 14px;
   margin-block: 12px;
   p {
@@ -191,6 +191,17 @@ p {
   color: var(--teal);
   background: var(--tint);
   margin-top: 0;
+}
+.seal {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  margin-inline-end: 4px;
+  border-radius: 50%;
+  color: var(--mat-sys-on-primary);
+  background: var(--teal);
 }
 .problem {
   color: var(--negative);
@@ -279,7 +290,7 @@ mat-form-field {
   strong {
     color: var(--teal);
     font: var(--mat-sys-headline-medium);
-    font-weight: 550;
+    font-weight: 600;
   }
   p {
     margin-bottom: 0;
@@ -333,7 +344,7 @@ mat-dialog-actions.mat-mdc-dialog-actions {
     margin: 0;
   }
 }
-@media (max-width: 540px) {
+@media (width < 600px) {
   :host {
     --inset: 16px;
   }
@@ -342,7 +353,7 @@ mat-dialog-actions.mat-mdc-dialog-actions {
   .heading-line {
     gap: 3px;
     h2.mat-mdc-dialog-title {
-      font: var(--mat-sys-title-medium);
+      font: 600 18px/26px var(--mat-sys-title-large-font);
     }
   }
   .day-header {

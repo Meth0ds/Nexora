@@ -1,5 +1,5 @@
 import { currentReport, reportMenu } from "./report-navigation";
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Page, type Locator } from "@playwright/test";
 import { PDFDocument } from "pdf-lib";
 import { preview } from "../../src/preview";
 import { dateLabel, monthRange } from "../../src/money";
@@ -195,7 +195,7 @@ test("los controles de los paneles caben en ventanas de 320 y 390 px", async ({
       report.getByRole("heading", { name: "¿Qué quieres incluir?" }),
     ).toBeInViewport();
     await expect(
-      report.getByRole("combobox", { name: "Contenido" }),
+      report.getByRole("radio", { name: "Consulta completa" }),
     ).toBeInViewport();
     const preview = report.getByRole("radio", {
       name: "Vista previa",
@@ -304,9 +304,6 @@ test("la rueda alcanza los resultados con el resumen y los filtros abiertos", as
   await page.mouse.wheel(0, 620);
   const changePeriod = page.getByRole("button", { name: "Cambiar periodo" });
   await expect(changePeriod).toBeInViewport({ ratio: 0.98, timeout: 3000 });
-  await expect(
-    page.getByRole("radio", { name: "Resumen diario" }),
-  ).toBeInViewport();
   await changePeriod.press("Enter");
   await expect(page.getByRole("listbox")).toBeVisible();
   await page.keyboard.press("Escape");
@@ -496,8 +493,11 @@ test("el worker genera PDF y Excel extensos con la política de producción", as
   const viewer = page.getByRole("region", {
     name: "Vista previa del informe PDF",
   });
-  const canvas = viewer.locator("canvas");
-  const textLayer = viewer.locator(".report-preview-text");
+  const sheet = (number: string) =>
+    viewer.getByRole("group", { name: new RegExp(`^Página ${number} de`) });
+  let paper = sheet("1");
+  let canvas = paper.locator("canvas");
+  let textLayer = sheet("1").locator(".report-preview-text");
   await expect(canvas).toBeVisible({
     timeout: 60000,
   });
@@ -505,7 +505,6 @@ test("el worker genera PDF y Excel extensos con la política de producción", as
   const openingNote = `El ${dateLabel(openingDate)} se incorporaron 100,00 € al abrir el libro.`;
   await expect(page.locator(".report-opening-note")).toHaveText(openingNote);
   await expect(textLayer).toContainText(openingNote);
-  const firstPage = await textLayer.textContent();
   expect(
     await canvas.evaluate((el: HTMLCanvasElement) => {
       const pixels = el
@@ -524,24 +523,55 @@ test("el worker genera PDF y Excel extensos con la política de producción", as
   });
   await expect(pageNumber).toHaveValue("2");
   await expect(next).toBeFocused();
-  await expect(canvas).toBeVisible();
-  await expect(textLayer).not.toHaveText(firstPage!);
+  await expect(sheet("2").locator("canvas")).toBeInViewport();
   const last = (await pageNumber.getAttribute("max"))!;
+  const reader = viewer.getByRole("group", {
+    name: "Contenido del documento",
+  });
+  // The whole document is read by scrolling, and far pages free their drawing.
+  await pageNumber.fill("1");
+  await pageNumber.press("Enter");
+  await reader.hover();
+  const read = new Set<string>();
+  await expect
+    .poll(
+      async () => {
+        read.add(await pageNumber.inputValue());
+        await page.mouse.wheel(0, 500);
+        return pageNumber.inputValue();
+      },
+      { intervals: [60], timeout: 40000 },
+    )
+    .toBe(last);
+  read.add(last);
+  expect([...read]).toEqual(
+    Array.from({ length: Number(last) }, (_, index) => String(index + 1)),
+  );
+  expect(Number(last)).toBeGreaterThan(5);
+  await expect(sheet(last).locator("canvas")).toBeVisible();
+  await expect(canvas).toHaveCount(0);
+  await expect.poll(() => viewer.locator("canvas").count()).toBeLessThan(5);
+  paper = sheet(last);
+  canvas = paper.locator("canvas");
+  textLayer = sheet(last).locator(".report-preview-text");
   await pageNumber.fill(last);
   await pageNumber.press("Enter");
   await expect(pageNumber).toHaveValue(last);
   await expect(textLayer).toContainText("Efectivo de apertura");
   await expect(textLayer).toContainText("610,00 €");
-  const reader = viewer.getByRole("group", { name: "Contenido de la página" });
   const zoomIn = viewer.getByRole("button", { name: "Ampliar zoom" });
-  const fittedWidth = (await canvas.boundingBox())!.width;
+  // Narrow enough for an enlarged sheet to need sideways scrolling.
+  await page.setViewportSize({ width: 1200, height: 900 });
+  await expect(canvas).toBeVisible();
+  const fittedWidth = (await paper.boundingBox())!.width;
   await zoomIn.press("Enter");
   await expect
-    .poll(async () => (await canvas.boundingBox())?.width ?? 0)
+    .poll(async () => (await paper.boundingBox())?.width ?? 0)
     .toBeGreaterThan(fittedWidth);
   await expect(canvas).toBeVisible();
   await reader.evaluate((element) => {
-    element.scrollTop = 200;
+    const sheets = element.querySelectorAll<HTMLElement>("nx-report-page");
+    element.scrollTop = sheets[sheets.length - 1].offsetTop + 60;
     element.scrollLeft = 60;
   });
   await expect
@@ -569,10 +599,7 @@ test("el worker genera PDF y Excel extensos con la política de producción", as
   }));
   await page.emulateMedia({ colorScheme: "dark" });
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  await expect(viewer.locator(".report-preview-paper")).toHaveCSS(
-    "background-color",
-    "rgb(255, 255, 255)",
-  );
+  await expect(sheet(last)).toHaveCSS("background-color", "rgb(255, 255, 255)");
   await expect(pageNumber).toHaveValue(last);
   await expect(zoomIn).toBeFocused();
   expect(
@@ -581,10 +608,10 @@ test("el worker genera PDF y Excel extensos con la política de producción", as
       scrollLeft,
     })),
   ).toEqual(beforeTheme);
-  const wideCanvas = (await canvas.boundingBox())!.width;
+  const wideCanvas = (await paper.boundingBox())!.width;
   await page.setViewportSize({ width: 1100, height: 800 });
   await expect
-    .poll(async () => (await canvas.boundingBox())?.width ?? wideCanvas)
+    .poll(async () => (await paper.boundingBox())?.width ?? wideCanvas)
     .toBeLessThan(wideCanvas);
   await expect(canvas).toBeVisible();
   await expect(pageNumber).toHaveValue(last);
@@ -595,6 +622,8 @@ test("el worker genera PDF y Excel extensos con la política de producción", as
   await pageNumber.fill("1");
   await pageNumber.press("Enter");
   await expect(pageNumber).toHaveValue("1");
+  paper = sheet("1");
+  canvas = paper.locator("canvas");
   await expect(canvas).toBeVisible();
   await expect
     .poll(() =>
@@ -613,10 +642,10 @@ test("el worker genera PDF y Excel extensos con la política de producción", as
   await expect(page.locator(".report-opening-note")).toBeInViewport({
     ratio: 0.98,
   });
-  const width = (await canvas.boundingBox())!.width;
+  const width = (await paper.boundingBox())!.width;
   await viewer.getByRole("button", { name: "Ampliar zoom" }).press("Enter");
   await expect
-    .poll(async () => (await canvas.boundingBox())?.width ?? 0)
+    .poll(async () => (await paper.boundingBox())?.width ?? 0)
     .toBeGreaterThan(width);
   await reader.evaluate((element) => {
     element.scrollTop = 100;
@@ -633,7 +662,7 @@ test("el worker genera PDF y Excel extensos con la política de producción", as
     .getByRole("button", { name: "Zoom 125 por ciento. Ajustar al ancho" })
     .press("Enter");
   await expect
-    .poll(async () => Math.round((await canvas.boundingBox())?.width ?? 0))
+    .poll(async () => Math.round((await paper.boundingBox())?.width ?? 0))
     .toBe(Math.round(width));
   await expect(
     page.getByRole("button", { name: "Guardar PDF", exact: true }),
@@ -1836,7 +1865,8 @@ test("las recurrencias y los comprobantes recuperan una lectura fallida sin repe
         failRuleRead = false;
       let receiptAdded = false,
         failReceiptRead = false;
-      let failImage = true;
+      // The thumbnail reads it first, then the viewer.
+      let failedReads = 2;
       const calls = window as unknown as {
         recordWorkflow(operation: string): Promise<unknown>;
         recordDueRead(): Promise<void>;
@@ -1918,8 +1948,8 @@ test("las recurrencias y los comprobantes recuperan una lectura fallida sin repe
               await calls.recordWorkflow("leer " + args.id);
               if (args.id === "invoice")
                 return Uint8Array.from(invoiceBytes).buffer;
-              if (failImage) {
-                failImage = false;
+              if (failedReads > 0) {
+                failedReads--;
                 throw Error("No se pudo leer el comprobante.");
               }
               return Uint8Array.from(
@@ -2047,7 +2077,11 @@ test("las recurrencias y los comprobantes recuperan una lectura fallida sin repe
   await expect(pdfReceipt).toBeVisible();
   await expect(pdfReceipt).toHaveAccessibleDescription(/^PDF · /);
   await expect(addReceipt).toBeVisible();
-  expect(operations).toEqual(["handle_occurrence", "listar comprobantes"]);
+  // Thumbnails are read on their own, after the list.
+  const writes = () => operations.filter((name) => !name.startsWith("leer "));
+  expect(writes()).toEqual(["handle_occurrence", "listar comprobantes"]);
+  await expect(pdfReceipt.locator("canvas")).toBeVisible();
+  await expect(pdfReceipt.getByText("2 págs.")).toBeVisible();
   await addReceipt.click();
   await expect(detail.getByRole("alert")).toContainText(
     "El cambio está guardado",
@@ -2055,7 +2089,8 @@ test("las recurrencias y los comprobantes recuperan una lectura fallida sin repe
   await expect(addReceipt).toBeDisabled();
   await detail.getByRole("button", { name: "Actualizar comprobantes" }).click();
   await expect(detail.getByText("recibo.png", { exact: true })).toBeVisible();
-  expect(operations).toEqual([
+  await expect.poll(() => operations.at(-1)).toBe("leer receipt");
+  expect(writes()).toEqual([
     "handle_occurrence",
     "listar comprobantes",
     "add_attachment",
@@ -2110,12 +2145,18 @@ test("las recurrencias y los comprobantes recuperan una lectura fallida sin repe
   await expect(
     pdfViewer.getByRole("button", { name: "Guardar copia" }),
   ).toBeInViewport();
-  await pdf.getByRole("button", { name: "Página siguiente" }).click();
   await expect(
     pdf.getByText("Detalle de la factura", { exact: true }),
   ).toBeVisible();
+  await pdf.getByRole("button", { name: "Página siguiente" }).click();
+  await expect(
+    pdf.getByRole("group", { name: "Página 2 de 2" }),
+  ).toBeInViewport({ ratio: 0.5 });
+  await expect(
+    pdf.getByRole("spinbutton", { name: "Número de página" }),
+  ).toHaveValue("2");
   const pageContent = pdf.getByRole("group", {
-    name: "Contenido de la página",
+    name: "Contenido del documento",
   });
   await pageContent.hover();
   await pageContent.focus();
@@ -2506,8 +2547,8 @@ test("el informe y la revisión esperan la confirmación de la última selecció
   await report.click();
   const dialog = page.getByRole("dialog", { name: "Preparar informe" });
   await expect(
-    dialog.getByRole("combobox", { name: "Contenido" }),
-  ).toContainText("(2)");
+    dialog.getByRole("radio", { name: "Movimientos seleccionados (2)" }),
+  ).toBeChecked();
   await expect(
     dialog.getByText("Movimiento del primer bloque", { exact: true }),
   ).toBeVisible();
@@ -2523,12 +2564,54 @@ test("el PDF por bloques presenta ambos tramos en un solo documento", async ({
   await expect(
     report.getByText("Movimiento del primer bloque", { exact: true }),
   ).toBeVisible();
+  const second = report.getByText("Movimiento del segundo bloque", {
+    exact: true,
+  });
+  await expect(second).toBeVisible();
   await report.getByRole("button", { name: "Página siguiente" }).click();
+  await expect(second).toBeInViewport();
+
+  // Searching starts at the page being read and never closes the report.
+  const shortcut = process.platform === "darwin" ? "Meta+f" : "Control+f";
+  await page.keyboard.press(shortcut);
+  const search = report.getByRole("textbox", {
+    name: "Buscar en el documento",
+  });
+  await expect(search).toBeFocused();
+  const marks = report.locator(".report-preview-marks i");
+  const found = report.locator(".report-preview-found");
+  await search.fill("MOVIMIENTO DEL");
+  await expect(found).toContainText("2 de 2");
+  await expect(marks).toHaveCount(2);
+  const current = report.locator(".report-preview-marks i.current");
+  await expect(current).toBeInViewport();
+  const inkOf = (text: Locator) =>
+    text.evaluate((element) => element.getBoundingClientRect().top);
+  expect(Math.abs((await inkOf(current)) - (await inkOf(second)))).toBeLessThan(
+    6,
+  );
+  await search.press("Enter");
+  await expect(found).toContainText("1 de 2");
   await expect(
-    report.getByText("Movimiento del segundo bloque", { exact: true }),
-  ).toBeVisible();
+    report.getByText("Movimiento del primer bloque", { exact: true }),
+  ).toBeInViewport();
+  await expect(current).toBeInViewport();
+  await search.press("Shift+Enter");
+  await expect(found).toContainText("2 de 2");
+  await search.fill("no existe");
+  await expect(found).toHaveText("Sin resultados");
+  await expect(marks).toHaveCount(0);
+  await expect(
+    report.getByRole("button", { name: "Resultado siguiente" }),
+  ).toBeDisabled();
+  await search.press("Escape");
+  await expect(search).toHaveCount(0);
+  await expect(
+    report.getByRole("button", { name: "Buscar en el documento" }),
+  ).toBeFocused();
   expect(chunks).toEqual([0, 1]);
   expect(released).toEqual([]);
+  await report.getByRole("button", { name: "Buscar en el documento" }).blur();
   // Escape dismisses the "Página siguiente" tooltip first while the pointer is over it.
   await report.getByRole("heading", { name: "Preparar informe" }).hover();
   await expect(page.locator("mat-tooltip-component")).toHaveCount(0);
@@ -3164,4 +3247,32 @@ test("comparar permite probar otros intervalos y recuperar las fechas y la vista
       name: "Ver Entradas de la consulta del periodo A",
     }),
   ).toHaveCount(0);
+});
+
+test("los iconos hacen su gesto completo y respetan el movimiento reducido", async ({
+  page,
+}) => {
+  await installPdfFixture(page, false);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("http://127.0.0.1:1422");
+  const button = page.getByRole("button", {
+    name: "Informes de la vista actual",
+    exact: true,
+  });
+  const icon = button.locator("nx-icon").first();
+  await expect(icon).toBeVisible();
+  await expect(icon).not.toHaveAttribute("data-play");
+  await button.hover();
+  await expect(icon).toHaveAttribute("data-play", "");
+  expect(
+    await icon.evaluate(
+      (element) => element.getAnimations({ subtree: true }).length,
+    ),
+  ).toBeGreaterThan(0);
+  // It finishes on its own, although the pointer leaves.
+  await page.mouse.move(0, 0);
+  await expect(icon).not.toHaveAttribute("data-play");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await button.hover();
+  await expect(icon).not.toHaveAttribute("data-play");
 });

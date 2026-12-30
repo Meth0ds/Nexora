@@ -1,0 +1,35 @@
+@use "@angular/material" as mat;
+
+// Boxes to choose from: still Material checkboxes, with the whole chip as target.
+@mixin choice-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  mat-checkbox {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    padding-inline-end: 14px;
+    border-radius: var(--radius-control);
+    background: var(--surface);
+    box-shadow: inset 0 0 0 1px var(--line);
+    font-weight: 500;
+    @include mat.checkbox-overrides(
+      (
+        state-layer-size: 40px,
+      )
+    );
+  }
+  mat-checkbox:hover {
+    box-shadow: inset 0 0 0 1px var(--teal);
+  }
+  mat-checkbox:has(input:checked) {
+    background: var(--nav-selected);
+    box-shadow: inset 0 0 0 2px var(--teal);
+    font-weight: 600;
+  }
+  mat-checkbox:has(input:focus-visible) {
+    outline: 2px solid var(--teal);
+    outline-offset: 2px;
+  }
+}

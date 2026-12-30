@@ -254,6 +254,7 @@
             )
           "
           (selected)="execute($event)"
+          (settings)="panels.settings()"
         />
       </ng-template>
       @if (desktop && compactNav()?.matches) {
@@ -264,14 +265,28 @@
         href="/"
         (click)="$event.preventDefault(); operations('ledger')"
         aria-label="Nexora · Inicio"
-        ><span class="brand-symbol"
-          ><img src="/app-icon.png" alt="" width="30" height="30" /></span
-        ><span class="brand-name">Nexora</span></a
+        ><img src="/mark-light.svg" alt="" width="28" height="29" /><span
+          class="brand-name"
+          >Nexora</span
+        ></a
       >
       <div class="header-divider"></div>
       <span class="business" tabindex="0" [matTooltip]="activeBookName()">{{
         activeBookName()
       }}</span>
+      @if (desktop) {
+        <button
+          type="button"
+          mat-button
+          class="books-button"
+          aria-label="Cambiar libro"
+          aria-haspopup="dialog"
+          [disabled]="store.saving() || updater.locked()"
+          (click)="workflows.openWorkflow({ mode: 'catalog' })"
+        >
+          Libros
+        </button>
+      }
       <div class="header-end">
         <button
           mat-button
@@ -280,21 +295,12 @@
           [matTooltip]="keys().commands"
           aria-label="Acciones y atajos"
         >
-          <nx-icon name="search" /> Atajos
-        </button>
-        @if (desktop) {
-          <button
-            type="button"
-            mat-button
-            class="books-button"
-            aria-label="Cambiar libro"
-            aria-haspopup="dialog"
-            [disabled]="store.saving() || updater.locked()"
-            (click)="workflows.openWorkflow({ mode: 'catalog' })"
+          <span class="command-label"
+            ><nx-icon name="search" /> Atajos<kbd aria-hidden="true">{{
+              keys().commands
+            }}</kbd></span
           >
-            Libros
-          </button>
-        }
+        </button>
         <span class="local-status"
           ><nx-icon name="book" />{{
             licensing.readOnly()
@@ -332,14 +338,16 @@
             <nx-icon name="lock" />
           </button>
         }
-        <button
-          mat-icon-button
-          aria-label="Ajustes"
-          matTooltip="Ajustes"
-          (click)="panels.settings()"
-        >
-          <nx-icon name="settings" />
-        </button>
+        @if (!desktop || compactNav()?.matches) {
+          <button
+            mat-icon-button
+            aria-label="Ajustes"
+            matTooltip="Ajustes"
+            (click)="panels.settings()"
+          >
+            <nx-icon name="settings" />
+          </button>
+        }
       </div>
     </header>
     <div class="book-layout">
@@ -418,28 +426,32 @@
                   </button>
                 </mat-menu>
               </div>
-              <button
-                #newEntryButton
-                [matTooltip]="keys().income"
-                mat-flat-button
-                (click)="
-                  editor.openEntry('collection', {
-                    trigger: $event.currentTarget,
-                  })
-                "
-                [disabled]="writesBlocked()"
-              >
-                <nx-icon name="plus" /> Entrada</button
-              ><button
-                matButton="tonal"
-                [matTooltip]="keys().expense"
-                (click)="
-                  editor.openEntry('expense', { trigger: $event.currentTarget })
-                "
-                [disabled]="writesBlocked()"
-              >
-                <nx-icon name="minus" /> Salida
-              </button>
+              <div class="entry-actions">
+                <button
+                  #newEntryButton
+                  [matTooltip]="keys().income"
+                  mat-flat-button
+                  (click)="
+                    editor.openEntry('collection', {
+                      trigger: $event.currentTarget,
+                    })
+                  "
+                  [disabled]="writesBlocked()"
+                >
+                  <nx-icon name="plus" /> Entrada</button
+                ><button
+                  matButton="tonal"
+                  [matTooltip]="keys().expense"
+                  (click)="
+                    editor.openEntry('expense', {
+                      trigger: $event.currentTarget,
+                    })
+                  "
+                  [disabled]="writesBlocked()"
+                >
+                  <nx-icon name="minus" /> Salida
+                </button>
+              </div>
               @if (desktop && !dayMode() && closingDue()) {
                 <button
                   mat-stroked-button
@@ -745,11 +757,124 @@
               [localDay]="localDay()"
               [dayMode]="dayMode()"
               [blocked]="!!viewPending()"
-              [attr.inert]="viewPending() ? '' : null"
             >
               @if (!dayMode()) {
                 <nx-financial-summary [book]="store.book()!" />
               }
+              <div
+                ledger-toolbar
+                class="ledger-toolbar"
+                id="ledger-toolbar"
+                tabindex="-1"
+                aria-label="Controles del libro"
+              >
+                <div class="view-bar">
+                  <mat-button-toggle-group
+                    #viewSwitch="matButtonToggleGroup"
+                    class="view-switch"
+                    [hideSingleSelectionIndicator]="!!phone()?.matches"
+                    aria-label="Vista del libro"
+                    [value]="viewMode()"
+                    [disabled]="store.saving() || store.refreshRequired()"
+                    (change)="
+                      views.chooseView($event.value);
+                      viewSwitch.writeValue(viewMode())
+                    "
+                  >
+                    <mat-button-toggle value="movements"
+                      >Movimientos</mat-button-toggle
+                    >
+                    <mat-button-toggle
+                      value="summary"
+                      aria-label="Resumen diario"
+                    >
+                      Resumen<span class="full-label"> diario</span>
+                    </mat-button-toggle>
+                    <mat-button-toggle value="day" aria-label="Vista por día">
+                      <span class="full-label">Vista por día</span
+                      ><span class="short-label">Día</span>
+                    </mat-button-toggle>
+                  </mat-button-toggle-group>
+                  @if (viewPending(); as pending) {
+                    <span class="view-navigation-status" role="status">
+                      {{ store.error() ? "Pendiente de abrir" : "Abriendo" }}
+                      {{
+                        pending.mode === "day"
+                          ? dayLabel(pending.query.from)
+                          : pending.mode === "summary"
+                            ? "Resumen diario"
+                            : "Movimientos"
+                      }}
+                    </span>
+                  }
+                </div>
+                @if (dayMode() && store.movementCount()) {
+                  <mat-checkbox
+                    [checked]="
+                      ledger()?.allSelected(store.query().from) ?? false
+                    "
+                    [indeterminate]="
+                      ledger()?.someSelected(store.query().from) ?? false
+                    "
+                    [disabled]="store.selectionPending()"
+                    (change)="
+                      ledger()?.toggleDay(store.query().from, $event.source)
+                    "
+                    aria-label="Seleccionar todos los movimientos del día"
+                    >Seleccionar todo</mat-checkbox
+                  >
+                }
+                <span class="muted"
+                  >{{ store.movementCount() }}
+                  {{
+                    store.movementCount() === 1 ? "movimiento" : "movimientos"
+                  }}</span
+                >
+                @if (!dayMode() && days().length) {
+                  <button
+                    type="button"
+                    class="day-order"
+                    mat-button
+                    [disabled]="
+                      ordering() ||
+                      store.loading() ||
+                      queryUnconfirmed() ||
+                      store.saving() ||
+                      store.ledgerPageLoading() ||
+                      store.selectionPending() ||
+                      store.refreshRequired()
+                    "
+                    [matTooltip]="
+                      store.newest()
+                        ? 'Mostrar primero los días más antiguos'
+                        : 'Mostrar primero los días más recientes'
+                    "
+                    [attr.aria-label]="
+                      store.newest()
+                        ? 'Más recientes primero. Invertir orden de días'
+                        : 'Más antiguos primero. Invertir orden de días'
+                    "
+                    (click)="changeOrder(store.newest() ? 'oldest' : 'newest')"
+                  >
+                    <nx-icon name="down" [class.oldest]="!store.newest()" />
+                    <span aria-live="polite">{{
+                      store.newest() ? "Más recientes" : "Más antiguos"
+                    }}</span>
+                  </button>
+                }
+                @if (store.book()!.totals.pending_count) {
+                  <button
+                    mat-stroked-button
+                    type="button"
+                    [disabled]="queryUnconfirmed()"
+                    (click)="editor.reviewPending()"
+                  >
+                    Revisar pendientes ({{
+                      store.book()!.totals.pending_count
+                    }})
+                  </button>
+                }
+              </div>
               @if (desktop) {
                 <button
                   mat-button
@@ -759,12 +884,13 @@
                   [disabled]="queryUnconfirmed()"
                   (click)="workflows.openWorkflow({ mode: 'queries' })"
                 >
-                  <nx-icon name="folder" /><span>Guardadas</span>
+                  <nx-icon name="star" /><span>Guardadas</span>
                 </button>
               }
               <button
                 mat-icon-button
                 class="view-options"
+                [disabled]="!!viewPending()"
                 [matMenuTriggerFor]="viewMenu"
                 aria-label="Opciones de visualización"
                 matTooltip="Opciones de visualización"
@@ -808,229 +934,69 @@
               </mat-menu></nx-query-controls
             >
             @if (store.filtered()) {
-              <nx-deferred-load #filtersLoad feature="filters" />
-              @defer (when filtersLoad.ready()) {
-                <div class="active-filters">
-                  <mat-chip-set aria-label="Filtros activos">
-                    @for (chip of chips(); track chip.key) {
-                      <mat-chip
-                        [title]="chip.label"
-                        (removed)="removeChip(chip.key, $index)"
-                      >
-                        {{ chip.label }}
-                        <button
-                          #removeFilterButton
-                          matChipRemove
-                          [disabled]="!!viewPending()"
-                          [attr.aria-label]="'Quitar filtro ' + chip.label"
+              <div class="filter-strip">
+                <nx-deferred-load #filtersLoad feature="filters" />
+                @defer (when filtersLoad.ready()) {
+                  <div class="active-filters">
+                    <mat-chip-set aria-label="Filtros activos">
+                      @for (chip of chips(); track chip.key) {
+                        <mat-chip
+                          [title]="chip.label"
+                          (removed)="removeChip(chip.key, $index)"
                         >
-                          <nx-icon name="close" />
-                        </button>
-                      </mat-chip>
-                    }
-                  </mat-chip-set>
-                  @if (hasLedgerRows()) {
-                    <button
-                      mat-button
-                      [disabled]="!!viewPending()"
-                      (click)="clearFilters()"
-                    >
-                      Limpiar filtros
-                    </button>
-                  }
-                </div>
-              }
-              @if (store.movementCount()) {
-                <div class="query-summary">
-                  <strong>{{
-                    store.query().boxes.length
-                      ? "Recaudación de las cajas seleccionadas"
-                      : "Totales de la consulta"
-                  }}</strong
-                  ><span
-                    >Entradas:
-                    {{ money(store.book()!.totals.query_income_cents) }} ·
-                    Salidas:
-                    {{ money(store.book()!.totals.query_outgoing_cents) }}</span
-                  >
-                  @if (store.book()!.totals.query_adjustment_cents !== "0") {
-                    <span
-                      >Ajustes:
-                      {{
-                        money(store.book()!.totals.query_adjustment_cents)
-                      }}</span
-                    >
-                  }
-                  <span class="help"
-                    >Los saldos del libro conservan su valor real.</span
-                  >
-                </div>
-              }
-            }
-            <div
-              class="ledger-toolbar"
-              id="ledger-toolbar"
-              tabindex="-1"
-              aria-label="Controles del libro"
-            >
-              <div class="view-bar">
-                <mat-button-toggle-group
-                  #viewSwitch="matButtonToggleGroup"
-                  class="view-switch"
-                  aria-label="Vista del libro"
-                  [value]="viewMode()"
-                  [disabled]="store.saving() || store.refreshRequired()"
-                  (change)="
-                    views.chooseView($event.value);
-                    viewSwitch.writeValue(viewMode())
-                  "
-                >
-                  <mat-button-toggle value="movements"
-                    >Movimientos</mat-button-toggle
-                  >
-                  <mat-button-toggle
-                    value="summary"
-                    aria-label="Resumen diario"
-                  >
-                    Resumen<span class="full-label"> diario</span>
-                  </mat-button-toggle>
-                  <mat-button-toggle value="day" aria-label="Vista por día">
-                    <span class="full-label">Vista por día</span
-                    ><span class="short-label">Día</span>
-                  </mat-button-toggle>
-                </mat-button-toggle-group>
-                @if (viewPending(); as pending) {
-                  <span class="view-navigation-status" role="status">
-                    {{ store.error() ? "Pendiente de abrir" : "Abriendo" }}
-                    {{
-                      pending.mode === "day"
-                        ? dayLabel(pending.query.from)
-                        : pending.mode === "summary"
-                          ? "Resumen diario"
-                          : "Movimientos"
-                    }}
-                  </span>
-                }
-              </div>
-              @if (dayMode() && store.movementCount()) {
-                <mat-checkbox
-                  [checked]="ledger()?.allSelected(store.query().from) ?? false"
-                  [indeterminate]="
-                    ledger()?.someSelected(store.query().from) ?? false
-                  "
-                  [disabled]="store.selectionPending()"
-                  (change)="
-                    ledger()?.toggleDay(store.query().from, $event.source)
-                  "
-                  aria-label="Seleccionar todos los movimientos del día"
-                  >Seleccionar todo</mat-checkbox
-                >
-              }
-              <span class="muted"
-                >{{ store.movementCount() }}
-                {{
-                  store.movementCount() === 1 ? "movimiento" : "movimientos"
-                }}</span
-              >
-              @if (!dayMode() && days().length) {
-                <button
-                  type="button"
-                  class="day-order"
-                  mat-button
-                  [disabled]="
-                    ordering() ||
-                    store.loading() ||
-                    queryUnconfirmed() ||
-                    store.saving() ||
-                    store.ledgerPageLoading() ||
-                    store.selectionPending() ||
-                    store.refreshRequired()
-                  "
-                  [matTooltip]="
-                    store.newest()
-                      ? 'Mostrar primero los días más antiguos'
-                      : 'Mostrar primero los días más recientes'
-                  "
-                  [attr.aria-label]="
-                    store.newest()
-                      ? 'Más recientes primero. Invertir orden de días'
-                      : 'Más antiguos primero. Invertir orden de días'
-                  "
-                  (click)="changeOrder(store.newest() ? 'oldest' : 'newest')"
-                >
-                  <nx-icon [name]="store.newest() ? 'down' : 'up'" />
-                  <span aria-live="polite">{{
-                    store.newest() ? "Más recientes" : "Más antiguos"
-                  }}</span>
-                </button>
-              }
-              @if (store.book()!.totals.pending_count) {
-                <button
-                  mat-stroked-button
-                  type="button"
-                  [disabled]="queryUnconfirmed()"
-                  (click)="editor.reviewPending()"
-                >
-                  Revisar pendientes ({{ store.book()!.totals.pending_count }})
-                </button>
-              }
-              @if (store.selectedCount()) {
-                <div
-                  class="selection-info"
-                  role="group"
-                  aria-label="Acciones de selección"
-                >
-                  <strong role="status"
-                    >{{ store.selectedCount() }}
-                    {{
-                      store.selectedCount() === 1
-                        ? "seleccionado"
-                        : "seleccionados"
-                    }}</strong
-                  >
-                  @if (store.selectedOutsideCount(); as outside) {
-                    <span class="selection-scope"
-                      >{{ outside }} fuera de esta consulta</span
-                    >
-                  }
-                  <div class="selection-actions">
-                    <button
-                      mat-button
-                      (click)="reportDialogs.reviewSelection()"
-                      [disabled]="store.selectionPending()"
-                      aria-label="Revisar selección"
-                    >
-                      Revisar
-                    </button>
-                    <div class="selection-report-actions">
-                      @if (reportDialogs.selectedDayTotals(); as totals) {
-                        <nx-selection-totals [totals]="totals" />
+                          {{ chip.label }}
+                          <button
+                            #removeFilterButton
+                            matChipRemove
+                            [disabled]="!!viewPending()"
+                            [attr.aria-label]="'Quitar filtro ' + chip.label"
+                          >
+                            <nx-icon name="close" />
+                          </button>
+                        </mat-chip>
                       }
+                    </mat-chip-set>
+                    @if (hasLedgerRows()) {
                       <button
                         mat-button
-                        aria-label="Informe de selección"
-                        [disabled]="
-                          queryUnconfirmed() || store.selectionPending()
-                        "
-                        (click)="reportDialogs.reports('selection')"
+                        [disabled]="!!viewPending()"
+                        (click)="clearFilters()"
                       >
-                        Informe<span class="selection-report-label">
-                          de selección</span
-                        >
+                        Limpiar filtros
                       </button>
-                    </div>
+                    }
                   </div>
-                  <button
-                    mat-icon-button
-                    aria-label="Quitar selección"
-                    matTooltip="Quitar selección"
-                    (click)="clearSelection()"
-                  >
-                    <nx-icon name="close" />
-                  </button>
-                </div>
-              }
-            </div>
+                }
+                @if (store.movementCount()) {
+                  <div class="query-summary">
+                    <strong>{{
+                      store.query().boxes.length
+                        ? "Recaudación de las cajas seleccionadas"
+                        : "Totales de la consulta"
+                    }}</strong
+                    ><span
+                      >Entradas:
+                      {{ money(store.book()!.totals.query_income_cents) }} ·
+                      Salidas:
+                      {{
+                        money(store.book()!.totals.query_outgoing_cents)
+                      }}</span
+                    >
+                    @if (store.book()!.totals.query_adjustment_cents !== "0") {
+                      <span
+                        >Ajustes:
+                        {{
+                          money(store.book()!.totals.query_adjustment_cents)
+                        }}</span
+                      >
+                    }
+                    <span class="help"
+                      >Los saldos del libro conservan su valor real.</span
+                    >
+                  </div>
+                }
+              </div>
+            }
             @if (store.loading() || store.saving()) {
               <mat-progress-bar
                 mode="indeterminate"
@@ -1192,6 +1158,61 @@
                   )
                 "
               />
+            }
+            @if (store.selectedCount()) {
+              <div
+                class="selection-info"
+                role="group"
+                aria-label="Acciones de selección"
+              >
+                <strong role="status">
+                  @for (count of [store.selectedCount()]; track count) {
+                    <span class="tick">{{ count }}</span>
+                  }
+                  {{
+                    store.selectedCount() === 1
+                      ? "seleccionado"
+                      : "seleccionados"
+                  }}</strong
+                >
+                @if (store.selectedOutsideCount(); as outside) {
+                  <span class="selection-scope"
+                    >{{ outside }} fuera de esta consulta</span
+                  >
+                }
+                @if (reportDialogs.selectedDayTotals(); as totals) {
+                  <nx-selection-totals [totals]="totals" />
+                }
+                <div class="selection-actions">
+                  <button
+                    mat-button
+                    (click)="reportDialogs.reviewSelection()"
+                    [disabled]="store.selectionPending()"
+                    aria-label="Revisar selección"
+                  >
+                    Revisar
+                  </button>
+                  <button
+                    mat-flat-button
+                    aria-label="Informe de selección"
+                    [disabled]="queryUnconfirmed() || store.selectionPending()"
+                    (click)="reportDialogs.reports('selection')"
+                  >
+                    <nx-icon name="file" />
+                    Informe<span class="selection-report-label">
+                      de selección</span
+                    >
+                  </button>
+                  <button
+                    mat-icon-button
+                    aria-label="Quitar selección"
+                    matTooltip="Quitar selección"
+                    (click)="clearSelection()"
+                  >
+                    <nx-icon name="close" />
+                  </button>
+                </div>
+              </div>
             }
             <footer class="ledger-footer">
               <span>Un único fondo general · Solo efectivo</span>

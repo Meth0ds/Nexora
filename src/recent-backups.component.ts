@@ -171,7 +171,7 @@ import { ErrorMessage, Icon } from "./ui";
         align-items: center;
         gap: 6px;
         padding: 3px 9px;
-        border-radius: 12px;
+        border-radius: var(--radius-surface);
         background: var(--surface-subtle);
         color: var(--muted);
         font: var(--mat-sys-label-medium);

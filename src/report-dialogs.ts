@@ -120,7 +120,11 @@ export class ReportDialogs {
           return;
         if (result === "report") {
           void this.reports("selection");
-        } else if (document.activeElement === document.body) {
+        } else if (
+          // Safari gives the focus of a clicked button to the region around it.
+          document.activeElement === document.body ||
+          document.activeElement?.id === "main-book"
+        ) {
           document.getElementById("ledger-toolbar")?.focus();
         }
       });
@@ -146,9 +150,9 @@ export class ReportDialogs {
           day: this.views.dayMode(),
         },
         ariaLabelledBy: "report-title",
-        width: "1240px",
-        maxWidth: "calc(100vw - clamp(24px, 5vw, 48px))",
-        height: "calc(100dvh - clamp(24px, 6dvh, 48px))",
+        width: "100vw",
+        maxWidth: "100vw",
+        height: "100dvh",
         maxHeight: "100dvh",
         disableClose: true,
         panelClass: "report-overlay",

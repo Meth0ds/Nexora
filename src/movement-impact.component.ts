@@ -52,7 +52,7 @@ import { Icon } from "./ui";
       display: block;
     }
     nx-movement-summary {
-      border-radius: 12px;
+      border-radius: var(--radius-surface);
       padding: 14px 16px;
       background: var(--surface-subtle);
     }

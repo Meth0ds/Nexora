@@ -44,7 +44,7 @@ nx-icon[matPrefix] {
 .notice-row {
   margin-top: 12px;
   padding: 6px 12px;
-  border-radius: 12px;
+  border-radius: var(--radius-surface);
   background: var(--surface-subtle);
   color: var(--teal);
   flex-wrap: wrap;
@@ -193,7 +193,7 @@ mat-paginator {
   border-top: 1px solid var(--line);
   background: transparent;
 }
-@media (max-width: 540px) {
+@media (width < 600px) {
   :host {
     --inset: 16px;
   }

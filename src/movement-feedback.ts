@@ -57,7 +57,7 @@ interface Notice {
       overflow: auto;
     }
     span {
-      font-weight: 550;
+      font-weight: 600;
     }
     p {
       margin: 4px 0 0;

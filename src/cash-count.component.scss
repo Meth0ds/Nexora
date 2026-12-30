@@ -57,7 +57,7 @@ mat-button-toggle-group {
 .adjustment,
 .advice {
   padding: 12px 16px;
-  border-radius: 12px;
+  border-radius: var(--radius-surface);
   background: var(--surface-subtle);
   color: var(--text);
 }
@@ -88,7 +88,7 @@ mat-button-toggle-group {
 }
 .cash-totals > div {
   padding: 10px 12px;
-  border-radius: 10px;
+  border-radius: var(--radius-control);
   background: var(--surface-subtle);
   overflow-wrap: anywhere;
 }

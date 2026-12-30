@@ -636,6 +636,9 @@ export class AppComponent {
   readonly compactNav = toSignal(
     inject(BreakpointObserver).observe("(max-width: 1050px)"),
   );
+  readonly phone = toSignal(
+    inject(BreakpointObserver).observe("(width < 600px)"),
+  );
   readonly navigation = computed(() => actions(this.commands(), rail));
   readonly shortcuts = computed(() =>
     toolGroups.map((group) => ({
@@ -1083,7 +1086,9 @@ export class AppComponent {
     const initial = this.store.loadResult();
     afterNextRender(
       () => {
-        document.querySelector<HTMLElement>(".boot-status")?.focus();
+        document
+          .querySelector<HTMLElement>(".boot-status")
+          ?.focus({ preventScroll: true });
       },
       { injector: this.injector },
     );
@@ -1104,13 +1109,19 @@ export class AppComponent {
   async retryLicenseStartup() {
     const check = this.licensing.load();
     afterNextRender(
-      () => document.getElementById("license-opening-status")?.focus(),
+      () =>
+        document
+          .getElementById("license-opening-status")
+          ?.focus({ preventScroll: true }),
       { injector: this.injector },
     );
     await check;
     if (!this.destroy.destroyed && this.licensing.startupCheck() === "error") {
       afterNextRender(
-        () => document.getElementById("retry-license-startup")?.focus(),
+        () =>
+          document
+            .getElementById("retry-license-startup")
+            ?.focus({ preventScroll: true }),
         { injector: this.injector },
       );
     }

@@ -2,6 +2,7 @@ import { MatInputModule } from "@angular/material/input";
 import { previewOnly } from "./api";
 import { ReportProfiles } from "./report-profiles";
 import { MatExpansionModule } from "@angular/material/expansion";
+import { MatRadioModule } from "@angular/material/radio";
 import { MatSelectModule } from "@angular/material/select";
 import { MatMenuModule } from "@angular/material/menu";
 import { MatTooltipModule } from "@angular/material/tooltip";
@@ -46,6 +47,7 @@ import { reportOpeningCash, type ReportKind } from "./report-model";
     MatProgressBarModule,
     MatTooltipModule,
     MatMenuModule,
+    MatRadioModule,
     MatSelectModule,
     MatExpansionModule,
     ReactiveFormsModule,
@@ -77,6 +79,25 @@ export class ReportsComponent implements OnDestroy {
   readonly selectedCount = this.store.selectedCount();
   readonly labels = reportLabels;
   readonly kinds = Object.keys(reportLabels) as ReportKind[];
+  readonly hints: Record<ReportKind, string> = {
+    detailed: "Cada movimiento, uno a uno",
+    daily: "Los totales de cada día",
+    monthly: "Los totales de cada mes",
+    boxes: "Lo recaudado en cada caja",
+    outgoing: "Solo el dinero que sale",
+    income: "Solo el dinero que entra",
+    custom: "Una lista, sin los saldos",
+  };
+  /** What each document looks like from afar. */
+  readonly sketches: Record<ReportKind, string> = {
+    detailed: "M6 14h18M6 18h18M6 22h18M6 26h18M6 30h18",
+    daily: "M6 14h7M18 14h6M6 20h7M18 20h6M6 26h7M18 26h6M6 32h7M18 32h6",
+    monthly: "M7 31v-6M12 31v-11M17 31v-8M22 31v-15",
+    boxes: "M6 14h8v7H6ZM17 14h7v7h-7ZM6 25h8v7H6ZM17 25h7v7h-7Z",
+    outgoing: "M15 31V16M9.5 21.5 15 16l5.5 5.5",
+    income: "M15 15v15M9.5 24.5 15 30l5.5-5.5",
+    custom: "M6 16l2 2 3-4M15 16h9M6 24l2 2 3-4M15 24h9M6 32h5M15 32h9",
+  };
   readonly mobileSection = signal<"options" | "preview">("options");
   readonly session = new ReportSession(this.service, inject(DomSanitizer));
   private readonly preferences = new ReportPreferences(
@@ -152,16 +173,6 @@ export class ReportsComponent implements OnDestroy {
         .length ?? 0
     );
   });
-  quickReport(
-    kind: ReportKind,
-    scope: ReportScope = this.form.controls.scope.value,
-  ) {
-    if (this.session.closing() || this.session.exporting()) return;
-    this.form.controls.scope.markAsDirty();
-    this.form.controls.kind.markAsDirty();
-    this.form.patchValue({ scope, kind });
-  }
-
   scopeText() {
     const q = this.query;
     if (this.form.controls.scope.value === "selection")

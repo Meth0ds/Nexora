@@ -173,6 +173,18 @@ export class OperationsComponent {
 
   presets = presets;
   catalog = catalog;
+  isAmount = (value?: string) => /[€%]/.test(value ?? "");
+  /** On screen, dates read as in the rest of Nexora; files keep theirs. */
+  readable = (value?: string) =>
+    /^\d{4}-\d{2}-\d{2}$/.test(value ?? "") ? dateLabel(value!) : value;
+  /** Favourites first; the rest keep the order of the catalogue. */
+  shelf = computed(() => {
+    const favorite = (name: string) => this.options().favorites.includes(name);
+    return [
+      ...catalog.filter(favorite),
+      ...catalog.filter((name) => !favorite(name)),
+    ];
+  });
   columns = columns;
   options = signal(readOptions(this.id));
   config = structuredClone(this.options());

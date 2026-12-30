@@ -42,7 +42,7 @@
       "
       (click)="pickTemplate()"
     >
-      <nx-icon name="folder" /><span>Usar plantilla</span>
+      <nx-icon name="bookmark" /><span>Usar plantilla</span>
     </button>
   }
   <button
@@ -191,7 +191,7 @@
     >
       @if (appliedTemplate(); as name) {
         <div class="template-reference" role="status">
-          <nx-icon name="folder" /> Plantilla · {{ name }}
+          <nx-icon name="bookmark" /> Plantilla · {{ name }}
         </div>
       }
       @if (!data.allocationOnly) {
@@ -444,7 +444,7 @@
             "
             (click)="chooseAttachment()"
           >
-            <nx-icon name="file" /> Adjuntar PDF o imagen
+            <nx-icon name="attach" /> Adjuntar PDF o imagen
           </button>
           @if (attachmentPaths().length) {
             <span role="status">{{ attachmentPaths().length }} de 5</span>

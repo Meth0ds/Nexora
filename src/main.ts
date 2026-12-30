@@ -5,9 +5,15 @@ import { AppComponent } from "./app.component";
 import { environment } from "./environment";
 import { CSP_NONCE, inject, provideAppInitializer } from "@angular/core";
 import { AppearanceService } from "./appearance.service";
+import { listenToIcons } from "./icon-gestures";
 import { bookCalendarProviders } from "./calendar";
+import {
+  MAT_DIALOG_DEFAULT_OPTIONS,
+  MatDialogConfig,
+} from "@angular/material/dialog";
 
 if (!environment.openTestPage()) {
+  listenToIcons();
   // Tauri assigns a fresh nonce to bundled style elements. Angular must reuse it
   // for component styles inserted at runtime (including lazy Material overlays).
   const nonce =
@@ -19,6 +25,13 @@ if (!environment.openTestPage()) {
   void bootstrapApplication(AppComponent, {
     providers: [
       ...bookCalendarProviders,
+      {
+        provide: MAT_DIALOG_DEFAULT_OPTIONS,
+        // Focus goes in at once. After the animation it could take the place of
+        // a button that the person has already reached.
+        useFactory: () =>
+          Object.assign(new MatDialogConfig(), { delayFocusTrap: false }),
+      },
       provideRouter(workspaceRoutes, withHashLocation()),
       { provide: CSP_NONCE, useValue: nonce },
       provideAppInitializer(() => {

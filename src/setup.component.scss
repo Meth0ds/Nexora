@@ -36,8 +36,6 @@
   gap: var(--space-2);
   padding-inline: var(--space-6);
   position: relative;
-  border-block-end: 2px solid
-    color-mix(in srgb, var(--brand) 26%, var(--header));
   @include mat.button-overrides(
     (
       text-label-text-color: var(--header-icons),
@@ -55,20 +53,16 @@
 .setup-progress {
   position: absolute;
   inset-inline: 0;
-  inset-block-end: -2px;
-  height: 2px;
+  inset-block-end: 0;
+  height: 3px;
   background: var(--brand);
   transform-origin: left;
 }
 .brand-symbol {
   display: grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
-  padding: 3px;
-  border-radius: var(--radius-control);
-  // The logo is drawn for a white background in both themes.
-  background: #fff;
+  width: 32px;
+  height: 32px;
   img {
     width: 100%;
     height: 100%;
@@ -111,7 +105,6 @@ aside {
 .setup-step {
   min-height: 312px;
   padding: var(--space-8);
-  border: 1px solid var(--panel-edge);
   border-radius: var(--radius-dialog);
   background: var(--surface);
 }
@@ -207,7 +200,7 @@ h1 {
     text-align: end;
   }
 }
-@media (max-width: 599.98px) {
+@media (width < 600px) {
   .setup-bar,
   .setup-actions > div {
     padding-inline: var(--space-4);

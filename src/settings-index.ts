@@ -133,8 +133,8 @@ const destinations: Partial<Record<SettingsSection, Destination[]>> = {
   app: [
     [/densidad|compact/, "#settings-density", "Densidad del libro"],
     [/escala|tamano|letra|texto/, "#settings-scale", "Tamaño del texto"],
-    [/tema|oscuro|claro|sistema/, "#settings-theme", "Tema"],
-    [/acento|color/, "#settings-accent", "Color de acento"],
+    [/tema|oscuro|claro|sistema/, "#settings-theme input:checked", "Tema"],
+    [/acento|color/, "#settings-accent input:checked", "Color de acento"],
   ],
   backups: [
     [

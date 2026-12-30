@@ -72,7 +72,7 @@ import {
         width: 52px;
         color: var(--teal);
         background: var(--selected);
-        border-radius: 10px;
+        border-radius: var(--radius-control);
       }
       :host(.pdf) {
         background: var(--danger-surface);
@@ -84,7 +84,7 @@ import {
       }
       img {
         object-fit: contain;
-        border-radius: 8px;
+        border-radius: var(--radius-control);
       }
       nx-icon {
         height: 24px;

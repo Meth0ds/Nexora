@@ -26,7 +26,7 @@ dl {
 .stats > div {
   padding: 14px;
   background: var(--surface-subtle);
-  border-radius: 14px;
+  border-radius: var(--radius-surface);
 }
 .stats strong,
 dd {

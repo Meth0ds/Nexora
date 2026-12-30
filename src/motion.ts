@@ -99,3 +99,24 @@ export function morph(
     { injector },
   );
 }
+
+/** Opens a dialog out of the row it describes, instead of from nowhere. */
+export function emerge(dialogId: string, row: DOMRect) {
+  const surface = document
+    .getElementById(dialogId)
+    ?.querySelector<HTMLElement>(".mat-mdc-dialog-surface");
+  if (!surface) return;
+  const to = surface.getBoundingClientRect();
+  const hidden = Math.max(0, to.height - row.height);
+  const radius = getComputedStyle(surface).borderRadius;
+  surface.animate(
+    {
+      transform: [`translateY(${row.top - to.top}px)`, "none"],
+      clipPath: [
+        `inset(0 0 ${hidden}px 0 round 10px)`,
+        `inset(0 0 0 0 round ${radius})`,
+      ],
+    },
+    { duration: 320, easing: "cubic-bezier(0.3, 0, 0, 1)" },
+  );
+}

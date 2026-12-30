@@ -33,7 +33,7 @@ interface RecycleList {
       }
       .empty {
         background: var(--surface-subtle);
-        border-radius: 16px;
+        border-radius: var(--radius-surface);
         text-align: center;
         padding: 28px 16px;
         color: var(--muted);

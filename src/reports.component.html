@@ -114,41 +114,47 @@
       [attr.inert]="session.closing() ? '' : null"
     >
       <h3>¿Qué quieres incluir?</h3>
-      <div class="report-quick" role="group" aria-label="Formatos rápidos">
-        <button type="button" mat-button (click)="quickReport('detailed')">
-          Detalle
-        </button>
-        <button type="button" mat-button (click)="quickReport('daily')">
-          Por día
-        </button>
-        @if (selectedCount) {
-          <button
-            type="button"
-            mat-button
-            (click)="quickReport('detailed', 'selection')"
-          >
-            Selección · {{ selectedCount }}
-          </button>
-        }
-      </div>
-      <mat-form-field appearance="outline" subscriptSizing="dynamic"
-        ><mat-label>Contenido</mat-label
-        ><mat-select formControlName="scope"
-          ><mat-option value="query">{{
-            data.day ? "Movimientos de la jornada" : "Consulta completa"
-          }}</mat-option
-          ><mat-option value="selection" [disabled]="!selectedCount"
-            >Movimientos seleccionados ({{ selectedCount }})</mat-option
-          ></mat-select
-        ></mat-form-field
-      ><mat-form-field appearance="outline" subscriptSizing="dynamic"
-        ><mat-label>Tipo de informe</mat-label
-        ><mat-select formControlName="kind">
-          @for (k of kinds; track k) {
-            <mat-option [value]="k">{{ labels[k] }}</mat-option>
-          }
-        </mat-select></mat-form-field
+      <mat-radio-group
+        class="report-scope"
+        formControlName="scope"
+        aria-label="Contenido"
       >
+        <mat-radio-button value="query">{{
+          data.day ? "Movimientos de la jornada" : "Consulta completa"
+        }}</mat-radio-button>
+        <mat-radio-button value="selection" [disabled]="!selectedCount"
+          >Movimientos seleccionados ({{ selectedCount }})</mat-radio-button
+        >
+      </mat-radio-group>
+      <h3 id="report-kind-title">Tipo de informe</h3>
+      <mat-radio-group
+        class="report-kinds"
+        formControlName="kind"
+        aria-labelledby="report-kind-title"
+      >
+        @for (k of kinds; track k) {
+          <mat-radio-button
+            [value]="k"
+            [aria-label]="labels[k]"
+            [aria-describedby]="'report-kind-' + k"
+          >
+            <span class="kind">
+              <svg viewBox="0 0 30 38" aria-hidden="true">
+                <path
+                  class="sheet"
+                  d="M3.5.5h17l9 9v25a3 3 0 0 1-3 3h-23a3 3 0 0 1-3-3v-31a3 3 0 0 1 3-3Z"
+                />
+                <path class="fold" d="M20.5.5v6a3 3 0 0 0 3 3h6" />
+                <path class="ink" [attr.d]="sketches[k]" />
+              </svg>
+              <span class="kind-text">
+                {{ labels[k] }}
+                <small [id]="'report-kind-' + k">{{ hints[k] }}</small>
+              </span>
+            </span>
+          </mat-radio-button>
+        }
+      </mat-radio-group>
       @if (!previewOnly) {
         <mat-checkbox formControlName="corrected">Vista corregida</mat-checkbox>
         @if (form.controls.corrected.value) {

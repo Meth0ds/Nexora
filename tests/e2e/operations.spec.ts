@@ -334,9 +334,9 @@ test("acceso a informes por teclado y preferencias de columnas", async ({
   await search.fill("informes por periodo");
   await search.press("Enter");
   const d = page.locator("nx-operations");
-  await d.getByRole("combobox", { name: "Informe", exact: true }).click();
-  await page
-    .getByRole("option", { name: "Libro de caja", exact: true })
+  const shelf = d.getByRole("group", { name: "Informes del catálogo" });
+  await shelf
+    .getByRole("button", { name: "Libro de caja", exact: true })
     .click();
   await d.getByText("Columnas del libro").click();
   await d.getByRole("checkbox", { name: "ID", exact: true }).check();
@@ -557,9 +557,9 @@ test("la privacidad se mantiene al consultar cifras y el reparto de cajas", asyn
   await expect(area.getByText("Privacidad activada")).toBeVisible();
   await expect(area).not.toContainText("€");
   await navigate(page, "Informes por periodo");
-  await area.getByRole("combobox", { name: "Informe", exact: true }).click();
-  await page
-    .getByRole("option", { name: "Libro de caja", exact: true })
+  const shelf = area.getByRole("group", { name: "Informes del catálogo" });
+  await shelf
+    .getByRole("button", { name: "Libro de caja", exact: true })
     .click();
   await area.getByText("Columnas del libro").click();
   await area.getByRole("checkbox", { name: "Reparto en céntimos" }).check();
@@ -1169,12 +1169,10 @@ test("unas preferencias incompletas no impiden usar informes ni tareas", async (
   });
   await navigate(page, "Informes por periodo");
   const area = page.locator("nx-operations");
-  await area.getByRole("combobox", { name: "Informe", exact: true }).click();
-  await expect(page.getByRole("option", { name: "Antiguo" })).toHaveCount(0, {
-    timeout: 2000,
-  });
-  await page
-    .getByRole("option", { name: "Libro de caja", exact: true })
+  const shelf = area.getByRole("group", { name: "Informes del catálogo" });
+  await expect(shelf.getByRole("button", { name: "Antiguo" })).toHaveCount(0);
+  await shelf
+    .getByRole("button", { name: "Libro de caja", exact: true })
     .click();
   await expect(
     area.getByRole("columnheader", { name: "Efecto" }),
@@ -1247,4 +1245,26 @@ test("un cursor repetido detiene la carga y permite volver a intentarlo", async 
   await expect(area.locator("nx-documents")).toHaveCount(0);
   await area.getByRole("button", { name: "Actualizar", exact: true }).click();
   await expect(area.getByText("Factura.pdf")).toHaveCount(1);
+});
+
+test("el catálogo pone delante los favoritos y en ventanas estrechas es un desplegable", async ({
+  page,
+}) => {
+  await fixture(page);
+  await navigate(page, "Informes por periodo");
+  const area = page.locator("nx-operations");
+  const shelf = area.getByRole("group", { name: "Informes del catálogo" });
+  await shelf.getByRole("button", { name: "Descuadres", exact: true }).click();
+  await expect(
+    area.getByRole("heading", { name: "Descuadres", exact: true }),
+  ).toBeVisible();
+  await area.getByRole("button", { name: "Añadir a favoritos" }).click();
+  await expect(shelf.getByRole("button").first()).toHaveText(
+    /Descuadres\s*Favorito/,
+  );
+  await page.setViewportSize({ width: 390, height: 800 });
+  await expect(shelf).toBeHidden();
+  await expect(
+    area.getByRole("combobox", { name: "Informe", exact: true }),
+  ).toHaveText("Descuadres");
 });

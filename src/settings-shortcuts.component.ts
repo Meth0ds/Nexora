@@ -113,7 +113,7 @@ import { isMacPlatform } from "./platform";
       margin: 10px 0 0;
       padding-inline: 16px;
       background: var(--canvas);
-      border-radius: 16px;
+      border-radius: var(--radius-surface);
     }
     dl > div {
       padding-block: 10px;
@@ -130,7 +130,7 @@ import { isMacPlatform } from "./platform";
     kbd {
       padding: 3px 8px;
       border: 1px solid var(--panel-edge);
-      border-radius: 7px;
+      border-radius: var(--radius-control);
       box-shadow: 0 2px var(--hairline);
       background: var(--surface);
       font: var(--mat-sys-label-medium);

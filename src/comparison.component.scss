@@ -65,7 +65,7 @@ small,
 }
 .summary {
   grid-template-columns: repeat(2, minmax(0, 1.2fr)) minmax(0, 1fr);
-  border-radius: 12px;
+  border-radius: var(--radius-surface);
   outline-offset: 3px;
 }
 .summary mat-card,
@@ -73,7 +73,7 @@ small,
   padding: 14px 16px;
   min-width: 0;
   border: 1px solid var(--panel-edge);
-  border-radius: 14px;
+  border-radius: var(--radius-surface);
   box-shadow: var(--panel-shadow);
   background: var(--surface);
   gap: 5px;
@@ -184,7 +184,14 @@ form {
   white-space: normal;
   padding: 8px 12px;
 }
-@media (max-width: 810px) {
+h2.mat-mdc-dialog-title {
+  font: var(--mat-sys-title-large);
+  padding: 18px 24px 6px;
+}
+h2.mat-mdc-dialog-title::before {
+  display: none;
+}
+@media (width < 840px) {
   .summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -196,7 +203,7 @@ form {
     flex-wrap: wrap;
   }
 }
-@media (max-width: 700px) {
+@media (width < 600px) {
   .period-fields,
   .presets {
     grid-template-columns: minmax(0, 1fr);
@@ -237,7 +244,7 @@ form {
     color: var(--muted);
   }
 }
-@media (max-width: 560px) {
+@media (width < 600px) {
   .summary,
   .chart {
     grid-template-columns: minmax(0, 1fr);

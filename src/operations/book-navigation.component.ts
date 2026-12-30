@@ -3,10 +3,13 @@ import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
+  ElementRef,
+  afterRenderEffect,
   computed,
   inject,
   input,
   output,
+  viewChild,
 } from "@angular/core";
 import { toSignal } from "@angular/core/rxjs-interop";
 import { MatBadgeModule } from "@angular/material/badge";
@@ -44,6 +47,7 @@ export class BookNavigationComponent {
   readonly pending = input(false);
   readonly selectionPending = input(false);
   readonly selected = output<string>();
+  readonly settings = output();
   private readonly device = inject(DeviceSettings);
   private readonly wide = toSignal(
     inject(BreakpointObserver).observe("(min-width: 1440px)"),
@@ -93,6 +97,26 @@ export class BookNavigationComponent {
         "Cerrar",
       );
     }
+  }
+  private readonly railElement =
+    viewChild<ElementRef<HTMLElement>>("railElement");
+  private readonly marker = viewChild<ElementRef<HTMLElement>>("marker");
+  constructor() {
+    // One marker travels between sections instead of each item drawing its own.
+    afterRenderEffect(() => {
+      this.page();
+      this.expanded();
+      this.items();
+      const marker = this.marker()?.nativeElement;
+      const current =
+        this.railElement()?.nativeElement.querySelector<HTMLElement>(
+          ".rail-item:is([aria-current], .current-tool)",
+        );
+      if (!marker) return;
+      marker.hidden = !current;
+      if (current)
+        marker.style.transform = `translateY(${current.offsetTop}px)`;
+    });
   }
   toggleRail() {
     this.device.update({ sidebar: this.expanded() ? "compact" : "expanded" });

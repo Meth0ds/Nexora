@@ -298,8 +298,15 @@
               [class.selected]="store.isSelected(e.id)"
               [class.highlighted]="store.highlighted() === e.id"
             >
-              <td>
+              <td
+                class="pick-cell"
+                title="Mayús + clic selecciona un tramo"
+                (pointerdown)="rememberShift($event)"
+                (keydown)="rememberShift($event)"
+                (click)="pick($event, rowCheck)"
+              >
                 <mat-checkbox
+                  #rowCheck
                   [checked]="store.isSelected(e.id)"
                   [aria-label]="'Seleccionar ' + e.concept"
                   (change)="toggleEntry(e.id, $event.source)"
@@ -408,6 +415,19 @@
                 class="number balance balance-rule"
                 [class.negative]="isNegative(e.balance_cents)"
               >
+                @if (threads().get(e.id); as thread) {
+                  <span class="thread" aria-hidden="true">
+                    <svg viewBox="0 0 100 100" preserveAspectRatio="none">
+                      <path pathLength="1" [attr.d]="thread.path" />
+                    </svg>
+                    @if (thread.end) {
+                      <i
+                        [class.closed]="dayClosed"
+                        [style.left.%]="thread.x"
+                      ></i>
+                    }
+                  </span>
+                }
                 <span class="mobile-label">Saldo </span
                 >{{ money(e.balance_cents) }}
               </td>

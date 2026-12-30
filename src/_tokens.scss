@@ -1,6 +1,6 @@
 :root {
-  --navy: #082f49;
-  --header: #082f49;
+  --navy: #0b2a3c;
+  --header: #0b2a3c;
   --on-header: #fff;
   --header-icons: #e4f0f5;
   --header-muted: #d5e5ec;
@@ -10,21 +10,23 @@
   --text: var(--mat-sys-on-surface);
   --muted: var(--mat-sys-on-surface-variant);
   --line: var(--mat-sys-outline-variant);
+  // The running-balance line. Follows the accent when the user picks another.
+  --thread: #00b3a4;
   --negative: #af3232;
   --positive: #20645b;
   --surface: var(--mat-sys-surface-container-lowest);
-  --page: var(--mat-sys-surface);
+  --page: #eff4f5;
   --surface-subtle: var(--mat-sys-surface-container-low);
   --selected: var(--mat-sys-secondary-container);
   --selected-text: #174d43;
-  --hover: #f4f7f9;
+  --hover: #f3f8f8;
   --pressed: #d9ece8;
-  --row-divider: #e9eef1;
-  --row-focus: #f2f6fa;
-  --row-highlight: #f0f6f5;
+  --row-divider: #e8eff1;
+  --row-focus: #eef6f6;
+  --row-highlight: #d7f5f1;
   --row-highlight-edge: #43847a;
-  --balance-surface: #f9fbfc;
-  --balance-heading: #edf3f6;
+  --balance-surface: #f7fafb;
+  --balance-heading: #f3f7f8;
   --reference-edge: #bed3dc;
   --drag-handle: #526f7e;
   --danger-surface: #fff7f6;
@@ -36,8 +38,8 @@
   --warning-surface: #fff8e9;
   --warning-border: #e9d9b4;
   --warning-text: #77551d;
-  --elevation-shadow: #082f4926;
-  --row: 56px;
+  --elevation-shadow: #0b2a3c26;
+  --row: 48px;
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -45,9 +47,10 @@
   --space-5: 20px;
   --space-6: 24px;
   --space-8: 32px;
-  --radius-control: 8px;
-  --radius-surface: 12px;
-  --radius-dialog: 16px;
+  // Three shapes: what you press, what holds content, what floats above it.
+  --radius-control: 10px;
+  --radius-surface: 16px;
+  --radius-dialog: 22px;
   --motion-fast: 120ms;
   --motion-panel: 180ms;
   --motion-theme: 420ms;
@@ -56,25 +59,27 @@
 }
 
 :root[data-theme="dark"] {
-  --navy: #bfdaee;
-  --header: #102733;
+  --navy: #e6f0f3;
+  --header: #071118;
   --on-header: #edf5f8;
   --header-icons: #d7e8ee;
   --header-muted: #b8cbd5;
-  --header-divider: #51717b80;
+  --header-divider: #51717b66;
   --brand: #55cbbb;
   --teal: #86decb;
+  --thread: #35d3c2;
+  --page: #0a161d;
   --negative: #ffb4ad;
   --positive: #95d8c7;
   --selected-text: var(--mat-sys-on-secondary-container);
-  --hover: #212d37;
-  --pressed: #29423f;
-  --row-divider: #293640;
-  --row-focus: #243543;
-  --row-highlight: #233b39;
+  --hover: #172c37;
+  --pressed: #1d4441;
+  --row-divider: #1d333f;
+  --row-focus: #183340;
+  --row-highlight: #17443f;
   --row-highlight-edge: #6bb5a7;
-  --balance-surface: #18242d;
-  --balance-heading: #21323f;
+  --balance-surface: #12242f;
+  --balance-heading: #142935;
   --reference-edge: #48606e;
   --drag-handle: #9db3c2;
   --danger-surface: #352329;

@@ -1,63 +1,78 @@
 :host {
   display: block;
 }
+// One reading, left to right: what there is, what came in, what went out.
 .metrics {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 14px;
+  grid-template-columns: minmax(0, 1.45fr) repeat(3, minmax(0, 1fr));
+  border-radius: var(--radius-surface);
+  background: var(--surface);
+  overflow: hidden;
 }
 button.metric {
-  background: var(--surface);
-  color: var(--text);
+  position: relative;
   min-width: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  align-content: start;
+  align-content: center;
+  padding: 18px 24px;
+  color: var(--text);
+  background: transparent;
   font: var(--mat-sys-label-large);
-  padding: 16px 18px;
-  border: 1px solid var(--panel-edge);
-  box-shadow: var(--panel-shadow);
   text-align: left;
-  border-radius: var(--radius-surface);
+  border-radius: 0;
+}
+button.metric:focus-visible {
+  outline-offset: -4px;
+}
+.metric + .metric:not(.incoming)::after {
+  content: "";
+  position: absolute;
+  inset: 20px auto 20px 0;
+  border-inline-start: 1px solid var(--row-divider);
 }
 .caption {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 4px;
+  gap: 8px;
   color: var(--muted);
+}
+.caption nx-icon {
+  order: -1;
+  margin: 0;
+  color: var(--teal);
 }
 .metric strong {
   display: block;
-  font: var(--mat-sys-headline-small);
+  font-size: 23px;
+  line-height: 28px;
   font-weight: 600;
-  letter-spacing: -0.4px;
-  margin: 6px 0;
+  letter-spacing: -0.02em;
+  margin: 6px 0 4px;
 }
 button.balance {
   background: var(--header);
   color: var(--on-header);
-  border-color: var(--header-divider);
+  --mat-button-text-state-layer-color: var(--on-header);
+}
+:host-context([data-theme="dark"]) button.balance {
+  background: var(--mat-sys-surface-container-high);
+}
+.balance strong {
+  font-size: 34px;
+  line-height: 38px;
+  letter-spacing: -0.035em;
 }
 .balance small,
 .balance .caption {
   color: var(--header-muted);
 }
-.balance nx-icon {
+.balance .caption nx-icon {
   color: var(--brand);
 }
-button.metric:hover {
-  border-color: var(--teal);
-}
-.incoming nx-icon,
 .incoming strong,
 .positive {
   color: var(--positive);
-}
-.outgoing nx-icon,
-.outgoing strong,
-.negative {
-  color: var(--negative);
 }
 .comparison {
   display: block;
@@ -84,15 +99,50 @@ button.metric:hover {
 }
 svg {
   display: block;
-  color: var(--teal);
+  color: var(--thread);
   width: 100%;
   margin: 12px 0 8px;
+  overflow: visible;
 }
 circle {
   cursor: pointer;
 }
 circle:hover {
-  r: 6px;
+  r: 7px;
+}
+circle:not(:last-of-type) {
+  opacity: 0.55;
+}
+circle:hover {
+  opacity: 1;
+}
+circle:last-of-type {
+  r: 7px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  polyline {
+    stroke-dasharray: 1;
+    animation: chart-draw 900ms cubic-bezier(0.4, 0, 0.2, 1) backwards;
+  }
+  polygon {
+    animation: chart-fill 500ms 500ms backwards;
+  }
+  circle:last-of-type {
+    animation: chart-fill 240ms 820ms backwards;
+  }
+}
+@keyframes chart-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes chart-fill {
+  from {
+    opacity: 0;
+  }
 }
 .axis {
   display: flex;
@@ -104,7 +154,7 @@ circle:hover {
 mat-expansion-panel {
   margin-top: 14px;
   border: 1px solid var(--panel-edge);
-  border-radius: 10px;
+  border-radius: var(--radius-control);
 }
 mat-panel-title {
   font: var(--mat-sys-label-large);
@@ -117,12 +167,12 @@ mat-panel-title {
 }
 mat-progress-bar {
   margin-bottom: 8px;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
 }
 .attention {
   color: var(--warning-text);
   padding: 1px 9px;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--warning-surface);
 }
 button.review {
@@ -131,34 +181,38 @@ button.review {
 .shortcuts .tools {
   margin: 0;
 }
-@media (max-width: 1180px) {
-  .metrics {
-    gap: 8px;
-  }
+@media (width < 1100px) {
   button.metric {
-    padding: 12px;
+    padding: 14px 16px;
   }
   .metric strong {
-    font-size: 21px;
+    font-size: 20px;
+  }
+  .balance strong {
+    font-size: 28px;
   }
 }
-@media (max-width: 890px) {
+@media (width < 840px) {
   .metrics {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  button.balance {
+    grid-column: 1 / -1;
   }
   .dashboard {
     grid-template-columns: minmax(0, 1fr);
   }
 }
-@media (max-width: 480px) {
-  .metric strong {
-    font-size: 18px;
-    margin-block: 2px;
+@media (width < 600px) {
+  .metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .metric small {
-    font-size: 12px;
+  button.metric:last-child {
+    grid-column: 1 / -1;
   }
-  .metric nx-icon {
-    display: none;
+  button.metric:last-child::after {
+    inset: 0 16px auto;
+    border-inline-start: 0;
+    border-block-start: 1px solid var(--row-divider);
   }
 }

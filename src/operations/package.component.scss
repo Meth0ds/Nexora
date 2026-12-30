@@ -84,7 +84,7 @@ dl div {
   box-shadow: none;
   padding: clamp(16px, 2.1cqw, 26px);
   border: 1px solid var(--panel-edge);
-  border-radius: 16px;
+  border-radius: var(--radius-surface);
   min-width: 0;
 }
 .cover {
@@ -161,14 +161,14 @@ dl div:last-child,
   color: var(--navy);
   background: var(--surface-subtle);
   text-align: center;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   padding: 4px;
 }
 .notice {
   padding: 14px 18px;
   background: var(--surface-subtle);
   color: var(--muted);
-  border-radius: 12px;
+  border-radius: var(--radius-surface);
 }
 .notice nx-icon,
 .warning nx-icon {
@@ -301,7 +301,7 @@ dl div:last-child,
     display: none;
   }
 }
-@media (max-width: 760px) {
+@media (width < 840px) {
   .stage {
     gap: 12px;
     padding: 0 0 14px;

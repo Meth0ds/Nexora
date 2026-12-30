@@ -15,15 +15,27 @@ import type { SelectionTotals } from "./selection-totals";
     >
       <div>
         <dt>Entradas</dt>
-        <dd>{{ money(totals().income) }}</dd>
+        <dd>
+          @for (value of [money(totals().income)]; track value) {
+            <span class="tick">{{ value }}</span>
+          }
+        </dd>
       </div>
       <div>
         <dt>Salidas</dt>
-        <dd>{{ money(totals().outgoing) }}</dd>
+        <dd>
+          @for (value of [money(totals().outgoing)]; track value) {
+            <span class="tick">{{ value }}</span>
+          }
+        </dd>
       </div>
       <div class="net">
         <dt>Neto</dt>
-        <dd>{{ money(totals().net) }}</dd>
+        <dd>
+          @for (value of [money(totals().net)]; track value) {
+            <span class="tick">{{ value }}</span>
+          }
+        </dd>
       </div>
     </dl>
   `,
@@ -57,7 +69,7 @@ import type { SelectionTotals } from "./selection-totals";
       .net {
         font-weight: 700;
       }
-      @media (max-width: 460px) {
+      @media (width < 600px) {
         dl {
           display: grid;
           grid-template-columns: repeat(3, minmax(0, 1fr));

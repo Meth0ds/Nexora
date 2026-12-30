@@ -24,14 +24,14 @@
                 "input": "public"
               },
               {
-                "glob": "roboto-latin-wght-normal.woff2",
-                "input": "node_modules/@fontsource-variable/roboto/files",
+                "glob": "figtree-latin-wght-normal.woff2",
+                "input": "node_modules/@fontsource-variable/figtree/files",
                 "output": "fonts"
               },
               {
                 "glob": "LICENSE",
-                "input": "node_modules/@fontsource-variable/roboto",
-                "output": "licenses/roboto"
+                "input": "node_modules/@fontsource-variable/figtree",
+                "output": "licenses/figtree"
               },
               {
                 "glob": "inter-latin-*-normal.woff",
@@ -93,6 +93,7 @@
               },
               "assets": [
                 { "glob": "app-icon.png", "input": "public" },
+                { "glob": "mark-light.svg", "input": "public" },
                 { "glob": "theme-init.js", "input": "public" },
                 {
                   "glob": "**/*",
@@ -100,14 +101,14 @@
                   "output": "licenses"
                 },
                 {
-                  "glob": "roboto-latin-wght-normal.woff2",
-                  "input": "node_modules/@fontsource-variable/roboto/files",
+                  "glob": "figtree-latin-wght-normal.woff2",
+                  "input": "node_modules/@fontsource-variable/figtree/files",
                   "output": "fonts"
                 },
                 {
                   "glob": "LICENSE",
-                  "input": "node_modules/@fontsource-variable/roboto",
-                  "output": "licenses/roboto"
+                  "input": "node_modules/@fontsource-variable/figtree",
+                  "output": "licenses/figtree"
                 }
               ]
             },

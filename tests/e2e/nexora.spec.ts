@@ -8,7 +8,8 @@ const outgoingShortcut =
 const reportCanvas = (page: Page) =>
   page
     .getByRole("region", { name: "Vista previa del informe PDF" })
-    .locator("canvas");
+    .locator("canvas")
+    .first();
 test("configuración, recaudación agrupada, gasto, informe y recuperación", async ({
   page,
 }, testInfo) => {
@@ -91,9 +92,9 @@ test("configuración, recaudación agrupada, gasto, informe y recuperación", as
   await page
     .getByRole("button", { name: "Informes de la vista actual", exact: true })
     .click();
-  await expect(page.getByRole("combobox", { name: "Contenido" })).toHaveText(
-    "Consulta completa",
-  );
+  await expect(
+    page.getByRole("radio", { name: "Consulta completa" }),
+  ).toBeChecked();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page
@@ -896,18 +897,16 @@ test("la vista previa se actualiza automáticamente y bloquea documentos obsolet
     timeout: 60000,
   });
   await page
-    .getByRole("combobox", { name: "Tipo de informe", exact: true })
-    .click();
-  await page
-    .getByRole("option", { name: "Resumen diario", exact: true })
-    .click();
+    .getByRole("radio", { name: "Resumen diario", exact: true })
+    .check();
   await expect(
     page.getByRole("button", { name: "Imprimir", exact: true }),
   ).toBeDisabled();
   await expect(
     page
       .getByRole("region", { name: "Vista previa del informe PDF" })
-      .locator(".report-preview-text"),
+      .locator(".report-preview-text")
+      .first(),
   ).toContainText("Resumen diario", { timeout: 60000 });
   await expect(
     page.getByRole("button", { name: "Imprimir", exact: true }),
@@ -1015,11 +1014,8 @@ test("las preferencias tardías no pisan opciones de informe ya elegidas", async
     has: page.getByRole("heading", { name: "Preparar informe", exact: true }),
   });
   await report
-    .getByRole("combobox", { name: "Tipo de informe", exact: true })
-    .click();
-  await page
-    .getByRole("option", { name: "Resumen diario", exact: true })
-    .click();
+    .getByRole("radio", { name: "Resumen diario", exact: true })
+    .check();
   await report
     .getByRole("button", { name: "Presentación y detalle", exact: true })
     .click();
@@ -1029,8 +1025,8 @@ test("las preferencias tardías no pisan opciones de informe ya elegidas", async
   release();
   await expect(reportCanvas(page)).toBeVisible();
   await expect(
-    report.getByRole("combobox", { name: "Tipo de informe", exact: true }),
-  ).toHaveText("Resumen diario");
+    report.getByRole("radio", { name: "Resumen diario", exact: true }),
+  ).toBeChecked();
   await expect(
     report.getByRole("combobox", { name: "Papel", exact: true }),
   ).toHaveText("A3");

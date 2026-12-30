@@ -1,0 +1,160 @@
+// Small answers to what the person does. Three rules keep them pleasant:
+// they follow a press, a hover or a change, never decorate on their own; they
+// last less than the next action takes; and none of them delays anything.
+// `scale`, `rotate` and `translate` are used on their own so that they add to
+// the transforms that components already have.
+@mixin when-moving {
+  @media (prefers-reduced-motion: no-preference) {
+    @content;
+  }
+}
+
+:root {
+  // A soft spring: goes a little past its place and settles.
+  --motion-spring: cubic-bezier(0.34, 1.7, 0.5, 1);
+}
+
+@include when-moving {
+  // Press: everything that can be pushed gives way, and springs back.
+  .mat-mdc-button-base:not(.mat-mdc-menu-item),
+  .mat-button-toggle,
+  .mat-mdc-chip,
+  .day-toggle {
+    transition-property:
+      scale, background-color, box-shadow, color, border-color;
+    transition-duration: 320ms, 160ms, 160ms, 160ms, 160ms;
+    transition-timing-function: var(--motion-spring), ease, ease, ease, ease;
+  }
+  .mat-mdc-button-base:not(.mat-mdc-menu-item):active:not(:disabled),
+  .mat-button-toggle:active {
+    scale: 0.96;
+    transition-duration: 70ms;
+  }
+  .mat-mdc-icon-button.mat-mdc-button-base:active:not(:disabled) {
+    scale: 0.88;
+  }
+
+  // Pick: the box and its chip answer together.
+  .mdc-checkbox__background,
+  .mdc-radio__background,
+  .theme-tiles mat-radio-button,
+  .accent-tiles mat-radio-button {
+    transition:
+      scale 340ms var(--motion-spring),
+      background-color 140ms,
+      border-color 140ms,
+      box-shadow 160ms;
+  }
+  mat-checkbox:active .mdc-checkbox__background,
+  .pick-cell:active .mdc-checkbox__background,
+  mat-radio-button:active .mdc-radio__background {
+    scale: 0.72;
+    transition-duration: 70ms;
+  }
+  :is(.box-choices, .filter-boxes) mat-checkbox {
+    transition:
+      scale 340ms var(--motion-spring),
+      background-color 140ms,
+      box-shadow 160ms;
+  }
+  :is(.box-choices, .filter-boxes) mat-checkbox:active,
+  :is(.theme-tiles, .accent-tiles) mat-radio-button:active {
+    scale: 0.96;
+    transition-duration: 70ms;
+  }
+
+  // The host only turns when a state changes. See _icon-gestures.scss.
+  nx-icon {
+    transition: rotate 420ms var(--motion-spring);
+  }
+  @media (hover: hover) {
+    .theme-tiles mat-radio-button:hover .theme-sample {
+      translate: 0 -2px;
+    }
+    .swatch {
+      transition: scale 320ms var(--motion-spring);
+    }
+    mat-radio-button:hover .swatch {
+      scale: 1.16;
+    }
+  }
+
+  // A figure that has just changed: only the new value moves.
+  .tick {
+    display: inline-block;
+    animation: tick-in 260ms var(--motion-spring);
+  }
+  .filter-count {
+    animation: pop-in 320ms var(--motion-spring);
+  }
+  // As wide as the panel with a long name: a rebound would not fit.
+  .mat-mdc-chip {
+    animation: pop-in 220ms var(--motion-emphasized);
+  }
+
+  // A movement that has just been saved takes its place in the book.
+  .movement-row.highlighted > td {
+    animation: row-arrive 460ms var(--motion-emphasized);
+  }
+  .mat-mdc-snack-bar-container nx-icon {
+    animation: stamp 460ms 140ms var(--motion-spring) backwards;
+  }
+  // Closing a day is a small ceremony: the seal is stamped.
+  .day-notice .seal {
+    animation:
+      stamp 560ms 80ms var(--motion-spring) backwards,
+      seal-ring 700ms 420ms var(--motion-emphasized);
+  }
+  // The receipt is then written line by line under the seal.
+  .day-notice ~ * .receipt > *,
+  .day-notice ~ .receipt > * {
+    animation: tick-in 260ms 60ms var(--motion-emphasized) backwards;
+  }
+  .day-notice ~ * .receipt > :nth-child(n + 2),
+  .day-notice ~ .receipt > :nth-child(n + 2) {
+    animation-delay: 130ms;
+  }
+  nx-overview .mat-mdc-progress-bar {
+    transform-origin: left;
+    animation: bar-grow 700ms var(--motion-emphasized) backwards;
+  }
+}
+
+@keyframes tick-in {
+  from {
+    opacity: 0;
+    translate: 0 0.5em;
+  }
+}
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    scale: 0.6;
+  }
+}
+@keyframes row-arrive {
+  from {
+    opacity: 0;
+    translate: 0 -10px;
+  }
+}
+@keyframes stamp {
+  from {
+    opacity: 0;
+    scale: 2.2;
+    rotate: -24deg;
+  }
+}
+@keyframes seal-ring {
+  from {
+    box-shadow: 0 0 0 0 var(--teal);
+  }
+  to {
+    box-shadow: 0 0 0 14px transparent;
+  }
+}
+@keyframes bar-grow {
+  from {
+    transform: scaleX(0);
+  }
+}

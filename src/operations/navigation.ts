@@ -24,7 +24,7 @@ const icons: Record<string, string> = {
   expense: "minus",
   search: "search",
   report: "print",
-  queries: "folder",
+  queries: "star",
   settings: "settings",
   categories: "filter",
   alerts: "calendar",

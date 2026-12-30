@@ -42,7 +42,7 @@ span {
   padding: 18px;
   background: var(--canvas);
   border-color: var(--hairline);
-  border-radius: 16px;
+  border-radius: var(--radius-surface);
 }
 .summary div,
 .budget-row div {
@@ -94,7 +94,7 @@ mat-form-field {
 .over .remaining {
   padding: 8px 12px;
   background: var(--warning-surface);
-  border-radius: 12px;
+  border-radius: var(--radius-surface);
 }
 .problem,
 .problem span {
@@ -162,7 +162,7 @@ mat-form-field {
 .blank {
   padding: 24px 16px;
   text-align: center;
-  border-radius: 16px;
+  border-radius: var(--radius-surface);
   background: var(--surface-subtle);
   color: var(--navy);
 }

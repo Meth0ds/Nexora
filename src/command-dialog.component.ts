@@ -175,6 +175,10 @@ const synonyms: Record<string, string> = {
     }
     mat-form-field {
       width: 100%;
+      nx-icon[matPrefix] {
+        margin-inline: 14px 6px;
+        color: var(--muted);
+      }
     }
     mat-dialog-content {
       flex: 1;
@@ -237,7 +241,7 @@ const synonyms: Record<string, string> = {
       margin-inline-start: auto;
       padding: 3px 6px;
       border: 1px solid var(--panel-edge);
-      border-radius: 6px;
+      border-radius: var(--radius-control);
       background: var(--surface-subtle);
     }
     footer {
@@ -253,7 +257,7 @@ const synonyms: Record<string, string> = {
       font: var(--mat-sys-body-medium);
       margin: 8px 10px;
     }
-    @media (max-width: 480px) {
+    @media (width < 600px) {
       .command-line {
         gap: 8px;
       }
@@ -265,7 +269,7 @@ const synonyms: Record<string, string> = {
         padding-inline: 6px;
       }
     }
-    @media (max-height: 500px), (max-width: 380px) {
+    @media (max-height: 500px), (width < 380px) {
       footer {
         display: none;
       }

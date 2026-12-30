@@ -88,7 +88,7 @@ export interface ReviewContext {
       .comparison {
         background: var(--surface-subtle);
         padding: 16px;
-        border-radius: 14px;
+        border-radius: var(--radius-surface);
         overflow-wrap: anywhere;
       }
       .pair {
@@ -98,7 +98,7 @@ export interface ReviewContext {
       }
       .pair article {
         border: 1px solid var(--line);
-        border-radius: 12px;
+        border-radius: var(--radius-surface);
         padding: 12px;
         background: var(--surface);
       }
@@ -140,12 +140,12 @@ export interface ReviewContext {
         display: flex;
         margin-top: 18px;
       }
-      @media (max-width: 440px) {
+      @media (width < 440px) {
         :host mat-button-toggle-group {
           display: flex;
           flex-direction: column;
           align-items: stretch;
-          border-radius: 12px;
+          border-radius: var(--radius-surface);
         }
       }
       mat-button-toggle-group {

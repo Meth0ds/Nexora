@@ -1,17 +1,15 @@
 # Iconos de Nexora
 
-`icon.icns` se genera desde `public/mark.svg`, la versión vectorial del icono
-existente (el PNG original solo tiene 512 px). Rasterizar el SVG a 1024 px
-evita el upscaling borroso del PNG. El `.icns` resultante se versiona para que
-el build de macOS no dependa de ejecutar este script en cada máquina.
-
-En macOS:
+Todos los iconos salen del mismo dibujo, definido en
+`scripts/generate-icons.mjs`: una N de un solo trazo —el hilo del saldo— y el
+punto que marca el saldo de hoy.
 
 ```sh
-node scripts/generate-macos-icon.mjs
+node scripts/generate-icons.mjs
 ```
 
-El script crea `icon-1024.png`, un `icon.iconset` con todos los tamaños que
-espera macOS —incluidos `icon_16x16@2x.png`, `icon_32x32@2x.png`,
-`icon_128x128@2x.png`, `icon_256x256@2x.png` y `icon_512x512@2x.png`— y
-empaqueta el resultado con `iconutil` en `icon.icns`.
+El guion escribe `public/mark.svg`, `public/mark-light.svg` (sin azulejo, para
+fondos oscuros), `public/app-icon.png` y los archivos de esta carpeta. En los
+tamaños pequeños el símbolo ocupa más superficie para que siga siendo legible.
+`icon.icns` necesita macOS porque usa `iconutil`. Los archivos se versionan para
+que la compilación no dependa de ejecutar el guion en cada equipo.

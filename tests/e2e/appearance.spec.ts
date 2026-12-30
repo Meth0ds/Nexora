@@ -9,7 +9,9 @@ const root = (page: Page) => page.locator("html");
 const settings = (page: Page) =>
   page.getByRole("dialog", { name: "Ajustes", exact: true });
 const picker = (page: Page) =>
-  settings(page).getByRole("combobox", { name: "Tema", exact: true });
+  settings(page).getByRole("radiogroup", { name: "Tema", exact: true });
+const chosen = (page: Page) =>
+  picker(page).getByRole("radio", { checked: true });
 const day = today();
 const labels = { dark: "Oscuro", light: "Claro", system: "Sistema" } as const;
 
@@ -75,8 +77,9 @@ async function showAppearance(page: Page) {
 }
 
 async function chooseTheme(page: Page, theme: keyof typeof labels) {
-  await picker(page).press("Enter");
-  await page.getByRole("option", { name: labels[theme], exact: true }).click();
+  await picker(page)
+    .getByRole("radio", { name: labels[theme], exact: true })
+    .check();
 }
 
 async function installBook(
@@ -242,11 +245,11 @@ for (const state of [
     if (state.effective === "dark") {
       await expect(page.locator("body")).toHaveCSS(
         "background-color",
-        "rgb(17, 23, 29)",
+        "rgb(10, 22, 29)",
       );
       await expect(page.locator(".boot-panel")).toHaveCSS(
         "background-color",
-        "rgb(27, 36, 44)",
+        "rgb(20, 41, 53)",
       );
     }
   });
@@ -263,7 +266,7 @@ test("el tema se revela progresivamente, conserva el foco y recuerda la elecció
   await observeThemeReveal(page);
   await page.goto(origin);
   await showAppearance(page);
-  await expect(picker(page)).toHaveText("Sistema");
+  await expect(chosen(page)).toHaveAccessibleName("Sistema");
   for (const theme of ["dark", "light", "dark"] as const) {
     await chooseTheme(page, theme);
     const { radii, fullRadius } = await page.evaluate(
@@ -279,7 +282,7 @@ test("el tema se revela progresivamente, conserva el foco y recuerda la elecció
     await expect(root(page)).toHaveAttribute("data-theme", theme);
     await expect(root(page)).not.toHaveClass(/theme-reveal/);
   }
-  await expect(picker(page)).toBeFocused();
+  await expect(chosen(page)).toBeFocused();
   expect(await page.evaluate(() => localStorage.getItem("nexora.theme"))).toBe(
     "dark",
   );
@@ -289,7 +292,7 @@ test("el tema se revela progresivamente, conserva el foco y recuerda la elecció
   ).toBeVisible();
   await expect(root(page)).toHaveAttribute("data-theme", "dark");
   await showAppearance(page);
-  await expect(picker(page)).toHaveText("Oscuro");
+  await expect(chosen(page)).toHaveAccessibleName("Oscuro");
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
   await chooseTheme(page, "light");
   await expect(root(page)).toHaveAttribute("data-theme", "light");
@@ -300,7 +303,7 @@ test("el tema se revela progresivamente, conserva el foco y recuerda la elecció
   await page.emulateMedia({ colorScheme: "light" });
   await expect(root(page)).toHaveAttribute("data-theme", "light");
   await expect(settings(page)).toBeVisible();
-  await expect(picker(page)).toBeFocused();
+  await expect(chosen(page)).toBeFocused();
   if (browserName === "chromium") {
     await page.emulateMedia({
       forcedColors: "active",
@@ -371,8 +374,8 @@ test("activar movimiento reducido termina la transición de tema en curso", asyn
       (await hold).cancel();
     });
   }
-  await expect(picker(page)).toBeFocused();
-  await expect(picker(page)).toHaveText("Oscuro");
+  await expect(chosen(page)).toBeFocused();
+  await expect(chosen(page)).toHaveAccessibleName("Oscuro");
 });
 
 test("sin View Transition, la superficie de Ajustes interpola sus colores", async ({
@@ -478,8 +481,8 @@ test("la barra nativa sigue la última elección aunque la llamada anterior tard
     release();
   }
   await expect.poll(() => calls).toEqual(["dark", null]);
-  await expect(picker(page)).toHaveText("Sistema");
-  await expect(picker(page)).toBeFocused();
+  await expect(chosen(page)).toHaveAccessibleName("Sistema");
+  await expect(chosen(page)).toBeFocused();
 });
 
 async function auditContrast(page: Page) {
@@ -683,11 +686,10 @@ test("los perfiles de lectura indican la elección y el color se aplica a los co
   await expect(panel.getByText("Personalizado", { exact: true })).toBeVisible();
   await profiles.getByRole("radio", { name: /Compacto/ }).click();
   await expect(profiles.getByRole("radio", { name: /Compacto/ })).toBeChecked();
-  const accent = panel.getByRole("combobox", { name: "Color de acento" });
-  await accent.click();
-  await page.getByRole("option", { name: "Violeta" }).click();
+  const accent = panel.getByRole("radiogroup", { name: "Color de acento" });
+  await accent.getByRole("radio", { name: "Violeta" }).check();
   await expect(page.locator("html")).toHaveAttribute("data-accent", "violet");
-  await expect(panel.locator(".swatch").first()).toHaveCSS(
+  await expect(panel.locator('.swatch[data-tone="violet"]')).toHaveCSS(
     "background-color",
     "rgb(103, 64, 162)",
   );
@@ -696,7 +698,7 @@ test("los perfiles de lectura indican la elección y el color se aplica a los co
     animations: "disabled",
   });
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
-  await expect(panel.locator(".swatch").first()).toHaveCSS(
+  await expect(panel.locator('.swatch[data-tone="violet"]')).toHaveCSS(
     "background-color",
     "rgb(215, 188, 255)",
   );

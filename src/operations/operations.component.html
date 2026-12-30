@@ -287,164 +287,204 @@
                   <nx-icon name="file" /> Paquete de asesoría
                 </button>
               </div>
-              <div class="tools">
-                <mat-form-field
-                  class="grow"
-                  appearance="outline"
-                  subscriptSizing="dynamic"
-                  ><mat-label>Informe</mat-label
-                  ><mat-select
-                    [ngModel]="report()"
-                    (ngModelChange)="choose($event)"
-                  >
-                    @if (options().favorites.length) {
-                      <mat-optgroup label="Favoritos">
-                        @for (name of options().favorites; track name) {
-                          <mat-option [value]="catalog.indexOf(name)">
-                            {{ name }}
-                          </mat-option>
-                        }
-                      </mat-optgroup>
-                    }
-                    <mat-optgroup label="Catálogo">
-                      @for (name of catalog; track name; let i = $index) {
-                        <mat-option [value]="i">{{ name }}</mat-option>
-                      }
-                    </mat-optgroup>
-                  </mat-select></mat-form-field
+              <div class="report-desk">
+                <div
+                  class="catalog"
+                  role="group"
+                  aria-label="Informes del catálogo"
                 >
-                <button
-                  mat-button
-                  (click)="toggle('favorites', catalog[report()])"
-                >
-                  {{
-                    options().favorites.includes(catalog[report()])
-                      ? "Quitar de favoritos"
-                      : "Añadir a favoritos"
-                  }}
-                </button>
-              </div>
-              @if (report() === 0) {
-                <mat-expansion-panel>
-                  <mat-expansion-panel-header
-                    ><mat-panel-title
-                      >Columnas del libro</mat-panel-title
-                    ></mat-expansion-panel-header
-                  >
-                  <div class="choice-grid">
-                    @for (c of columns; track c) {
-                      <mat-checkbox
-                        [checked]="options().columns.includes(c)"
-                        [disabled]="
-                          options().columns.length === 1 &&
-                          options().columns.includes(c)
-                        "
-                        (change)="toggle('columns', c)"
-                        >{{ c }}</mat-checkbox
-                      >
-                    }
-                  </div>
-                </mat-expansion-panel>
-              }
-              <div
-                class="scroll"
-                tabindex="0"
-                role="region"
-                aria-label="Vista previa del informe"
-              >
-                <table
-                  mat-table
-                  [dataSource]="previewRows()"
-                  [attr.aria-label]="catalog[report()]"
-                >
-                  @for (h of preview()[0]; track $index; let i = $index) {
-                    <ng-container [matColumnDef]="headers()[i]">
-                      <th mat-header-cell *matHeaderCellDef>{{ h }}</th>
-                      <td
-                        mat-cell
-                        *matCellDef="let row"
-                        [class.amount]="
-                          row[i]?.includes('€') || row[i]?.includes('%')
-                        "
-                      >
-                        {{ row[i] }}
-                      </td>
-                    </ng-container>
-                  }
-                  <tr
-                    mat-header-row
-                    *matHeaderRowDef="headers(); sticky: true"
-                  ></tr>
-                  <tr mat-row *matRowDef="let row; columns: headers()"></tr>
-                  <tr *matNoDataRow>
-                    <td [attr.colspan]="headers().length">
-                      Sin datos para esta consulta.
-                    </td>
-                  </tr>
-                </table>
-              </div>
-              <small
-                >Vista previa de hasta 50 filas. La descarga incluye el periodo
-                completo.</small
-              >
-              <mat-expansion-panel>
-                <mat-expansion-panel-header
-                  ><mat-panel-title
-                    >Personalizar el PDF</mat-panel-title
-                  ></mat-expansion-panel-header
-                >
-                <div class="tools">
-                  <mat-form-field appearance="outline" subscriptSizing="dynamic"
-                    ><mat-label>Cabecera personalizada</mat-label
-                    ><input matInput maxlength="60" [(ngModel)]="heading"
-                  /></mat-form-field>
-                  <input
-                    #logoInput
-                    hidden
-                    type="file"
-                    accept="image/png"
-                    (change)="readLogo($event)"
-                  />
-                  <button mat-stroked-button (click)="logoInput.click()">
-                    {{ logo ? "Cambiar logotipo" : "Añadir logotipo al PDF" }}
-                  </button>
-                  @if (logo) {
+                  @for (name of shelf(); track name) {
+                    @let position = catalog.indexOf(name);
                     <button
                       mat-button
-                      (click)="logo = undefined; logoInput.value = ''"
+                      [attr.aria-pressed]="position === report()"
+                      (click)="choose(position)"
                     >
-                      Quitar logotipo
+                      <span class="catalog-line">
+                        {{ name }}
+                        @if (options().favorites.includes(name)) {
+                          <nx-icon name="star" /><span class="sr-only"
+                            >Favorito</span
+                          >
+                        }
+                        @if (position === 10) {
+                          <nx-icon name="chevron" />
+                        }
+                      </span>
                     </button>
                   }
                 </div>
-              </mat-expansion-panel>
-              <div class="line export-actions">
-                <p>
+                <div class="report-sheet">
+                  <div class="tools report-name">
+                    <mat-form-field
+                      class="grow catalog-picker"
+                      appearance="outline"
+                      subscriptSizing="dynamic"
+                      ><mat-label>Informe</mat-label
+                      ><mat-select
+                        [ngModel]="report()"
+                        (ngModelChange)="choose($event)"
+                      >
+                        @if (options().favorites.length) {
+                          <mat-optgroup label="Favoritos">
+                            @for (name of options().favorites; track name) {
+                              <mat-option [value]="catalog.indexOf(name)">
+                                {{ name }}
+                              </mat-option>
+                            }
+                          </mat-optgroup>
+                        }
+                        <mat-optgroup label="Catálogo">
+                          @for (name of catalog; track name; let i = $index) {
+                            <mat-option [value]="i">{{ name }}</mat-option>
+                          }
+                        </mat-optgroup>
+                      </mat-select></mat-form-field
+                    >
+                    <h3>{{ catalog[report()] }}</h3>
+                    <button
+                      mat-button
+                      (click)="toggle('favorites', catalog[report()])"
+                    >
+                      <nx-icon name="star" />
+                      {{
+                        options().favorites.includes(catalog[report()])
+                          ? "Quitar de favoritos"
+                          : "Añadir a favoritos"
+                      }}
+                    </button>
+                  </div>
+                  @if (report() === 0) {
+                    <mat-expansion-panel>
+                      <mat-expansion-panel-header
+                        ><mat-panel-title
+                          >Columnas del libro</mat-panel-title
+                        ></mat-expansion-panel-header
+                      >
+                      <div class="choice-grid">
+                        @for (c of columns; track c) {
+                          <mat-checkbox
+                            [checked]="options().columns.includes(c)"
+                            [disabled]="
+                              options().columns.length === 1 &&
+                              options().columns.includes(c)
+                            "
+                            (change)="toggle('columns', c)"
+                            >{{ c }}</mat-checkbox
+                          >
+                        }
+                      </div>
+                    </mat-expansion-panel>
+                  }
+                  <div
+                    class="scroll"
+                    tabindex="0"
+                    role="region"
+                    aria-label="Vista previa del informe"
+                  >
+                    <table
+                      mat-table
+                      [dataSource]="previewRows()"
+                      [attr.aria-label]="catalog[report()]"
+                    >
+                      @for (h of preview()[0]; track $index; let i = $index) {
+                        <ng-container [matColumnDef]="headers()[i]">
+                          <th
+                            mat-header-cell
+                            *matHeaderCellDef
+                            [class.amount]="isAmount(previewRows()[0]?.[i])"
+                          >
+                            {{ h }}
+                          </th>
+                          <td
+                            mat-cell
+                            *matCellDef="let row"
+                            [class.amount]="isAmount(row[i])"
+                          >
+                            {{ readable(row[i]) }}
+                          </td>
+                        </ng-container>
+                      }
+                      <tr
+                        mat-header-row
+                        *matHeaderRowDef="headers(); sticky: true"
+                      ></tr>
+                      <tr mat-row *matRowDef="let row; columns: headers()"></tr>
+                      <tr *matNoDataRow>
+                        <td [attr.colspan]="headers().length">
+                          Sin datos para esta consulta.
+                        </td>
+                      </tr>
+                    </table>
+                  </div>
                   <small
-                    >La exportación incluye los importes completos y se guarda
-                    sin contraseña.</small
+                    >Vista previa de hasta 50 filas. La descarga incluye el
+                    periodo completo.</small
                   >
-                </p>
-                <div class="tools">
-                  <button
-                    mat-flat-button
-                    [disabled]="datesChanged || busy()"
-                    (click)="export('pdf')"
-                  >
-                    Guardar PDF</button
-                  ><button
-                    mat-stroked-button
-                    [disabled]="datesChanged || busy()"
-                    (click)="export('xlsx')"
-                  >
-                    Excel</button
-                  ><button
-                    mat-stroked-button
-                    [disabled]="datesChanged || busy()"
-                    (click)="export('csv')"
-                  >
-                    CSV
-                  </button>
+                  <mat-expansion-panel>
+                    <mat-expansion-panel-header
+                      ><mat-panel-title
+                        >Personalizar el PDF</mat-panel-title
+                      ></mat-expansion-panel-header
+                    >
+                    <div class="tools">
+                      <mat-form-field
+                        appearance="outline"
+                        subscriptSizing="dynamic"
+                        ><mat-label>Cabecera personalizada</mat-label
+                        ><input matInput maxlength="60" [(ngModel)]="heading"
+                      /></mat-form-field>
+                      <input
+                        #logoInput
+                        hidden
+                        type="file"
+                        accept="image/png"
+                        (change)="readLogo($event)"
+                      />
+                      <button mat-stroked-button (click)="logoInput.click()">
+                        {{
+                          logo ? "Cambiar logotipo" : "Añadir logotipo al PDF"
+                        }}
+                      </button>
+                      @if (logo) {
+                        <button
+                          mat-button
+                          (click)="logo = undefined; logoInput.value = ''"
+                        >
+                          Quitar logotipo
+                        </button>
+                      }
+                    </div>
+                  </mat-expansion-panel>
+                  <div class="line export-actions">
+                    <p>
+                      <small
+                        >La exportación incluye los importes completos y se
+                        guarda sin contraseña.</small
+                      >
+                    </p>
+                    <div class="tools">
+                      <button
+                        mat-flat-button
+                        [disabled]="datesChanged || busy()"
+                        (click)="export('pdf')"
+                      >
+                        Guardar PDF</button
+                      ><button
+                        mat-stroked-button
+                        [disabled]="datesChanged || busy()"
+                        (click)="export('xlsx')"
+                      >
+                        Excel</button
+                      ><button
+                        mat-stroked-button
+                        [disabled]="datesChanged || busy()"
+                        (click)="export('csv')"
+                      >
+                        CSV
+                      </button>
+                    </div>
+                  </div>
                 </div>
               </div></mat-card
             >
