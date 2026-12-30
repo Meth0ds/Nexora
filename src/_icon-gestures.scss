@@ -1,0 +1,405 @@
+// Each icon makes the gesture of its action, moving the piece that would move:
+// the lid of the bin, the shackle of the lock, the bars of the chart. Gestures
+// play on the drawing inside nx-icon, so they add to any rotation the host has.
+// Distances inside a path are units of a 960 × 960 drawing.
+nx-icon svg {
+  overflow: visible;
+}
+nx-icon path {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  // Held while the pointer stays: what is about to happen.
+  nx-icon path {
+    transition: transform 380ms var(--motion-spring);
+  }
+  @media (hover: hover) {
+    :is(button, a, [role="menuitem"]):hover:not(:disabled) {
+      nx-icon[data-icon="trash"] .p1 {
+        transform: translateY(-50px) rotate(-14deg);
+      }
+      nx-icon[data-icon="lock"] .p1 {
+        transform: translateY(-60px);
+      }
+      nx-icon[data-icon="copy"] .p1 {
+        transform: translate(45px, -45px);
+      }
+      nx-icon[data-icon="copy"] .p0 {
+        transform: translate(-35px, 35px);
+      }
+    }
+  }
+  nx-icon[data-icon="trash"] .p1 {
+    transform-origin: 0 100%;
+  }
+
+  nx-icon[data-play] {
+    svg,
+    path {
+      animation-duration: 620ms;
+      animation-timing-function: var(--motion-emphasized);
+      animation-fill-mode: backwards;
+    }
+    .p1 {
+      animation-delay: 60ms;
+    }
+    .p2 {
+      animation-delay: 120ms;
+    }
+    .p3 {
+      animation-delay: 180ms;
+    }
+    .p4 {
+      animation-delay: 240ms;
+    }
+  }
+
+  // One turn that goes a little past its place.
+  nx-icon[data-play]:is(
+      [data-icon="plus"],
+      [data-icon="close"],
+      [data-icon="settings"],
+      [data-icon="star"]
+    )
+    svg {
+    animation-name: icon-turn;
+    animation-timing-function: var(--motion-spring);
+  }
+  nx-icon[data-play][data-icon="settings"] svg {
+    animation-duration: 800ms;
+  }
+  nx-icon[data-play][data-icon="star"] svg {
+    animation-name: icon-star;
+  }
+  nx-icon[data-play][data-icon="minus"] svg {
+    animation-name: icon-squeeze;
+  }
+
+  // Arrows leave and come back in from behind.
+  nx-icon[data-play][data-icon="chevron"] svg {
+    --to: 22% 0;
+    animation-name: icon-nudge;
+  }
+  nx-icon[data-play][data-icon="down"] svg {
+    --to: 0 24%;
+    animation-name: icon-nudge;
+  }
+  nx-icon[data-play][data-icon="up"] svg {
+    --to: 0 -24%;
+    animation-name: icon-nudge;
+  }
+  nx-icon[data-play][data-icon="restore"] svg {
+    --to: -24% 0;
+    animation-name: icon-nudge;
+  }
+  nx-icon[data-play][data-icon="sidebar"] svg {
+    --to: -16% 0;
+    animation-name: icon-nudge;
+  }
+
+  // Hung from above, they swing.
+  nx-icon[data-play]:is([data-icon="bell"], [data-icon="attach"]) svg {
+    transform-origin: 50% 8%;
+    animation-name: icon-swing;
+    animation-duration: 800ms;
+    animation-timing-function: ease-in-out;
+  }
+  nx-icon[data-play][data-icon="bell"] .p1 {
+    animation-name: icon-clapper;
+    animation-duration: 800ms;
+    animation-timing-function: ease-in-out;
+  }
+
+  nx-icon[data-play][data-icon="search"] svg {
+    animation-name: icon-look;
+    animation-duration: 760ms;
+    animation-timing-function: ease-in-out;
+  }
+  nx-icon[data-play][data-icon="check"] svg {
+    animation-name: icon-write;
+    animation-duration: 520ms;
+  }
+  nx-icon[data-play][data-icon="edit"] svg {
+    transform-origin: 12% 88%;
+    animation-name: icon-scribble;
+    animation-timing-function: ease-in-out;
+  }
+  nx-icon[data-play][data-icon="bookmark"] svg {
+    animation-name: icon-drop;
+    animation-timing-function: var(--motion-spring);
+  }
+  nx-icon[data-play][data-icon="folder"] svg {
+    transform-origin: 50% 84%;
+    animation-name: icon-open;
+  }
+
+  // Tiles, dots and keys answer one after another.
+  nx-icon[data-play]:is([data-icon="dashboard"], [data-icon="palette"]) path,
+  nx-icon[data-play][data-icon="calendar"] .p1,
+  nx-icon[data-play][data-icon="shield"] .p1,
+  nx-icon[data-play][data-icon="insertAbove"] .p1 {
+    animation-name: icon-pop;
+    animation-duration: 460ms;
+    animation-timing-function: var(--motion-spring);
+  }
+  nx-icon[data-play][data-icon="palette"] .p0 {
+    animation-name: icon-tilt;
+  }
+  nx-icon[data-play]:is([data-icon="more"], [data-icon="grip"]) path {
+    animation-name: icon-hop;
+    animation-duration: 440ms;
+  }
+  nx-icon[data-play][data-icon="keyboard"] path:not(.p0) {
+    animation-name: icon-key;
+    animation-duration: 320ms;
+  }
+
+  // Bars grow from the ground and lines are written from the margin.
+  nx-icon[data-play][data-icon="chart"] path {
+    transform-origin: 50% 100%;
+    animation-name: icon-grow;
+    animation-timing-function: var(--motion-spring);
+  }
+  nx-icon[data-play]:is(
+      [data-icon="view"],
+      [data-icon="file"],
+      [data-icon="book"]
+    )
+    path:not(.p0),
+  nx-icon[data-play][data-icon="menu"] path {
+    transform-origin: 0 50%;
+    animation-name: icon-line;
+    animation-duration: 460ms;
+  }
+  nx-icon[data-play][data-icon="filter"] path {
+    animation-name: icon-line;
+    animation-duration: 460ms;
+    animation-timing-function: var(--motion-spring);
+  }
+
+  nx-icon[data-play][data-icon="history"] .p0 {
+    animation-name: icon-back;
+  }
+  nx-icon[data-play][data-icon="history"] .p1 {
+    // The centre of the dial, measured on the box of the hands.
+    transform-origin: 19% 51%;
+    animation-name: icon-hands;
+    animation-duration: 760ms;
+    animation-delay: 0ms;
+  }
+  // These stay half open while the pointer remains; using them goes further.
+  nx-icon[data-play][data-icon="trash"] .p1 {
+    animation-name: icon-lid;
+  }
+  nx-icon[data-play][data-icon="lock"] .p1 {
+    animation-name: icon-shackle;
+  }
+  nx-icon[data-play][data-icon="copy"] .p1 {
+    animation-name: icon-sheet;
+  }
+  nx-icon[data-play][data-icon="block"] svg {
+    animation-name: icon-turn;
+    animation-timing-function: var(--motion-spring);
+  }
+  nx-icon[data-play][data-icon="print"] .p1 {
+    animation-name: icon-feed;
+  }
+  nx-icon[data-play][data-icon="reorder"] .p0 {
+    --by: -110px;
+    animation-name: icon-lift;
+  }
+  nx-icon[data-play][data-icon="reorder"] .p1 {
+    --by: 110px;
+    animation-name: icon-lift;
+    animation-delay: 0ms;
+  }
+  nx-icon[data-play][data-icon="error"] .p1,
+  .error-message nx-icon[data-icon="error"] .p1 {
+    animation: icon-shake 520ms 80ms ease-in-out;
+  }
+}
+
+@keyframes icon-turn {
+  from {
+    transform: rotate(-180deg);
+  }
+}
+@keyframes icon-star {
+  0% {
+    transform: rotate(-144deg);
+  }
+  30% {
+    transform: rotate(-100deg) scale(0.62);
+  }
+}
+@keyframes icon-squeeze {
+  35% {
+    transform: scaleX(0.45);
+  }
+  70% {
+    transform: scaleX(1.25);
+  }
+}
+@keyframes icon-nudge {
+  35% {
+    translate: var(--to);
+  }
+  65% {
+    translate: 0 0;
+  }
+  80% {
+    translate: var(--to);
+    scale: 0.96;
+  }
+}
+@keyframes icon-swing {
+  18% {
+    transform: rotate(17deg);
+  }
+  40% {
+    transform: rotate(-13deg);
+  }
+  62% {
+    transform: rotate(8deg);
+  }
+  82% {
+    transform: rotate(-4deg);
+  }
+}
+@keyframes icon-clapper {
+  18% {
+    transform: translateX(-90px);
+  }
+  40% {
+    transform: translateX(80px);
+  }
+  62% {
+    transform: translateX(-45px);
+  }
+}
+@keyframes icon-look {
+  25% {
+    transform: translate(-9%, -5%) rotate(-10deg);
+  }
+  55% {
+    transform: translate(9%, -7%) rotate(8deg) scale(1.12);
+  }
+}
+@keyframes icon-write {
+  0% {
+    clip-path: inset(-10% -10% -10% 0);
+  }
+  30% {
+    clip-path: inset(-10% -10% -10% 100%);
+  }
+  31% {
+    clip-path: inset(-10% 100% -10% 0);
+  }
+  100% {
+    clip-path: inset(-10% -10% -10% 0);
+  }
+}
+@keyframes icon-scribble {
+  20% {
+    transform: rotate(-9deg) translate(4%, 0);
+  }
+  45% {
+    transform: rotate(7deg) translate(9%, 0);
+  }
+  70% {
+    transform: rotate(-5deg) translate(14%, 0);
+  }
+}
+@keyframes icon-drop {
+  35% {
+    transform: translateY(-26%) scaleY(1.12);
+  }
+}
+@keyframes icon-open {
+  40% {
+    transform: perspective(60px) rotateX(-28deg);
+  }
+}
+@keyframes icon-pop {
+  35% {
+    transform: scale(0.4);
+  }
+}
+@keyframes icon-tilt {
+  40% {
+    transform: rotate(-14deg);
+  }
+}
+@keyframes icon-hop {
+  40% {
+    transform: translateY(-190px);
+  }
+}
+@keyframes icon-key {
+  45% {
+    transform: translateY(55px) scale(0.86);
+  }
+}
+@keyframes icon-grow {
+  32% {
+    transform: scaleY(0.2);
+  }
+}
+@keyframes icon-line {
+  32% {
+    transform: scaleX(0.15);
+  }
+}
+@keyframes icon-back {
+  45% {
+    transform: rotate(-42deg);
+  }
+}
+@keyframes icon-hands {
+  to {
+    transform: rotate(-360deg);
+  }
+}
+@keyframes icon-lid {
+  35% {
+    transform: translateY(-120px) rotate(-30deg);
+  }
+  70% {
+    transform: translateY(0) rotate(4deg);
+  }
+}
+@keyframes icon-shackle {
+  35% {
+    transform: translateY(-150px);
+  }
+  62% {
+    transform: translateY(20px);
+  }
+}
+@keyframes icon-sheet {
+  38% {
+    transform: translate(110px, -110px);
+  }
+}
+@keyframes icon-feed {
+  45% {
+    transform: translateY(150px);
+  }
+}
+@keyframes icon-lift {
+  45% {
+    transform: translateY(var(--by));
+  }
+}
+@keyframes icon-shake {
+  20%,
+  60% {
+    transform: translateX(-70px);
+  }
+  40%,
+  80% {
+    transform: translateX(70px);
+  }
+}
