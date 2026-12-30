@@ -4,7 +4,7 @@ Nexora es una aplicación de escritorio para controlar el efectivo de un negocio
 
 ## Instalar y empezar
 
-Descarga el instalador de **Windows 11 x64** o **macOS con Apple Silicon**. El instalador de Windows incluye WebView2 para instalar sin conexión. La matriz de compatibilidad recoge las versiones del sistema y su estado de validación. [Instaladores](https://github.com/Meth0ds/Nexora-releases/releases/latest) · [Compatibilidad](docs/compatibilidad-plataformas.md)
+Descarga el instalador de **Windows 11 x64** o **macOS con Apple Silicon**. El instalador de Windows incluye WebView2 para instalar sin conexión. La matriz de compatibilidad recoge las versiones del sistema y su estado de validación. [Instaladores](https://github.com/Meth0ds/Nexora/releases/latest) · [Compatibilidad](docs/compatibilidad-plataformas.md)
 
 El asistente de apertura solicita el nombre del negocio, la fecha, el efectivo inicial, las cajas y la carpeta de copias. Las instalaciones existentes conservan el libro y su configuración al actualizar. [Guía de uso](docs/guia-de-uso.md)
 
@@ -48,7 +48,7 @@ En macOS también puedes ejecutar `npm run test:webkit` después de instalar Web
 
 ## Compilación y publicación
 
-`npm run desktop:build` genera el paquete para la arquitectura del equipo. Los paquetes se guardan en `src-tauri/target/<destino>/release/bundle/`. El proceso de publicación verifica los instaladores y la firma del actualizador antes de publicar el manifiesto. [Rescate de libros](rescue/README.md) · [Cambios de 1.7.8](docs/releases/1.7.8.md) · [Cambios de 1.7.7](docs/releases/1.7.7.md) · [Cambios de 1.7.6](docs/releases/1.7.6.md) · [Cambios de 1.7.5](docs/releases/1.7.5.md) · [Cambios de 1.7.4](docs/releases/1.7.4.md) · [Cambios de 1.7.3](docs/releases/1.7.3.md) · [Cambios de 1.7.2](docs/releases/1.7.2.md) · [Cambios de 1.7.1](docs/releases/1.7.1.md) · [Cambios de 1.7.0](docs/releases/1.7.0.md) · [Guía de publicación](docs/publicacion.md) · [Historial de versiones](https://github.com/Meth0ds/Nexora-releases/releases)
+`npm run desktop:build` genera el paquete para la arquitectura del equipo. Los paquetes se guardan en `src-tauri/target/<destino>/release/bundle/`. El proceso de publicación verifica los instaladores y la firma del actualizador antes de publicar el manifiesto. [Rescate de libros](rescue/README.md) · [Cambios de 1.8.0](docs/releases/1.8.0.md) · [Cambios de 1.7.8](docs/releases/1.7.8.md) · [Cambios de 1.7.7](docs/releases/1.7.7.md) · [Cambios de 1.7.6](docs/releases/1.7.6.md) · [Cambios de 1.7.5](docs/releases/1.7.5.md) · [Cambios de 1.7.4](docs/releases/1.7.4.md) · [Cambios de 1.7.3](docs/releases/1.7.3.md) · [Cambios de 1.7.2](docs/releases/1.7.2.md) · [Cambios de 1.7.1](docs/releases/1.7.1.md) · [Cambios de 1.7.0](docs/releases/1.7.0.md) · [Guía de publicación](docs/publicacion.md) · [Historial de versiones](https://github.com/Meth0ds/Nexora/releases)
 
 Puedes verificar la descarga pública mediante el actualizador real sin instalar el paquete.
 
