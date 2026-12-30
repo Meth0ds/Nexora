@@ -22,6 +22,7 @@ import {
 } from "./release-safety.mjs";
 import { preparePdfium, verifiedArchive } from "./prepare-pdfium.mjs";
 import { legacyRepository, publishRelease } from "./publish-release.mjs";
+import { checkCandidate, signedNames } from "./sign-candidate.mjs";
 
 function signed(
   bytes,
@@ -760,4 +761,45 @@ test("la aplicación busca y el publicador distribuye en el mismo repositorio", 
   assert.deepEqual(config.plugins.updater.endpoints, [
     "https://github.com/Meth0ds/Nexora/releases/latest/download/latest.json",
   ]);
+});
+
+test("solo se firman los archivos exactos que se compilaron", () => {
+  const directory = mkdtempSync(join(tmpdir(), "nexora-sign-"));
+  const version = "9.8.7";
+  const list = join(directory, "SHA256SUMS");
+  const hex = (path) => sha256File(path).slice(7);
+  try {
+    const names = [...signedNames(version), `Nexora_${version}_aarch64.dmg`];
+    for (const name of names) writeFileSync(join(directory, name), name);
+    const lines = names.map((name) => `${hex(join(directory, name))}  ${name}`);
+    writeFileSync(list, lines.join("\n") + "\n");
+    const digest = hex(list);
+    assert.deepEqual(
+      checkCandidate(directory, version, digest),
+      signedNames(version),
+    );
+    assert.throws(
+      () => checkCandidate(directory, version, "0".repeat(64)),
+      /no es la que se compiló/,
+    );
+    assert.throws(() => checkCandidate(directory, version, ""), /lista/);
+    writeFileSync(join(directory, "extra.exe"), "extra");
+    assert.throws(
+      () => checkCandidate(directory, version, digest),
+      /Archivo inesperado/,
+    );
+    rmSync(join(directory, "extra.exe"));
+    writeFileSync(join(directory, names[0]), "cambiado");
+    assert.throws(
+      () => checkCandidate(directory, version, digest),
+      /El archivo no es el que se compiló/,
+    );
+    writeFileSync(list, lines.slice(1).join("\n"));
+    assert.throws(
+      () => checkCandidate(directory, version, hex(list)),
+      /Falta la huella/,
+    );
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });

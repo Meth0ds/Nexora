@@ -1,0 +1,59 @@
+name: Firmar instaladores compilados fuera de GitHub
+on:
+  workflow_dispatch:
+    inputs:
+      candidate:
+        description: Versión candidata del borrador privado
+        required: true
+      digest:
+        description: SHA-256 del archivo SHA256SUMS del borrador
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: sign-candidate
+jobs:
+  sign:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    environment: production
+    timeout-minutes: 15
+    permissions:
+      contents: write # Lee el borrador privado y le añade las firmas.
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Descargar el borrador privado
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.candidate }}
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Versión inválida"; exit 1; }
+          [ "$VERSION" = "$(node -p 'require("./package.json").version')" ] || { echo "La versión no coincide con el código"; exit 1; }
+          [ "$(gh release view "candidate-v$VERSION" --json isDraft --jq .isDraft)" = true ] || { echo "Se requiere un borrador privado"; exit 1; }
+          gh release download "candidate-v$VERSION" --dir "$RUNNER_TEMP/candidate"
+      - name: Comprobar las huellas y firmar
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          DIGEST: ${{ inputs.digest }}
+        run: node scripts/sign-candidate.mjs "$RUNNER_TEMP/candidate" "$DIGEST"
+      - name: Firmar la política de la actualización
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          NEXORA_PREPARE_POLICY_DIR: ${{ runner.temp }}/policy
+          VERSION: ${{ inputs.candidate }}
+        run: node scripts/publish-release.mjs "$VERSION" --from-dir "$RUNNER_TEMP/candidate"
+      - name: Añadir las firmas al borrador
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.candidate }}
+        run: gh release upload "candidate-v$VERSION" "$RUNNER_TEMP"/candidate/*.sig "$RUNNER_TEMP"/policy/policy.json "$RUNNER_TEMP"/policy/policy.json.sig --clobber
