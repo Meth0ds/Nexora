@@ -186,7 +186,8 @@ export interface LedgerOpen {
 export type LedgerSelectionChange =
   | { type: "inspect" | "clear" }
   | { type: "toggle"; id: string }
-  | { type: "day"; date: string };
+  | { type: "day"; date: string }
+  | { type: "run"; ids: string[]; selected: boolean };
 export interface LedgerSelection {
   version: string;
   total: number;

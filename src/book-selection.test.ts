@@ -140,3 +140,23 @@ it("un error libera la cola y permite volver a seleccionar", async () => {
   await selection.toggle("0");
   expect(selection.selectedCount()).toBe(0);
 });
+
+it("un tramo se marca con una sola petición", async () => {
+  const { selection, finish } = setup();
+  const run = selection.selectRun(["0", "1", "2"], true);
+  finish(result("v1", "0", "1", "2"));
+  await run;
+  expect(update.mock.calls).toEqual([
+    ["a", { type: "run", ids: ["0", "1", "2"], selected: true }, ["0"]],
+  ]);
+  expect(selection.selectedCount()).toBe(3);
+});
+
+it("sin páginas, un tramo marca o desmarca todas sus filas", async () => {
+  const selection = new BookSelection(signal(null), signal(new Map()), vi.fn());
+  await selection.toggle("1");
+  await selection.selectRun(["0", "1", "2"], true);
+  expect([...selection.selected()].sort()).toEqual(["0", "1", "2"]);
+  await selection.selectRun(["1", "2"], false);
+  expect([...selection.selected()]).toEqual(["0"]);
+});

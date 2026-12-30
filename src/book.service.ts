@@ -405,6 +405,9 @@ export class BookService {
   toggle(id: string, onError?: (message: string) => void) {
     return this.selection.toggle(id, onError);
   }
+  selectRun(ids: string[], selected: boolean) {
+    return this.selection.selectRun(ids, selected);
+  }
   selectDay(entries: readonly EntryView[], day?: string) {
     return this.selection.selectDay(entries, day);
   }

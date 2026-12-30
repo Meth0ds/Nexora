@@ -57,6 +57,8 @@ import {
 } from "./ledger-navigation";
 export type { LedgerAnchor } from "./ledger-navigation";
 import { LedgerWindow } from "./ledger-window";
+import { emerge, motionAllowed } from "./motion";
+import { balanceThread, type ThreadSegment } from "./balance-thread";
 import type { MovementDetailsData } from "./movement-details.component";
 
 type PositionAction = "before" | "after" | "up" | "down";
@@ -256,6 +258,9 @@ export class LedgerComponent {
         this.dialogs.openDialogs.length
       )
         return;
+      const row =
+        motionAllowed() &&
+        this.navigation.row(entry.id)?.getBoundingClientRect();
       const ref = this.dialogs.open<
         InstanceType<typeof MovementDetailsComponent>,
         MovementDetailsData,
@@ -273,7 +278,11 @@ export class LedgerComponent {
         autoFocus: false,
         delayFocusTrap: false,
         restoreFocus: false,
+        // The row opens into its card, so Material's own entrance steps aside.
+        ...(row && { enterAnimationDuration: 0 }),
       });
+      if (row)
+        afterNextRender(() => emerge(ref.id, row), { injector: this.injector });
       ref.afterClosed().subscribe((result) => {
         if (this.destroy.destroyed || this.dialogs.openDialogs.length) return;
         const trigger = this.focusActions(entry.id);
@@ -431,6 +440,21 @@ export class LedgerComponent {
     const w = this.windows().get(date);
     return w ? w.offset(w.count) - w.offset(this.range(date).end) : 0;
   };
+  // With filters the visible rows are not consecutive, and in private mode the
+  // shape of the line would give the figures away.
+  readonly threads = computed(() => {
+    const all = new Map<string, ThreadSegment>();
+    if (
+      this.summary() ||
+      this.store.filtered() ||
+      this.device.value().privacy ||
+      !this.device.value().balance
+    )
+      return all;
+    for (const entries of this.grouped().values())
+      for (const [id, segment] of balanceThread(entries)) all.set(id, segment);
+    return all;
+  });
   private newestLast = computed(() =>
     this.store.newest() ? [...this.days()].reverse() : this.days(),
   );
@@ -443,7 +467,25 @@ export class LedgerComponent {
     return undefined;
   });
 
+  private shownFrom?: string;
   constructor() {
+    // Another period arrives from the side it lies on in time.
+    afterRenderEffect(() => {
+      const { from } = this.store.query();
+      const before = this.shownFrom;
+      this.shownFrom = from;
+      if (!before || !from || before === from || !motionAllowed()) return;
+      this.viewport().nativeElement.animate(
+        [
+          {
+            opacity: 0.2,
+            transform: `translateX(${from > before ? 36 : -36}px)`,
+          },
+          { opacity: 1, transform: "none" },
+        ],
+        { duration: 300, easing: "cubic-bezier(0.05, 0.7, 0.1, 1)" },
+      );
+    });
     afterRenderEffect(() => {
       this.jumpDateField()?.nativeElement.querySelector("input")?.focus();
     });
@@ -586,11 +628,40 @@ export class LedgerComponent {
     );
   }
 
+  private lastPicked = "";
+  private extending = false;
+  rememberShift(event: MouseEvent | KeyboardEvent) {
+    this.extending = event.shiftKey;
+  }
+  /** The whole cell selects, and Shift extends from the last row picked. */
+  pick(event: MouseEvent, checkbox: MatCheckbox) {
+    if (event.target === event.currentTarget)
+      checkbox._inputElement.nativeElement.click();
+  }
+  private between(from: string, to: string) {
+    const ids = this.days()
+      .filter(({ date }) => this.expanded(date))
+      .flatMap(({ date }) => this.entries(date).map((entry) => entry.id));
+    const start = ids.indexOf(from);
+    const end = ids.indexOf(to);
+    if (start < 0 || end < 0) return [];
+    return ids.slice(Math.min(start, end), Math.max(start, end) + 1);
+  }
+
   // Material toggles the native input before emitting change. Let that render
   // finish before restoring the confirmed value, even on an immediate rejection.
   async toggleEntry(id: string, checkbox: MatCheckbox) {
-    const error = await this.store.toggle(id);
-    if (!error || this.destroy.destroyed) return;
+    const range = this.extending ? this.between(this.lastPicked, id) : [];
+    const picked = !this.store.isSelected(id);
+    const before = this.lastPicked;
+    this.extending = false;
+    this.lastPicked = id;
+    const error = await (range.length > 1
+      ? this.store.selectRun(range, picked)
+      : this.store.toggle(id));
+    if (!error) return;
+    if (this.lastPicked === id) this.lastPicked = before;
+    if (this.destroy.destroyed) return;
     afterNextRender(
       () => {
         checkbox.checked = this.store.isSelected(id);

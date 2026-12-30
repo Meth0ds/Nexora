@@ -755,3 +755,56 @@ async fn review_selection_matches_notes_and_dates_without_losing_outside_entries
         "Recibo azul"
     );
 }
+
+#[tokio::test]
+async fn a_run_of_rows_is_selected_whole_or_not_at_all() {
+    let (_directory, mut store) = setup().await;
+    let mut ids = Vec::new();
+    for cents in ["100", "200", "300", "400"] {
+        ids.push(save(&mut store, entry("2026-11-06", Kind::OtherIncome, cents)).await);
+    }
+    let view = store.open_ledger(Query::default()).await.unwrap().view;
+    let run = |ids: &[String], selected| SelectionChange::Run {
+        ids: ids.to_vec(),
+        selected,
+    };
+
+    // A row that was already marked stays marked.
+    store
+        .update_ledger_selection(view, SelectionChange::Toggle { id: ids[1].clone() }, vec![])
+        .await
+        .unwrap();
+    let marked = store
+        .update_ledger_selection(view, run(&ids[..3], true), ids.clone())
+        .await
+        .unwrap();
+    assert_eq!(marked.marked, ids[..3]);
+
+    let mut broken = ids.clone();
+    broken.push("missing".into());
+    assert_eq!(
+        store
+            .update_ledger_selection(view, run(&broken, true), ids.clone())
+            .await
+            .err()
+            .as_deref(),
+        Some("El movimiento ya no está en el libro.")
+    );
+    let kept = store
+        .update_ledger_selection(view, SelectionChange::Inspect, ids.clone())
+        .await
+        .unwrap();
+    assert_eq!(kept.marked, ids[..3]);
+    assert_eq!(kept.version, marked.version);
+
+    let cleared = store
+        .update_ledger_selection(view, run(&ids[1..], false), ids.clone())
+        .await
+        .unwrap();
+    assert_eq!(cleared.marked, ids[..1]);
+
+    assert!(store
+        .update_ledger_selection(view, run(&vec![ids[0].clone(); 201], true), vec![])
+        .await
+        .is_err());
+}

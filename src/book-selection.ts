@@ -83,6 +83,19 @@ export class BookSelection {
       return next;
     });
   }
+  /** Marks or clears consecutive rows as one change: all of them or none. */
+  async selectRun(ids: string[], selected: boolean) {
+    if (this.page())
+      return this.updateNativeSelection({ type: "run", ids, selected });
+    this.selected.update((old) => {
+      const next = new Set(old);
+      for (const id of ids) {
+        if (selected) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
+  }
   async selectDay(entries: readonly EntryView[], day?: string) {
     if (this.page() && day) {
       return this.updateNativeSelection({ type: "day", date: day });

@@ -113,3 +113,112 @@ test("el registro paginado salta a la última fila sin perder las selecciones de
   );
   expect(targets).toEqual(["next", "last"]);
 });
+
+test("Mayús + clic marca el tramo en una petición y un fallo no lo deja a medias", async ({
+  page,
+}) => {
+  const view = "924fa117-3958-4b54-a502-47c678d2dddc";
+  const { from } = monthRange();
+  const entries = Array.from({ length: 12 }, (_, index): EntryView => ({
+    id: `run-${index + 1}`,
+    date: from,
+    position: index + 1,
+    kind: "other_income",
+    concept: `Movimiento ${index + 1}`,
+    cents: "100",
+    category: "",
+    notes: "",
+    boxes: [],
+    allocations: [],
+    allocated: false,
+    voided: false,
+    version: 1,
+    created_at: "",
+    updated_at: "",
+    balance_cents: String((index + 1) * 100),
+    query_cents: "100",
+    pending: false,
+  }));
+  await page.route("**/bridge/open_ledger", (route) => {
+    const { query } = route.request().postDataJSON() as { query: Query };
+    const summary = preview(query);
+    summary.entries = [];
+    summary.days = [
+      {
+        date: from,
+        count: entries.length,
+        opening_cents: "0",
+        closing_cents: "1200",
+        income_cents: "1200",
+        outgoing_cents: "0",
+        adjustment_cents: "0",
+      },
+    ];
+    return route.fulfill({
+      json: {
+        view,
+        summary,
+        page: {
+          cursor: { view, page: 0 },
+          start: 0,
+          entries,
+          has_previous: false,
+          has_next: false,
+        } satisfies LedgerPage,
+        movement_count: entries.length,
+      },
+    });
+  });
+  const marked = new Set<string>();
+  const changes: string[] = [];
+  let fail = false;
+  await page.route("**/bridge/update_ledger_selection", (route) => {
+    const { change } = route.request().postDataJSON();
+    if (change.type !== "inspect") changes.push(change.type);
+    if (fail && change.type === "run")
+      return route.fulfill({ status: 400, body: "Fallo de prueba" });
+    if (change.type === "toggle" && !marked.delete(change.id))
+      marked.add(change.id);
+    if (change.type === "run")
+      for (const id of change.ids)
+        if (change.selected) marked.add(id);
+        else marked.delete(id);
+    return route.fulfill({
+      json: {
+        version: view,
+        total: marked.size,
+        outside: 0,
+        marked: [...marked],
+        by_day: marked.size ? { [from]: marked.size } : {},
+        totals: null,
+      },
+    });
+  });
+
+  await page.goto("/?ledger=paged");
+  const box = (row: number) =>
+    page.locator(`#entry-run-${row}`).getByRole("checkbox");
+  await box(2).click();
+  await expect(box(2)).toBeChecked();
+  await box(6).click({ modifiers: ["Shift"] });
+  await expect(page.locator(".selection-info")).toContainText(
+    "5 seleccionados",
+  );
+  for (const row of [2, 3, 4, 5, 6]) await expect(box(row)).toBeChecked();
+  await expect(box(7)).not.toBeChecked();
+  expect(changes).toEqual(["toggle", "run"]);
+
+  fail = true;
+  await box(9).click({ modifiers: ["Shift"] });
+  await expect.poll(() => changes.length).toBe(3);
+  for (const row of [7, 8, 9]) await expect(box(row)).not.toBeChecked();
+  await expect(page.locator(".selection-info")).toContainText(
+    "5 seleccionados",
+  );
+
+  // The failed click does not become the start of the next run.
+  fail = false;
+  await box(8).click({ modifiers: ["Shift"] });
+  for (const row of [6, 7, 8]) await expect(box(row)).toBeChecked();
+  await expect(box(9)).not.toBeChecked();
+});

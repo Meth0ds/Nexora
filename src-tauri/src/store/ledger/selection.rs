@@ -36,6 +36,7 @@ pub enum SelectionChange {
     Clear,
     Toggle { id: String },
     Day { date: String },
+    Run { ids: Vec<String>, selected: bool },
 }
 
 #[derive(Clone, Serialize)]
@@ -98,14 +99,14 @@ impl Store {
         }
         let mut next = self.selection.ids.clone();
         let original_version = self.selection.version;
-        let mut added_id = None;
+        let mut added = Vec::new();
         match change {
             SelectionChange::Inspect => {}
             SelectionChange::Clear => next.clear(),
             SelectionChange::Toggle { id } => {
                 if !next.remove(&id) {
                     next.insert(id.clone());
-                    added_id = Some(id);
+                    added.push(id);
                 }
             }
             SelectionChange::Day { date } => {
@@ -118,13 +119,25 @@ impl Store {
                     next.extend(ids);
                 }
             }
+            SelectionChange::Run { ids, selected } => {
+                if ids.len() > PAGE {
+                    return Err("El bloque de selección es demasiado grande.".into());
+                }
+                for id in ids {
+                    if !selected {
+                        next.remove(&id);
+                    } else if next.insert(id.clone()) {
+                        added.push(id);
+                    }
+                }
+            }
         }
         let (mut condensed, present, dates) = self
             .ledger_selection_summary(&index, &next, &page_ids)
             .await?;
-        // The summary already reads the selected IDs. Verify the new row there
-        // before publishing, so a failed toggle leaves the previous version intact.
-        if added_id.is_some_and(|id| !present.contains(&id)) {
+        // The summary already reads the selected IDs. Verify the new rows there
+        // before publishing, so a failed change leaves the previous version intact.
+        if added.iter().any(|id| !present.contains(id)) {
             return Err("El movimiento ya no está en el libro.".into());
         }
         let modified =
