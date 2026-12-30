@@ -107,7 +107,7 @@
   margin: 0;
 }
 
-@media (max-width: 430px) {
+@media (width < 440px) {
   .preview-header,
   .preview-image,
   .preview-actions.mat-mdc-dialog-actions {

@@ -23,6 +23,7 @@ import {
   type MovementAttachment,
 } from "./movement-attachment";
 import { MovementAttachmentPreviewComponent } from "./movement-attachment-preview.component";
+import { AttachmentThumbnailComponent } from "./attachment-thumbnail.component";
 import { ErrorMessage, Icon } from "./ui";
 
 @Component({
@@ -32,6 +33,7 @@ import { ErrorMessage, Icon } from "./ui";
     MatRippleModule,
     MatProgressBarModule,
     MatTooltipModule,
+    AttachmentThumbnailComponent,
     ErrorMessage,
     Icon,
   ],
@@ -96,22 +98,20 @@ import { ErrorMessage, Icon } from "./ui";
                   [attr.aria-describedby]="'attachment-format-' + item.id"
                   (click)="show(item, openAttachment)"
                 >
-                  <span class="attachment-icon"><nx-icon name="file" /></span>
+                  <nx-attachment-thumbnail [item]="item" />
                   <span class="attachment-info">
-                    <strong>{{ item.name }}</strong>
+                    <strong [title]="item.name">{{ item.name }}</strong>
                     <small [id]="'attachment-format-' + item.id"
                       >{{ formats[item.mime].label }} ·
                       {{ size(item.size) }}</small
                     >
                   </span>
-                  <span class="attachment-view" aria-hidden="true"
-                    >Ver <nx-icon name="chevron"
-                  /></span>
                 </button>
                 @if (!blocked()) {
                   <button
                     type="button"
                     mat-icon-button
+                    class="attachment-remove"
                     disabledInteractive
                     [disabled]="busy() || refreshPending()"
                     [attr.aria-label]="'Quitar comprobante ' + item.name"
