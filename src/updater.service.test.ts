@@ -26,7 +26,8 @@ beforeEach(() => {
   mocks.session.mockReturnValue("A");
   handlers = {
     update_configured: () => true,
-    check_release: () => found,
+    // The engine reports a verified package as already downloaded.
+    check_release: () => (calls("download_release").length ? ready : found),
     download_release: () => ready,
   };
   mocks.call.mockImplementation(async (command: string) =>
@@ -76,6 +77,7 @@ describe("actualizaciones integradas", () => {
     expect(u.status().phase).toBe("downloaded");
     expect(calls("install_release")).toHaveLength(0);
     localStorage.setItem("nexora.device.v1", '{"autoDownload":false}');
+    handlers.check_release = () => found;
     const second = new UpdaterService();
     second.configure(true);
     await vi.advanceTimersByTimeAsync(3000);
@@ -225,11 +227,16 @@ describe("actualizaciones integradas", () => {
       to: "2026-03-31",
     };
     handlers.restore_release = () => ready;
+    handlers.check_release = () => {
+      throw Error("network interrupted");
+    };
     await u.initialize(
       () => view,
       () => true,
     );
     await u.install();
+    expect(calls("install_release")).toHaveLength(1);
+    mocks.call.mockClear();
     handlers.restore_release = () => ({ ...ready, phase: "installed" });
     const b = new UpdaterService();
     await b.initialize(
@@ -246,7 +253,7 @@ describe("actualizaciones integradas", () => {
     u.defer();
     expect(u.notice()).toBe("");
     await vi.advanceTimersByTimeAsync(86400000);
-    expect(u.notice()).toContain("reiniciar");
+    expect(u.notice()).toBe("Actualización pendiente");
   });
 });
 
@@ -299,5 +306,176 @@ describe("primera apertura tras instalar", () => {
     await vi.advanceTimersByTimeAsync(24 * 3600 * 1000);
     u.checkWhenDue(true);
     expect(calls("check_release")).toHaveLength(count);
+  });
+});
+
+describe("instala siempre la última versión", () => {
+  const newer = { ...found, version: "1.8.0" };
+  const newerReady = { ...ready, version: "1.8.0" };
+  const publish = () => {
+    handlers.check_release = () => newer;
+    handlers.download_release = () => newerReady;
+  };
+  const installed = () =>
+    calls("install_release").map(([, args]) => args.version);
+
+  it("al reiniciar descarga e instala la que se ha publicado después", async () => {
+    const u = await prepared();
+    publish();
+    handlers.download_release = () => {
+      expect(u.outcome()).toBe("newer");
+      expect(u.status().phase).toBe("downloading");
+      expect(u.locked()).toBe(true);
+      return newerReady;
+    };
+    await Promise.all([u.install(), u.install()]);
+    expect(installed()).toEqual(["1.8.0"]);
+    expect(calls("download_release").at(-1)![1]).toEqual({ version: "1.8.0" });
+  });
+  it("al salir también instala la última", async () => {
+    const u = await prepared();
+    await u.schedule(true);
+    publish();
+    expect(await u.exit()).toBe(true);
+    expect(installed()).toEqual(["1.8.0"]);
+    expect(calls("restart_app")).toEqual([["restart_app", { exitOnly: true }]]);
+  });
+  it("no instala una versión retirada", async () => {
+    const u = await prepared();
+    handlers.check_release = () => null;
+    await u.install();
+    expect(installed()).toEqual([]);
+    expect(u.status().phase).toBe("current");
+    expect(u.outcome()).toBe("withdrawn");
+    expect(u.locked()).toBe(false);
+  });
+  it.each([
+    "error sending request for url",
+    "Could not fetch a valid release JSON from the remote",
+    "operation timed out",
+    "the platform `darwin-aarch64` was not found in the response `platforms` object",
+  ])("instala la descargada si no se puede saber más: %s", async (reason) => {
+    const u = await prepared();
+    handlers.check_release = () => {
+      throw Error(reason);
+    };
+    await u.install();
+    expect(installed()).toEqual(["1.7.0"]);
+  });
+  it("no instala nada si la publicación no es auténtica", async () => {
+    const u = await prepared();
+    handlers.check_release = () => {
+      throw Error("Firma o política de publicación no válida.");
+    };
+    await u.install();
+    expect(installed()).toEqual([]);
+    expect(u.status().error).toContain("firma");
+    expect(u.locked()).toBe(false);
+  });
+  it.each(["available", "paused"])(
+    "no instala si se detiene la descarga nueva: %s",
+    async (phase) => {
+      const u = await prepared();
+      publish();
+      handlers.download_release = () => ({ ...newer, phase });
+      await u.install();
+      expect(installed()).toEqual([]);
+      expect(u.status().phase).toBe(phase);
+      expect(u.status().version).toBe("1.8.0");
+      expect(u.locked()).toBe(false);
+    },
+  );
+  it("no instala la anterior si falla la descarga nueva", async () => {
+    const u = await prepared();
+    publish();
+    handlers.download_release = () => {
+      throw Error("network interrupted");
+    };
+    await u.install();
+    expect(installed()).toEqual([]);
+    expect(u.retryDownload()).toBe(true);
+  });
+  it("no instala si durante la descarga cambia el libro", async () => {
+    const u = await prepared();
+    publish();
+    handlers.download_release = () => {
+      mocks.session.mockReturnValue("B");
+      return newerReady;
+    };
+    await u.install();
+    expect(installed()).toEqual([]);
+    expect(u.status().phase).toBe("downloaded");
+  });
+
+  async function restored(phase: string, autoDownload = true) {
+    vi.useFakeTimers();
+    localStorage.setItem("nexora.device.v1", JSON.stringify({ autoDownload }));
+    handlers.restore_release = () => ({ ...ready, phase });
+    const u = new UpdaterService();
+    u.configure(true);
+    await u.initialize(
+      () => null,
+      () => true,
+    );
+    return u;
+  }
+  it("al abrir busca aunque haya una descargada y trae la nueva", async () => {
+    const u = await restored("downloaded");
+    publish();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(u.status()).toMatchObject({ phase: "downloaded", version: "1.8.0" });
+    expect(installed()).toEqual([]);
+  });
+  it("sin descarga automática solo avisa de la nueva", async () => {
+    const u = await restored("downloaded", false);
+    publish();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(u.status()).toMatchObject({ phase: "available", version: "1.8.0" });
+    expect(u.notice()).toBe("Actualización disponible");
+  });
+  it.each(["downloaded", "paused"])(
+    "sin novedades no altera el estado: %s",
+    async (phase) => {
+      const u = await restored(phase);
+      let seen = "";
+      handlers.check_release = () => {
+        seen = u.status().phase;
+        return phase === "paused" ? { ...found, received: 40 } : ready;
+      };
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(calls("check_release")).toHaveLength(1);
+      expect(seen).toBe(phase);
+      expect(u.status().phase).toBe(phase);
+      expect(calls("download_release")).toHaveLength(0);
+      await vi.advanceTimersByTimeAsync(12 * 3600 * 1000);
+      expect(calls("check_release").length).toBeGreaterThan(1);
+    },
+  );
+  it("una búsqueda de fondo fallida conserva la descargada", async () => {
+    const u = await restored("downloaded");
+    handlers.check_release = () => {
+      throw Error("network interrupted");
+    };
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(u.status().phase).toBe("downloaded");
+    expect(u.status().error).toBe("");
+  });
+  it("espera a la búsqueda de fondo en lugar de ignorar el clic", async () => {
+    const u = await restored("downloaded", false);
+    let answer!: (value: unknown) => void;
+    handlers.check_release = () => new Promise((resolve) => (answer = resolve));
+    await vi.advanceTimersByTimeAsync(3000);
+    const clicked = u.install();
+    publish();
+    answer(newer);
+    await clicked;
+    expect(installed()).toEqual(["1.8.0"]);
+  });
+  it("con la instalación al salir programada no busca de fondo", async () => {
+    const u = await restored("downloaded");
+    await u.schedule(true);
+    await vi.advanceTimersByTimeAsync(24 * 3600 * 1000);
+    expect(calls("check_release")).toHaveLength(0);
+    expect(u.scheduled()).toBe(true);
   });
 });

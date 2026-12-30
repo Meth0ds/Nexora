@@ -4,7 +4,7 @@ import { monthRange } from "../../src/money";
 
 async function open(
   page: Page,
-  scenario: "success" | "invalid" | "interrupted" | "backup",
+  scenario: "success" | "invalid" | "interrupted" | "backup" | "newer",
 ) {
   const query = {
     ...monthRange(),
@@ -35,6 +35,10 @@ async function open(
       }
       let finish: ((value: unknown) => void) | undefined;
       let paused = false;
+      let downloaded = false;
+      const newer = { ...release, version: "1.8.0" };
+      const installs: unknown[] = [];
+      Object.assign(window, { installs });
       Object.assign(window, {
         isTauri: true,
         __TAURI_INTERNALS__: {
@@ -78,21 +82,31 @@ async function open(
               case "update_configured":
                 return true;
               case "restore_release":
+                if (scenario === "newer")
+                  return { ...release, phase: "downloaded" };
                 return scenario === "interrupted"
                   ? { ...release, phase: "interrupted" }
                   : null;
               case "check_release":
-                return release;
+                if (scenario === "newer") return newer;
+                return paused || (scenario === "backup" && downloaded)
+                  ? {
+                      ...release,
+                      phase: downloaded ? "downloaded" : "available",
+                    }
+                  : release;
               case "download_release":
                 if (scenario === "invalid")
                   throw Error("signature verification failed");
-                if (paused || scenario === "backup")
+                if (paused || scenario === "backup") {
+                  downloaded = true;
                   return {
                     ...release,
                     phase: "downloaded",
                     received: 100,
                     total: 100,
                   };
+                }
                 send("nexora:update-progress", { received: 50, total: 100 });
                 return new Promise((resolve) => (finish = resolve));
               case "stop_download":
@@ -104,7 +118,11 @@ async function open(
                   total: 100,
                 });
                 return;
+              case "finish_download":
+                finish?.({ ...newer, phase: "downloaded" });
+                return;
               case "install_release":
+                installs.push(args.version);
                 throw Error("No se pudo crear la copia de recuperación.");
               case "update_event":
               case "schedule_update":
@@ -142,7 +160,7 @@ test("actualización integrada con pausa, reanudación, cierre y preferencias", 
     .getByRole("button", { name: "Descarga pausada", exact: true })
     .click();
   await panel.getByText("Reanudar", { exact: true }).click();
-  await expect(panel.getByText("Todo listo para actualizar")).toBeVisible();
+  await expect(panel.getByText("Actualización pendiente")).toBeVisible();
   await panel.getByText("Actualizar al salir", { exact: true }).click();
   await panel
     .getByText("Cancelar instalación al salir", { exact: true })
@@ -180,3 +198,33 @@ for (const scenario of ["invalid", "interrupted", "backup"] as const) {
     } else await expect(panel.getByText("Pausar")).toBeVisible();
   });
 }
+
+test("al actualizar instala la última publicada, no la que estaba descargada", async ({
+  page,
+}, info) => {
+  const panel = await open(page, "newer");
+  await expect(
+    panel.getByRole("heading", { name: "Actualización pendiente" }),
+  ).toBeVisible();
+  await expect(panel.getByText("v1.7.0", { exact: true })).toBeVisible();
+  await panel.getByText("Reiniciar y actualizar", { exact: true }).click();
+  await expect(panel.getByText("Hay una versión más reciente")).toBeVisible();
+  await expect(panel.getByText("v1.8.0", { exact: true })).toBeVisible();
+  await expect(panel.getByText("50 %", { exact: true })).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Pausar" })).toBeEnabled();
+  await page.screenshot({ path: info.outputPath("version-reciente.png") });
+  // The installation follows this download: Escape must not hide it.
+  await page.keyboard.press("Escape");
+  await expect(panel).toBeVisible();
+  const installs = () =>
+    page.evaluate(() => (window as unknown as { installs: string[] }).installs);
+  expect(await installs()).toEqual([]);
+  await page.evaluate(() =>
+    (
+      window as unknown as {
+        __TAURI_INTERNALS__: { invoke: (command: string) => Promise<void> };
+      }
+    ).__TAURI_INTERNALS__.invoke("finish_download"),
+  );
+  await expect.poll(installs).toEqual(["1.8.0"]);
+});

@@ -39,6 +39,8 @@ interface UpdateRecord {
   updated: number;
   book: string | null;
 }
+/** Phases that hold a version the user has not installed yet. */
+const waiting: UpdatePhase[] = ["available", "downloaded", "paused"];
 const scheduleKey = "nexora.updates.exit";
 interface Release extends Progress {
   version: string;
@@ -83,6 +85,13 @@ function platformPackageUnavailable(error: unknown): boolean {
   );
 }
 
+/** The published version cannot be known right now, unlike a rejected one. */
+function connectionFailed(text: string) {
+  return /timeout|timed out|network|fetch|connect|dns|error sending request|offline/i.test(
+    text,
+  );
+}
+
 function describeFailure(
   stage: Stage,
   error: unknown,
@@ -114,7 +123,7 @@ function describeFailure(
         "La conexión ha tardado demasiado. Comprueba Internet y vuelve a intentarlo. Puedes seguir usando Nexora.",
       recovery,
     };
-  if (/network|fetch|connect|dns|error sending request|offline/i.test(text))
+  if (connectionFailed(text))
     return {
       error:
         "No se ha podido conectar con el servidor de actualizaciones. Comprueba Internet y vuelve a intentarlo. Tu libro sigue disponible.",
@@ -145,9 +154,15 @@ export class UpdaterService {
     () =>
       this.status().phase === "error" && this.failure().recovery === "download",
   );
-  readonly locked = computed(() =>
-    ["backing_up", "installing"].includes(this.state().phase),
+  /** Installing starts by making sure the package is still the latest one. */
+  private readonly preparing = signal(false);
+  readonly locked = computed(
+    () =>
+      this.preparing() ||
+      ["backing_up", "installing"].includes(this.state().phase),
   );
+  /** What that check changed: a newer version replaced ours, or ours was withdrawn. */
+  readonly outcome = signal<"" | "newer" | "withdrawn">("");
   readonly scheduled = signal(false);
   readonly pendingView = signal<UpdateView | null>(null);
   readonly progress = computed(() => {
@@ -203,7 +218,9 @@ export class UpdaterService {
       !this.auto ||
       !desktop ||
       this.running ||
+      this.scheduled() ||
       ![
+        ...waiting,
         "idle",
         "current",
         "installed",
@@ -239,7 +256,7 @@ export class UpdaterService {
       case "available":
         return "Actualización disponible";
       case "downloaded":
-        return "Lista para reiniciar";
+        return "Actualización pendiente";
       case "restart_pending":
         return "Reiniciar Nexora";
       case "pending":
@@ -256,6 +273,8 @@ export class UpdaterService {
     }
   });
   private running = false;
+  /** A silent check, so that a click made meanwhile waits instead of being lost. */
+  private background: Promise<void> = Promise.resolve();
   private auto = false;
   private timer?: ReturnType<typeof setTimeout>;
   private reminder?: ReturnType<typeof setTimeout>;
@@ -311,7 +330,8 @@ export class UpdaterService {
     clearTimeout(this.timer);
     if (auto && desktop && !this.running) {
       const delay =
-        this.state().phase === "idle"
+        this.state().phase === "idle" ||
+        (!this.lastCheck && waiting.includes(this.state().phase))
           ? 2500
           : 3600000 * (6 + Math.random() * 6);
       this.nextCheck = Date.now() + delay;
@@ -357,8 +377,16 @@ export class UpdaterService {
       ["restart_pending", "pending", "recovery"].includes(this.state().phase)
     )
       return;
+    const quiet = background && waiting.includes(this.state().phase);
+    const task = this.look(background, quiet);
+    if (quiet) this.background = task;
+    await task;
+  }
+  private async look(background: boolean, quiet: boolean) {
+    const previous = this.state();
     this.running = true;
-    this.state.set({ ...empty, phase: "checking" });
+    if (!quiet) this.state.set({ ...empty, phase: "checking" });
+    this.outcome.set("");
     this.lastCheck = Date.now();
     this.log("checking");
     try {
@@ -368,14 +396,19 @@ export class UpdaterService {
         );
       const found = await call<Release | null>("check_release");
       this.checkedAt.set(new Date().toISOString());
-      this.accept(found ?? { ...empty, phase: "current" });
+      const unchanged =
+        quiet &&
+        found?.version === previous.version &&
+        (previous.phase !== "downloaded" || found.phase === "downloaded");
+      if (!unchanged) this.accept(found ?? { ...empty, phase: "current" });
       this.log(found ? "available" : "current", found?.version);
     } catch (error) {
       if (platformPackageUnavailable(error)) {
         this.checkedAt.set(new Date().toISOString());
-        this.state.set({ ...empty, phase: "unavailable" });
+        if (!quiet) this.state.set({ ...empty, phase: "unavailable" });
         this.log("platform_unavailable");
-      } else this.fail("check", error);
+      } else if (quiet) this.log("check_failed");
+      else this.fail("check", error);
     } finally {
       this.running = false;
       this.configure(this.auto);
@@ -385,9 +418,11 @@ export class UpdaterService {
       this.auto &&
       readPreferences().autoDownload &&
       this.state().phase === "available" &&
-      !this.deferred()
+      !this.deferred() &&
+      // The user paused or cancelled this same version.
+      !(quiet && this.state().version === previous.version)
     )
-      await this.download();
+      await this.fetchRelease();
   }
   onProgress(p: Progress) {
     if (this.state().phase === "downloading")
@@ -402,15 +437,26 @@ export class UpdaterService {
       this.state.update((s) => ({ ...s, phase: "installing" }));
   }
   async download() {
-    if (this.running) return;
+    await this.background;
+    if (this.running || this.locked()) return;
     const previous = this.state();
     if (previous.phase === "paused" || this.retryDownload()) {
       await this.check();
       if (this.state().version !== previous.version) return;
     }
-    const s = this.state();
-    if (this.running || s.phase !== "available") return;
+    await this.fetchRelease();
+  }
+  private async fetchRelease() {
+    if (this.running || this.state().phase !== "available") return;
     this.running = true;
+    try {
+      await this.receive();
+    } finally {
+      this.running = false;
+    }
+  }
+  private async receive() {
+    const s = this.state();
     this.state.set({ ...s, phase: "downloading", speed: 0 });
     this.log("download_started", s.version);
     try {
@@ -422,14 +468,14 @@ export class UpdaterService {
         this.log("download_verified", s.version);
     } catch (error) {
       this.fail("download", error);
-    } finally {
-      this.running = false;
     }
   }
   async stop(cancel = false) {
     if (this.state().phase === "downloading") {
       await call("stop_download", { cancel }).catch(() => {});
-    } else if (cancel && !this.running && !this.locked()) {
+    } else if (cancel) {
+      await this.background;
+      if (this.running || this.locked()) return;
       try {
         await call("discard_release");
         this.scheduled.set(false);
@@ -440,6 +486,7 @@ export class UpdaterService {
     }
   }
   async schedule(enabled: boolean) {
+    if (enabled) await this.background;
     if (enabled && this.state().phase !== "downloaded") return;
     try {
       await call("schedule_update", { enabled });
@@ -464,15 +511,67 @@ export class UpdaterService {
     }
     return this.locked();
   }
+  private installable() {
+    return this.state().phase === "downloaded" || this.retryInstall();
+  }
   async install(restart = true) {
+    if (this.preparing() || !this.canInstall() || !this.installable()) return;
+    const session = currentBookSession();
+    this.preparing.set(true);
+    try {
+      await this.background;
+      if (this.running) return;
+      this.running = true;
+      if (
+        (await this.refresh()) &&
+        this.canInstall() &&
+        currentBookSession() === session
+      )
+        await this.apply(restart);
+    } finally {
+      this.running = false;
+      this.preparing.set(false);
+      if (this.outcome() === "newer") this.outcome.set("");
+    }
+  }
+  /** Leaves the latest version downloaded; false when there is nothing to install. */
+  private async refresh(): Promise<boolean> {
+    const previous = this.state();
+    if (previous.phase !== "available" && !this.installable()) return false;
+    this.state.set({ ...previous, phase: "checking" });
+    this.outcome.set("");
+    this.lastCheck = Date.now();
+    this.log("checking");
+    let found: Release | null;
+    try {
+      found = await call<Release | null>("check_release");
+    } catch (error) {
+      if (
+        previous.phase !== "available" &&
+        (connectionFailed(String(error)) || platformPackageUnavailable(error))
+      ) {
+        // The verified package is the latest one this device can know about.
+        this.state.set({ ...previous, phase: "downloaded" });
+        return true;
+      }
+      this.fail("check", error);
+      return false;
+    }
+    this.checkedAt.set(new Date().toISOString());
+    this.accept(found ?? { ...empty, phase: "current" });
+    this.log(found ? "available" : "current", found?.version);
+    if (!found) {
+      this.outcome.set("withdrawn");
+      return false;
+    }
+    if (found.phase === "available") {
+      if (found.version !== previous.version) this.outcome.set("newer");
+      await this.receive();
+    }
+    return this.state().phase === "downloaded";
+  }
+  private async apply(restart: boolean) {
     const s = this.state();
-    if (
-      this.running ||
-      !this.canInstall() ||
-      (s.phase !== "downloaded" && !this.retryInstall())
-    )
-      return;
-    this.running = true;
     this.state.set({ ...s, phase: "backing_up" });
     this.log("backup_started");
     try {
@@ -497,8 +596,6 @@ export class UpdaterService {
         this.state().phase === "installing" ? "install" : "backup",
         error,
       );
-    } finally {
-      this.running = false;
     }
   }
   async restart() {

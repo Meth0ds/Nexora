@@ -92,13 +92,28 @@
         </p>
       }
       @case ("downloading") {
-        <p>Puedes cerrar este panel y seguir trabajando.</p>
+        @if (updater.outcome() === "newer") {
+          <p>
+            Hay una versión más reciente que la que tenías descargada. Cuando
+            termine, se instalará directamente.
+          </p>
+        } @else if (!updater.locked()) {
+          <p>Puedes cerrar este panel y seguir trabajando.</p>
+        }
       }
       @case ("paused") {
         <p>
           Al reanudar comprobaremos si se puede continuar desde el último
           bloque.
         </p>
+      }
+      @case ("current") {
+        @if (updater.outcome() === "withdrawn") {
+          <p>
+            La versión que tenías descargada ya no está disponible y no se ha
+            instalado. Sigues usando la {{ updater.currentVersion() }}.
+          </p>
+        }
       }
       @case ("unavailable") {
         <p>La publicación no incluye una versión para este equipo.</p>
@@ -125,7 +140,10 @@
         </p>
       }
     }
-    @if (updater.locked() || s.phase === "checking") {
+    @if (
+      s.phase === "checking" ||
+      (updater.locked() && s.phase !== "downloading" && s.phase !== "verifying")
+    ) {
       <mat-progress-bar
         mode="indeterminate"
         aria-label="Actualización en curso"
@@ -168,7 +186,7 @@
         <button
           type="button"
           mat-flat-button
-          [disabled]="blocked()"
+          [disabled]="blocked() || updater.locked()"
           (click)="updater.install()"
         >
           {{
@@ -181,7 +199,7 @@
           <button
             type="button"
             mat-stroked-button
-            [disabled]="blocked() && !updater.scheduled()"
+            [disabled]="updater.locked() || (blocked() && !updater.scheduled())"
             (click)="updater.schedule(!updater.scheduled())"
           >
             {{
@@ -213,6 +231,7 @@
       }
       @if (
         (s.phase === "available" || s.phase === "downloaded") &&
+        !updater.locked() &&
         !updater.scheduled()
       ) {
         <button type="button" mat-button (click)="defer()">Más tarde</button>

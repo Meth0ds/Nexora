@@ -27,7 +27,7 @@ const titles: Record<UpdatePhase, string> = {
   downloading: "Descargando actualización",
   paused: "Descarga pausada",
   verifying: "Verificando la firma…",
-  downloaded: "Todo listo para actualizar",
+  downloaded: "Actualización pendiente",
   backing_up: "Protegiendo tu libro…",
   installing: "Instalando la actualización…",
   restart_pending: "Falta reiniciar Nexora",

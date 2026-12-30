@@ -187,7 +187,8 @@ pub(crate) async fn restore_release(
         clear(&dir)?;
         return Ok(None);
     };
-    if !super::policy::allowed(&dir, &update, None)? {
+    // An expired authorization is not a broken download: a fresh check replaces it.
+    if !super::policy::allowed(&dir, &update, None).unwrap_or(false) {
         clear(&dir)?;
         return Ok(None);
     }
