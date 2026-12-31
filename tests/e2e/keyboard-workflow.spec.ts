@@ -21,7 +21,7 @@ test("20 altas mixtas con teclado conservan importe y foco sin duplicar operacio
   const dialog = page.getByRole("dialog");
   for (const name of ["Salida", "Entrada"]) {
     await page.keyboard.press(mod + "+k");
-    const search = dialog.getByLabel("Buscar una acción");
+    const search = dialog.getByLabel("¿Qué quieres hacer?");
     await search.fill(name);
     await search.press("Enter");
     const amount = dialog.getByLabel("Importe", { exact: true });

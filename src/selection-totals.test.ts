@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sameDaySelectionTotals } from "./selection-totals";
+import { selectionTotals } from "./selection-totals";
 import type { Kind } from "./types";
 
 const movement = (
@@ -9,7 +9,7 @@ const movement = (
   voided = false,
 ) => ({ kind, cents, date, voided });
 
-describe("totales de la selección de una jornada", () => {
+describe("totales de la selección", () => {
   it("suma entradas y ajustes positivos, resta salidas y ajustes negativos y omite anulados", () => {
     const entries = new Map([
       ["income", movement("collection", "12001")],
@@ -20,7 +20,7 @@ describe("totales de la selección de una jornada", () => {
       ["unselected", movement("other_income", "1000")],
     ]);
     expect(
-      sameDaySelectionTotals(
+      selectionTotals(
         new Set(["income", "expense", "increase", "decrease", "voided"]),
         entries,
       ),
@@ -32,23 +32,32 @@ describe("totales de la selección de una jornada", () => {
       ["income", movement("other_income", "100")],
       ["expense", movement("expense", "100")],
       ["decrease", movement("other_outgoing", "1")],
-      ["tomorrow", movement("other_income", "500", "2026-12-11")],
     ]);
+    expect(selectionTotals(new Set(["income", "expense"]), entries)?.net).toBe(
+      0n,
+    );
     expect(
-      sameDaySelectionTotals(new Set(["income", "expense"]), entries)?.net,
-    ).toBe(0n);
-    expect(
-      sameDaySelectionTotals(
-        new Set(["income", "expense", "decrease"]),
-        entries,
-      )?.net,
+      selectionTotals(new Set(["income", "expense", "decrease"]), entries)?.net,
     ).toBe(-1n);
-    for (const ids of [
-      ["income"],
-      ["income", "missing"],
-      ["income", "tomorrow"],
-    ]) {
-      expect(sameDaySelectionTotals(new Set(ids), entries)).toBeNull();
+    for (const ids of [[], ["income", "missing"]]) {
+      expect(selectionTotals(new Set(ids), entries)).toBeNull();
     }
+  });
+
+  it("suma un solo movimiento y movimientos de días distintos", () => {
+    const entries = new Map([
+      ["income", movement("other_income", "100")],
+      ["tomorrow", movement("expense", "30", "2026-12-11")],
+    ]);
+    expect(selectionTotals(new Set(["income"]), entries)).toEqual({
+      income: 100n,
+      outgoing: 0n,
+      net: 100n,
+    });
+    expect(selectionTotals(new Set(["income", "tomorrow"]), entries)).toEqual({
+      income: 100n,
+      outgoing: 30n,
+      net: 70n,
+    });
   });
 });

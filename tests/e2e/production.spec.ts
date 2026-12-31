@@ -2006,7 +2006,10 @@ test("las recurrencias y los comprobantes recuperan una lectura fallida sin repe
     () =>
       new Promise<void>((rendered) => requestAnimationFrame(() => rendered())),
   );
-  const pending = page.getByRole("button", { name: "1 recurrente pendiente" });
+  // What is due is counted next to Tareas pendientes.
+  const pending = page
+    .getByRole("button", { name: "Tareas pendientes" })
+    .and(page.locator('[aria-description="1 aviso pendiente"]'));
   await expect(pending).toHaveCount(0);
   const readsBeforeMidnight = dueReads;
   await page.clock.setFixedTime(new Date(`${date}T00:01:00`));
@@ -2067,7 +2070,9 @@ test("las recurrencias y los comprobantes recuperan una lectura fallida sin repe
   await page
     .getByRole("menuitem", { name: "Ver detalle", exact: true })
     .click();
-  const detail = page.getByRole("dialog", { name: "Detalle del movimiento" });
+  const detail = page
+    .getByRole("complementary", { name: "Detalle del movimiento" })
+    .or(page.getByRole("dialog", { name: "Detalle del movimiento" }));
   const addReceipt = detail.getByRole("button", {
     name: "Adjuntar PDF o imagen",
   });
@@ -2134,6 +2139,14 @@ test("las recurrencias y los comprobantes recuperan una lectura fallida sin repe
   await expect(imageReceipt).toBeFocused();
 
   await page.setViewportSize({ width: 360, height: 580 });
+  // There is no longer room next to the list: the detail opens on top.
+  await expect(detail).toHaveCount(0);
+  await page
+    .getByRole("button", { name: "Acciones Cuota de servicio" })
+    .click();
+  await page
+    .getByRole("menuitem", { name: "Ver detalle", exact: true })
+    .click();
   await pdfReceipt.click();
   const pdfViewer = page.getByRole("dialog", { name: "factura.pdf" });
   const pdf = pdfViewer.getByRole("region", {
@@ -3091,8 +3104,22 @@ test("crear desde Libros conserva el nombre y empieza en la configuración de ca
     .getByRole("button", { name: "Cambiar libro", exact: true })
     .click();
   const catalog = page.getByRole("dialog", { name: "Libros de Nexora" });
-  await catalog.getByLabel("Nombre del libro").fill("Tienda del Mercado");
+  await expect(catalog.getByLabel("Nombre del libro")).toHaveCount(0);
   await catalog.getByRole("button", { name: "Crear libro" }).click();
+  // Creating has its own step, with a way back that forgets what was typed.
+  const step = page.getByRole("dialog", { name: "Crear un libro" });
+  const alias = step.getByLabel("Nombre del libro");
+  await expect(alias).toBeFocused();
+  await expect(step.getByRole("button", { name: "Continuar" })).toBeDisabled();
+  await alias.fill("Prueba");
+  await step.getByRole("button", { name: "Atrás" }).click();
+  await expect(
+    catalog.getByRole("heading", { name: "Libros de Nexora" }),
+  ).toBeFocused();
+  await catalog.getByRole("button", { name: "Crear libro" }).click();
+  await expect(alias).toHaveValue("");
+  await alias.fill("Tienda del Mercado");
+  await alias.press("Enter");
   await expect(page.getByLabel("Nombre del negocio o del libro")).toHaveValue(
     "Tienda del Mercado",
   );
@@ -3275,4 +3302,263 @@ test("los iconos hacen su gesto completo y respetan el movimiento reducido", asy
   await page.emulateMedia({ reducedMotion: "reduce" });
   await button.hover();
   await expect(icon).not.toHaveAttribute("data-play");
+});
+
+async function installRemovalFixture(page: Page) {
+  const calls: { command: string; args: unknown }[] = [];
+  await page.exposeFunction(
+    "recordRemoval",
+    (command: string, args: unknown) => void calls.push({ command, args }),
+  );
+  const book = preview({} as ReturnType<typeof preview>["query"]);
+  await page.addInitScript(
+    ({ book, security }) => {
+      const summary = (id: string, alias: string, locked = false) => ({
+        id,
+        alias,
+        deleted_at: null as string | null,
+        modified_at: "2026-12-28T18:20:00Z",
+        bytes: 3_240_000,
+        protected: locked,
+      });
+      let books = [
+        summary("active", "Cafetería La Plaza"),
+        summary("shop", "Tienda del Mercado"),
+        summary("safe", "Oficina central y almacén de la calle Mayor", true),
+      ];
+      let gone: typeof books = [];
+      const record = (
+        window as unknown as {
+          recordRemoval(command: string, args: unknown): Promise<void>;
+        }
+      ).recordRemoval;
+      Object.assign(window, {
+        isTauri: true,
+        __TAURI_INTERNALS__: {
+          transformCallback: () => 1,
+          invoke: async (command: string, args: Record<string, unknown>) => {
+            if (command === "plugin:event|listen") return 1;
+            if (command === "security_status")
+              return { ...security, bookAlias: "Cafetería La Plaza" };
+            if (command === "license_status")
+              return { required: false, state: "disabled", canWrite: true };
+            if (command === "update_configured") return false;
+            if (command === "recurrences") return [];
+            if (command === "get_book") return { ...book, query: args.query };
+            if (command === "book_catalog")
+              return {
+                active: "active",
+                deleted: gone.length,
+                books: books.map(({ id, alias }) => ({
+                  id,
+                  alias,
+                  issue: null,
+                })),
+              };
+            if (command === "book_summary")
+              return books.find((item) => item.id === args.id);
+            if (command === "deleted_books") return gone;
+            if (command === "plugin:dialog|open")
+              return "/Copias/tienda.nexora";
+            if (command === "inspect_backup") {
+              if (args.credential !== "la clave correcta")
+                throw {
+                  code: "BAD_CREDENTIAL",
+                  message: "Escribe la contraseña de la copia.",
+                };
+              return {
+                path: args.path,
+                token: "copia",
+                business: "Tienda del puerto",
+                entries: 1,
+              };
+            }
+            if (command === "discard_backup_preview") {
+              await record(command, args);
+              return;
+            }
+            if (command === "change_book") {
+              await record(command, args);
+              throw { code: "IO", message: "No queda espacio en el disco." };
+            }
+            if (/^(delete_book|(restore|purge)_deleted_book)$/.test(command))
+              await record(command, args);
+            if (command === "delete_book") {
+              const item = books.find((item) => item.id === args.id)!;
+              books = books.filter((other) => other !== item);
+              gone = [{ ...item, deleted_at: "2026-12-30T10:00:00Z" }, ...gone];
+              return;
+            }
+            if (command === "restore_deleted_book") {
+              const item = gone.find((item) => item.id === args.id)!;
+              gone = gone.filter((other) => other !== item);
+              books = [...books, item];
+              return item.alias;
+            }
+            if (command === "purge_deleted_book") {
+              const item = gone.find((item) => item.id === args.id)!;
+              if (item.protected && args.credential !== "la clave correcta")
+                throw {
+                  code: "BAD_CREDENTIAL",
+                  message:
+                    "La contraseña o clave de emergencia no es correcta.",
+                };
+              gone = gone.filter((other) => other !== item);
+              return;
+            }
+            throw Error("Comando inesperado: " + command);
+          },
+        },
+      });
+    },
+    { book, security: plainSecurity },
+  );
+  await page.goto("http://127.0.0.1:1422");
+  await page
+    .getByRole("button", { name: "Cambiar libro", exact: true })
+    .click();
+  return { calls, dialog: page.locator("mat-dialog-container") };
+}
+
+test("un libro eliminado se puede deshacer y recuperar desde la misma ventana", async ({
+  page,
+}) => {
+  const { calls, dialog } = await installRemovalFixture(page);
+  const button = (name: string) =>
+    dialog.getByRole("button", { name, exact: true });
+  await expect(button("Eliminar Cafetería La Plaza")).toBeDisabled();
+  await expect(dialog.getByText(/Libros eliminados/)).toHaveCount(0);
+
+  await button("Eliminar Tienda del Mercado").click();
+  await expect(
+    dialog.getByRole("heading", { name: "Eliminar libro" }),
+  ).toBeFocused();
+  await expect(dialog.getByText("3,2 MB")).toBeVisible();
+  await button("Cancelar").click();
+  await expect(
+    dialog.getByRole("heading", { name: "Libros de Nexora" }),
+  ).toBeFocused();
+  expect(calls).toEqual([]);
+
+  await button("Eliminar Tienda del Mercado").click();
+  await button("Eliminar libro").click();
+  await expect(dialog.getByRole("status")).toContainText(
+    "«Tienda del Mercado» está en Libros eliminados",
+  );
+  await button("Deshacer").click();
+  await expect(button("Abrir Tienda del Mercado")).toBeVisible();
+
+  await button("Eliminar Tienda del Mercado").click();
+  await button("Eliminar libro").click();
+  await button("Listo").click();
+  await expect(button("Abrir Tienda del Mercado")).toHaveCount(0);
+  await button("Libros eliminados (1)").click();
+  await button("Recuperar Tienda del Mercado").click();
+  await expect(
+    dialog.getByText("«Tienda del Mercado» vuelve a estar en tus libros."),
+  ).toBeVisible();
+  await expect(dialog.getByText("No hay libros eliminados")).toBeVisible();
+  await button("Volver a Libros").click();
+  await expect(button("Abrir Tienda del Mercado")).toBeVisible();
+  expect(calls.map(({ command }) => command)).toEqual([
+    "delete_book",
+    "restore_deleted_book",
+    "delete_book",
+    "restore_deleted_book",
+  ]);
+});
+
+test("eliminar para siempre exige el nombre exacto y la contraseña del libro", async ({
+  page,
+}) => {
+  const name = "Oficina central y almacén de la calle Mayor";
+  await page.setViewportSize({ width: 360, height: 640 });
+  const { calls, dialog } = await installRemovalFixture(page);
+  const button = (label: string) =>
+    dialog.getByRole("button", { name: label, exact: true });
+  await button("Eliminar " + name).click();
+  await button("Eliminar libro").click();
+  await button("Listo").click();
+  await button("Libros eliminados (1)").click();
+  await button(`Eliminar ${name} para siempre`).click();
+  const confirm = button("Eliminar para siempre");
+  await expect(confirm).toBeDisabled();
+  const field = dialog.getByLabel("Nombre del libro");
+  const password = dialog.getByRole("textbox", {
+    name: "Contraseña de este libro",
+  });
+  await field.fill("Oficina central");
+  await password.fill("equivocada");
+  await expect(confirm).toBeDisabled();
+  // Intro no salta la comprobación.
+  await field.press("Enter");
+  expect(calls).toHaveLength(1);
+  await field.fill(name);
+  await confirm.click();
+  await expect(dialog.getByRole("alert")).toContainText("no es correcta");
+  await expect(password).toHaveValue("");
+  await expect(field).toHaveValue(name);
+  await dialog
+    .getByRole("checkbox", { name: "Usar clave de emergencia" })
+    .click();
+  await dialog
+    .getByRole("textbox", { name: "Clave de emergencia" })
+    .fill("la clave correcta");
+  await confirm.click();
+  await expect(dialog.getByRole("status")).toContainText("ya no está");
+  expect(calls.at(-1)).toEqual({
+    command: "purge_deleted_book",
+    args: {
+      id: "safe",
+      confirmation: name,
+      credential: "la clave correcta",
+      recovery: true,
+      session: "plain-session",
+    },
+  });
+  expect(
+    await dialog.evaluate(
+      (element) => element.scrollWidth - element.clientWidth,
+    ),
+  ).toBeLessThanOrEqual(0);
+  await button("Listo").click();
+  await expect(dialog.getByText("No hay libros eliminados")).toBeVisible();
+});
+
+test("importar una copia tiene su paso y al volver no deja nada abierto", async ({
+  page,
+}) => {
+  const { calls, dialog } = await installRemovalFixture(page);
+  const button = (name: string) =>
+    dialog.getByRole("button", { name, exact: true });
+  await button("Importar copia").click();
+  await expect(
+    dialog.getByRole("heading", { name: "Importar una copia" }),
+  ).toBeVisible();
+  // The file is asked for at once; a protected copy then asks for its key.
+  await expect(dialog.getByText("tienda.nexora")).toBeVisible();
+  await expect(dialog.getByRole("alert")).toContainText("contraseña");
+  const credential = dialog.getByLabel("Contraseña de la copia");
+  await credential.fill("la clave correcta");
+  await credential.press("Enter");
+  await expect(dialog.getByText("1 movimiento")).toBeVisible();
+  const name = dialog.getByLabel("Nombre del libro");
+  await expect(name).toHaveValue("Tienda del puerto");
+
+  // A failure keeps the step and what was typed.
+  await name.fill("Puerto");
+  await button("Importar como libro nuevo").click();
+  await expect(dialog.getByRole("alert")).toContainText("espacio");
+  await expect(name).toHaveValue("Puerto");
+  await button("Atrás").click();
+  await expect(
+    dialog.getByRole("heading", { name: "Libros de Nexora" }),
+  ).toBeFocused();
+  expect(calls.map((call) => call.command)).toEqual([
+    "change_book",
+    "discard_backup_preview",
+  ]);
+  expect(calls[0].args).toMatchObject({
+    action: { type: "import", alias: "Puerto", token: "copia" },
+  });
 });

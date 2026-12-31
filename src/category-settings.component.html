@@ -209,7 +209,7 @@
                 [attr.aria-label]="'Editar ' + item.name"
                 (click)="edit(item)"
               >
-                <nx-icon name="edit" /> Editar
+                <nx-icon class="lead" name="edit" /> Editar
               </button>
               @if (!search() && draft().items.length > 1) {
                 <button

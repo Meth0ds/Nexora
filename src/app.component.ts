@@ -13,6 +13,7 @@ import { recordingContext } from "./recording-context";
 import { DeviceSettings, lastChoice } from "./device-preferences";
 import { inject as injectDevice } from "@angular/core";
 import { DeferredLoad } from "./deferred-load";
+import { followSheets } from "./sheet-gestures";
 import { MatMenuModule } from "@angular/material/menu";
 import { MatTooltipModule } from "@angular/material/tooltip";
 import { MatProgressBarModule } from "@angular/material/progress-bar";
@@ -431,7 +432,14 @@ export class AppComponent {
     }
   }
   constructor() {
+    this.destroy.onDestroy(followSheets());
     let opened = "";
+    effect(() => {
+      const picked = this.store.selectedCount() > 0;
+      if (picked === this.selectionShown) return;
+      this.selectionShown = picked;
+      this.keepRowsInPlace();
+    });
     effect(() => {
       const id = this.store.book()?.book_id;
       if (!id || this.protectedScreen()) {
@@ -634,7 +642,9 @@ export class AppComponent {
     open: (result) => void this.openDestination(result),
   };
   readonly compactNav = toSignal(
-    inject(BreakpointObserver).observe("(max-width: 1050px)"),
+    inject(BreakpointObserver).observe(
+      "(width < 760px), (width <= 1050px) and (height < 600px)",
+    ),
   );
   readonly phone = toSignal(
     inject(BreakpointObserver).observe("(width < 600px)"),
@@ -1016,6 +1026,31 @@ export class AppComponent {
   }
   choosePeriod() {
     this.queryControls()?.openPeriodSelector();
+  }
+  private selectionShown = false;
+  /** On a phone the selection bar makes room for itself: the page gives it back. */
+  private keepRowsInPlace() {
+    // Not a day: its row can be held at the top of the page.
+    const row =
+      document.activeElement?.closest<HTMLElement>(".movement-row") ??
+      document.querySelector<HTMLElement>(".movement-row") ??
+      document.querySelector<HTMLElement>(".ledger-table tbody tr");
+    if (!row) return;
+    const top = row.getBoundingClientRect().top;
+    const page = document.documentElement;
+    page.style.setProperty("overflow-anchor", "none");
+    afterNextRender(
+      () => {
+        const moved = row.isConnected
+          ? row.getBoundingClientRect().top - top
+          : 0;
+        if (moved) window.scrollBy({ top: moved, behavior: "instant" });
+        requestAnimationFrame(() =>
+          page.style.removeProperty("overflow-anchor"),
+        );
+      },
+      { injector: this.injector },
+    );
   }
   clearSelection() {
     document.getElementById("ledger-toolbar")?.focus({ preventScroll: true });

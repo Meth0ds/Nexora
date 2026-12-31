@@ -222,7 +222,7 @@ impl Store {
             return Err(STALE.into());
         }
         let total = visited.len();
-        let totals = (total > 1 && dates.len() == 1).then(|| SelectionTotals {
+        let totals = (total > 0).then(|| SelectionTotals {
             income: income.to_string(),
             outgoing: outgoing.to_string(),
             net: (income - outgoing).to_string(),

@@ -1,4 +1,13 @@
-@if (compact()) {
+@if (bar()) {
+  <nx-tab-bar
+    [page]="page()"
+    [items]="items()"
+    [pending]="pending()"
+    [pendingText]="pendingText()"
+    (selected)="selected.emit($event)"
+    (menu)="showCompact()"
+  />
+} @else if (compact()) {
   <button
     mat-icon-button
     class="nav-compact"
@@ -15,7 +24,7 @@
     aria-label="Secciones del libro"
     #railElement
   >
-    <div class="rail-head">
+    <div class="rail-head" [hidden]="!roomy()">
       @if (expanded()) {
         <span>Secciones</span>
       }
@@ -66,6 +75,9 @@
           [matTooltipDisabled]="expanded()"
           matTooltipPosition="right"
           [attr.aria-label]="item.title"
+          [attr.aria-description]="
+            item.id === 'tasks' ? pendingText() || null : null
+          "
           [disabled]="!item.enabled()"
           (click)="selected.emit(item.id)"
         >
@@ -73,15 +85,16 @@
             @if (item.id === "tasks" && pending()) {
               <nx-icon
                 [name]="item.icon"
-                matBadge="!"
-                matBadgeSize="small"
-                matBadgeDescription="Hay tareas pendientes"
+                [matBadge]="expanded() ? null : pending()"
               />
             } @else {
               <nx-icon [name]="item.icon" />
             }
             @if (expanded()) {
               {{ item.title }}
+              @if (item.id === "tasks" && pending()) {
+                <b class="count" aria-hidden="true">{{ pending() }}</b>
+              }
             }
           </span>
         </button>

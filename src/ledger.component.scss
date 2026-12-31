@@ -9,6 +9,10 @@
   min-width: 0;
   overflow-x: clip;
 }
+// A box of its own only when the detail sits next to it.
+.ledger-list {
+  display: contents;
+}
 .concept-cell .mobile-source,
 .mobile-label {
   display: none;
@@ -18,10 +22,8 @@
   min-height: 0;
   overflow: auto;
   overscroll-behavior-inline: contain;
-  scroll-padding-top: 44px;
+  scroll-padding-top: 52px;
   scrollbar-gutter: stable;
-  // Room under the last row for the selection bar.
-  padding-bottom: var(--ledger-tail, 0);
 }
 .ledger-pages,
 .ledger-jump-date {
@@ -53,7 +55,9 @@
   color: var(--text);
 }
 .ledger-table th {
-  height: 36px;
+  // The selection bar takes this very room, so the rows never move.
+  height: 44px;
+  line-height: 16px;
   position: sticky;
   top: 0;
   z-index: 3;
@@ -146,7 +150,7 @@
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
-  gap: 0 var(--space-3);
+  gap: 0 12px;
 }
 .reading-date {
   color: var(--teal);
@@ -502,11 +506,11 @@
   background: var(--teal);
   color: var(--action-text);
 }
-.movement-row:has(.row-menu[aria-expanded="true"]) td {
+.movement-row:is(:has(.row-menu[aria-expanded="true"]), [aria-controls]) td {
   background: var(--row-focus);
 }
 
-@media (width < 1100px) {
+@mixin narrow-table {
   .ledger-table :is(.order-col, .source-col, .source-cell) {
     display: none;
   }
@@ -528,8 +532,8 @@
     white-space: normal;
   }
 }
-@media (600px <= width < 1100px) {
-  :host:has(.thread) .ledger-table .balance-rule {
+@mixin short-thread {
+  .ledger-table:has(.thread) .balance-rule {
     width: 176px;
     min-width: 176px;
   }
@@ -541,6 +545,54 @@
     width: 48px;
   }
 }
+@media (width < 1100px) {
+  @include narrow-table;
+}
+@media (600px <= width < 1100px) {
+  @include short-thread;
+}
+
+// Detail next to the list
+:host(.with-detail) {
+  flex-direction: row;
+  .ledger-list {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+  }
+}
+:host(.tight) {
+  @include narrow-table;
+  @include short-thread;
+}
+.detail-beside {
+  display: flex;
+  flex: none;
+  width: clamp(380px, 30%, 440px);
+  min-height: 0;
+  border-inline-start: 1px solid var(--line);
+  background: var(--surface);
+}
+.movement-row.viewing td {
+  background: var(--row-focus);
+}
+.movement-row.viewing td:last-child {
+  box-shadow: inset -3px 0 var(--teal);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .detail-beside {
+    animation: detail-in 280ms var(--motion-emphasized);
+  }
+  @keyframes detail-in {
+    from {
+      opacity: 0;
+      transform: translateX(32px);
+    }
+  }
+}
+
 @media (max-height: 580px) {
   .ledger-table .movement-row td {
     height: min(var(--row), 40px);
@@ -654,14 +706,33 @@
     padding-block: 2px;
     background: var(--balance-heading);
   }
+  // The day being read stays under the header until the next one arrives.
+  .day-group:has(.movement-row) .day-divider {
+    position: sticky;
+    inset-block-start: 48px;
+    z-index: 3;
+    border-block-end: 1px solid var(--row-divider);
+  }
+  :host:has(.selection-info) .day-group:has(.movement-row) .day-divider {
+    inset-block-start: 137px;
+  }
   .day-divider .day-context {
     grid-column: 1 / 3;
   }
   .ledger-table .day-divider > td:last-child {
     grid-area: 1 / 4;
   }
+  // The state shares the line of the date: what stays in view stays short.
+  .day-divider .day-caption {
+    display: flex;
+    column-gap: 8px;
+  }
+  .day-divider .day-toggle {
+    flex: 1;
+    min-width: 0;
+  }
   .day-divider .day-header {
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     padding-left: 4px;
   }
   .day-divider .balance-rule {
@@ -709,6 +780,24 @@
   }
   .mobile-label {
     display: none;
+  }
+}
+
+// With a finger the whole cell opens the movement, and the handle and the day
+// are easy to hit.
+@media (pointer: coarse) and (width >= 600px) {
+  .concept-button::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+  .drag-handle {
+    min-width: 40px;
+    min-height: 40px;
+    margin-inline-start: -4px;
+  }
+  .day-toggle {
+    min-height: 44px;
   }
 }
 

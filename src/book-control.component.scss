@@ -58,3 +58,35 @@ p {
 [role="alert"] {
   color: var(--mat-sys-error);
 }
+// On a phone each figure is a line, not a card: they all fit at a glance.
+@media (width < 600px) {
+  .stats {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+    padding: 4px 14px;
+    border-radius: var(--radius-surface);
+    background: var(--surface-subtle);
+  }
+  .stats > div {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 2px 12px;
+    padding: 11px 0;
+    border-radius: 0;
+    background: none;
+    &:first-child {
+      border-inline-start: 0;
+    }
+    & + div {
+      border-block-start: 1px solid var(--line);
+    }
+  }
+  .stats strong {
+    margin: 0;
+  }
+  .stats small {
+    flex-basis: 100%;
+  }
+}

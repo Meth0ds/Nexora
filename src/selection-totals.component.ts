@@ -1,11 +1,17 @@
 import { DeviceSettings } from "./device-preferences";
 import { inject as injectDevice } from "@angular/core";
-import { ChangeDetectionStrategy, Component, input } from "@angular/core";
+import {
+  booleanAttribute,
+  ChangeDetectionStrategy,
+  Component,
+  input,
+} from "@angular/core";
 import { money } from "./money";
 import type { SelectionTotals } from "./selection-totals";
 
 @Component({
   selector: "nx-selection-totals",
+  host: { "[class.stacked]": "stacked()" },
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <dl
@@ -69,13 +75,39 @@ import type { SelectionTotals } from "./selection-totals";
       .net {
         font-weight: 700;
       }
+      :host(.stacked) dl {
+        flex-wrap: nowrap;
+        gap: var(--space-4);
+      }
+      :host(.stacked) dl > div {
+        display: grid;
+        gap: 0;
+      }
+      :host(.stacked) dt {
+        font-size: 12px;
+        line-height: 15px;
+        color: var(--muted);
+      }
+      :host(.stacked) dd {
+        font-size: 15px;
+        font-weight: 600;
+        line-height: 19px;
+        white-space: nowrap;
+      }
       @media (width < 600px) {
-        dl {
+        dl,
+        :host(.stacked) dl {
           display: grid;
           grid-template-columns: repeat(3, minmax(0, 1fr));
         }
         dl > div {
           display: grid;
+        }
+        :host(.stacked) dl {
+          gap: 8px;
+        }
+        :host(.stacked) dd {
+          white-space: normal;
         }
       }
     `,
@@ -84,6 +116,8 @@ import type { SelectionTotals } from "./selection-totals";
 export class SelectionTotalsComponent {
   readonly device = injectDevice(DeviceSettings);
   readonly totals = input.required<SelectionTotals>();
+  /** Each figure under its name, for a strip of little height. */
+  readonly stacked = input(false, { transform: booleanAttribute });
   readonly money = (value: Parameters<typeof money>[0]) =>
     this.device.value().privacy ? "••••" : money(value);
 }

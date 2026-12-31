@@ -1,7 +1,7 @@
 import { sign } from "./domain";
 import type { Entry } from "./types";
 
-type SelectedMovement = Pick<Entry, "date" | "kind" | "cents" | "voided">;
+export type SelectedMovement = Pick<Entry, "kind" | "cents" | "voided">;
 
 export interface SelectionTotals {
   income: bigint;
@@ -9,18 +9,17 @@ export interface SelectionTotals {
   net: bigint;
 }
 
-export function sameDaySelectionTotals(
+export function selectionTotals(
   ids: ReadonlySet<string>,
   entries: ReadonlyMap<string, SelectedMovement>,
 ): SelectionTotals | null {
-  if (ids.size < 2) return null;
-  let date: string | undefined;
+  if (!ids.size) return null;
   let income = 0n;
   let outgoing = 0n;
   for (const id of ids) {
     const entry = entries.get(id);
-    if (!entry || (date !== undefined && date !== entry.date)) return null;
-    date = entry.date;
+    // Part of the selection would pass for all of it.
+    if (!entry) return null;
     if (entry.voided) continue;
     if (sign(entry.kind) > 0) income += BigInt(entry.cents);
     else outgoing += BigInt(entry.cents);

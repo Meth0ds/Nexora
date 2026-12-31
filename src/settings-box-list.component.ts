@@ -55,7 +55,7 @@ import type { CashBox } from "./types";
         type="submit"
         [disabled]="blocked() || !model.newBox.value.trim()"
       >
-        <nx-icon name="plus" /> Añadir caja
+        <nx-icon class="lead" name="plus" /> Añadir caja
       </button>
     </form>
     <div class="filters">

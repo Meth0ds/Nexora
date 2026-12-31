@@ -14,13 +14,13 @@ Pulsa un paso ya completado para volver a él. En la cabecera, **Cambiar libro**
 
 ## Navegación y resumen
 
-La barra lateral da acceso a **Resumen**, **Libro de caja**, **Jornadas**, **Documentos**, **Informes** y **Tareas pendientes**. Usa el primer botón para mostrar u ocultar los nombres. Nexora recuerda tu elección en este equipo. En ventanas estrechas, abre **Navegación** en la esquina superior izquierda. Elige una de las pestañas **Libro**, **Informes** o **Herramientas**.
+La barra lateral da acceso a **Resumen**, **Libro de caja**, **Jornadas**, **Documentos**, **Informes** y **Tareas pendientes**. Usa el primer botón para mostrar u ocultar los nombres. Nexora recuerda tu elección en este equipo. En una pantalla del tamaño de un móvil, las secciones están en la barra de abajo. Se aparta al bajar por el libro y vuelve al subir. **Menú** reúne el resto en las pestañas **Libro**, **Informes** y **Herramientas**. En ventanas intermedias, **Navegación** está en la esquina superior izquierda. En el móvil, los menús y las ventanas salen desde abajo: desliza su cabecera hacia abajo para cerrarlos. Si hay algo escrito sin guardar, Nexora pregunta antes. El número junto a **Tareas pendientes** cuenta los avisos: recurrentes vencidos, jornada de hoy sin cerrar y problemas con las copias.
 
 **Volver al libro** recupera los filtros, la selección y la posición de la lista. Ctrl + F o ⌘ + F vuelve al buscador de movimientos. En **Ajustes** y en **Historial del libro**, el mismo atajo busca dentro del panel abierto. Si tienes cambios pendientes en la ficha de un documento o en las preferencias de automatización, puedes cancelar la salida y guardarlos.
 
 El botón **Más acciones del libro** agrupa ajustes del fondo e importación, plantillas y recurrentes, e historiales de arqueos y del libro. **Todas las acciones** abre el buscador. También puedes pulsar Ctrl + K o ⌘ + K. Escribe «facturas» para ir a Documentos, «gastos» para registrar una salida o «cerrar» para revisar la jornada. Usa ↑ y ↓ para elegir y pulsa Intro para abrir la acción.
 
-**Resumen** toma las fechas del libro y considera todas las procedencias. Al cambiar las fechas, pulsa **Aplicar fechas** antes de descargar o revisar registros. Las entradas y salidas excluyen ajustes. La variación neta los incluye. Pulsa una cifra, una categoría o un día para consultar sus movimientos. **Fondo al cierre** corresponde al final del periodo y puede diferir del efectivo de hoy. El botón **Informes** junto a **Salida** abre directamente la preparación del informe de la vista actual. Es el mismo acceso que **Informes → Vista actual del libro** en la barra lateral.
+**Resumen** toma las fechas del libro y considera todas las procedencias. El selector **Periodo** es el mismo en el libro y en las secciones: elige un mes, un trimestre, un año o un **Rango de fechas**, y usa las flechas para pasar al anterior o al siguiente. El cambio se aplica al momento. Las entradas y salidas excluyen ajustes. La variación neta los incluye. Pulsa una cifra, una categoría o un día para consultar sus movimientos. **Fondo al cierre** corresponde al final del periodo y puede diferir del efectivo de hoy. El botón **Informes** junto a **Salida** abre directamente la preparación del informe de la vista actual. Es el mismo acceso que **Informes → Vista actual del libro** en la barra lateral.
 
 En **Herramientas → Automatizaciones** elige si el resumen se abre al acceder al libro, qué bloques aparecen y qué recordatorios se muestran. Las preferencias y el registro de entregas quedan en este equipo para el libro activo. Las reglas de categorías, el límite de importe y la hora de cierre se configuran en el propio libro. **Tareas pendientes** permite abrir el periodo del mes anterior y aplazar recordatorios un día. Los avisos urgentes permanecen visibles. El programa no envía archivos ni registra movimientos en segundo plano.
 
@@ -37,7 +37,7 @@ En **Informes → Informes por periodo** elige un informe de la lista y revisa l
 
 En **Informes → Paquete de asesoría** prepara la entrega en cinco pasos.
 
-1. **Periodo**. Comprueba el negocio y las fechas. Si modificas el intervalo, pulsa **Actualizar**. Se incluyen todas las procedencias, independientemente de los filtros del libro.
+1. **Periodo**. Comprueba el negocio y las fechas. Si cambias el periodo, los datos se actualizan solos. Se incluyen todas las procedencias, independientemente de los filtros del libro.
 2. **Documentación**. Revisa el contenido previsto. Los justificantes están desactivados de inicio. Al activar **Incluir justificantes**, revisa la selección y desmarca los archivos que quieras excluir. Si buscas por texto, **Seleccionar resultados** y **Quitar resultados** solo afectan a las coincidencias, incluidas las de otras páginas. Los archivos que ya habías seleccionado fuera de la búsqueda se mantienen. Al aplicar otro periodo tendrás que volver a autorizar los adjuntos. El límite es de 96 MiB.
 3. **Incidencias**. Revisa los avisos sobre justificantes, categorías y cierres. Si hay varias páginas, usa los controles al pie de la lista.
 4. **Vista previa**. Contrasta los fondos inicial y final, la variación neta y el número de adjuntos. Con **Atrás** puedes revisar la selección antes de guardar.
@@ -69,7 +69,7 @@ Desde el **Historial del movimiento**, abre un cambio y elige una versión para 
 
 Para repetir un registro, elige **Duplicar movimiento** en su menú o en el detalle. Revisa la fecha de registro, el importe y las cajas antes de guardar. Usa **Revisar pendientes** para completar los desgloses de las recaudaciones que aparecen en la consulta. Los importes del reparto deben sumar el total original.
 
-Abre **Ver detalle** en el menú de un movimiento para consultar su importe original, el saldo, la categoría y, en una recaudación, el reparto por caja. Si un filtro de cajas cambia el importe que ves en el libro, el detalle muestra también el importe de la consulta. Puedes editar o duplicar el movimiento desde ahí.
+Abre **Ver detalle** en el menú de un movimiento para consultar su importe original, el saldo, la categoría y, en una recaudación, el reparto por caja. Si un filtro de cajas cambia el importe que ves en el libro, el detalle muestra también el importe de la consulta. Puedes editar o duplicar el movimiento desde ahí. Si la ventana es ancha, el detalle se abre junto a la lista: pulsa otro movimiento, o usa las flechas arriba y abajo, y el detalle cambia. Pulsa de nuevo el mismo concepto para editarlo y Esc para cerrar. En ventanas más pequeñas se abre encima del libro. También puedes hacer clic derecho sobre un movimiento para abrir su menú. Si hay varios seleccionados, el clic derecho sobre uno de ellos ofrece las acciones de la selección.
 
 Abre **Más acciones del libro → Plantillas de movimientos** para crear, buscar, editar o eliminar plantillas. También puedes elegir **Guardar como plantilla** en el menú de un movimiento activo. Una plantilla puede tener un importe fijo o pedirlo cada vez. Las recaudaciones admiten un total sin desglose o importes por caja. Si alguna caja deja de estar activa, Nexora te pedirá que revises la selección y el reparto.
 
@@ -81,7 +81,7 @@ En el menú de más acciones del libro, **Ajustar el fondo** permite registrar d
 
 ## Cuadrar efectivo
 
-En **Jornadas** puedes consultar los cierres de un periodo y pulsar una fecha para ver su detalle. El botón de cierre indica la fecha concreta que vas a revisar. El arqueo siempre corresponde a hoy.
+**Jornadas** muestra el mes en un calendario. Cada día indica si está cuadrado, con ajuste, con diferencia, pendiente de revisión o sin cerrar. Pulsa un día, o muévete con las flechas, para ver al lado lo contado, la diferencia y sus movimientos. Desde ahí puedes ver el cierre o cerrar la jornada. Si el periodo abarca varios meses, usa las flechas del calendario. Debajo sigue la lista de cierres del periodo. El botón de cierre indica la fecha concreta que vas a revisar. El arqueo siempre corresponde a hoy.
 
 Abre **Jornadas → Cuadrar efectivo hoy** o **Herramientas → Cuadrar efectivo**. Introduce el total contado o las cantidades de billetes y monedas. Nexora compara el efectivo contado con el saldo real del fondo general de hoy. Si hay una diferencia, puedes guardar el arqueo tal cual o confirmar un ajuste con su motivo. **Historial de arqueos** conserva los importes de cada recuento y permite abrir el ajuste asociado.
 
@@ -141,13 +141,21 @@ Cuando llegue el aviso, revisa el concepto, la fecha, el importe y el reparto en
 
 ## Cambiar de libro
 
-Usa **Libros**, junto al nombre del negocio, para abrir otro libro, crear uno o importar una copia como libro nuevo. Al cambiar, Nexora vuelve a abrirse con el libro seleccionado. Cada libro tiene su propio cifrado, clave de emergencia y carpeta de copias.
+Usa **Libros**, junto al nombre del negocio, para abrir otro libro, crear uno o importar una copia como libro nuevo. **Crear libro** e **Importar copia** se abren en su propio paso, y **Atrás** vuelve a la lista. Al cambiar, Nexora vuelve a abrirse con el libro seleccionado. Cada libro tiene su propio cifrado, clave de emergencia y carpeta de copias.
+
+### Eliminar un libro
+
+1. Abre **Libros** y pulsa la papelera del libro. El que tienes abierto no se puede eliminar: abre otro antes.
+2. Revisa sus datos y pulsa **Eliminar libro**. Sale de la lista y pasa entero a **Libros eliminados**. **Deshacer** lo devuelve al momento.
+3. Para recuperarlo más adelante, entra en **Libros → Libros eliminados** y pulsa **Recuperar**. Los libros eliminados no caducan y siguen ocupando espacio en el disco.
+
+**Eliminar para siempre** borra el libro, sus comprobantes y las copias que Nexora guarda con él. No se puede deshacer. Hay que escribir el nombre del libro y, si está protegido, su contraseña o su clave de emergencia. Las copias que tengas en otras carpetas no se borran.
 
 ## Imprimir y exportar
 
-Selecciona días o movimientos y pulsa **Informe de selección** para incluir solo esos registros. Responde toda la celda de la casilla, no solo el cuadro. Para marcar varios seguidos, marca el primero y pulsa Mayús + clic en el último. La barra que aparece al pie de la lista reúne las acciones y los totales de lo seleccionado. La selección se conserva al cambiar de periodo o aplicar filtros. **Revisar** permite comprobar los registros por fecha, identificar los que están fuera de la consulta y quitar los que no quieras incluir. Si eliges **Movimientos seleccionados**, el resumen del informe indica cuántos de los registros incluidos quedan fuera de la consulta visible en el libro.
+Selecciona días o movimientos y pulsa **Informe de selección** para incluir solo esos registros. Responde toda la celda de la casilla, no solo el cuadro. Para marcar varios seguidos, marca el primero y pulsa Mayús + clic en el último. Mientras haya algo marcado, debajo de **Buscar** y **Filtros** aparece una barra con cuántos movimientos llevas, sus totales y las acciones disponibles. La selección se conserva al cambiar de periodo o aplicar filtros. **Revisar** permite comprobar los registros por fecha, identificar los que están fuera de la consulta y quitar los que no quieras incluir. Si eliges **Movimientos seleccionados**, el resumen del informe indica cuántos de los registros incluidos quedan fuera de la consulta visible en el libro.
 
-Si seleccionas dos o más movimientos de una jornada, en esa barra aparecen las **Entradas**, las **Salidas** y el **Neto**. Se usan los importes completos y los anulados tienen efecto cero. Los ajustes se incluyen según aumenten o reduzcan el fondo.
+En esa barra aparecen siempre las **Entradas**, las **Salidas** y el **Neto** de lo marcado, aunque sean movimientos de días distintos o queden fuera de la consulta. Se usan los importes completos y los anulados tienen efecto cero. Los ajustes se incluyen según aumenten o reduzcan el fondo.
 
 Los informes ocupan toda la ventana: a la izquierda eliges el contenido y uno de los siete tipos, y a la derecha ves el documento completo, con todas sus páginas seguidas. Desplázate para leerlo o escribe un número de página para ir a ella. Con la lupa, o con **Cmd + F** en macOS y **Ctrl + F** en Windows, buscas un concepto o un importe dentro del documento. No importan las mayúsculas, los acentos ni el punto de los miles. **Intro** va al resultado siguiente y **Mayús + Intro** al anterior. El papel y la orientación están en **Presentación y detalle**. En ventanas estrechas, cambia entre **Opciones** y **Vista previa**. La vista previa se actualiza automáticamente y muestra el PDF que se guardará o imprimirá. Usa las flechas o escribe un número para cambiar de página. Los controles de zoom permiten ampliar el documento y volver a ajustarlo al ancho disponible. En una ventana estrecha, alterna entre **Opciones** y **Vista previa**. Los informes parciales omiten el saldo acumulado y explican el alcance. Excel incluye una hoja del informe y otra con registros y cantidades exactas en céntimos. CSV usa punto y coma y codificación UTF-8.
 
@@ -194,7 +202,9 @@ Las copias cifradas se abren con la contraseña o la clave de emergencia que est
 
 ## Bloqueo automático
 
-En **Ajustes → Seguridad**, activa **Bloquear por inactividad**, elige de 1 a 120 minutos y pulsa **Guardar bloqueo automático**. El ajuste se guarda en este equipo y requiere un libro cifrado. El tiempo vuelve a contar al usar Nexora y continúa mientras la aplicación está en segundo plano. Guarda los formularios antes de ausentarte, porque el bloqueo cierra las ventanas abiertas.
+En **Ajustes → Seguridad**, el primer panel indica si el libro está cifrado. Desde ahí puedes pulsar **Cifrar el libro**: eliges una contraseña, guardas la clave de emergencia y la escribes para confirmar que la tienes. Con el cifrado activado, en el mismo sitio puedes cambiar la contraseña, renovar la clave o desactivar el cifrado.
+
+Para que el libro se bloquee solo, activa **Bloquear por inactividad**, elige un tiempo habitual o escribe de 1 a 120 minutos y pulsa **Guardar bloqueo automático**. El ajuste se guarda en este equipo y requiere un libro cifrado. El tiempo vuelve a contar al usar Nexora y continúa mientras la aplicación está en segundo plano. Guarda los formularios antes de ausentarte, porque el bloqueo cierra las ventanas abiertas.
 
 ## Historial de seguridad
 
@@ -214,7 +224,7 @@ En **Historial del libro → Seguridad** puedes consultar la hora exacta y el re
 | Alt + Intro | Opción + Intro | Abrir el detalle del concepto enfocado |
 | Escape | Escape | Cerrar la ventana abierta |
 
-Las letras para crear entradas y salidas son configurables. Consulta **Acciones y atajos** para ver las actuales. Con el foco en el asa de orden, las flechas cambian la posición del movimiento dentro del día.
+Las letras para crear entradas y salidas son configurables. Consulta **Buscar una acción** para ver las actuales. Con el foco en el asa de orden, las flechas cambian la posición del movimiento dentro del día.
 
 Antes de usar el libro con datos reales, introduce tus saldos iniciales correctos y comprueba una copia y su restauración con un libro de prueba.
 

@@ -3,6 +3,7 @@ import {
   DestroyRef,
   effect,
   inject,
+  linkedSignal,
   signal,
   type Signal,
 } from "@angular/core";
@@ -11,10 +12,7 @@ import { MatSnackBar } from "@angular/material/snack-bar";
 import { api, currentBookSession } from "./api";
 import { BookService, errorText } from "./book.service";
 import type { BookViewNavigation } from "./book-view-navigation";
-import {
-  sameDaySelectionTotals,
-  type SelectionTotals,
-} from "./selection-totals";
+import { selectionTotals, type SelectedMovement } from "./selection-totals";
 import type { Query } from "./types";
 
 interface SelectionRead {
@@ -30,27 +28,54 @@ export class ReportDialogs {
   private readonly destroy = inject(DestroyRef);
   private readonly selectionRead = computed<SelectionRead | null>(() => {
     if (this.store.ledgerPage()) return null;
-    const ids = this.store.selected();
-    if (
-      ids.size < 2 ||
-      !this.store.selectedOutside().size ||
-      this.store.selectedByDay().size > 1 ||
-      this.protectedScreen()
-    )
+    if (!this.store.selectedOutside().size || this.protectedScreen())
       return null;
-    return { ids, query: this.store.query(), session: currentBookSession() };
+    return {
+      ids: this.store.selected(),
+      query: this.store.query(),
+      session: currentBookSession(),
+    };
   });
   private readonly selectionReadResult = signal<{
     request: SelectionRead;
-    totals: SelectionTotals | null;
+    entries: ReadonlyMap<string, SelectedMovement> | null;
   } | null>(null);
-  readonly selectedDayTotals = computed(() => {
-    const current = this.selectionReadResult();
-    const request = this.selectionRead();
-    return request && current?.request === request
-      ? current.totals
-      : this.store.selectedDayTotals();
+  /** Selected movements already seen, so that filters do not blank the totals. */
+  private readonly knownSelection = linkedSignal<
+    {
+      ids: ReadonlySet<string>;
+      visible: ReadonlyMap<string, SelectedMovement>;
+      read: ReadonlyMap<string, SelectedMovement> | null | undefined;
+    },
+    ReadonlyMap<string, SelectedMovement>
+  >({
+    source: () => {
+      const result = this.selectionReadResult();
+      return {
+        ids: this.store.selected(),
+        visible: this.store.visibleById(),
+        read:
+          result && result.request === this.selectionRead()
+            ? result.entries
+            : undefined,
+      };
+    },
+    computation: ({ ids, visible, read }, previous) => {
+      // Without an answer the last figures stand; a failed read clears them.
+      const others = read === undefined ? previous?.value : read;
+      const known = new Map<string, SelectedMovement>();
+      for (const id of ids) {
+        const entry = visible.get(id) ?? others?.get(id);
+        if (entry) known.set(id, entry);
+      }
+      return known;
+    },
   });
+  readonly selectedTotals = computed(() =>
+    this.store.ledgerPage()
+      ? this.store.selectedTotals()
+      : selectionTotals(this.store.selected(), this.knownSelection()),
+  );
 
   constructor(
     private readonly views: BookViewNavigation,
@@ -76,14 +101,12 @@ export class ReportDialogs {
             return;
           this.selectionReadResult.set({
             request,
-            totals: sameDaySelectionTotals(
-              request.ids,
-              new Map(entries.map((entry) => [entry.id, entry])),
-            ),
+            entries: new Map(entries.map((entry) => [entry.id, entry])),
           });
         })
         .catch(() => {
           // The review dialog can still retry the selection read and report its error.
+          if (active) this.selectionReadResult.set({ request, entries: null });
         });
     });
   }

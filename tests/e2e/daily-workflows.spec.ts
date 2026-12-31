@@ -1086,9 +1086,7 @@ test("el arqueo vuelve a confirmar si cambia el saldo y conserva el recuento en 
   const writes = await desktop(page, preview(query), true, false, [], {
     failSnapshotAfterConflict: true,
   });
-  await page
-    .getByRole("button", { name: "Navegación", exact: true })
-    .press("Enter");
+  await page.getByRole("button", { name: /^(Navegación|Menú)/ }).press("Enter");
   await page.getByRole("tab", { name: "Herramientas" }).press("Enter");
   await page.getByRole("button", { name: "Cuadrar efectivo" }).press("Enter");
   const count = page.getByRole("dialog", { name: "Cuadrar efectivo" });
@@ -1619,7 +1617,7 @@ test("guarda los importes por caja desde el libro y solicita confirmación al su
   await row.click();
   await page.getByRole("menuitem", { name: "Ver detalle" }).click();
   await page
-    .getByRole("dialog", { name: "Detalle del movimiento" })
+    .getByRole("complementary", { name: "Detalle del movimiento" })
     .getByRole("button", { name: "Duplicar movimiento" })
     .click();
   const duplicate = page.getByRole("dialog", { name: "Duplicar movimiento" });
@@ -1725,7 +1723,7 @@ test("el arqueo mantiene visibles las acciones y ambos modos caben en una ventan
   await page.setViewportSize({ width: 320, height: 420 });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await desktop(page, preview(query));
-  await page.getByRole("button", { name: "Navegación", exact: true }).click();
+  await page.getByRole("button", { name: /^(Navegación|Menú)/ }).click();
   await page.getByRole("tab", { name: "Herramientas" }).click();
   await page.getByRole("button", { name: "Cuadrar efectivo" }).click();
   const dialog = page.getByRole("dialog", { name: "Cuadrar efectivo" });
@@ -1849,7 +1847,10 @@ test("el detalle muestra la recaudación completa y devuelve el foco a su fila",
   const row = page.getByRole("button", {
     name: "Acciones Recaudación de la jornada",
   });
-  const detail = page.getByRole("dialog", { name: "Detalle del movimiento" });
+  // Next to the list when it fits; on top of it when it does not.
+  const detail = page
+    .getByRole("complementary", { name: "Detalle del movimiento" })
+    .or(page.getByRole("dialog", { name: "Detalle del movimiento" }));
   const open = async () => {
     await row.press("Enter");
     await page
@@ -1916,7 +1917,10 @@ test("el detalle identifica las recaudaciones pendientes y los movimientos anula
     },
   ];
   await desktop(page, book);
-  const detail = page.getByRole("dialog", { name: "Detalle del movimiento" });
+  // Next to the list when it fits; on top of it when it does not.
+  const detail = page
+    .getByRole("complementary", { name: "Detalle del movimiento" })
+    .or(page.getByRole("dialog", { name: "Detalle del movimiento" }));
   const open = async (label: string) => {
     await page.getByRole("button", { name: "Acciones " + label }).click();
     await page
@@ -1929,7 +1933,7 @@ test("el detalle identifica las recaudaciones pendientes y los movimientos anula
     "Pendiente",
   );
   await expect(detail.getByRole("listitem").first()).toHaveText("Caja 1");
-  await detail.getByRole("button", { name: "Volver al libro" }).click();
+  await detail.getByRole("button", { name: "Cerrar el detalle" }).click();
   await open("Pago anulado");
   await expect(
     detail.getByText("Movimiento anulado", { exact: true }),
@@ -2044,7 +2048,7 @@ test("la selección y el informe identifican los movimientos fuera de la consult
       exact: true,
     })
     .check();
-  await expect(totals).toHaveCount(0);
+  await expect(totals.locator("dd")).toHaveCount(3);
   await currentMovement.check();
   await expect(totals.locator("dd")).toHaveText([
     "0,00 €",
@@ -2057,9 +2061,15 @@ test("la selección y el informe identifican los movimientos fuera de la consult
   await expect(page.locator(".selection-scope")).toHaveText(
     "1 fuera de esta consulta",
   );
+  // The figures already known stay in view while the book confirms them.
   await expect.poll(() => !!releaseSnapshot).toBe(true);
-  await expect(totals).toHaveCount(0);
+  await expect(totals.locator("dd")).toHaveText([
+    "0,00 €",
+    "60,00 €",
+    "−60,00 €",
+  ]);
   await currentMovement.uncheck();
+  await expect(totals.locator("dd")).toHaveCount(3);
   releaseSnapshot!();
   await currentMovement.check();
   await expect(totals.locator("dd")).toHaveText([
@@ -2128,7 +2138,7 @@ test("la selección y el informe identifican los movimientos fuera de la consult
       name: "Quitar de la selección Factura de suministros",
     })
     .press("Space");
-  await expect(dialogTotals).toHaveCount(0);
+  await expect(dialogTotals.locator("dd").first()).toHaveText("0,00 €");
   await expect(
     selection.getByRole("checkbox", {
       name: "Quitar de la selección Compra del mes",
@@ -2146,6 +2156,78 @@ test("la selección y el informe identifican los movimientos fuera de la consult
   await page.keyboard.press("Enter");
   await expect(page.locator("#ledger-toolbar")).toBeFocused();
   expect(writes).toHaveLength(0);
+});
+
+test("la barra de selección sale bajo los filtros, no mueve la lista y suma días distintos", async ({
+  page,
+}) => {
+  const book = preview(query);
+  const other = date.endsWith("-01")
+    ? date.slice(0, 8) + "02"
+    : date.slice(0, 8) + "01";
+  book.entries = [
+    movement("first-day", "Factura de suministros"),
+    {
+      ...movement("other-day", "Venta de otro día"),
+      date: other,
+      kind: "other_income",
+      cents: "10000",
+    },
+  ];
+  book.days = [date, other].map((day) => ({
+    date: day,
+    opening_cents: "51000",
+    closing_cents: "45000",
+    income_cents: "0",
+    outgoing_cents: "6000",
+    adjustment_cents: "0",
+    count: 1,
+  }));
+  await desktop(page, book);
+  const bar = page.getByRole("group", { name: "Acciones de selección" });
+  const row = page.locator("#entry-first-day");
+  for (const [width, height] of [
+    [1440, 900],
+    [768, 1024],
+    [640, 900],
+    [390, 844],
+    [320, 568],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await row.scrollIntoViewIfNeeded();
+    const before = await row.boundingBox();
+    await row.getByRole("checkbox").check();
+    await expect(bar).toBeVisible();
+    // Marking a row leaves it under the pointer.
+    expect(Math.abs((await row.boundingBox())!.y - before!.y)).toBeLessThan(1);
+    await page.locator("#entry-other-day").getByRole("checkbox").check();
+    await expect(bar.locator("dd")).toHaveText([
+      "100,00 €",
+      "30,00 €",
+      "70,00 €",
+    ]);
+    await bar.evaluate((el) =>
+      Promise.all(el.getAnimations().map((motion) => motion.finished)),
+    );
+    const box = (await bar.boundingBox())!;
+    const search = (await page.locator(".search-form").boundingBox())!;
+    expect(box.y).toBeGreaterThanOrEqual(search.y + search.height);
+    expect(box.height).toBeLessThanOrEqual(width < 600 ? 92 : 44);
+    expect(await bar.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+    if (width >= 600) {
+      const day = (await page.locator(".day-divider").first().boundingBox())!;
+      expect(Math.abs(day.y - box.y - box.height)).toBeLessThanOrEqual(1);
+    }
+    await expect(
+      page.getByRole("button", { name: "Entrada", exact: true }),
+    ).toBeVisible();
+    await bar.getByRole("button", { name: "Quitar selección" }).click();
+    await expect(bar).toHaveCount(0);
+    if (width >= 600)
+      expect(Math.abs((await row.boundingBox())!.y - before!.y)).toBeLessThan(
+        1,
+      );
+  }
 });
 
 test("las preferencias tardías completan el informe y solo se guarda la opción cambiada", async ({
@@ -2781,4 +2863,389 @@ test("revisar un cierre protege el importe escrito en un vencimiento", async ({
   await expect(amount).toHaveValue("845,37");
   expect(writes).toHaveLength(1);
   expect(writes[0]).toMatchObject({ action: { cents: "84537" } });
+});
+
+test.describe("con el dedo", () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  const longBook = () => {
+    const book = preview(query);
+    book.entries = Array.from({ length: 24 }, (_, index) => ({
+      ...movement("touch-" + index, "Compra " + (index + 1)),
+      position: index + 1,
+    }));
+    book.days = [
+      {
+        date,
+        opening_cents: "51000",
+        closing_cents: "45000",
+        income_cents: "0",
+        outgoing_cents: "72000",
+        adjustment_cents: "0",
+        count: 24,
+      },
+    ];
+    return book;
+  };
+
+  test("la cabecera acompaña y la barra de selección queda debajo de ella", async ({
+    page,
+  }) => {
+    await desktop(page, longBook());
+    const header = page.locator(".app-header");
+    await page.locator("#entry-touch-1").getByRole("checkbox").tap();
+    await page.evaluate(() => window.scrollTo(0, 900));
+    await expect
+      .poll(async () => Math.round((await header.boundingBox())!.y))
+      .toBe(0);
+    const bar = page.getByRole("group", { name: "Acciones de selección" });
+    await expect
+      .poll(async () => Math.round((await bar.boundingBox())!.y))
+      .toBe(Math.round((await header.boundingBox())!.height));
+    await page.evaluate(() => window.scrollTo(0, 820));
+    await page.getByRole("button", { name: /^(Navegación|Menú)/ }).tap();
+    await expect(
+      page.getByRole("dialog", { name: "Navegación", exact: true }),
+    ).toBeVisible();
+  });
+
+  test("las secciones quedan a un toque, se apartan al leer y vuelven al subir", async ({
+    page,
+  }) => {
+    await desktop(page, longBook());
+    const sections = page.getByRole("navigation", {
+      name: "Secciones del libro",
+    });
+    const record = page.getByRole("button", { name: "Entrada", exact: true });
+    await expect(sections.getByRole("button")).toHaveCount(5);
+    await expect(
+      sections.getByRole("button", { name: "Libro de caja" }),
+    ).toHaveAttribute("aria-current", "page");
+    await page.evaluate(() => window.scrollTo(0, 500));
+    await expect(sections).not.toBeInViewport();
+    await expect(record).toBeInViewport({ ratio: 0.99 });
+    // The day stays in view under the header while its movements go by.
+    await expect
+      .poll(async () =>
+        Math.round(
+          (await page.locator(".day-divider").first().boundingBox())!.y,
+        ),
+      )
+      .toBe(48);
+    await page.evaluate(() => window.scrollTo(0, 400));
+    await expect(sections).toBeInViewport({ ratio: 0.99 });
+    const last = page.locator(".movement-row").last();
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await expect(sections).toBeInViewport({ ratio: 0.99 });
+    await expect
+      .poll(
+        async () =>
+          (await last.boundingBox())!.y + (await last.boundingBox())!.height,
+      )
+      .toBeLessThanOrEqual((await record.boundingBox())!.y);
+  });
+
+  test("en tableta el menú queda a la vista y las acciones en una sola fila", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 820, height: 1180 });
+    await desktop(page, longBook());
+    await expect(
+      page.getByRole("navigation", { name: "Secciones del libro" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: /^(Navegación|Menú)/ }),
+    ).toHaveCount(0);
+    const rows = await page
+      .locator(".page-heading button:visible")
+      .evaluateAll((all) =>
+        all
+          .filter((el) => el.getBoundingClientRect().height >= 40)
+          .map((el) => Math.round(el.getBoundingClientRect().top / 20)),
+      );
+    expect(Math.max(...rows) - Math.min(...rows)).toBeLessThanOrEqual(1);
+  });
+
+  test("las hojas se cierran con el dedo y lo escrito pide confirmación", async ({
+    page,
+  }) => {
+    await desktop(page, longBook());
+    const drag = (selector: string, distance: number) =>
+      page
+        .locator(selector)
+        .last()
+        .evaluate(async (sheet, distance) => {
+          const box = sheet.getBoundingClientRect();
+          const x = box.left + 60;
+          const from = box.top + 14;
+          const target = document.elementFromPoint(x, from)!;
+          const send = (type: string, y: number) => {
+            const touches = [{ identifier: 1, target, clientX: x, clientY: y }];
+            // WebKit does not let a page build its own touches.
+            target.dispatchEvent(
+              Object.assign(
+                new Event(type, { bubbles: true, cancelable: true }),
+                { touches: type === "touchend" ? [] : touches },
+              ),
+            );
+          };
+          send("touchstart", from);
+          for (let step = 1; step <= 5; step++) {
+            await new Promise((done) => setTimeout(done, 40));
+            send("touchmove", from + (distance * step) / 5);
+          }
+          send("touchend", from + distance);
+        }, distance);
+    await page.locator("#entry-touch-1 .row-menu").tap();
+    const menu = page.getByRole("menu");
+    await expect(menu).toBeVisible();
+    await menu.evaluate((el) =>
+      Promise.all(
+        el
+          .closest(".cdk-overlay-pane")!
+          .getAnimations({ subtree: true })
+          .map((motion) => motion.finished),
+      ),
+    );
+    const box = (await menu.boundingBox())!;
+    expect(Math.round(box.y + box.height)).toBe(844);
+    expect(Math.round(box.width)).toBe(390);
+    await drag(".mat-mdc-menu-panel", 160);
+    await expect(menu).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Salida", exact: true }).tap();
+    const entry = page.getByRole("dialog", { name: "Nueva salida" });
+    await entry
+      .getByRole("textbox", { name: "Importe", exact: true })
+      .fill("5");
+    await drag(".mat-mdc-dialog-panel", 30);
+    await expect(entry).toBeVisible();
+    await drag(".mat-mdc-dialog-panel", 200);
+    // Nothing typed is lost without asking.
+    await expect(page.getByRole("dialog")).toHaveCount(2);
+    await expect(entry).toBeAttached();
+  });
+
+  test("lo que se toca es amplio y nada se sale a lo ancho", async ({
+    page,
+  }) => {
+    await desktop(page, longBook());
+    await page
+      .getByRole("textbox", { name: "Buscar movimientos" })
+      .fill("Compra");
+    const cross = page.getByRole("button", { name: /^Quitar filtro/ });
+    await expect(cross).toBeVisible();
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth - innerWidth,
+        ),
+      ).toBeLessThanOrEqual(0);
+      for (const name of ["Movimientos", "Resumen diario", "Vista por día"])
+        expect(
+          (await page.getByRole("radio", { name, exact: true }).boundingBox())!
+            .height,
+        ).toBeGreaterThanOrEqual(38);
+    }
+    // A little above the cross still counts as the cross.
+    const box = (await cross.boundingBox())!;
+    await page.touchscreen.tap(box.x + box.width / 2, box.y - 7);
+    await expect(cross).toHaveCount(0);
+  });
+
+  test("tumbado, el menú del movimiento cabe y lleva todas las acciones", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 844, height: 390 });
+    await desktop(page, longBook());
+    await page.locator("#entry-touch-1 .row-menu").tap();
+    const menu = page.getByRole("menu").first();
+    await expect(
+      menu.getByRole("menuitem", { name: "Insertar antes" }),
+    ).toBeVisible();
+    await menu.evaluate((el) =>
+      Promise.all(el.getAnimations().map((motion) => motion.finished)),
+    );
+    const box = (await menu.boundingBox())!;
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.y + box.height).toBeLessThanOrEqual(390);
+    await menu.getByRole("menuitem", { name: "Anular movimiento" }).tap();
+    await expect(page.getByRole("dialog")).toBeVisible();
+  });
+
+  for (const [name, width, height] of [
+    ["vertical", 820, 1180],
+    ["horizontal", 1180, 820],
+  ] as const)
+    test(
+      "en tableta " + name + " se marca, se abre y se pliega sin afinar",
+      async ({ page }) => {
+        await page.setViewportSize({ width, height });
+        await desktop(page, longBook());
+        expect(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth - innerWidth,
+          ),
+        ).toBeLessThanOrEqual(0);
+        const row = page.locator("#entry-touch-3");
+        const top = (await row.boundingBox())!.y;
+        const cell = (await row.locator(".pick-cell").boundingBox())!;
+        // The corner of the cell, not the square.
+        await page.touchscreen.tap(cell.x + 6, cell.y + 6);
+        await expect(row.getByRole("checkbox")).toBeChecked();
+        expect(Math.abs((await row.boundingBox())!.y - top)).toBeLessThan(1);
+        for (const control of [
+          page.locator(".day-toggle").first(),
+          page.getByRole("radio", { name: "Resumen diario", exact: true }),
+          ...(width >= 1100 ? [row.locator(".drag-handle")] : []),
+        ])
+          expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(
+            38,
+          );
+        await page.getByRole("button", { name: "Quitar selección" }).tap();
+        const concept = (await row.locator(".concept-cell").boundingBox())!;
+        await page.touchscreen.tap(
+          concept.x + concept.width - 6,
+          concept.y + concept.height - 5,
+        );
+        await expect(
+          page.getByRole("dialog", { name: "Editar movimiento" }),
+        ).toBeVisible();
+      },
+    );
+});
+
+test.describe("detalle junto al libro y clic derecho", () => {
+  const day = (count: number) => {
+    const book = preview(query);
+    book.entries = Array.from({ length: count }, (_, index) => ({
+      ...movement("side-" + index, "Compra " + (index + 1)),
+      position: index + 1,
+    }));
+    book.days = [
+      {
+        date,
+        opening_cents: "51000",
+        closing_cents: "45000",
+        income_cents: "0",
+        outgoing_cents: "72000",
+        adjustment_cents: "0",
+        count,
+      },
+    ];
+    return book;
+  };
+  const panelOf = (page: Page) =>
+    page.getByRole("complementary", { name: "Detalle del movimiento" });
+  const openFrom = async (page: Page, concept: string) => {
+    await page
+      .getByRole("button", { name: "Acciones " + concept, exact: true })
+      .click();
+    await page.getByRole("menuitem", { name: "Ver detalle" }).click();
+  };
+
+  test("el panel sigue al movimiento que se elige sin tapar la lista", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await desktop(page, day(12));
+    await openFrom(page, "Compra 2");
+    const panel = panelOf(page);
+    await expect(panel).toContainText("Compra 2");
+    await expect(page.locator("#entry-side-1")).toHaveClass(/viewing/);
+    const table = (await page.locator(".ledger-scroll").boundingBox())!;
+    expect(table.x + table.width).toBeLessThanOrEqual(
+      (await panel.boundingBox())!.x + 1,
+    );
+    expect(
+      await page
+        .locator(".ledger-scroll")
+        .evaluate((el) => el.scrollWidth - el.clientWidth),
+    ).toBeLessThanOrEqual(0);
+
+    // Another movement: first it is read, and choosing it again edits it.
+    const fifth = page.getByRole("button", { name: "Compra 5", exact: true });
+    await fifth.click();
+    await expect(panel).toContainText("Compra 5");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await page.locator("#entry-side-2 .balance").click();
+    await expect(panel).toContainText("Compra 3");
+
+    // The arrows carry the panel along and the list keeps the focus.
+    const third = page.getByRole("button", { name: "Compra 3", exact: true });
+    await third.focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(panel).toContainText("Compra 4");
+    await page.keyboard.press("ArrowDown");
+    await expect(panel).toContainText("Compra 5");
+    await expect(fifth).toBeFocused();
+
+    await fifth.click();
+    const editor = page.getByRole("dialog", { name: "Editar movimiento" });
+    await expect(editor).toBeVisible();
+    await editor.getByRole("button", { name: "Cancelar", exact: true }).click();
+    await expect(panel).toContainText("Compra 5");
+    await panel.getByRole("button", { name: "Cerrar el detalle" }).focus();
+    await page.keyboard.press("Escape");
+    await expect(panel).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: "Acciones Compra 5", exact: true }),
+    ).toBeFocused();
+
+    // Without room for both, it opens on top as before.
+    await openFrom(page, "Compra 2");
+    await expect(panel).toBeVisible();
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await expect(panel).toHaveCount(0);
+    await openFrom(page, "Compra 2");
+    await expect(
+      page.getByRole("dialog", { name: "Detalle del movimiento" }),
+    ).toBeVisible();
+  });
+
+  test("el clic derecho abre el menú del movimiento o el de la selección", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await desktop(page, day(6));
+    const cell = page.locator("#entry-side-2 .concept-cell");
+    const box = (await cell.boundingBox())!;
+    await cell.click({ button: "right", position: { x: 60, y: 10 } });
+    const menu = page.getByRole("menu");
+    await expect(menu).toContainText("Compra 3");
+    await menu.evaluate((el) =>
+      Promise.all(
+        el.getAnimations({ subtree: true }).map((motion) => motion.finished),
+      ),
+    );
+    expect(Math.abs((await menu.boundingBox())!.x - box.x - 60)).toBeLessThan(
+      3,
+    );
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+
+    // The usual button still opens towards the inside.
+    const more = page.getByRole("button", { name: "Acciones Compra 3" });
+    await more.click();
+    await expect(menu).toBeInViewport({ ratio: 0.99 });
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+
+    for (const n of [2, 3])
+      await page
+        .getByRole("checkbox", { name: "Seleccionar Compra " + n })
+        .click();
+    await cell.click({ button: "right" });
+    await expect(menu).toContainText("2 seleccionados");
+    await page.getByRole("menuitem", { name: "Quitar selección" }).click();
+    await expect(
+      page.getByRole("group", { name: "Acciones de selección" }),
+    ).toHaveCount(0);
+    // Outside the selection, the menu is the one of that movement.
+    await page.getByRole("checkbox", { name: "Seleccionar Compra 2" }).click();
+    await page.getByRole("checkbox", { name: "Seleccionar Compra 4" }).click();
+    await cell.click({ button: "right" });
+    await expect(menu).toContainText("Compra 3");
+  });
 });

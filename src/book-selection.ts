@@ -1,7 +1,7 @@
 import { computed, signal, type Signal } from "@angular/core";
 import { api } from "./api";
 import { errorText } from "./ipc-error";
-import { sameDaySelectionTotals } from "./selection-totals";
+import { selectionTotals } from "./selection-totals";
 import type {
   EntryView,
   LedgerPage,
@@ -57,7 +57,7 @@ export class BookSelection {
       ? new Map(Object.entries(this.nativeSelection()?.by_day ?? {}))
       : this.selection().byDay,
   );
-  readonly selectedDayTotals = computed(() => {
+  readonly selectedTotals = computed(() => {
     if (this.page()) {
       const totals = this.nativeSelection()?.totals;
       return totals
@@ -68,10 +68,7 @@ export class BookSelection {
           }
         : null;
     }
-    const selected = this.selected();
-    return selected.size < 2
-      ? null
-      : sameDaySelectionTotals(selected, this.visibleById());
+    return selectionTotals(this.selected(), this.visibleById());
   });
   async toggle(id: string, onError?: (message: string) => void) {
     if (this.page()) {

@@ -69,7 +69,7 @@ const synonyms: Record<string, string> = {
   imports: [MatDialogModule, MatButtonModule, MatInputModule, Icon],
   template: `
     <header>
-      <h2 mat-dialog-title>Acciones y atajos</h2>
+      <h2 mat-dialog-title>Buscar una acción</h2>
       <button mat-icon-button mat-dialog-close aria-label="Cerrar">
         <nx-icon name="close" />
       </button>
@@ -77,7 +77,7 @@ const synonyms: Record<string, string> = {
     <div class="command-search">
       <mat-form-field appearance="outline" subscriptSizing="dynamic">
         <nx-icon name="search" matPrefix />
-        <mat-label>Buscar una acción</mat-label>
+        <mat-label>¿Qué quieres hacer?</mat-label>
         <input
           matInput
           id="action-search"
@@ -271,6 +271,12 @@ const synonyms: Record<string, string> = {
     }
     @media (max-height: 500px), (width < 380px) {
       footer {
+        display: none;
+      }
+    }
+    @media (hover: none) and (pointer: coarse) {
+      footer,
+      .action kbd {
         display: none;
       }
     }

@@ -387,7 +387,7 @@ test("una copia pendiente bloquea escribir desde el libro y permite consultar el
     .getByRole("menuitem", { name: "Ver detalle", exact: true })
     .click();
   await expect(
-    page.getByRole("dialog", { name: "Detalle del movimiento" }),
+    page.getByRole("complementary", { name: "Detalle del movimiento" }),
   ).toBeVisible();
 });
 

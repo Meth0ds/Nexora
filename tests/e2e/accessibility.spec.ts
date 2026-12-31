@@ -35,10 +35,10 @@ test("accesibilidad del libro y paneles con recursos de producción", async ({
   };
   await audit();
   await page
-    .getByRole("button", { name: "Acciones y atajos", exact: true })
+    .getByRole("button", { name: "Buscar una acción", exact: true })
     .click();
-  const palette = page.getByRole("dialog", { name: "Acciones y atajos" });
-  await expect(palette.getByLabel("Buscar una acción")).toBeFocused();
+  const palette = page.getByRole("dialog", { name: "Buscar una acción" });
+  await expect(palette.getByLabel("¿Qué quieres hacer?")).toBeFocused();
   await audit();
   await page.keyboard.press("Escape");
   await expect(palette).toHaveCount(0);

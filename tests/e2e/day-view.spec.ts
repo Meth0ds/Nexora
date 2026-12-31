@@ -303,7 +303,8 @@ test("la jornada lee SQLite, separa saldos y filtros y vuelve a la consulta apli
   });
   await selectDay.check();
   const totals = page.locator(".selection-info nx-selection-totals");
-  await expect(totals).toHaveCount(0);
+  // One movement is left from the previous day: all of them count.
+  await expect(totals.locator("dd")).toHaveCount(3);
   await page
     .getByRole("button", { name: "Quitar selección", exact: true })
     .click();

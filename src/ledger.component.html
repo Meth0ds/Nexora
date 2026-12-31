@@ -1,390 +1,225 @@
-@if (store.ledgerPage(); as page) {
-  @if (page.has_previous || page.has_next || choosingDate()) {
-    <nav class="ledger-pages" aria-label="Navegar por el histórico">
-      <button
-        mat-button
-        type="button"
-        [disabled]="!page.has_previous || store.ledgerPageLoading()"
-        (click)="navigatePage({ type: 'previous', cursor: page.cursor })"
-      >
-        Anterior
-      </button>
-      <span class="ledger-pages-range" aria-live="polite">
-        @if (page.entries.length) {
-          {{ page.start + 1 }}–{{ page.start + page.entries.length }} de
-          {{ store.movementCount() }}
-        } @else {
-          Sin movimientos en estas fechas
-        }
-      </span>
-      <button
-        mat-button
-        type="button"
-        [disabled]="!page.has_next || store.ledgerPageLoading()"
-        (click)="navigatePage({ type: 'next', cursor: page.cursor })"
-      >
-        Siguiente
-      </button>
-      <button mat-button type="button" (click)="openDatePicker()">
-        Ir a fecha
-      </button>
-      @if (
-        !(page.contains_earliest ?? !page.has_previous) && store.movementCount()
-      ) {
+<div class="ledger-list">
+  @if (store.ledgerPage(); as page) {
+    @if (page.has_previous || page.has_next || choosingDate()) {
+      <nav class="ledger-pages" aria-label="Navegar por el histórico">
         <button
           mat-button
           type="button"
-          [disabled]="store.ledgerPageLoading()"
-          (click)="navigatePage({ type: 'first' })"
+          [disabled]="!page.has_previous || store.ledgerPageLoading()"
+          (click)="navigatePage({ type: 'previous', cursor: page.cursor })"
         >
-          Ir al primer movimiento
+          Anterior
         </button>
-      }
-    </nav>
-  }
-  @if (choosingDate()) {
-    <nx-deferred-load #jumpLoad feature="jump" />
-    @defer (when jumpLoad.ready()) {
-      <form
-        class="ledger-jump-date"
-        (submit)="$event.preventDefault(); jumpToDate()"
-      >
-        <nx-date-field
-          #jumpDateField
-          label="Fecha del movimiento"
-          [formControl]="browseDate"
-          [min]="store.query().from || '0001-01-01'"
-          [max]="store.query().to || '9999-12-31'"
-          required
-        />
+        <span class="ledger-pages-range" aria-live="polite">
+          @if (page.entries.length) {
+            {{ page.start + 1 }}–{{ page.start + page.entries.length }} de
+            {{ store.movementCount() }}
+          } @else {
+            Sin movimientos en estas fechas
+          }
+        </span>
         <button
-          mat-flat-button
-          type="submit"
-          [disabled]="browseDate.invalid || store.ledgerPageLoading()"
+          mat-button
+          type="button"
+          [disabled]="!page.has_next || store.ledgerPageLoading()"
+          (click)="navigatePage({ type: 'next', cursor: page.cursor })"
         >
-          Ir a la fecha
+          Siguiente
         </button>
-        <button mat-button type="button" (click)="choosingDate.set(false)">
-          Cancelar
+        <button mat-button type="button" (click)="openDatePicker()">
+          Ir a fecha
         </button>
-      </form>
+        @if (
+          !(page.contains_earliest ?? !page.has_previous) &&
+          store.movementCount()
+        ) {
+          <button
+            mat-button
+            type="button"
+            [disabled]="store.ledgerPageLoading()"
+            (click)="navigatePage({ type: 'first' })"
+          >
+            Ir al primer movimiento
+          </button>
+        }
+      </nav>
+    }
+    @if (choosingDate()) {
+      <nx-deferred-load #jumpLoad feature="jump" />
+      @defer (when jumpLoad.ready()) {
+        <form
+          class="ledger-jump-date"
+          (submit)="$event.preventDefault(); jumpToDate()"
+        >
+          <nx-date-field
+            #jumpDateField
+            label="Fecha del movimiento"
+            [formControl]="browseDate"
+            [min]="store.query().from || '0001-01-01'"
+            [max]="store.query().to || '9999-12-31'"
+            required
+          />
+          <button
+            mat-flat-button
+            type="submit"
+            [disabled]="browseDate.invalid || store.ledgerPageLoading()"
+          >
+            Ir a la fecha
+          </button>
+          <button mat-button type="button" (click)="choosingDate.set(false)">
+            Cancelar
+          </button>
+        </form>
+      }
+    }
+    @if (store.ledgerPageError(); as message) {
+      <p class="ledger-page-error" role="alert">{{ message }}</p>
     }
   }
-  @if (store.ledgerPageError(); as message) {
-    <p class="ledger-page-error" role="alert">{{ message }}</p>
-  }
-}
-<div
-  #viewport
-  class="ledger-scroll"
-  cdkScrollable
-  (scroll)="scheduleViewport()"
-  tabindex="0"
-  aria-label="Movimientos del libro"
->
-  <table class="ledger-table">
-    <caption class="sr-only">
-      {{
-        singleDay()
-          ? "Movimientos de la jornada."
-          : "Movimientos agrupados por jornada."
-      }}
-      Debe: salidas. Haber: entradas. El saldo corresponde al fondo general.
-    </caption>
-    <thead>
-      <tr>
-        <th scope="col" class="check-col">
-          <span class="sr-only">Selección</span>
-        </th>
-        <th scope="col" class="order-col">Orden</th>
-        <th scope="col">
-          <div class="concept-heading">
-            Concepto
-            @if (!summary() && !singleDay() && readingLabel(); as label) {
-              <span class="reading-date"> Leyendo {{ label }} </span>
-            }
-          </div>
-        </th>
-        <th scope="col" class="source-col">Procedencia</th>
-        @for (
-          column of device.value().reverse
-            ? ["credit", "debit"]
-            : ["debit", "credit"];
-          track column
-        ) {
-          @if (column === "debit") {
-            <th
-              class="number"
-              scope="col"
-              title="Salidas de efectivo"
-              aria-label="Debe, salidas"
-            >
-              Debe <span class="column-role">· Salidas</span>
-            </th>
-          } @else {
-            <th
-              class="number"
-              scope="col"
-              title="Entradas de efectivo"
-              aria-label="Haber, entradas"
-            >
-              Haber <span class="column-role">· Entradas</span>
-            </th>
-          }
-        }
-        <th scope="col" class="number balance-rule">Saldo</th>
-        <th scope="col"><span class="sr-only">Acciones</span></th>
-      </tr>
-    </thead>
-    @for (day of days(); track day.date) {
-      @let dayEntries = entries(day.date);
-      @let dayClosed = !!store.book()?.closed_days?.[day.date];
-      <tbody
-        class="day-group"
-        [class.day-active]="activeDate() === day.date"
-        cdkDropList
-        [cdkDropListData]="dayEntries"
-        [cdkDropListDisabled]="store.filtered() || writesBlocked()"
-        [cdkDropListAutoScrollStep]="6"
-        (cdkDropListDropped)="drop($event)"
-      >
-        @if (singleDay()) {
-          <tr
-            #dayOrigin
-            class="day-origin"
-            [attr.data-day]="day.date"
-            aria-hidden="true"
-          >
-            <td
-              [attr.colspan]="
-                (narrow() ? 6 : device.value().source ? 8 : 7) -
-                (device.value().balance ? 0 : 1)
-              "
-            ></td>
-          </tr>
-        } @else {
-          @let labels = dayLabels().get(day.date);
-          <tr
-            #dayOrigin
-            class="day-divider"
-            [class.today]="day.date === localDay()"
-            [class.summarized]="summary() || !expanded(day.date)"
-            [attr.data-day]="day.date"
-          >
-            <td
-              class="day-context"
-              [attr.colspan]="narrow() ? 2 : device.value().source ? 4 : 3"
-            >
-              <div class="day-header">
-                <mat-checkbox
-                  [checked]="allSelected(day.date)"
-                  [indeterminate]="someSelected(day.date)"
-                  [disabled]="!day.count || store.selectionPending()"
-                  [aria-label]="labels?.selection ?? ''"
-                  (change)="toggleDay(day.date, $event.source)"
-                /><button
-                  class="day-toggle"
-                  (click)="toggle.emit(day.date)"
-                  [attr.aria-expanded]="!summary() && expanded(day.date)"
-                >
-                  <nx-icon
-                    name="chevron"
-                    [class.expanded]="!summary() && expanded(day.date)"
-                  />
-                  <span class="day-caption">
-                    <strong>{{ labels?.caption }}</strong>
-                    @if (store.book()?.closed_days?.[day.date]; as status) {
-                      <span
-                        class="closure-state"
-                        [class.review]="status === 'review'"
-                        >{{
-                          status === "review" ? "Por revisar" : "Cerrada"
-                        }}</span
-                      >
-                    }
-                    <span class="day-meta">
-                      {{ day.count }}
-                      {{ day.count === 1 ? "movimiento" : "movimientos" }}
-                      @if (activeDate() === day.date) {
-                        <span class="recording-day">Fecha de registro</span>
-                      }
-                    </span>
-                  </span>
-                </button>
-                @if (day.adjustment_cents !== "0") {
-                  <span class="day-adjustment"
-                    >Ajustes {{ money(day.adjustment_cents) }}</span
-                  >
-                }
-              </div>
-            </td>
-            @for (
-              column of device.value().reverse
-                ? ["credit", "debit"]
-                : ["debit", "credit"];
-              track column
-            ) {
-              @if (column === "debit") {
-                <td class="number day-total debit">
-                  {{ debitMoney(day.outgoing_cents) }}
-                </td>
-              } @else {
-                <td class="number day-total credit">
-                  {{ money(day.income_cents) }}
-                </td>
+  <ng-content select="[ledger-bar]" />
+  <div
+    #viewport
+    class="ledger-scroll"
+    cdkScrollable
+    (scroll)="scheduleViewport()"
+    tabindex="0"
+    aria-label="Movimientos del libro"
+  >
+    <table class="ledger-table">
+      <caption class="sr-only">
+        {{
+          singleDay()
+            ? "Movimientos de la jornada."
+            : "Movimientos agrupados por jornada."
+        }}
+        Debe: salidas. Haber: entradas. El saldo corresponde al fondo general.
+      </caption>
+      <thead>
+        <tr>
+          <th scope="col" class="check-col">
+            <span class="sr-only">Selección</span>
+          </th>
+          <th scope="col" class="order-col">Orden</th>
+          <th scope="col">
+            <div class="concept-heading">
+              Concepto
+              @if (!summary() && !singleDay() && readingLabel(); as label) {
+                <span class="reading-date"> Leyendo {{ label }} </span>
               }
+            </div>
+          </th>
+          <th scope="col" class="source-col">Procedencia</th>
+          @for (
+            column of device.value().reverse
+              ? ["credit", "debit"]
+              : ["debit", "credit"];
+            track column
+          ) {
+            @if (column === "debit") {
+              <th
+                class="number"
+                scope="col"
+                title="Salidas de efectivo"
+                aria-label="Debe, salidas"
+              >
+                Debe <span class="column-role">· Salidas</span>
+              </th>
+            } @else {
+              <th
+                class="number"
+                scope="col"
+                title="Entradas de efectivo"
+                aria-label="Haber, entradas"
+              >
+                Haber <span class="column-role">· Entradas</span>
+              </th>
             }
-            <td
-              class="number day-total balance-rule"
-              [class.negative]="isNegative(day.closing_cents)"
+          }
+          <th scope="col" class="number balance-rule">Saldo</th>
+          <th scope="col"><span class="sr-only">Acciones</span></th>
+        </tr>
+      </thead>
+      @for (day of days(); track day.date) {
+        @let dayEntries = entries(day.date);
+        @let dayClosed = !!store.book()?.closed_days?.[day.date];
+        <tbody
+          class="day-group"
+          [class.day-active]="activeDate() === day.date"
+          cdkDropList
+          [cdkDropListData]="dayEntries"
+          [cdkDropListDisabled]="store.filtered() || writesBlocked()"
+          [cdkDropListAutoScrollStep]="6"
+          (cdkDropListDropped)="drop($event)"
+        >
+          @if (singleDay()) {
+            <tr
+              #dayOrigin
+              class="day-origin"
+              [attr.data-day]="day.date"
+              aria-hidden="true"
             >
-              {{ money(day.closing_cents) }}
-            </td>
-            <td>
-              <button
-                mat-icon-button
-                [matMenuTriggerFor]="dayMenu"
-                [attr.aria-label]="'Acciones del día ' + day.date"
-                matTooltip="Acciones de la jornada"
-              >
-                <nx-icon name="more" /></button
-              ><mat-menu #dayMenu="matMenu"
-                ><button mat-menu-item (click)="viewDay.emit(day.date)">
-                  Abrir en vista por día</button
-                ><button mat-menu-item (click)="selectDate.emit(day.date)">
-                  Usar esta fecha para registrar</button
-                ><button
-                  mat-menu-item
-                  [disabled]="writesBlocked()"
-                  (click)="create.emit({ date: day.date, kind: 'collection' })"
-                >
-                  Añadir entrada</button
-                ><button
-                  mat-menu-item
-                  [disabled]="writesBlocked()"
-                  (click)="create.emit({ date: day.date, kind: 'expense' })"
-                >
-                  Añadir salida
-                </button></mat-menu
-              >
-            </td>
-          </tr>
-        }
-        @if (!summary() && expanded(day.date)) {
-          @if (spacerBefore(day.date)) {
-            <tr class="virtual-spacer" aria-hidden="true">
               <td
                 [attr.colspan]="
                   (narrow() ? 6 : device.value().source ? 8 : 7) -
                   (device.value().balance ? 0 : 1)
                 "
-                [style.height.px]="spacerBefore(day.date)"
               ></td>
             </tr>
-          }
-          @for (e of renderedEntries(day.date); track e.id; let i = $index) {
+          } @else {
+            @let labels = dayLabels().get(day.date);
             <tr
-              class="movement-row"
-              [id]="'entry-' + e.id"
-              [attr.data-index]="rowStart(day.date) + i"
-              (keydown)="navigation.rowKeydown($event, e)"
-              cdkDrag
-              cdkDragLockAxis="y"
-              (cdkDragStarted)="lockPreviewColumns()"
-              (cdkDragEnded)="endDrag()"
-              [cdkDragData]="e"
-              [cdkDragDisabled]="e.voided || dayClosed"
-              [class.voided]="e.voided"
-              [class.selected]="store.isSelected(e.id)"
-              [class.highlighted]="store.highlighted() === e.id"
+              #dayOrigin
+              class="day-divider"
+              [class.today]="day.date === localDay()"
+              [class.summarized]="summary() || !expanded(day.date)"
+              [attr.data-day]="day.date"
             >
               <td
-                class="pick-cell"
-                title="Mayús + clic selecciona un tramo"
-                (pointerdown)="rememberShift($event)"
-                (keydown)="rememberShift($event)"
-                (click)="pick($event, rowCheck)"
+                class="day-context"
+                [attr.colspan]="narrow() ? 2 : device.value().source ? 4 : 3"
               >
-                <mat-checkbox
-                  #rowCheck
-                  [checked]="store.isSelected(e.id)"
-                  [aria-label]="'Seleccionar ' + e.concept"
-                  (change)="toggleEntry(e.id, $event.source)"
-                />
-              </td>
-              <td class="order-col">
-                <button
-                  class="drag-handle"
-                  (pointerdown)="rememberColumns($event)"
-                  cdkDragHandle
-                  [disabled]="
-                    store.filtered() || writesBlocked() || e.voided || dayClosed
-                  "
-                  [attr.aria-label]="'Reordenar ' + e.concept"
-                  [matTooltip]="
-                    dayClosed
-                      ? 'Jornada cerrada'
-                      : store.filtered()
-                        ? 'Limpia los filtros para reordenar'
-                        : 'Arrastra o usa las flechas para reordenar'
-                  "
-                  (keydown.arrowup)="$event.preventDefault(); move(e, -1)"
-                  (keydown.arrowdown)="$event.preventDefault(); move(e, 1)"
-                >
-                  <nx-icon name="grip" /></button
-                ><span>{{ e.position }}</span>
-              </td>
-              <td class="concept-cell">
-                <button
-                  class="concept-button"
-                  [title]="e.concept + ' · Alt + Intro para ver detalle'"
-                  aria-keyshortcuts="ArrowDown ArrowUp Alt+Enter"
-                  (keydown)="conceptKey($event, e)"
-                  [attr.aria-disabled]="
-                    !dayClosed && !e.voided && writesBlocked() ? 'true' : null
-                  "
-                  (click)="
-                    dayClosed || e.voided
-                      ? showDetails(e)
-                      : !writesBlocked() && edit.emit(e)
-                  "
-                >
-                  <span>{{ e.concept }}</span>
-                </button>
-                <small class="mobile-source"
-                  >{{ provenance(e)
-                  }}{{
-                    e.pending || (e.kind === "collection" && !e.allocated)
-                      ? " · Sin desglose"
-                      : ""
-                  }}</small
-                >
-                @if (e.category) {
-                  <small>{{ e.category }}</small>
-                }
-                @if (e.voided) {
-                  <div class="voided-actions">
-                    <small>Anulado</small>
-                    @if (!dayClosed && !writesBlocked()) {
-                      <button
-                        mat-button
-                        [attr.aria-label]="'Recuperar ' + e.concept"
-                        (click)="voidEntry.emit(e)"
-                      >
-                        <nx-icon name="restore" /> Recuperar
-                      </button>
-                    }
-                  </div>
-                }
-                @if (e.kind.startsWith("adjustment")) {
-                  <small>Ajuste del fondo</small>
-                }
-              </td>
-              <td class="source-cell">
-                {{ provenance(e) }}
-                @if (e.pending || (e.kind === "collection" && !e.allocated)) {
-                  <small class="pending-label">Sin desglose</small>
-                }
+                <div class="day-header">
+                  <mat-checkbox
+                    [checked]="allSelected(day.date)"
+                    [indeterminate]="someSelected(day.date)"
+                    [disabled]="!day.count || store.selectionPending()"
+                    [aria-label]="labels?.selection ?? ''"
+                    (change)="toggleDay(day.date, $event.source)"
+                  /><button
+                    class="day-toggle"
+                    (click)="toggle.emit(day.date)"
+                    [attr.aria-expanded]="!summary() && expanded(day.date)"
+                  >
+                    <nx-icon
+                      name="chevron"
+                      [class.expanded]="!summary() && expanded(day.date)"
+                    />
+                    <span class="day-caption">
+                      <strong>{{ labels?.caption }}</strong>
+                      @if (store.book()?.closed_days?.[day.date]; as status) {
+                        <span
+                          class="closure-state"
+                          [class.review]="status === 'review'"
+                          >{{
+                            status === "review" ? "Por revisar" : "Cerrada"
+                          }}</span
+                        >
+                      }
+                      <span class="day-meta">
+                        {{ day.count }}
+                        {{ day.count === 1 ? "movimiento" : "movimientos" }}
+                        @if (activeDate() === day.date) {
+                          <span class="recording-day">Fecha de registro</span>
+                        }
+                      </span>
+                    </span>
+                  </button>
+                  @if (day.adjustment_cents !== "0") {
+                    <span class="day-adjustment"
+                      >Ajustes {{ money(day.adjustment_cents) }}</span
+                    >
+                  }
+                </div>
               </td>
               @for (
                 column of device.value().reverse
@@ -393,80 +228,280 @@
                 track column
               ) {
                 @if (column === "debit") {
-                  <td
-                    class="number outgoing"
-                    [class.used]="sign(e.kind) < 0"
-                    [class.debit]="sign(e.kind) < 0"
-                  >
-                    {{ sign(e.kind) < 0 ? debitMoney(e.query_cents) : "—" }}
+                  <td class="number day-total debit">
+                    {{ debitMoney(day.outgoing_cents) }}
                   </td>
                 } @else {
-                  <td
-                    class="number incoming"
-                    [class.used]="sign(e.kind) > 0"
-                    [class.signed]="e.query_cents !== null"
-                    [class.credit]="sign(e.kind) > 0"
-                  >
-                    {{ sign(e.kind) > 0 ? money(e.query_cents) : "—" }}
+                  <td class="number day-total credit">
+                    {{ money(day.income_cents) }}
                   </td>
                 }
               }
               <td
-                class="number balance balance-rule"
-                [class.negative]="isNegative(e.balance_cents)"
+                class="number day-total balance-rule"
+                [class.negative]="isNegative(day.closing_cents)"
               >
-                @if (threads().get(e.id); as thread) {
-                  <span class="thread" aria-hidden="true">
-                    <svg viewBox="0 0 100 100" preserveAspectRatio="none">
-                      <path pathLength="1" [attr.d]="thread.path" />
-                    </svg>
-                    @if (thread.end) {
-                      <i
-                        [class.closed]="dayClosed"
-                        [style.left.%]="thread.x"
-                      ></i>
-                    }
-                  </span>
-                }
-                <span class="mobile-label">Saldo </span
-                >{{ money(e.balance_cents) }}
+                {{ money(day.closing_cents) }}
               </td>
               <td>
                 <button
-                  #rowMenuButton
-                  #rowTrigger="matMenuTrigger"
                   mat-icon-button
-                  class="row-menu"
-                  [matMenuTriggerFor]="rowMenu"
-                  [matMenuTriggerData]="{
-                    entry: e,
-                    trigger: rowMenuButton,
-                    origin: rowTrigger,
-                  }"
-                  matTooltip="Acciones del movimiento"
-                  [attr.aria-label]="'Acciones ' + e.concept"
+                  [matMenuTriggerFor]="dayMenu"
+                  [attr.aria-label]="'Acciones del día ' + day.date"
+                  matTooltip="Acciones de la jornada"
                 >
-                  <nx-icon name="more" />
-                </button>
+                  <nx-icon name="more" /></button
+                ><mat-menu #dayMenu="matMenu"
+                  ><button mat-menu-item (click)="viewDay.emit(day.date)">
+                    Abrir en vista por día</button
+                  ><button mat-menu-item (click)="selectDate.emit(day.date)">
+                    Usar esta fecha para registrar</button
+                  ><button
+                    mat-menu-item
+                    [disabled]="writesBlocked()"
+                    (click)="
+                      create.emit({ date: day.date, kind: 'collection' })
+                    "
+                  >
+                    Añadir entrada</button
+                  ><button
+                    mat-menu-item
+                    [disabled]="writesBlocked()"
+                    (click)="create.emit({ date: day.date, kind: 'expense' })"
+                  >
+                    Añadir salida
+                  </button></mat-menu
+                >
               </td>
             </tr>
           }
-          @if (spacerAfter(day.date)) {
-            <tr class="virtual-spacer" aria-hidden="true">
-              <td
-                [attr.colspan]="
-                  (narrow() ? 6 : device.value().source ? 8 : 7) -
-                  (device.value().balance ? 0 : 1)
+          @if (!summary() && expanded(day.date)) {
+            @if (spacerBefore(day.date)) {
+              <tr class="virtual-spacer" aria-hidden="true">
+                <td
+                  [attr.colspan]="
+                    (narrow() ? 6 : device.value().source ? 8 : 7) -
+                    (device.value().balance ? 0 : 1)
+                  "
+                  [style.height.px]="spacerBefore(day.date)"
+                ></td>
+              </tr>
+            }
+            @for (e of renderedEntries(day.date); track e.id; let i = $index) {
+              <tr
+                class="movement-row"
+                #rowContext="matContextMenuTrigger"
+                [matContextMenuTriggerFor]="
+                  store.selectedCount() > 1 && store.isSelected(e.id)
+                    ? selectionMenu
+                    : rowMenu
                 "
-                [style.height.px]="spacerAfter(day.date)"
-              ></td>
-            </tr>
+                [matContextMenuTriggerData]="{
+                  entry: e,
+                  trigger: rowFocus(e.id),
+                  origin: rowContext,
+                }"
+                [matContextMenuTriggerRestoreFocus]="false"
+                (pointerdown)="aimMenu($event, rowMenu)"
+                (menuClosed)="menuDone(e.id, rowMenu)"
+                (click)="followRow($event, e)"
+                [class.viewing]="beside()?.entry?.id === e.id"
+                [id]="'entry-' + e.id"
+                [attr.data-index]="rowStart(day.date) + i"
+                (keydown)="navigation.rowKeydown($event, e)"
+                cdkDrag
+                cdkDragLockAxis="y"
+                (cdkDragStarted)="lockPreviewColumns()"
+                (cdkDragEnded)="endDrag()"
+                [cdkDragData]="e"
+                [cdkDragDisabled]="e.voided || dayClosed"
+                [class.voided]="e.voided"
+                [class.selected]="store.isSelected(e.id)"
+                [class.highlighted]="store.highlighted() === e.id"
+              >
+                <td
+                  class="pick-cell"
+                  title="Mayús + clic selecciona un tramo"
+                  (pointerdown)="rememberShift($event)"
+                  (keydown)="rememberShift($event)"
+                  (click)="pick($event, rowCheck)"
+                >
+                  <mat-checkbox
+                    #rowCheck
+                    [checked]="store.isSelected(e.id)"
+                    [aria-label]="'Seleccionar ' + e.concept"
+                    (change)="toggleEntry(e.id, $event.source)"
+                  />
+                </td>
+                <td class="order-col">
+                  <button
+                    class="drag-handle"
+                    (pointerdown)="rememberColumns($event)"
+                    cdkDragHandle
+                    [disabled]="
+                      store.filtered() ||
+                      writesBlocked() ||
+                      e.voided ||
+                      dayClosed
+                    "
+                    [attr.aria-label]="'Reordenar ' + e.concept"
+                    [matTooltip]="
+                      dayClosed
+                        ? 'Jornada cerrada'
+                        : store.filtered()
+                          ? 'Limpia los filtros para reordenar'
+                          : 'Arrastra o usa las flechas para reordenar'
+                    "
+                    (keydown.arrowup)="$event.preventDefault(); move(e, -1)"
+                    (keydown.arrowdown)="$event.preventDefault(); move(e, 1)"
+                  >
+                    <nx-icon name="grip" /></button
+                  ><span>{{ e.position }}</span>
+                </td>
+                <td class="concept-cell">
+                  <button
+                    class="concept-button"
+                    [title]="e.concept + ' · Alt + Intro para ver detalle'"
+                    aria-keyshortcuts="ArrowDown ArrowUp Alt+Enter"
+                    (keydown)="conceptKey($event, e)"
+                    [attr.aria-disabled]="
+                      !dayClosed && !e.voided && writesBlocked() ? 'true' : null
+                    "
+                    (focus)="followFocus($event, e)"
+                    (click)="openConcept(e)"
+                  >
+                    <span>{{ e.concept }}</span>
+                  </button>
+                  <small class="mobile-source"
+                    >{{ provenance(e)
+                    }}{{
+                      e.pending || (e.kind === "collection" && !e.allocated)
+                        ? " · Sin desglose"
+                        : ""
+                    }}</small
+                  >
+                  @if (e.category) {
+                    <small>{{ e.category }}</small>
+                  }
+                  @if (e.voided) {
+                    <div class="voided-actions">
+                      <small>Anulado</small>
+                      @if (!dayClosed && !writesBlocked()) {
+                        <button
+                          mat-button
+                          [attr.aria-label]="'Recuperar ' + e.concept"
+                          (click)="voidEntry.emit(e)"
+                        >
+                          <nx-icon name="restore" /> Recuperar
+                        </button>
+                      }
+                    </div>
+                  }
+                  @if (e.kind.startsWith("adjustment")) {
+                    <small>Ajuste del fondo</small>
+                  }
+                </td>
+                <td class="source-cell">
+                  {{ provenance(e) }}
+                  @if (e.pending || (e.kind === "collection" && !e.allocated)) {
+                    <small class="pending-label">Sin desglose</small>
+                  }
+                </td>
+                @for (
+                  column of device.value().reverse
+                    ? ["credit", "debit"]
+                    : ["debit", "credit"];
+                  track column
+                ) {
+                  @if (column === "debit") {
+                    <td
+                      class="number outgoing"
+                      [class.used]="sign(e.kind) < 0"
+                      [class.debit]="sign(e.kind) < 0"
+                    >
+                      {{ sign(e.kind) < 0 ? debitMoney(e.query_cents) : "—" }}
+                    </td>
+                  } @else {
+                    <td
+                      class="number incoming"
+                      [class.used]="sign(e.kind) > 0"
+                      [class.signed]="e.query_cents !== null"
+                      [class.credit]="sign(e.kind) > 0"
+                    >
+                      {{ sign(e.kind) > 0 ? money(e.query_cents) : "—" }}
+                    </td>
+                  }
+                }
+                <td
+                  class="number balance balance-rule"
+                  [class.negative]="isNegative(e.balance_cents)"
+                >
+                  @if (threads().get(e.id); as thread) {
+                    <span class="thread" aria-hidden="true">
+                      <svg viewBox="0 0 100 100" preserveAspectRatio="none">
+                        <path pathLength="1" [attr.d]="thread.path" />
+                      </svg>
+                      @if (thread.end) {
+                        <i
+                          [class.closed]="dayClosed"
+                          [style.left.%]="thread.x"
+                        ></i>
+                      }
+                    </span>
+                  }
+                  <span class="mobile-label">Saldo </span
+                  >{{ money(e.balance_cents) }}
+                </td>
+                <td>
+                  <button
+                    #rowMenuButton
+                    #rowTrigger="matMenuTrigger"
+                    mat-icon-button
+                    class="row-menu"
+                    [matMenuTriggerFor]="rowMenu"
+                    [matMenuTriggerData]="{
+                      entry: e,
+                      trigger: rowMenuButton,
+                      origin: rowTrigger,
+                    }"
+                    matTooltip="Acciones del movimiento"
+                    [attr.aria-label]="'Acciones ' + e.concept"
+                  >
+                    <nx-icon name="more" />
+                  </button>
+                </td>
+              </tr>
+            }
+            @if (spacerAfter(day.date)) {
+              <tr class="virtual-spacer" aria-hidden="true">
+                <td
+                  [attr.colspan]="
+                    (narrow() ? 6 : device.value().source ? 8 : 7) -
+                    (device.value().balance ? 0 : 1)
+                  "
+                  [style.height.px]="spacerAfter(day.date)"
+                ></td>
+              </tr>
+            }
           }
-        }
-      </tbody>
-    }
-  </table>
+        </tbody>
+      }
+    </table>
+  </div>
 </div>
+@if (beside(); as detail) {
+  <aside
+    class="detail-beside"
+    aria-label="Detalle del movimiento"
+    (keydown.escape)="$event.preventDefault(); closeBeside(true)"
+  >
+    @for (shown of [detail]; track shown) {
+      <ng-container
+        *ngComponentOutlet="shown.component; injector: shown.injector"
+      />
+    }
+  </aside>
+}
 
 <mat-menu
   #rowMenu="matMenu"
@@ -633,5 +668,35 @@
     @if (positionHint(e); as hint) {
       <p class="movement-guidance">{{ hint }}</p>
     }
+  </ng-template>
+</mat-menu>
+
+<mat-menu
+  #selectionMenu="matMenu"
+  class="movement-menu"
+  aria-label="Acciones de la selección"
+>
+  <ng-template matMenuContent>
+    <div class="movement-caption">
+      <strong>{{ store.selectedCount() }} seleccionados</strong>
+    </div>
+    <button
+      mat-menu-item
+      [disabled]="store.selectionPending()"
+      (click)="selectionAction.emit('review')"
+    >
+      <nx-icon matMenuItemIcon name="check" />Revisar selección
+    </button>
+    <button
+      mat-menu-item
+      [disabled]="navigationBlocked() || store.selectionPending()"
+      (click)="selectionAction.emit('report')"
+    >
+      <nx-icon matMenuItemIcon name="file" />Informe de selección
+    </button>
+    <mat-divider />
+    <button mat-menu-item (click)="selectionAction.emit('clear')">
+      <nx-icon matMenuItemIcon name="close" />Quitar selección
+    </button>
   </ng-template>
 </mat-menu>

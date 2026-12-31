@@ -276,6 +276,15 @@ nx-ledger {
   mat-chip {
     max-inline-size: calc(100% - var(--space-2));
   }
+  // The cross is small; the finger does not need to be.
+  [matChipRemove] {
+    position: relative;
+    &::after {
+      content: "";
+      position: absolute;
+      inset: -11px 4px;
+    }
+  }
 }
 .query-summary {
   display: flex;
@@ -392,57 +401,50 @@ nx-ledger {
   }
 }
 
-// Selection stays at hand, at the foot of the book, with its report first
+// Between the filters and the movements, in the place of the column titles:
+// marking a row neither moves the list nor covers any of it.
 .selection-info {
-  position: absolute;
-  inset: auto 0 44px;
-  z-index: 4;
+  z-index: 5;
+  box-sizing: border-box;
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 4px 20px;
-  width: max-content;
-  max-width: calc(100% - 24px);
-  margin-inline: auto;
-  padding: 8px 8px 8px 20px;
-  border-radius: var(--radius-surface);
-  background: var(--header);
-  color: var(--on-header);
-  box-shadow: 0 10px 28px var(--elevation-shadow);
-  font-size: 14px;
   flex-shrink: 0;
+  flex-wrap: wrap;
+  gap: 0 28px;
+  min-height: 44px;
+  padding: 1px 8px 1px 20px;
+  border-block-end: 1px solid var(--line);
+  background: var(--selected);
+  color: var(--text);
+  font-size: 14px;
   strong {
-    font-size: 15px;
+    font-size: 14px;
+    font-weight: 600;
     white-space: nowrap;
   }
-  @include mat.button-overrides(
-    (
-      text-label-text-color: var(--on-header),
-      text-state-layer-color: var(--on-header),
-      filled-container-color: var(--brand),
-      filled-label-text-color: #06231f,
-    )
-  );
-  @include mat.icon-button-overrides(
-    (
-      icon-color: var(--header-icons),
-      state-layer-color: var(--on-header),
-    )
-  );
-  :focus-visible {
-    outline-color: var(--brand);
-  }
 }
-.ledger-surface:has(.selection-info) {
-  --ledger-tail: 84px;
+nx-ledger .selection-info {
+  position: relative;
+  margin-block-end: -44px;
 }
-:host-context([data-theme="dark"]) .selection-info {
-  background: var(--mat-sys-surface-container-highest);
+.selection-count {
+  display: grid;
+  line-height: 18px;
 }
 .selection-scope {
-  color: var(--header-muted);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 15px;
 }
 .selection-actions {
+  @include mat.button-overrides(
+    (
+      filled-container-height: 32px,
+      text-container-height: 32px,
+      filled-container-color: var(--teal),
+      filled-label-text-color: var(--action-text),
+    )
+  );
   display: flex;
   align-items: center;
   gap: var(--space-1);
@@ -456,13 +458,12 @@ nx-ledger {
 }
 @media (prefers-reduced-motion: no-preference) {
   .selection-info {
-    animation: selection-in 280ms var(--motion-emphasized);
+    animation: selection-in 200ms var(--motion-ease-out);
   }
 }
 @keyframes selection-in {
   from {
     opacity: 0;
-    transform: translateY(24px);
   }
 }
 
@@ -654,6 +655,12 @@ button[mat-menu-item] nx-icon {
   .workspace {
     padding-inline: 20px;
   }
+  .selection-info {
+    column-gap: 24px;
+  }
+  .selection-report-label {
+    display: none;
+  }
   .app-header {
     padding-inline: 20px;
   }
@@ -666,6 +673,19 @@ button[mat-menu-item] nx-icon {
   }
 }
 @media (width < 840px) {
+  .selection-info {
+    column-gap: 16px;
+    padding-inline: 16px 8px;
+  }
+  .selection-actions {
+    button:not([mat-icon-button]) {
+      min-width: 0;
+      padding-inline: 12px;
+    }
+    button[mat-flat-button] nx-icon {
+      display: none;
+    }
+  }
   .workspace {
     padding: 10px 16px 0;
   }
@@ -716,11 +736,27 @@ button[mat-menu-item] nx-icon {
     margin-block: 0 var(--space-2);
   }
 }
+// The bar follows the reader down the page.
+@media (width < 600px), (max-height: 580px) {
+  .ledger-surface {
+    overflow: visible;
+  }
+  nx-ledger .selection-info {
+    position: sticky;
+    inset-block-start: 0;
+  }
+}
 @media (width < 600px) {
+  nx-ledger .selection-info {
+    margin-block-end: 0;
+  }
+  // Even a short list leaves the page room to stay where it was.
+  .ledger-surface:has(.selection-info) {
+    min-height: 100dvh;
+  }
   .app-header .brand,
   .header-divider,
-  .update-wide,
-  .selection-report-label {
+  .update-wide {
     display: none;
   }
   .update-short {
@@ -733,6 +769,15 @@ button[mat-menu-item] nx-icon {
   }
   .page-heading {
     padding-inline: 16px;
+  }
+  // The way to the menu, the books and Settings stays while reading.
+  .app-header {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 8;
+  }
+  nx-ledger .selection-info {
+    inset-block-start: 48px;
   }
   .page-heading > div:first-child {
     flex: 1;
@@ -774,21 +819,73 @@ button[mat-menu-item] nx-icon {
     }
   }
   .selection-info {
-    position: fixed;
-    z-index: 7;
-    inset: auto 0 0;
-    width: auto;
-    max-width: none;
-    margin: 0;
-    padding: 10px 12px calc(12px + env(safe-area-inset-bottom)) 16px;
-    border-radius: var(--radius-surface) var(--radius-surface) 0 0;
+    gap: 2px 8px;
+    padding: 4px 4px 8px 16px;
+    nx-selection-totals {
+      order: 1;
+      flex-basis: 100%;
+      padding-inline-end: 8px;
+    }
   }
-  // With movements picked, the bar offers what can be done with them.
-  .workspace:has(.selection-info) .entry-actions {
-    display: none;
+  .selection-count {
+    flex: 1 1 0;
+    min-width: min-content;
   }
-  .ledger-surface:has(.selection-info) {
-    --ledger-tail: 56px;
+  // The sections go at the very bottom; what records money, right above them.
+  .tabbed .entry-actions {
+    inset-block-end: calc(56px + env(safe-area-inset-bottom));
+    padding-block: 8px;
+    button {
+      height: 48px;
+    }
+  }
+  .tabbed .workspace {
+    padding-block-end: calc(122px + env(safe-area-inset-bottom));
+  }
+  .tabbed.section-open .page-stack {
+    margin-block-end: calc(56px + env(safe-area-inset-bottom));
+  }
+}
+// Reading down the book, the sections step aside; they return on the way up.
+:host-context([data-reading]) .tabbed:not(.section-open) {
+  nx-book-navigation {
+    --tab-bar-away: 100%;
+  }
+  .entry-actions {
+    transform: translateY(56px);
+  }
+}
+@media (width < 600px) and (prefers-reduced-motion: no-preference) {
+  .entry-actions {
+    transition: transform 240ms var(--motion-emphasized);
+  }
+}
+// The date of the next movement sits under the title, not on a row of its own.
+@media (380px <= width < 600px) {
+  .page-heading:not(:has(.changed)) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    > div:first-child {
+      grid-area: 1 / 1;
+      align-self: end;
+    }
+    .primary-actions > * {
+      grid-row: 1 / 3;
+    }
+    .primary-actions > .entry-date-context {
+      grid-area: 2 / 1;
+    }
+  }
+}
+@media (width < 380px) {
+  .selection-info {
+    padding-inline: 12px 4px;
+  }
+  .selection-actions {
+    gap: 2px;
+    button:not([mat-icon-button]) {
+      padding-inline: 8px;
+    }
   }
 }
 @media (forced-colors: active) {

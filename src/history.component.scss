@@ -404,8 +404,16 @@ h2.mat-mdc-dialog-title::before {
     padding-block: 4px;
     border: 0;
   }
+  // The two values face each other under the name of the field.
   .audit-diff tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 12px;
     border-bottom: 1px solid var(--line);
+  }
+  .audit-diff tbody th {
+    grid-column: 1 / -1;
+    padding-block-end: 0;
   }
   .audit-mobile-label {
     display: block;

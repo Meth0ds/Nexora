@@ -128,7 +128,7 @@
     <div class="toolbar">
       <span class="hint" role="status">{{ model.perspective }}</span>
       <button mat-button [disabled]="busy()" (click)="editPeriods()">
-        <nx-icon name="calendar" />Cambiar periodos
+        <nx-icon class="lead" name="calendar" />Cambiar periodos
       </button>
     </div>
     <div class="chart">
@@ -219,7 +219,7 @@
       [disabled]="busy()"
       [matMenuTriggerFor]="formats"
     >
-      <nx-icon name="down" />Exportar
+      <nx-icon class="lead" name="down" />Exportar
     </button>
     <mat-menu #formats="matMenu">
       <button mat-menu-item (click)="export('pdf')">Guardar PDF</button>

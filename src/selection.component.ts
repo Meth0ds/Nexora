@@ -22,7 +22,7 @@ import { kindLabels, sign } from "./domain";
 import { dateLabel, money } from "./money";
 import type { EntryView } from "./types";
 import { SelectionTotalsComponent } from "./selection-totals.component";
-import { sameDaySelectionTotals } from "./selection-totals";
+import { selectionTotals } from "./selection-totals";
 @Component({
   standalone: true,
   imports: [
@@ -205,8 +205,8 @@ export class SelectionComponent {
     this.loading() || this.error()
       ? null
       : this.store.ledgerPage()
-        ? this.store.selectedDayTotals()
-        : sameDaySelectionTotals(
+        ? this.store.selectedTotals()
+        : selectionTotals(
             this.store.selected(),
             new Map(this.entries().map((entry) => [entry.id, entry])),
           ),

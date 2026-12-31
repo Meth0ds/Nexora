@@ -706,10 +706,11 @@ async fn review_selection_matches_notes_and_dates_without_losing_outside_entries
     let other = save(&mut store, entry("2026-11-06", Kind::Expense, "50")).await;
     let all = store.open_ledger(Query::default()).await.unwrap().view;
     for id in [&visible, &old, &other] {
-        store
+        let selection = store
             .update_ledger_selection(all, SelectionChange::Toggle { id: id.clone() }, vec![])
             .await
             .unwrap();
+        assert!(selection.totals.is_some());
     }
     let query = Query {
         from: "2026-11-06".into(),
@@ -723,6 +724,11 @@ async fn review_selection_matches_notes_and_dates_without_losing_outside_entries
         .unwrap();
     assert_eq!(selection.marked.as_slice(), std::slice::from_ref(&visible));
     assert_eq!(selection.outside, 2);
+    // Two dates, and two of the three movements hidden by the query.
+    assert_eq!(
+        serde_json::to_value(&selection.totals).unwrap(),
+        serde_json::json!({ "income": "300", "outgoing": "50", "net": "250" })
+    );
     let missing = store
         .update_ledger_selection(
             view,

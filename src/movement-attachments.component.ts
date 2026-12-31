@@ -53,7 +53,7 @@ import { ErrorMessage, Icon } from "./ui";
               [disabled]="busy() || refreshPending()"
               (click)="add()"
             >
-              <nx-icon name="plus" /> Adjuntar
+              <nx-icon class="lead" name="plus" /> Adjuntar
             </button>
           }
         </header>

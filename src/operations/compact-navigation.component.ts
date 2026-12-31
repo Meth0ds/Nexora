@@ -42,7 +42,7 @@ import type { BookNavigationComponent } from "./book-navigation.component";
                 <nx-icon matListItemIcon [name]="item.icon" />
                 <span matListItemTitle>{{ item.title }}</span>
                 @if (item.id === "tasks" && nav.pending()) {
-                  <span matListItemLine>Hay tareas pendientes</span>
+                  <span matListItemLine>{{ nav.pendingText() }}</span>
                 }
               </button>
             }

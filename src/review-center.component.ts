@@ -143,9 +143,9 @@ export interface ReviewContext {
       @media (width < 440px) {
         :host mat-button-toggle-group {
           display: flex;
-          flex-direction: column;
-          align-items: stretch;
-          border-radius: var(--radius-surface);
+        }
+        :host mat-button-toggle {
+          flex: 1;
         }
       }
       mat-button-toggle-group {

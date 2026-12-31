@@ -126,7 +126,11 @@ test("el menú, el detalle y la confirmación respetan los importes ocultos", as
     await expect(page.getByRole("menu")).toContainText("••••");
     await expect(page.getByRole("menu")).not.toContainText("€");
     await page.getByRole("menuitem", { name }).click();
-    const dialog = page.getByRole("dialog");
+    // The detail opens next to the list; the confirmation, on top.
+    const dialog =
+      name === "Ver detalle"
+        ? page.getByRole("complementary", { name: "Detalle del movimiento" })
+        : page.getByRole("dialog");
     await expect(dialog).toContainText("••••");
     await expect(dialog).not.toContainText("€");
     if (name === "Anular movimiento") {
@@ -331,8 +335,10 @@ test("los anulados se recuperan desde la fila y el detalle sin edición", async 
   await expect(dialog).toContainText("El saldo disminuirá");
   await dialog.getByRole("button", { name: "Cancelar" }).click();
   await page.getByRole("button", { name: "Material", exact: true }).click();
-  await expect(dialog).toContainText("Detalle del movimiento");
-  await dialog.getByRole("button", { name: "Recuperar movimiento" }).click();
+  const detail = page.getByRole("complementary", {
+    name: "Detalle del movimiento",
+  });
+  await detail.getByRole("button", { name: "Recuperar movimiento" }).click();
   await expect(dialog).toContainText("El saldo disminuirá");
   expect(writes).toEqual([]);
 });
@@ -495,7 +501,7 @@ test("devolver desde el buscador de acciones bloquea un segundo intento tras un 
   });
   await page.getByRole("button", { name: "Más acciones del libro" }).click();
   await page.getByRole("menuitem", { name: /Todas las acciones/ }).click();
-  const search = page.getByRole("textbox", { name: "Buscar una acción" });
+  const search = page.getByRole("textbox", { name: "¿Qué quieres hacer?" });
   await search.fill("devolver movimientos");
   await search.press("Enter");
   const dialog = page.getByRole("dialog", { name: "Movimientos anulados" });

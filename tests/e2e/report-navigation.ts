@@ -8,7 +8,7 @@ export async function reportMenu(
   await expect(page.locator(".app-shell")).toBeVisible();
   if (await button.isVisible()) await button.click();
   else {
-    await page.getByRole("button", { name: "Navegación", exact: true }).click();
+    await page.getByRole("button", { name: /^(Navegación|Menú)/ }).click();
     await page.getByRole("tab", { name: "Informes", exact: true }).click();
     return page.getByRole("dialog").getByRole("button", { name });
   }

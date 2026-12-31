@@ -108,7 +108,7 @@ export class BookService {
     () => this.book()?.backup_health?.blocked ?? false,
   );
   readonly error = signal("");
-  private readonly visibleById = computed(() => {
+  readonly visibleById = computed(() => {
     const entries = new Map<string, EntryView>();
     for (const entry of this.visibleEntries()) entries.set(entry.id, entry);
     return entries;
@@ -124,7 +124,7 @@ export class BookService {
   readonly selectedOutsideCount = this.selection.selectedOutsideCount;
   readonly selectedOutside = this.selection.selectedOutside;
   readonly selectedByDay = this.selection.selectedByDay;
-  readonly selectedDayTotals = this.selection.selectedDayTotals;
+  readonly selectedTotals = this.selection.selectedTotals;
   readonly selectionPending = this.selection.pending;
   readonly isSelected = this.selection.isSelected;
   readonly highlighted = signal("");

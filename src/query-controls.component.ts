@@ -93,11 +93,6 @@ import type { Query } from "./types";
                 (selectionChange)="choosePeriod($event.value, $event.source)"
               >
                 <mat-select-trigger>{{ periodLabel() }}</mat-select-trigger>
-                @if (period() === "range") {
-                  <mat-option value="range" disabled
-                    >Rango de fechas</mat-option
-                  >
-                }
                 @for (p of presets; track p[0]) {
                   <mat-option [value]="p[0]">{{ p[1] }}</mat-option>
                 }
@@ -369,7 +364,7 @@ import type { Query } from "./types";
               [disabled]="blocked()"
               (click)="recoverVoided.emit()"
             >
-              <nx-icon name="restore" /> Recuperar anulados
+              <nx-icon class="lead" name="restore" /> Recuperar anulados
             </button>
           }
           @if (form.invalid) {
@@ -438,6 +433,7 @@ export class QueryControlsComponent {
     ["month", "Este mes"],
     ["previous", "Mes anterior"],
     ["specific", "Mes concreto"],
+    ["range", "Rango de fechas"],
     ["all", "Todo el historial"],
   ];
   form = new FormGroup({
@@ -671,6 +667,11 @@ export class QueryControlsComponent {
     this.closeRange();
     select?.writeValue(this.period());
     this.editMonth.set(p === "specific");
+    if (p === "range") {
+      this.expanded.set(true);
+      this.toggleRange();
+      return;
+    }
     if (p === "specific") {
       this.month.set((this.store.query().from || today()).slice(0, 7));
       this.openMonthRequested.set(true);

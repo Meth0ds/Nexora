@@ -3,6 +3,7 @@ import { call, previewOnly } from "./api";
 import type { CorrectionLink } from "./correction-model";
 import { CorrectionComponent } from "./correction.component";
 import { MatButtonModule } from "@angular/material/button";
+import { MatTooltipModule } from "@angular/material/tooltip";
 import {
   ChangeDetectionStrategy,
   Component,
@@ -15,6 +16,8 @@ import {
   signal,
   computed,
   DestroyRef,
+  effect,
+  untracked,
 } from "@angular/core";
 import {
   MatDialog,
@@ -35,6 +38,10 @@ import { MovementAttachmentsComponent } from "./movement-attachments.component";
 export interface MovementDetailsData {
   entry: EntryView;
   reviewCorrection?: boolean;
+  /** Shown next to the list, which stays in use, instead of on top of it. */
+  beside?: boolean;
+  /** The list keeps the focus while the panel follows it. */
+  quiet?: boolean;
   writesBlocked: Signal<boolean>;
 }
 
@@ -45,6 +52,7 @@ export interface MovementDetailsData {
     ErrorMessage,
     Icon,
     MatButtonModule,
+    MatTooltipModule,
     MatDialogModule,
     MovementAttachmentsComponent,
   ],
@@ -56,6 +64,7 @@ export class MovementDetailsComponent {
   private readonly store = inject(BookService);
   private readonly data = inject<MovementDetailsData>(MAT_DIALOG_DATA);
   readonly entry = this.data.entry;
+  readonly beside = !!this.data.beside;
   readonly kindLabel = kindLabels[this.entry.kind];
   readonly sign = sign;
   readonly isNegative = isNegative;
@@ -99,7 +108,8 @@ export class MovementDetailsComponent {
   constructor() {
     // Don't steal the amount field's focus at the end of the opening animation.
     afterNextRender(() => {
-      if (!this.correcting()) this.title().nativeElement.focus();
+      if (!this.correcting() && !this.data.quiet)
+        this.title().nativeElement.focus({ preventScroll: true });
     });
     this.ref.keydownEvents().subscribe((event) => {
       if (
@@ -111,7 +121,17 @@ export class MovementDetailsComponent {
         this.returnToDetail();
       }
     });
-    if (!previewOnly) void this.loadLinks(this.data.reviewCorrection);
+    if (previewOnly) return;
+    void this.loadLinks(this.data.reviewCorrection);
+    if (!this.beside) return;
+    // The book keeps changing while the panel stays open.
+    let known = this.store.book();
+    effect(() => {
+      const book = this.store.book();
+      if (book === known) return;
+      known = book;
+      untracked(() => void this.loadLinks());
+    });
   }
 
   async loadLinks(review = false) {
@@ -149,6 +169,8 @@ export class MovementDetailsComponent {
       this.activeLink()
     )
       return;
+    // Correcting has its own form to protect: it opens on top of the book.
+    if (this.beside) return this.ref.close("correct");
     this.ref.disableClose = true;
     this.correcting.set(true);
   }

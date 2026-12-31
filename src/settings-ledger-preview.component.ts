@@ -126,7 +126,7 @@ import { Icon } from "./ui";
       color: var(--muted);
     }
     .labels {
-      font-size: 0.92em;
+      font-size: max(12px, 0.92em);
       font-weight: 500;
     }
     .num {
@@ -165,7 +165,7 @@ import { Icon } from "./ui";
       }
       .large .num {
         flex: 1 1 28%;
-        font-size: 0.86em;
+        font-size: max(12px, 0.86em);
         text-align: start;
       }
       .large .label {

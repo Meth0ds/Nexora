@@ -120,7 +120,7 @@ p {
   margin: 12px 0;
   @include mat.button-toggle-overrides(
     (
-      height: 38px,
+      height: 40px,
     )
   );
 }

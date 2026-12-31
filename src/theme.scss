@@ -153,6 +153,16 @@ $accents: (
   );
 }
 
+@media (width < 600px), (pointer: coarse) {
+  .view-switch {
+    @include mat.button-toggle-overrides(
+      (
+        height: 40px,
+      )
+    );
+  }
+}
+
 @media (forced-colors: active) {
   .view-switch button[aria-checked="true"] {
     outline: 1px solid Highlight;
@@ -238,6 +248,10 @@ $accents: (
 }
 .workspace-menu.mat-mdc-menu-panel {
   width: min(272px, calc(100vw - 24px));
+}
+// The name of a switch keeps its distance from it.
+.mat-mdc-slide-toggle .mdc-form-field > label {
+  padding-inline-start: 10px;
 }
 // Everywhere: the book, the assistant, the lock screen, overlays and Rescate.
 body {

@@ -1,7 +1,8 @@
 import { DeviceSettings } from "./device-preferences";
 import { inject as injectDevice } from "@angular/core";
 import { DeferredLoad } from "./deferred-load";
-import { MatMenuModule } from "@angular/material/menu";
+import { NgComponentOutlet } from "@angular/common";
+import { MatMenuModule, type MatMenu } from "@angular/material/menu";
 import { MatTooltipModule } from "@angular/material/tooltip";
 import {
   MatCheckboxModule,
@@ -22,13 +23,20 @@ import {
   Injector,
   afterNextRender,
   afterRenderEffect,
+  effect,
+  untracked,
   viewChildren,
 } from "@angular/core";
-import type { AfterRenderRef } from "@angular/core";
+import type { AfterRenderRef, Type } from "@angular/core";
 import { BreakpointObserver } from "@angular/cdk/layout";
 import { toSignal } from "@angular/core/rxjs-interop";
-import { map } from "rxjs";
-import { MatDialog } from "@angular/material/dialog";
+import { EMPTY, map } from "rxjs";
+import {
+  MAT_DIALOG_DATA,
+  MatDialog,
+  MatDialogRef,
+  MatDialogState,
+} from "@angular/material/dialog";
 import { MovementFeedback } from "./movement-feedback";
 import { MatDividerModule } from "@angular/material/divider";
 import { FormControl, ReactiveFormsModule } from "@angular/forms";
@@ -62,6 +70,13 @@ import { balanceThread, type ThreadSegment } from "./balance-thread";
 import type { MovementDetailsData } from "./movement-details.component";
 
 type PositionAction = "before" | "after" | "up" | "down";
+type DetailResult =
+  "edit" | "duplicate" | "recover" | "correct" | { history: string };
+interface BesideDetail {
+  component: Type<unknown>;
+  entry: EntryView;
+  injector: Injector;
+}
 const EMPTY_ENTRIES: EntryView[] = [];
 const EMPTY_RANGE = { start: 0, end: 0 };
 
@@ -83,10 +98,15 @@ const EMPTY_RANGE = { start: 0, end: 0 };
     CdkDragHandle,
     CdkDropList,
     CdkScrollable,
+    NgComponentOutlet,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: "./ledger.component.html",
   styleUrl: "./ledger.component.scss",
+  host: {
+    "[class.with-detail]": "!!beside()",
+    "[class.tight]": "tight()",
+  },
 })
 export class LedgerComponent {
   readonly device = injectDevice(DeviceSettings);
@@ -113,15 +133,18 @@ export class LedgerComponent {
     () =>
       new Map(this.headers().map((header) => [header.dataset.day!, header])),
   );
-  narrow = toSignal(
+  private readonly smallWindow = toSignal(
     inject(BreakpointObserver)
       .observe("(width < 1100px)")
       .pipe(map((state) => state.matches)),
     { initialValue: false },
   );
+  /** The detail leaves the table the width of a tablet. */
+  readonly tight = computed(() => !!this.beside() && this.width() < 1330);
+  narrow = computed(() => this.smallWindow() || this.tight());
   readonly inlinePositions = toSignal(
     inject(BreakpointObserver)
-      .observe("(max-width: 600px)")
+      .observe("(max-width: 600px), (max-height: 580px)")
       .pipe(map((state) => state.matches)),
     { initialValue: false },
   );
@@ -225,6 +248,11 @@ export class LedgerComponent {
       this.store.ledgerPageLoading()
     )
       return;
+    if (event.key === "Escape" && !event.altKey && this.beside()) {
+      event.preventDefault();
+      this.closeBeside();
+      return;
+    }
     if (event.key === "Enter" && event.altKey) {
       event.preventDefault();
       if (!event.repeat) void this.showDetails(entry);
@@ -258,13 +286,18 @@ export class LedgerComponent {
         this.dialogs.openDialogs.length
       )
         return;
+      if (this.roomy() && !reviewCorrection) {
+        this.openBeside(MovementDetailsComponent, current, false);
+        return;
+      }
+      this.closeBeside();
       const row =
         motionAllowed() &&
         this.navigation.row(entry.id)?.getBoundingClientRect();
       const ref = this.dialogs.open<
         InstanceType<typeof MovementDetailsComponent>,
         MovementDetailsData,
-        "edit" | "duplicate" | "recover" | { history: string }
+        DetailResult
       >(MovementDetailsComponent, {
         data: {
           entry: current,
@@ -285,32 +318,176 @@ export class LedgerComponent {
         afterNextRender(() => emerge(ref.id, row), { injector: this.injector });
       ref.afterClosed().subscribe((result) => {
         if (this.destroy.destroyed || this.dialogs.openDialogs.length) return;
-        const trigger = this.focusActions(entry.id);
-        if (result && typeof result === "object") {
-          this.history.emit({
-            id: result.history,
-            trigger: trigger ?? { focus: () => this.navigation.focusToolbar() },
-          });
-          return;
-        }
-        if (!result || this.writesBlocked()) return;
-        const current = this.grouped()
-          .get(entry.date)
-          ?.find((item) => item.id === entry.id);
-        if (result === "recover") {
-          if (current?.voided && !this.isClosed(current))
-            this.voidEntry.emit(current);
-          return;
-        }
-        if (!current || current.voided) return;
-        if (result === "edit") this.edit.emit(current);
-        else this.duplicate.emit(current);
+        this.applyDetail(entry, result, this.focusActions(entry.id));
       });
     } catch (error) {
       if (!this.destroy.destroyed)
         this.feedback.failure("No se pudo abrir el detalle.", errorText(error));
     }
   }
+
+  private applyDetail(
+    entry: EntryView,
+    result: DetailResult | undefined,
+    trigger?: HTMLElement | null,
+  ) {
+    if (result && typeof result === "object") {
+      this.history.emit({
+        id: result.history,
+        trigger: trigger ?? { focus: () => this.navigation.focusToolbar() },
+      });
+      return;
+    }
+    if (!result || this.writesBlocked()) return;
+    const current = this.grouped()
+      .get(entry.date)
+      ?.find((item) => item.id === entry.id);
+    if (result === "correct") {
+      if (current) void this.showDetails(current, true);
+      return;
+    }
+    if (result === "recover") {
+      if (current?.voided && !this.isClosed(current))
+        this.voidEntry.emit(current);
+      return;
+    }
+    if (!current || current.voided) return;
+    if (result === "edit") this.edit.emit(current);
+    else this.duplicate.emit(current);
+  }
+
+  // The detail next to the list: the book stays in use while it is read.
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly width = signal(0);
+  private readonly low = toSignal(
+    inject(BreakpointObserver)
+      .observe("(max-height: 580px)")
+      .pipe(map((state) => state.matches)),
+    { initialValue: false },
+  );
+  /** Enough room for the table and the detail, whatever the side menu takes. */
+  private readonly roomy = computed(() => this.width() >= 990 && !this.low());
+  readonly beside = signal<BesideDetail | null>(null);
+  private following?: ReturnType<typeof setTimeout>;
+  private besideTurn = 0;
+
+  private openBeside(
+    component: Type<unknown>,
+    entry: EntryView,
+    quiet: boolean,
+  ) {
+    const ref = {
+      disableClose: false,
+      close: (result?: DetailResult) =>
+        result
+          ? this.applyDetail(
+              entry,
+              result,
+              this.navigation
+                .row(entry.id)
+                ?.querySelector<HTMLElement>(".row-menu"),
+            )
+          : this.closeBeside(true),
+      keydownEvents: () => EMPTY,
+      getState: () => MatDialogState.OPEN,
+    };
+    const data: MovementDetailsData = {
+      entry,
+      writesBlocked: this.writesBlocked,
+      beside: true,
+      quiet,
+    };
+    this.besideTurn++;
+    this.beside.set({
+      component,
+      entry,
+      injector: Injector.create({
+        parent: this.injector,
+        providers: [
+          { provide: MatDialogRef, useValue: ref },
+          { provide: MAT_DIALOG_DATA, useValue: data },
+        ],
+      }),
+    });
+    // The table narrows to make room: the row read must not leave the view.
+    afterNextRender(
+      () =>
+        this.navigation
+          .row(entry.id)
+          ?.scrollIntoView({ block: "nearest", behavior: "instant" }),
+      { injector: this.injector },
+    );
+  }
+
+  closeBeside(focus = false) {
+    const open = this.beside();
+    clearTimeout(this.following);
+    this.besideTurn++;
+    this.beside.set(null);
+    if (open && focus) this.focusActions(open.entry.id);
+  }
+
+  /** With the detail open, choosing another movement changes what it shows. */
+  private async follow(entry: EntryView) {
+    const open = this.beside();
+    if (!open) return;
+    const turn = ++this.besideTurn;
+    try {
+      const current = await this.store.completeEntry(entry);
+      if (turn !== this.besideTurn || this.destroy.destroyed) return;
+      this.openBeside(open.component, current, true);
+    } catch (error) {
+      if (turn === this.besideTurn && !this.destroy.destroyed)
+        this.feedback.failure("No se pudo abrir el detalle.", errorText(error));
+    }
+  }
+  followFocus(event: FocusEvent, entry: EntryView) {
+    clearTimeout(this.following);
+    if (
+      this.beside()?.entry.id === entry.id ||
+      !this.beside() ||
+      !(event.target as HTMLElement).matches(":focus-visible")
+    )
+      return;
+    // Holding an arrow runs through many rows: only the last one matters.
+    this.following = setTimeout(() => void this.follow(entry), 90);
+  }
+  followRow(event: MouseEvent, entry: EntryView) {
+    if (
+      this.beside() &&
+      this.beside()?.entry.id !== entry.id &&
+      !(event.target as Element).closest("button, .pick-cell, .order-col")
+    )
+      void this.follow(entry);
+  }
+  openConcept(entry: EntryView) {
+    const open = this.beside();
+    if (open && open.entry.id !== entry.id) {
+      void this.follow(entry);
+      return;
+    }
+    if (this.isClosed(entry) || entry.voided) {
+      if (!open) void this.showDetails(entry);
+    } else if (!this.writesBlocked()) this.edit.emit(entry);
+  }
+
+  // Right click: the same menu, where the pointer is.
+  readonly selectionAction = output<"review" | "report" | "clear">();
+  aimMenu(event: MouseEvent, menu: MatMenu) {
+    if (event.button === 2 || event.ctrlKey) menu.xPosition = "after";
+  }
+  menuDone(id: string, menu: MatMenu) {
+    menu.xPosition = "before";
+    requestAnimationFrame(() => {
+      if (
+        !this.destroy.destroyed &&
+        document.activeElement === document.body &&
+        !this.dialogs.openDialogs.length
+      )
+        this.focusActions(id);
+    });
+  }
+  readonly rowFocus = (id: string) => ({ focus: () => this.focusActions(id) });
   create = output<{ date: string; kind: Kind }>();
   insert = output<{ date: string; beforeId?: string; afterId?: string }>();
   history = output<{ id: string; trigger: { focus(): void } }>();
@@ -469,6 +646,38 @@ export class LedgerComponent {
 
   private shownFrom?: string;
   constructor() {
+    afterRenderEffect((onCleanup) => {
+      const host = this.host.nativeElement;
+      const observer = new ResizeObserver(() => {
+        // While a section covers the book it measures nothing.
+        if (host.clientWidth) this.width.set(host.clientWidth);
+      });
+      observer.observe(host);
+      onCleanup(() => observer.disconnect());
+    });
+    this.destroy.onDestroy(() => clearTimeout(this.following));
+    // The detail never tells an old story: it changes with its movement and
+    // leaves with it.
+    effect(() => {
+      const open = this.beside();
+      if (!open) return;
+      const { entry } = open;
+      const fresh = this.store.visibleById().get(entry.id);
+      const roomy = this.roomy() && !this.summary();
+      const waiting = this.store.loading() || this.store.ledgerPageLoading();
+      untracked(() => {
+        if (!roomy || (!fresh && !waiting)) this.closeBeside();
+        else if (
+          fresh &&
+          (fresh.version !== entry.version ||
+            fresh.voided !== entry.voided ||
+            fresh.position !== entry.position ||
+            fresh.query_cents !== entry.query_cents ||
+            fresh.balance_cents !== entry.balance_cents)
+        )
+          void this.follow(fresh);
+      });
+    });
     // Another period arrives from the side it lies on in time.
     afterRenderEffect(() => {
       const { from } = this.store.query();

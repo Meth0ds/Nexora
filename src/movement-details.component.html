@@ -7,6 +7,17 @@
 >
   {{ correcting() ? "Corregir importe" : "Detalle del movimiento" }}
 </h2>
+@if (beside) {
+  <button
+    mat-icon-button
+    class="close-panel"
+    aria-label="Cerrar el detalle"
+    matTooltip="Cerrar · Esc"
+    mat-dialog-close
+  >
+    <nx-icon name="close" />
+  </button>
+}
 @if (correcting()) {
   <nx-movement-correction
     (cancelled)="returnToDetail()"
@@ -147,7 +158,9 @@
     </section>
   </mat-dialog-content>
   <mat-dialog-actions class="detail-actions" align="end">
-    <button mat-button mat-dialog-close>Volver al libro</button>
+    @if (!beside) {
+      <button mat-button mat-dialog-close>Volver al libro</button>
+    }
     @if (entry.voided && !closed() && !writesBlocked()) {
       <button mat-flat-button mat-dialog-close="recover">
         <nx-icon name="restore" /> Recuperar movimiento
@@ -156,9 +169,10 @@
       <button
         matButton="tonal"
         mat-dialog-close="duplicate"
+        aria-label="Duplicar movimiento"
         [disabled]="writesBlocked()"
       >
-        <nx-icon name="copy" /> Duplicar movimiento
+        <nx-icon name="copy" /> Duplicar{{ beside ? "" : " movimiento" }}
       </button>
       @if (closed() && canCorrect) {
         <button
@@ -173,13 +187,14 @@
         <button
           mat-flat-button
           mat-dialog-close="edit"
+          aria-label="Editar movimiento"
           [disabled]="
             writesBlocked() ||
             (entry.kind.startsWith('adjustment') &&
               (loading() || failed() || links().length > 0))
           "
         >
-          <nx-icon name="edit" /> Editar movimiento
+          <nx-icon name="edit" /> Editar{{ beside ? "" : " movimiento" }}
         </button>
       }
     }

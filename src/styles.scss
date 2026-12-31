@@ -140,6 +140,9 @@ b {
 nx-icon {
   vertical-align: middle;
 }
+button nx-icon.lead {
+  margin-inline-end: 6px;
+}
 .muted,
 .help {
   color: var(--muted);
@@ -157,6 +160,10 @@ nx-icon {
 }
 mat-form-field {
   width: 100%;
+}
+// 0.9 em of a body text falls below what reads well.
+:where(small) {
+  font-size: 12px;
 }
 .field-caption {
   display: block;
@@ -544,4 +551,95 @@ kbd {
     height: 100dvh !important;
     max-height: 100dvh !important;
   }
+}
+
+// Where the whole page scrolls, neither the header nor the selection bar hides
+// the row that takes the focus.
+@media (max-height: 580px) {
+  html:has(.selection-info) {
+    scroll-padding-top: 52px;
+  }
+}
+@media (width < 600px) {
+  html {
+    scroll-padding-block: 104px 130px;
+  }
+  html:has(.selection-info) {
+    scroll-padding-top: 192px;
+  }
+  // The handle says that the sheet goes back down.
+  .cdk-overlay-pane.mat-mdc-dialog-panel:not(.settings-overlay, .report-overlay)
+    .mat-mdc-dialog-surface::before,
+  .mat-mdc-menu-panel::before {
+    content: "";
+    position: absolute;
+    z-index: 1;
+    inset: 7px 0 auto;
+    width: 36px;
+    height: 4px;
+    margin-inline: auto;
+    border-radius: 2px;
+    background: color-mix(in srgb, var(--muted) 45%, transparent);
+    pointer-events: none;
+  }
+  // Menus rise from the bottom too, instead of opening over what they act on.
+  .cdk-overlay-connected-position-bounding-box:has(.mat-mdc-menu-panel) {
+    inset: auto 0 0 !important;
+    width: 100% !important;
+    height: auto !important;
+    max-height: 100dvh !important;
+    .cdk-overlay-pane {
+      position: static !important;
+      width: 100% !important;
+      max-width: none !important;
+      transform: none !important;
+    }
+    .mat-mdc-menu-panel.mat-mdc-menu-panel {
+      position: relative;
+      width: 100%;
+      max-width: none;
+      max-height: calc(100dvh - 72px);
+      padding-block: 18px calc(10px + env(safe-area-inset-bottom));
+      border-radius: 22px 22px 0 0;
+      box-shadow: 0 -6px 28px var(--elevation-shadow);
+    }
+    button[mat-menu-item] {
+      min-height: 48px;
+    }
+  }
+  .cdk-overlay-connected-position-bounding-box:has(.mat-mdc-menu-panel)
+    > .cdk-overlay-backdrop {
+    background: rgb(0 0 0 / 32%);
+    opacity: 1;
+  }
+  .cdk-overlay-container .mat-mdc-snack-bar-container {
+    margin-block-end: 126px;
+  }
+}
+
+// A finger has no keyboard at hand: its shortcuts only take room.
+@media (hover: none) and (pointer: coarse) {
+  .command-access kbd,
+  .settings-search kbd {
+    display: none !important;
+  }
+}
+@media (width < 600px) and (prefers-reduced-motion: no-preference) {
+  .cdk-overlay-pane {
+    transition: translate 260ms var(--motion-emphasized);
+  }
+  .cdk-overlay-connected-position-bounding-box:has(.mat-mdc-menu-panel)
+    .cdk-overlay-pane {
+    animation: sheet-up 260ms var(--motion-emphasized);
+  }
+  @keyframes sheet-up {
+    from {
+      translate: 0 40%;
+      opacity: 0;
+    }
+  }
+}
+// In the narrow rail the number sits beside the icon, not on top of it.
+.rail nx-icon .mat-badge-content {
+  translate: 5px -3px;
 }

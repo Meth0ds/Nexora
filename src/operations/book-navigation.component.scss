@@ -39,6 +39,9 @@
     --mat-icon-button-state-layer-color: var(--on-header);
   }
 }
+.rail-head[hidden] {
+  display: none;
+}
 .rail:not(.expanded) .rail-head button {
   margin-inline: auto;
 }
@@ -64,6 +67,28 @@
   width: 22px;
   height: 22px;
   flex: none;
+}
+.rail {
+  --mat-badge-background-color: var(--brand);
+  --mat-badge-text-color: #06232f;
+}
+.rail-label:has(.count) {
+  gap: 10px;
+  nx-icon {
+    margin-inline-end: 4px;
+  }
+}
+.count {
+  min-width: 22px;
+  // The number fits in the gap: the name of the section never shrinks.
+  margin-inline: auto -4px;
+  padding: 2px 7px;
+  border-radius: 11px;
+  background: var(--brand);
+  color: #06232f;
+  font: 700 12px/18px var(--mat-sys-label-medium-font);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
 }
 .next {
   width: 16px;

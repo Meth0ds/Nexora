@@ -237,27 +237,27 @@
     class="app-shell"
     [class.section-open]="page() !== 'ledger'"
     [class.compact]="store.density() === 'compact'"
+    [class.tabbed]="desktop && phone()?.matches"
   >
     <header class="app-header">
       <ng-template #bookNav>
         <nx-book-navigation
           [compact]="!!compactNav()?.matches"
+          [bar]="!!phone()?.matches"
           [page]="page()"
           [items]="navigation()"
           [groups]="shortcuts()"
           [selectionPending]="store.selectionPending()"
           [pending]="
-            !!(
-              pendingRecurrences() ||
-              closingDue() ||
-              store.book()?.backup_error
-            )
+            pendingRecurrences() +
+            (closingDue() ? 1 : 0) +
+            (store.book()?.backup_error ? 1 : 0)
           "
           (selected)="execute($event)"
           (settings)="panels.settings()"
         />
       </ng-template>
-      @if (desktop && compactNav()?.matches) {
+      @if (desktop && compactNav()?.matches && !phone()?.matches) {
         <ng-container [ngTemplateOutlet]="bookNav" />
       }
       <a
@@ -293,12 +293,13 @@
           class="command-access"
           (click)="openCommands()"
           [matTooltip]="keys().commands"
-          aria-label="Acciones y atajos"
+          aria-label="Buscar una acción"
         >
           <span class="command-label"
-            ><nx-icon name="search" /> Atajos<kbd aria-hidden="true">{{
-              keys().commands
-            }}</kbd></span
+            ><nx-icon name="search" /> Buscar una acción<kbd
+              aria-hidden="true"
+              >{{ keys().commands }}</kbd
+            ></span
           >
         </button>
         <span class="local-status"
@@ -351,7 +352,7 @@
       </div>
     </header>
     <div class="book-layout">
-      @if (desktop && !compactNav()?.matches) {
+      @if (desktop && (!compactNav()?.matches || phone()?.matches)) {
         <ng-container [ngTemplateOutlet]="bookNav" />
       }
       <div class="page-stack">
@@ -373,18 +374,6 @@
               <h1>Libro de caja</h1>
             </div>
             <div class="primary-actions">
-              @if (desktop && pendingRecurrences() > 0) {
-                <button
-                  mat-button
-                  (click)="workflows.openBookTool('recurrence')"
-                >
-                  {{
-                    pendingRecurrences() === 1
-                      ? "1 recurrente pendiente"
-                      : pendingRecurrences() + " recurrentes pendientes"
-                  }}
-                </button>
-              }
               <div
                 class="entry-date-context"
                 [class.changed]="recordingDate() !== localDay()"
@@ -1014,6 +1003,70 @@
                 }}
               </p>
             }
+            <ng-template #selectionBar>
+              @if (store.selectedCount()) {
+                <div
+                  class="selection-info"
+                  role="group"
+                  aria-label="Acciones de selección"
+                >
+                  <div class="selection-count">
+                    <strong role="status">
+                      @for (count of [store.selectedCount()]; track count) {
+                        <span class="tick">{{ count }}</span>
+                      }
+                      {{
+                        store.selectedCount() === 1
+                          ? "seleccionado"
+                          : "seleccionados"
+                      }}</strong
+                    >
+                    @if (store.selectedOutsideCount(); as outside) {
+                      <span class="selection-scope"
+                        >{{ outside }} fuera de esta consulta</span
+                      >
+                    }
+                  </div>
+                  @if (reportDialogs.selectedTotals(); as totals) {
+                    <nx-selection-totals stacked [totals]="totals" />
+                  }
+                  <div class="selection-actions">
+                    <button
+                      mat-button
+                      (click)="reportDialogs.reviewSelection()"
+                      [disabled]="store.selectionPending()"
+                      aria-label="Revisar selección"
+                    >
+                      Revisar
+                    </button>
+                    <button
+                      mat-flat-button
+                      aria-label="Informe de selección"
+                      [disabled]="
+                        queryUnconfirmed() || store.selectionPending()
+                      "
+                      (click)="reportDialogs.reports('selection')"
+                    >
+                      <nx-icon name="file" />
+                      Informe<span class="selection-report-label">
+                        de selección</span
+                      >
+                    </button>
+                    <button
+                      mat-icon-button
+                      aria-label="Quitar selección"
+                      matTooltip="Quitar selección"
+                      (click)="clearSelection()"
+                    >
+                      <nx-icon name="close" />
+                    </button>
+                  </div>
+                </div>
+              }
+            </ng-template>
+            @if (!hasLedgerRows()) {
+              <ng-container [ngTemplateOutlet]="selectionBar" />
+            }
             @if (dayMode() && !hasLedgerRows()) {
               <div class="empty-state day-empty">
                 <nx-icon [name]="store.filtered() ? 'search' : 'calendar'" />
@@ -1150,6 +1203,13 @@
                 (insert)="editor.openEntry('collection', $event)"
                 (history)="panels.history($event.id, $event.trigger)"
                 (voidEntry)="movements.voidEntry($event)"
+                (selectionAction)="
+                  $event === 'review'
+                    ? reportDialogs.reviewSelection()
+                    : $event === 'report'
+                      ? reportDialogs.reports('selection')
+                      : clearSelection()
+                "
                 (reorder)="
                   movements.persistMove(
                     $event.entry,
@@ -1157,62 +1217,11 @@
                     $event.after
                   )
                 "
-              />
-            }
-            @if (store.selectedCount()) {
-              <div
-                class="selection-info"
-                role="group"
-                aria-label="Acciones de selección"
               >
-                <strong role="status">
-                  @for (count of [store.selectedCount()]; track count) {
-                    <span class="tick">{{ count }}</span>
-                  }
-                  {{
-                    store.selectedCount() === 1
-                      ? "seleccionado"
-                      : "seleccionados"
-                  }}</strong
-                >
-                @if (store.selectedOutsideCount(); as outside) {
-                  <span class="selection-scope"
-                    >{{ outside }} fuera de esta consulta</span
-                  >
-                }
-                @if (reportDialogs.selectedDayTotals(); as totals) {
-                  <nx-selection-totals [totals]="totals" />
-                }
-                <div class="selection-actions">
-                  <button
-                    mat-button
-                    (click)="reportDialogs.reviewSelection()"
-                    [disabled]="store.selectionPending()"
-                    aria-label="Revisar selección"
-                  >
-                    Revisar
-                  </button>
-                  <button
-                    mat-flat-button
-                    aria-label="Informe de selección"
-                    [disabled]="queryUnconfirmed() || store.selectionPending()"
-                    (click)="reportDialogs.reports('selection')"
-                  >
-                    <nx-icon name="file" />
-                    Informe<span class="selection-report-label">
-                      de selección</span
-                    >
-                  </button>
-                  <button
-                    mat-icon-button
-                    aria-label="Quitar selección"
-                    matTooltip="Quitar selección"
-                    (click)="clearSelection()"
-                  >
-                    <nx-icon name="close" />
-                  </button>
-                </div>
-              </div>
+                <ng-container ngProjectAs="[ledger-bar]">
+                  <ng-container [ngTemplateOutlet]="selectionBar" />
+                </ng-container>
+              </nx-ledger>
             }
             <footer class="ledger-footer">
               <span>Un único fondo general · Solo efectivo</span>

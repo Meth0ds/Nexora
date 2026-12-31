@@ -20,6 +20,7 @@ import { MatTooltipModule } from "@angular/material/tooltip";
 import { DeviceSettings } from "../device-preferences";
 import { Icon } from "../ui";
 import type { Section } from "./model";
+import { TabBarComponent } from "./tab-bar.component";
 import { MatDialog } from "@angular/material/dialog";
 import { MatSnackBar } from "@angular/material/snack-bar";
 import { reportChoices, toolLabel, type actions } from "./navigation";
@@ -34,6 +35,7 @@ type Items = ReturnType<typeof actions>;
     MatDividerModule,
     MatMenuModule,
     MatTooltipModule,
+    TabBarComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: "./book-navigation.component.html",
@@ -44,7 +46,17 @@ export class BookNavigationComponent {
   readonly items = input.required<Items>();
   readonly groups = input.required<{ title: string; items: Items }[]>();
   readonly compact = input(false);
-  readonly pending = input(false);
+  readonly bar = input(false);
+  /** How many things are waiting, for the number next to Tareas pendientes. */
+  readonly pending = input(0);
+  readonly pendingText = computed(() => {
+    const count = this.pending();
+    return !count
+      ? ""
+      : count === 1
+        ? "1 aviso pendiente"
+        : count + " avisos pendientes";
+  });
   readonly selectionPending = input(false);
   readonly selected = output<string>();
   readonly settings = output();
@@ -52,7 +64,13 @@ export class BookNavigationComponent {
   private readonly wide = toSignal(
     inject(BreakpointObserver).observe("(min-width: 1440px)"),
   );
+  private readonly wideEnough = toSignal(
+    inject(BreakpointObserver).observe("(width > 1050px)"),
+  );
+  /** On a tablet held upright the rail stays narrow whatever the preference. */
+  readonly roomy = computed(() => !!this.wideEnough()?.matches);
   readonly expanded = computed(() => {
+    if (!this.roomy()) return false;
     const mode = this.device.value().sidebar;
     return mode === "auto" ? !!this.wide()?.matches : mode === "expanded";
   });
