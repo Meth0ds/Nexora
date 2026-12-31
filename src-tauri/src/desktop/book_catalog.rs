@@ -13,6 +13,7 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 pub(super) mod recovery;
+pub(super) mod removal;
 mod switching;
 
 const CATALOG: &str = "book-catalog.json";
@@ -57,10 +58,7 @@ impl Catalog {
         let value: Self =
             serde_json::from_slice(bytes).map_err(|_| "El catálogo de libros no es válido.")?;
         let unique: std::collections::HashSet<_> = value.books.iter().map(|book| book.id).collect();
-        if unique.len() != value.books.len()
-            || !unique.contains(&value.active)
-            || !unique.contains(&Uuid::nil())
-        {
+        if unique.len() != value.books.len() || !unique.contains(&value.active) {
             return Err("El catálogo de libros no es válido.".into());
         }
         Ok(value)
@@ -83,6 +81,9 @@ impl Catalog {
     pub(super) fn startup_book(root: &Path) -> Result<(PathBuf, Option<String>)> {
         std::fs::create_dir_all(root).map_err(crate::security::io_error)?;
         let catalog = Self::load(root)?;
+        if let Err(error) = removal::settle(root, &catalog) {
+            eprintln!("No se pudo completar un cambio en los libros eliminados: {error}");
+        }
         catalog.check_location(root, catalog.active)?;
         let directory = catalog.data_dir(root);
         let alias = catalog
@@ -209,6 +210,7 @@ pub(super) struct CatalogView {
     books: Vec<CatalogBook>,
     candidates: Vec<recovery::Candidate>,
     scan_issue: Option<String>,
+    deleted: usize,
 }
 
 #[tauri::command]
@@ -222,8 +224,10 @@ pub(super) fn book_catalog(app: AppHandle) -> CommandResult<CatalogView> {
         Ok(ids) => (recovery::unlisted(&root, &catalog, ids), None),
         Err(error) => (vec![], Some(CommandError::from(error).message)),
     };
+    let deleted = removal::deleted(&root, &catalog).map_or(0, |ids| ids.len());
     Ok(CatalogView {
         active: catalog.active,
+        deleted,
         books: catalog
             .books
             .into_iter()

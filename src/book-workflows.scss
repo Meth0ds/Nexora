@@ -53,17 +53,8 @@ form {
 .hint {
   color: var(--muted);
 }
-.catalog-books li {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  min-block-size: 58px;
-}
-.catalog-books li > nx-icon {
-  margin-inline: var(--space-3);
-  color: var(--mat-sys-primary);
-}
-.catalog-books li > button {
-  justify-self: end;
+#workflow-title {
+  outline: none;
 }
 .workflow-totals {
   margin: 0;

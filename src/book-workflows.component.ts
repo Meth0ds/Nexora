@@ -1,7 +1,6 @@
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { DayClosureComponent } from "./day-closure.component";
 import { rememberChoice } from "./device-preferences";
-import { BookSecurity } from "./book-security.service";
 import {
   afterNextRender,
   ChangeDetectionStrategy,
@@ -18,7 +17,6 @@ import { MatButtonModule } from "@angular/material/button";
 import { MatCheckboxModule } from "@angular/material/checkbox";
 import {
   MAT_DIALOG_DATA,
-  MatDialog,
   MatDialogModule,
   MatDialogRef,
 } from "@angular/material/dialog";
@@ -26,21 +24,15 @@ import { MatFormFieldModule } from "@angular/material/form-field";
 import { MatInputModule } from "@angular/material/input";
 import { MatProgressBarModule } from "@angular/material/progress-bar";
 import { MatSelectModule } from "@angular/material/select";
-import { api, call } from "./api";
+import { BookCatalogComponent } from "./book-catalog.component";
+import { call } from "./api";
 import { BookService, errorText } from "./book.service";
 import { errorCode } from "./ipc-error";
 import { RetryOperation } from "./retry-operation";
 import { LicensingService } from "./licensing.service";
-import { ErrorMessage, Icon } from "./ui";
-import { ConfirmComponent } from "./confirm.component";
-import { firstValueFrom } from "rxjs";
-import {
-  newPasswordIssue,
-  SecurityCredentialComponent,
-} from "./security-credential.component";
+import { ErrorMessage } from "./ui";
 import type { Query, RestorePreview } from "./types";
 import type {
-  BookCatalog,
   QueryPeriod,
   SavedQuery,
   SavedQueryResult,
@@ -72,9 +64,8 @@ export type WorkflowDialogResult =
     MatInputModule,
     MatProgressBarModule,
     MatSelectModule,
+    BookCatalogComponent,
     ErrorMessage,
-    Icon,
-    SecurityCredentialComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -90,210 +81,19 @@ export type WorkflowDialogResult =
         (busyChange)="dayBusy($event)"
         (dismiss)="finish()"
       />
+    } @else if (data.mode === "catalog") {
+      <nx-book-catalog
+        [checkedCopy]="data.checkedCopy"
+        [unavailableActive]="!!data.unavailableActive"
+      />
     } @else {
-      <h2 mat-dialog-title id="workflow-title">{{ title() }}</h2>
+      <h2 mat-dialog-title id="workflow-title" tabindex="-1">{{ title() }}</h2>
       <mat-dialog-content>
-        @if (security.switchingBook(); as name) {
-          <p class="catalog-progress-label" role="status">
-            Abriendo {{ name }}…
-          </p>
-          <mat-progress-bar mode="indeterminate" aria-label="Cambio de libro" />
-        } @else if (busy()) {
+        @if (busy()) {
           <mat-progress-bar mode="indeterminate" [aria-label]="title()" />
         }
         <nx-error [message]="error()" />
         @switch (data.mode) {
-          @case ("catalog") {
-            @if (catalog(); as model) {
-              <p class="hint">Elige el libro que quieres abrir.</p>
-              <ul
-                class="workflow-list catalog-books"
-                aria-label="Libros del catálogo"
-              >
-                @for (book of model.books; track book.id) {
-                  <li>
-                    <span
-                      ><strong>{{ book.alias }}</strong>
-                      @if (book.issue) {
-                        <small>{{ book.issue }}</small>
-                      } @else if (book.id === model.active) {
-                        <small>{{
-                          data.unavailableActive
-                            ? "No se pudo abrir este libro"
-                            : "Libro activo"
-                        }}</small>
-                      }
-                    </span>
-                    @if (
-                      book.id === model.active &&
-                      !book.issue &&
-                      !data.unavailableActive
-                    ) {
-                      <nx-icon name="check" />
-                    } @else if (book.id !== model.active) {
-                      <button
-                        mat-stroked-button
-                        disabledInteractive
-                        [disabled]="busy() || switching() || !!book.issue"
-                        [attr.aria-label]="'Abrir ' + book.alias"
-                        (click)="openBook(book.id)"
-                      >
-                        Abrir
-                      </button>
-                    }
-                  </li>
-                }
-              </ul>
-              @if (model.scan_issue) {
-                <p class="hint">
-                  No se pudieron comprobar las carpetas fuera del catálogo.
-                  {{ model.scan_issue }}
-                </p>
-              }
-              @if (model.candidates?.length) {
-                <h3>Carpetas fuera del catálogo</h3>
-                <ul class="workflow-list catalog-books">
-                  @for (candidate of model.candidates; track candidate.id) {
-                    <li>
-                      <span
-                        ><strong>{{ candidate.id }}</strong>
-                        <small>{{
-                          candidate.issue || "Candidata a recuperación"
-                        }}</small>
-                      </span>
-                      @if (!readOnly()) {
-                        <button
-                          mat-stroked-button
-                          disabledInteractive
-                          [disabled]="
-                            busy() || switching() || !!candidate.issue
-                          "
-                          [attr.aria-label]="
-                            'Recuperar carpeta ' + candidate.id
-                          "
-                          (click)="recoverBook(candidate.id)"
-                        >
-                          Recuperar
-                        </button>
-                      }
-                    </li>
-                  }
-                </ul>
-              }
-              @if (!readOnly() && !data.unavailableActive) {
-                <mat-form-field appearance="outline">
-                  <mat-label>Nombre del libro</mat-label>
-                  <input
-                    matInput
-                    maxlength="80"
-                    [(ngModel)]="name"
-                    [disabled]="busy()"
-                  />
-                </mat-form-field>
-                <div class="workflow-actions">
-                  <button
-                    mat-flat-button
-                    [disabled]="busy() || !name.trim()"
-                    (click)="confirmBook()"
-                  >
-                    Crear libro
-                  </button>
-                  <button mat-button [disabled]="busy()" (click)="chooseCopy()">
-                    Importar copia
-                  </button>
-                </div>
-                @if (copyPath()) {
-                  <p>
-                    {{ copyPath().split("/").at(-1)?.split("\\\\")?.at(-1) }}
-                  </p>
-                  @if (copy(); as verified) {
-                    <p>
-                      <strong>{{ verified.business }}</strong> ·
-                      {{ verified.entries }} movimientos
-                    </p>
-                    @if (verified.encrypted) {
-                      <p class="hint">
-                        El libro nuevo tendrá una contraseña y una clave de
-                        emergencia propias.
-                      </p>
-                      <nx-security-credential
-                        label="Contraseña del libro nuevo"
-                        autocomplete="new-password"
-                        fieldName="new-book-password"
-                        [(value)]="password"
-                        [busy]="busy()"
-                      />
-                      <nx-security-credential
-                        label="Repite la contraseña"
-                        autocomplete="new-password"
-                        fieldName="new-book-password-repeat"
-                        [(value)]="passwordRepeat"
-                        [busy]="busy()"
-                      />
-                      @if (newRecovery(); as code) {
-                        <p>
-                          Guarda la clave de emergencia y escríbela para
-                          confirmar.
-                        </p>
-                        <code class="recovery-key">{{ code }}</code>
-                        <nx-security-credential
-                          label="Confirma la clave de emergencia"
-                          autocomplete="off"
-                          fieldName="new-book-recovery"
-                          [(value)]="recoveryConfirmation"
-                          [busy]="busy()"
-                        />
-                      } @else {
-                        <button
-                          mat-stroked-button
-                          [disabled]="busy()"
-                          (click)="generateRecovery(verified.token)"
-                        >
-                          Generar clave de emergencia
-                        </button>
-                      }
-                    }
-                    <button
-                      mat-flat-button
-                      [disabled]="
-                        busy() ||
-                        !name.trim() ||
-                        (!!verified.encrypted &&
-                          (!newRecovery() || !recoveryConfirmation.trim()))
-                      "
-                      (click)="confirmBook(verified.token)"
-                    >
-                      Importar como libro nuevo
-                    </button>
-                  } @else {
-                    <mat-checkbox [(ngModel)]="rescue"
-                      >Usar clave de emergencia</mat-checkbox
-                    >
-                    <mat-form-field appearance="outline">
-                      <mat-label>{{
-                        rescue
-                          ? "Clave de emergencia"
-                          : "Contraseña de la copia"
-                      }}</mat-label>
-                      <input
-                        matInput
-                        type="password"
-                        [(ngModel)]="credential"
-                        autocomplete="off"
-                      />
-                    </mat-form-field>
-                    <button
-                      mat-stroked-button
-                      [disabled]="busy()"
-                      (click)="inspectCopy()"
-                    >
-                      Comprobar copia
-                    </button>
-                  }
-                }
-              }
-            }
-          }
           @case ("queries") {
             @if (!queries().length && !busy() && !error()) {
               <p class="hint">
@@ -444,11 +244,7 @@ export type WorkflowDialogResult =
         }
       </mat-dialog-content>
       <mat-dialog-actions align="end">
-        <button
-          mat-button
-          [disabled]="busy() || switching()"
-          (click)="finish()"
-        >
+        <button mat-button [disabled]="busy()" (click)="finish()">
           Cerrar
         </button>
       </mat-dialog-actions>
@@ -463,17 +259,13 @@ export class BookWorkflowsComponent {
   );
   readonly store = inject(BookService);
   private readonly licensing = inject(LicensingService);
-  private readonly dialogs = inject(MatDialog);
-  readonly security = inject(BookSecurity);
   private readonly destroy = inject(DestroyRef);
   private readonly injector = inject(Injector);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
-  readonly catalog = signal<BookCatalog | null>(null);
   readonly queries = signal<SavedQueryResult[]>([]);
   readonly queryRefreshPending = signal(false);
   readonly conflict = signal(false);
   readonly busy = signal(false);
-  readonly switching = signal(false);
   readonly error = signal("");
   readonly editing = signal<SavedQuery | null>(null);
   readonly staleQuery = computed(() => {
@@ -489,8 +281,6 @@ export class BookWorkflowsComponent {
   readonly queryBlocked = computed(
     () => this.conflict() || this.queryRefreshPending() || this.staleQuery(),
   );
-  readonly copyPath = signal("");
-  readonly copy = signal<RestorePreview | null>(null);
   readonly readOnly = this.licensing.readOnly;
   readonly labels: Record<QueryPeriod, string> = {
     fixed: "Fechas guardadas",
@@ -500,12 +290,6 @@ export class BookWorkflowsComponent {
   };
   readonly periods = Object.keys(this.labels) as QueryPeriod[];
   name = "";
-  credential = "";
-  password = "";
-  passwordRepeat = "";
-  recoveryConfirmation = "";
-  readonly newRecovery = signal("");
-  rescue = false;
   period: QueryPeriod = "fixed";
   pinned = false;
   useCurrentQuery = false;
@@ -531,39 +315,27 @@ export class BookWorkflowsComponent {
           if (!this.busy()) this.finish();
         });
     }
-    if (this.data.mode === "catalog" && this.data.checkedCopy) {
-      this.copyPath.set(this.data.checkedCopy.path);
-      this.setCopy(this.data.checkedCopy);
-    }
-    this.destroy.onDestroy(() => {
-      this.credential = "";
-      this.clearRecovery();
-      const token = this.copy()?.token;
-      if (token && !this.switching())
-        void call("discard_backup_preview", { token }).catch(() => undefined);
-    });
-    if (this.data.mode !== "day") void this.load();
+    if (this.data.mode === "queries") void this.load();
   }
 
   title() {
-    if (this.data.mode === "catalog") return "Libros de Nexora";
-    if (this.data.mode === "queries") return "Consultas guardadas";
-    return "Cierre de jornada";
+    return this.data.mode === "queries"
+      ? "Consultas guardadas"
+      : "Cierre de jornada";
   }
 
   private async run(
     task: () => Promise<void>,
     focusAfter?: () => string | undefined,
   ) {
-    if (this.busy() || this.switching()) return;
+    if (this.busy()) return;
     this.busy.set(true);
     this.ref.disableClose = true;
     this.error.set("");
     try {
       await task();
     } catch (error) {
-      if (this.data.mode !== "catalog" && errorCode(error) === "CONFLICT")
-        this.conflict.set(true);
+      if (errorCode(error) === "CONFLICT") this.conflict.set(true);
       if (!this.destroy.destroyed)
         this.error.set(
           this.queryRefreshPending()
@@ -572,7 +344,7 @@ export class BookWorkflowsComponent {
         );
     } finally {
       this.busy.set(false);
-      this.ref.disableClose = this.switching();
+      this.ref.disableClose = false;
       const target = focusAfter?.();
       if (target) this.focusQueryControl(target);
     }
@@ -603,15 +375,11 @@ export class BookWorkflowsComponent {
   }
 
   private async reload() {
-    if (this.data.mode === "catalog")
-      this.catalog.set(await call("book_catalog"));
-    else if (this.data.mode === "queries") {
-      const queries = await call<SavedQueryResult[]>("saved_queries");
-      if (this.destroy.destroyed) return;
-      this.queries.set(queries);
-      this.conflict.set(false);
-      this.queryRefreshPending.set(false);
-    }
+    const queries = await call<SavedQueryResult[]>("saved_queries");
+    if (this.destroy.destroyed) return;
+    this.queries.set(queries);
+    this.conflict.set(false);
+    this.queryRefreshPending.set(false);
   }
 
   recordChange() {
@@ -624,113 +392,6 @@ export class BookWorkflowsComponent {
 
   revealDayMovement(id: string) {
     this.ref.close({ movement: id, refresh: this.refresh });
-  }
-
-  private async changeBook(
-    action: object,
-    title = this.name.trim() || "libro",
-  ) {
-    this.switching.set(true);
-    try {
-      await this.security.switchBook(action, title);
-      if (!this.destroy.destroyed) this.ref.close();
-    } finally {
-      if (!this.destroy.destroyed) this.switching.set(false);
-    }
-  }
-
-  openBook(id: string) {
-    const name = this.catalog()?.books.find((book) => book.id === id)?.alias;
-    return this.run(() => this.changeBook({ type: "open", id }, name));
-  }
-  recoverBook(id: string) {
-    return this.run(async () => {
-      const confirmed = await firstValueFrom(
-        this.dialogs
-          .open(ConfirmComponent, {
-            width: "440px",
-            data: {
-              title: "Recuperar libro en el catálogo",
-              message:
-                "Nexora añadirá la carpeta al listado y abrirá el libro con sus datos y su protección actuales.",
-              details: [{ label: "Carpeta", value: id }],
-              action: "Recuperar y abrir",
-            },
-          })
-          .afterClosed(),
-      );
-      if (confirmed && !this.destroy.destroyed)
-        await this.changeBook({ type: "recover", id }, "libro recuperado");
-    });
-  }
-  confirmBook(token?: string) {
-    return this.run(async () => {
-      if (token && this.copy()?.encrypted) {
-        const issue = newPasswordIssue(this.password, this.passwordRepeat);
-        if (issue) throw new Error(issue.message);
-        await this.changeBook({
-          type: "import",
-          alias: this.name,
-          token,
-          password: this.password,
-          recovery_confirmation: this.recoveryConfirmation,
-        });
-        this.clearRecovery();
-      } else {
-        await this.changeBook({
-          type: token ? "import" : "create",
-          alias: this.name,
-          token,
-        });
-      }
-    });
-  }
-
-  generateRecovery(token: string) {
-    return this.run(async () => {
-      this.recoveryConfirmation = "";
-      this.newRecovery.set(
-        await call<string>("new_book_recovery_code", { token }),
-      );
-    });
-  }
-
-  private clearRecovery() {
-    this.password = "";
-    this.passwordRepeat = "";
-    this.recoveryConfirmation = "";
-    this.newRecovery.set("");
-  }
-
-  chooseCopy() {
-    return this.run(async () => {
-      const { open } = await import("@tauri-apps/plugin-dialog");
-      const path = await open({
-        multiple: false,
-        filters: [{ name: "Copias Nexora", extensions: ["nexora", "sqlite"] }],
-      });
-      if (typeof path !== "string") return;
-      const token = this.copy()?.token;
-      if (token) await call("discard_backup_preview", { token });
-      this.clearRecovery();
-      this.copy.set(null);
-      this.copyPath.set(path);
-      const verified = await api.inspect(path);
-      this.setCopy(verified);
-    });
-  }
-
-  inspectCopy() {
-    return this.run(async () => {
-      const credential = this.credential;
-      this.credential = "";
-      this.setCopy(await api.inspect(this.copyPath(), credential, this.rescue));
-    });
-  }
-
-  private setCopy(copy: RestorePreview) {
-    this.copy.set(copy);
-    if (!this.name.trim()) this.name = copy.business;
   }
 
   applySavedQuery(result: SavedQueryResult) {

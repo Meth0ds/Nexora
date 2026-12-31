@@ -1,0 +1,394 @@
+@use "@angular/material" as mat;
+
+:host {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: inherit;
+  overflow-wrap: anywhere;
+}
+h2 {
+  outline: none;
+}
+p {
+  margin: 0;
+  line-height: 1.55;
+}
+mat-dialog-content.mat-mdc-dialog-content {
+  position: relative;
+  padding-bottom: 20px;
+  // The steps slide inside the window, never outside it.
+  overflow-x: clip;
+}
+mat-progress-bar {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 1;
+}
+.step {
+  display: grid;
+  gap: 20px;
+  color: var(--text);
+}
+
+.hero {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-surface);
+  background: var(--balance-surface);
+  > div {
+    min-width: 0;
+  }
+  strong {
+    color: var(--navy);
+    font: var(--mat-sys-title-large);
+  }
+  &.danger {
+    background: var(--danger-surface);
+    border-color: var(--danger-border);
+    p {
+      color: var(--danger-text);
+      font-weight: 600;
+    }
+  }
+}
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  margin-top: 4px;
+  color: var(--muted);
+  font: var(--mat-sys-body-medium);
+}
+.protected {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  nx-icon {
+    inline-size: 15px;
+    block-size: 15px;
+  }
+}
+.effects {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+  padding: 0 4px;
+  list-style: none;
+  li {
+    display: flex;
+    gap: 14px;
+  }
+  nx-icon {
+    box-sizing: content-box;
+    padding: 9px;
+    border-radius: 50%;
+    background: var(--nav-selected);
+    color: var(--teal);
+  }
+  span {
+    color: var(--muted);
+    line-height: 1.45;
+  }
+  strong {
+    display: block;
+    color: var(--text);
+  }
+}
+.hint {
+  color: var(--muted);
+}
+.notice {
+  display: none;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--success-border);
+  border-radius: var(--radius-control);
+  background: var(--success-surface);
+  color: var(--success-text);
+  &.shown {
+    display: flex;
+  }
+}
+.deleted {
+  position: relative;
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  li {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 14px;
+    padding: 12px 10px 12px 14px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-surface);
+    background: var(--surface);
+  }
+  .cover {
+    // Closed and put away, but still legible.
+    background-color: color-mix(in srgb, var(--cover) 72%, var(--muted));
+  }
+}
+.identity {
+  display: grid;
+  min-width: 0;
+}
+.row-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.danger-icon {
+  --mat-icon-button-icon-color: var(--negative);
+  color: var(--negative);
+}
+.scope {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 14px 24px;
+  h3 {
+    margin: 0 0 6px;
+    color: var(--navy);
+    font: var(--mat-sys-title-small);
+  }
+  ul {
+    display: grid;
+    gap: 4px;
+    margin: 0;
+    padding-inline-start: 18px;
+    color: var(--muted);
+    line-height: 1.45;
+  }
+}
+form {
+  display: grid;
+  gap: 12px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.match {
+  margin-inline-end: 14px;
+  color: var(--positive);
+}
+.destructive {
+  @include mat.button-overrides(
+    (
+      filled-container-color: var(--mat-sys-error),
+      filled-label-text-color: var(--mat-sys-on-error),
+    )
+  );
+}
+
+.outcome {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 14px 0 10px;
+  text-align: center;
+  color: var(--muted);
+  .headline {
+    color: var(--navy);
+    font: var(--mat-sys-title-medium);
+  }
+}
+.empty-mark {
+  display: grid;
+  place-items: center;
+  inline-size: 56px;
+  block-size: 56px;
+  margin-bottom: 8px;
+  border-radius: 50%;
+  background: var(--nav-selected);
+  color: var(--teal);
+}
+.scene {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  inline-size: 150px;
+  block-size: 128px;
+  margin-bottom: 10px;
+  .cover {
+    grid-area: 1 / 1;
+  }
+}
+.stored .cover {
+  margin-top: 22px;
+  rotate: -5deg;
+}
+// The front of the box hides the lower half of the book.
+.tray {
+  position: absolute;
+  inset: auto 12px 0;
+  block-size: 62px;
+  border: 1px solid var(--reference-edge);
+  border-radius: 6px 6px 14px 14px;
+  background: var(--selected);
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 14px 0 auto;
+    margin-inline: auto;
+    inline-size: 34px;
+    block-size: 7px;
+    border-radius: 9px;
+    background: var(--reference-edge);
+  }
+}
+.seal {
+  position: absolute;
+  inset: auto 0 -6px auto;
+  display: grid;
+  place-items: center;
+  inline-size: 36px;
+  block-size: 36px;
+  border: 3px solid var(--mat-sys-surface-container-high);
+  border-radius: 50%;
+  background: var(--teal);
+  color: var(--mat-sys-on-primary);
+}
+.gone {
+  .slice {
+    grid-area: 1 / 1;
+    margin-top: 22px;
+    opacity: 0;
+  }
+  .seal {
+    inset: 0;
+    margin: auto;
+    inline-size: 60px;
+    block-size: 60px;
+    border: 0;
+  }
+}
+@for $i from 1 through 4 {
+  .gone .slice:nth-child(#{$i}) {
+    clip-path: inset(0 #{(4 - $i) * 25%} 0 #{($i - 1) * 25%});
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .step {
+    animation: step-in 340ms var(--motion-emphasized);
+  }
+  .step.back {
+    --from: -36px;
+  }
+  .effects li,
+  .deleted li {
+    animation: rise 380ms var(--motion-emphasized) backwards;
+  }
+  @for $i from 2 through 6 {
+    :is(.effects, .deleted) li:nth-child(#{$i}) {
+      animation-delay: #{($i - 1) * 55ms};
+    }
+  }
+  .hero .cover {
+    transform-origin: left;
+    animation: open-cover 520ms var(--motion-emphasized) backwards;
+  }
+  .stored {
+    .cover {
+      animation: put-away 720ms 120ms var(--motion-emphasized) backwards;
+    }
+    .tray {
+      animation: receive 420ms 560ms var(--motion-spring);
+    }
+    .seal {
+      animation: stamp 460ms 780ms var(--motion-spring) backwards;
+    }
+  }
+  .gone {
+    @for $i from 1 through 4 {
+      .slice:nth-child(#{$i}) {
+        --turn: #{($i - 2.5) * 9deg};
+        animation: fall 620ms #{140ms + $i * 60ms} ease-in backwards;
+      }
+    }
+    .seal {
+      animation: stamp 520ms 780ms var(--motion-spring) backwards;
+    }
+  }
+  .outcome > p {
+    animation: rise 420ms 420ms var(--motion-emphasized) backwards;
+  }
+  .match {
+    animation: stamp 320ms var(--motion-spring);
+  }
+}
+@keyframes step-in {
+  from {
+    opacity: 0;
+    translate: var(--from, 36px) 0;
+  }
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    translate: 0 10px;
+  }
+}
+@keyframes open-cover {
+  from {
+    opacity: 0;
+    transform: perspective(300px) rotateY(-70deg);
+  }
+}
+@keyframes put-away {
+  from {
+    opacity: 0;
+    translate: 0 -46px;
+    rotate: 9deg;
+  }
+  45% {
+    opacity: 1;
+    translate: 0 -34px;
+    rotate: 3deg;
+  }
+}
+@keyframes receive {
+  35% {
+    translate: 0 4px;
+    scale: 1.04 0.95;
+  }
+}
+@keyframes fall {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    translate: 0 70px;
+    rotate: var(--turn);
+  }
+}
+@keyframes stamp {
+  from {
+    opacity: 0;
+    scale: 0.4;
+  }
+}
+
+@media (width < 440px) {
+  .hero {
+    gap: 14px;
+    padding: 14px;
+  }
+  .deleted li {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .row-actions {
+    grid-column: 1 / -1;
+    justify-content: space-between;
+    button:first-child {
+      flex: 1;
+    }
+  }
+}

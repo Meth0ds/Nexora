@@ -1,0 +1,364 @@
+@if (removal(); as open) {
+  <nx-book-removal
+    [book]="open.book"
+    [readOnly]="readOnly()"
+    (dismiss)="closeRemoval()"
+  />
+} @else {
+  <h2 mat-dialog-title id="workflow-title" tabindex="-1">{{ title() }}</h2>
+  <mat-dialog-content>
+    @if (security.switchingBook(); as name) {
+      <mat-progress-bar mode="indeterminate" aria-label="Cambio de libro" />
+      <p class="progress-label" role="status">Abriendo {{ name }}…</p>
+    } @else if (busy()) {
+      <mat-progress-bar mode="indeterminate" [aria-label]="title()" />
+    }
+    <nx-error [message]="error()" />
+    @for (current of [step()]; track current) {
+      <div class="step" [class.back]="back()" [class.first]="!moved()">
+        @switch (current) {
+          @case ("list") {
+            @if (catalog(); as model) {
+              <p class="hint">Elige el libro que quieres abrir.</p>
+              <ul class="books" aria-label="Libros del catálogo">
+                @for (book of model.books; track book.id) {
+                  <li [class.current]="book.id === model.active">
+                    <nx-book-cover class="small" [name]="book.alias" />
+                    <div class="identity">
+                      <strong>{{ book.alias }}</strong>
+                      @if (book.issue) {
+                        <small>{{ book.issue }}</small>
+                      } @else if (book.id === model.active) {
+                        <small [class.open]="!unavailableActive()">
+                          @if (unavailableActive()) {
+                            No se pudo abrir este libro
+                          } @else {
+                            <nx-icon name="check" />Libro activo
+                          }
+                        </small>
+                      }
+                    </div>
+                    <div class="book-actions">
+                      @if (book.id !== model.active) {
+                        <button
+                          mat-stroked-button
+                          disabledInteractive
+                          [disabled]="blocked() || !!book.issue"
+                          [attr.aria-label]="'Abrir ' + book.alias"
+                          (click)="openBook(book.id)"
+                        >
+                          Abrir
+                        </button>
+                      }
+                      @if (canRemove() && !book.issue) {
+                        <button
+                          mat-icon-button
+                          class="delete-book"
+                          disabledInteractive
+                          [disabled]="blocked() || book.id === model.active"
+                          [attr.aria-label]="'Eliminar ' + book.alias"
+                          [matTooltip]="
+                            book.id === model.active
+                              ? 'Abre otro libro para eliminar este'
+                              : 'Eliminar libro'
+                          "
+                          (click)="openRemoval(book)"
+                        >
+                          <nx-icon name="trash" />
+                        </button>
+                      }
+                    </div>
+                  </li>
+                }
+              </ul>
+              @if (model.scan_issue) {
+                <p class="hint">
+                  No se pudieron comprobar las carpetas fuera del catálogo.
+                  {{ model.scan_issue }}
+                </p>
+              }
+              @if (model.candidates?.length) {
+                <h3>Carpetas fuera del catálogo</h3>
+                <ul class="books">
+                  @for (candidate of model.candidates; track candidate.id) {
+                    <li class="loose">
+                      <div class="identity">
+                        <strong>{{ candidate.id }}</strong>
+                        <small>{{
+                          candidate.issue || "Candidata a recuperación"
+                        }}</small>
+                      </div>
+                      @if (!readOnly()) {
+                        <button
+                          mat-stroked-button
+                          disabledInteractive
+                          [disabled]="blocked() || !!candidate.issue"
+                          [attr.aria-label]="
+                            'Recuperar carpeta ' + candidate.id
+                          "
+                          (click)="recoverBook(candidate.id)"
+                        >
+                          Recuperar
+                        </button>
+                      }
+                    </li>
+                  }
+                </ul>
+              }
+              @if (canAdd()) {
+                <div class="choices">
+                  <button
+                    type="button"
+                    matRipple
+                    class="choice"
+                    aria-label="Crear libro"
+                    aria-describedby="create-hint"
+                    [disabled]="blocked()"
+                    (click)="startCreate()"
+                  >
+                    <nx-icon name="plus" />
+                    <span
+                      ><strong>Crear libro</strong
+                      ><small id="create-hint"
+                        >Empieza de cero, con sus cajas y su fondo.</small
+                      ></span
+                    >
+                  </button>
+                  <button
+                    type="button"
+                    matRipple
+                    class="choice"
+                    aria-label="Importar copia"
+                    aria-describedby="import-hint"
+                    [disabled]="blocked()"
+                    (click)="startImport()"
+                  >
+                    <nx-icon name="restore" />
+                    <span
+                      ><strong>Importar copia</strong
+                      ><small id="import-hint"
+                        >Abre una copia de Nexora como libro nuevo.</small
+                      ></span
+                    >
+                  </button>
+                </div>
+              }
+            }
+          }
+          @case ("create") {
+            <form id="new-book" (ngSubmit)="confirmBook()">
+              <div class="hero">
+                <nx-book-cover [name]="name()" />
+                <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                  <mat-label>Nombre del libro</mat-label>
+                  <input
+                    matInput
+                    name="name"
+                    maxlength="80"
+                    autocomplete="off"
+                    [(ngModel)]="name"
+                    [disabled]="busy()"
+                  />
+                </mat-form-field>
+              </div>
+              <p class="hint">
+                Después elegirás sus cajas, dónde se guardan las copias y si
+                quieres cifrarlo. El libro que tienes abierto no cambia.
+              </p>
+            </form>
+          }
+          @case ("import") {
+            @if (!copyPath()) {
+              <div class="pick">
+                <span class="pick-mark"><nx-icon name="folder" /></span>
+                <p>
+                  Elige una copia de Nexora. Se abrirá como un libro nuevo, sin
+                  tocar los que ya tienes.
+                </p>
+                <button
+                  mat-flat-button
+                  type="button"
+                  [disabled]="busy()"
+                  (click)="chooseCopy()"
+                >
+                  Elegir copia
+                </button>
+              </div>
+            } @else {
+              <div class="file" [class.verified]="copy()">
+                <nx-icon [name]="copy() ? 'check' : 'file'" />
+                <div class="identity">
+                  <strong>{{ copy()?.business ?? fileName() }}</strong>
+                  <small>
+                    @if (copy(); as verified) {
+                      {{ verified.entries }}
+                      {{
+                        verified.entries === 1 ? "movimiento" : "movimientos"
+                      }}
+                      · {{ fileName() }}
+                    } @else if (busy()) {
+                      Comprobando la copia…
+                    } @else {
+                      Escribe su contraseña para comprobarla.
+                    }
+                  </small>
+                </div>
+                <button
+                  mat-button
+                  type="button"
+                  aria-label="Elegir otra copia"
+                  [disabled]="busy()"
+                  (click)="chooseCopy()"
+                >
+                  Cambiar
+                </button>
+              </div>
+              @if (copy(); as verified) {
+                <form id="import-book" (ngSubmit)="confirmBook(verified.token)">
+                  <mat-form-field
+                    appearance="outline"
+                    subscriptSizing="dynamic"
+                  >
+                    <mat-label>Nombre del libro</mat-label>
+                    <input
+                      matInput
+                      name="name"
+                      maxlength="80"
+                      autocomplete="off"
+                      [(ngModel)]="name"
+                      [disabled]="busy()"
+                    />
+                  </mat-form-field>
+                  @if (verified.encrypted) {
+                    <p class="hint">
+                      El libro nuevo tendrá una contraseña y una clave de
+                      emergencia propias.
+                    </p>
+                    <nx-new-password
+                      label="Contraseña del libro nuevo"
+                      [(password)]="password"
+                      [(repeated)]="passwordRepeat"
+                      [busy]="busy()"
+                    />
+                    @if (newRecovery(); as code) {
+                      <nx-recovery-key
+                        [code]="code"
+                        [(confirmation)]="recoveryConfirmation"
+                        [busy]="busy()"
+                      />
+                    } @else {
+                      <button
+                        mat-stroked-button
+                        type="button"
+                        [disabled]="busy()"
+                        (click)="generateRecovery(verified.token)"
+                      >
+                        Generar clave de emergencia
+                      </button>
+                    }
+                  }
+                </form>
+              } @else {
+                <form id="check-copy" (ngSubmit)="inspectCopy()">
+                  <mat-form-field
+                    appearance="outline"
+                    subscriptSizing="dynamic"
+                  >
+                    <mat-label>{{
+                      rescue ? "Clave de emergencia" : "Contraseña de la copia"
+                    }}</mat-label>
+                    <input
+                      matInput
+                      type="password"
+                      name="credential"
+                      [(ngModel)]="credential"
+                      [disabled]="busy()"
+                      autocomplete="off"
+                    />
+                  </mat-form-field>
+                  <mat-checkbox
+                    name="rescue"
+                    [(ngModel)]="rescue"
+                    [disabled]="busy()"
+                    >Usar clave de emergencia</mat-checkbox
+                  >
+                </form>
+              }
+            }
+          }
+        }
+      </div>
+    }
+    @if (step() === "list" && error() && !busy()) {
+      <button mat-button type="button" (click)="load()">
+        Actualizar datos
+      </button>
+    }
+  </mat-dialog-content>
+  <mat-dialog-actions>
+    @if (step() === "list") {
+      @if (catalog()?.deleted; as count) {
+        <button
+          mat-button
+          type="button"
+          class="start"
+          [disabled]="blocked()"
+          (click)="openRemoval(null)"
+        >
+          <nx-icon class="lead" name="trash" />Libros eliminados ({{ count }})
+        </button>
+      }
+      <button
+        mat-button
+        type="button"
+        [disabled]="blocked()"
+        (click)="ref.close()"
+      >
+        Cerrar
+      </button>
+    } @else {
+      <button
+        mat-button
+        type="button"
+        class="start"
+        [disabled]="blocked()"
+        (click)="toList()"
+      >
+        Atrás
+      </button>
+      @if (step() === "create") {
+        <button
+          mat-flat-button
+          type="submit"
+          form="new-book"
+          [disabled]="blocked() || !name().trim()"
+        >
+          Continuar
+        </button>
+      } @else if (copy(); as verified) {
+        <button
+          mat-flat-button
+          type="submit"
+          form="import-book"
+          [disabled]="
+            blocked() ||
+            !name().trim() ||
+            (!!verified.encrypted &&
+              (!newRecovery() || !recoveryConfirmation.trim()))
+          "
+        >
+          Importar como libro nuevo
+        </button>
+      } @else if (copyPath()) {
+        <button
+          mat-flat-button
+          type="submit"
+          form="check-copy"
+          [disabled]="blocked()"
+        >
+          Comprobar copia
+        </button>
+      }
+    }
+  </mat-dialog-actions>
+}

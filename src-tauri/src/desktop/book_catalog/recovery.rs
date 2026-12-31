@@ -120,8 +120,10 @@ pub(super) fn check_candidate(root: &Path, id: Uuid) -> Result<()> {
 
 pub(super) fn unlisted(root: &Path, catalog: &Catalog, ids: Vec<Uuid>) -> Vec<Candidate> {
     let listed: std::collections::HashSet<_> = catalog.books.iter().map(|book| book.id).collect();
+    // A deleted book whose folder has not moved yet is not a lost one.
+    let deleted = super::removal::recorded(root).unwrap_or_default();
     ids.into_iter()
-        .filter(|id| !listed.contains(id))
+        .filter(|id| !listed.contains(id) && !deleted.contains(id))
         .map(|id| Candidate {
             id,
             issue: check_candidate(root, id)

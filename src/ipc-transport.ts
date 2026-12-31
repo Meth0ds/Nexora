@@ -71,6 +71,9 @@ const guardedCommands = new Set([
   "commit_import",
   "import_batches",
   "recurrences",
+  "delete_book",
+  "restore_deleted_book",
+  "purge_deleted_book",
 ]);
 export const previewOnly = !desktop && !bridge;
 export const usePagedLedger =

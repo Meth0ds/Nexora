@@ -1,0 +1,247 @@
+:host {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: inherit;
+  overflow-wrap: anywhere;
+}
+h2 {
+  outline: none;
+}
+h3 {
+  margin: 4px 0 0;
+  color: var(--navy);
+  font: var(--mat-sys-title-small);
+}
+p {
+  margin: 0;
+  line-height: 1.55;
+}
+.hint,
+small {
+  color: var(--muted);
+}
+mat-dialog-content.mat-mdc-dialog-content {
+  position: relative;
+  padding-bottom: 12px;
+  // The steps slide inside the window, never outside it.
+  overflow-x: clip;
+}
+mat-progress-bar {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 1;
+}
+.progress-label {
+  margin-bottom: 12px;
+}
+.step,
+form {
+  display: grid;
+  gap: 16px;
+}
+form > button {
+  justify-self: start;
+}
+mat-form-field {
+  inline-size: 100%;
+}
+.books {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  li {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 14px;
+    min-block-size: 70px;
+    padding: 10px 8px 10px 14px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-surface);
+    background: var(--surface);
+  }
+  .loose {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding-inline-end: 14px;
+  }
+  .current {
+    border-color: transparent;
+    background: var(--balance-surface);
+    box-shadow: inset 0 0 0 2px var(--thread);
+  }
+}
+.identity {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  strong {
+    color: var(--navy);
+    font: var(--mat-sys-title-small);
+  }
+}
+.open {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--teal);
+  font-weight: 600;
+  nx-icon {
+    inline-size: 16px;
+    block-size: 16px;
+  }
+}
+.book-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.delete-book:not([aria-disabled="true"]):hover {
+  color: var(--negative);
+}
+
+// Two ways of adding a book, each with its own step behind.
+.choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 8px;
+}
+.choice {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px;
+  border: 1px dashed var(--reference-edge);
+  border-radius: var(--radius-surface);
+  background: none;
+  color: var(--text);
+  font: var(--mat-sys-body-medium);
+  text-align: start;
+  cursor: pointer;
+  nx-icon {
+    box-sizing: content-box;
+    flex: none;
+    padding: 8px;
+    border-radius: 50%;
+    background: var(--nav-selected);
+    color: var(--teal);
+  }
+  span {
+    display: grid;
+    gap: 2px;
+  }
+  &:hover {
+    border-color: var(--teal);
+    border-style: solid;
+    background: var(--hover);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--teal);
+    outline-offset: 2px;
+  }
+  &:disabled {
+    opacity: 0.55;
+    cursor: default;
+  }
+}
+
+.hero {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-surface);
+  background: var(--balance-surface);
+}
+.pick {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  padding: 22px 18px;
+  border: 1px dashed var(--reference-edge);
+  border-radius: var(--radius-surface);
+  text-align: center;
+  color: var(--muted);
+  p {
+    max-inline-size: 40ch;
+  }
+}
+.pick-mark {
+  display: grid;
+  place-items: center;
+  inline-size: 56px;
+  block-size: 56px;
+  border-radius: 50%;
+  background: var(--nav-selected);
+  color: var(--teal);
+}
+.file {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 8px 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-surface);
+  background: var(--balance-surface);
+  &.verified {
+    border-color: var(--success-border);
+    background: var(--success-surface);
+    > nx-icon {
+      color: var(--success-text);
+    }
+  }
+}
+mat-dialog-actions .start {
+  margin-inline: -8px auto;
+}
+
+@media (width < 440px) {
+  .books li:not(.loose) {
+    gap: 10px;
+    padding-inline: 10px 4px;
+  }
+  .hero {
+    padding: 14px;
+    gap: 14px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .step:not(.first) {
+    animation: step-in 340ms var(--motion-emphasized);
+  }
+  .step.back {
+    --from: -36px;
+  }
+  .choice {
+    transition:
+      background-color var(--motion-fast),
+      border-color var(--motion-fast);
+  }
+  .choice nx-icon {
+    transition: transform 320ms var(--motion-spring);
+  }
+  .choice:hover:not(:disabled) nx-icon {
+    transform: scale(1.1);
+  }
+  .verified > nx-icon {
+    animation: stamp 360ms var(--motion-spring);
+  }
+}
+@keyframes step-in {
+  from {
+    opacity: 0;
+    translate: var(--from, 36px) 0;
+  }
+}
+@keyframes stamp {
+  from {
+    opacity: 0;
+    scale: 0.4;
+  }
+}

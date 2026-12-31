@@ -51,6 +51,17 @@ export interface BookCatalog {
   books: CatalogBook[];
   candidates?: CatalogCandidate[];
   scan_issue?: string | null;
+  deleted?: number;
+}
+
+/** What identifies a book on disk, without opening it. */
+export interface BookSummary {
+  id: string;
+  alias: string;
+  deleted_at: string | null;
+  modified_at: string | null;
+  bytes: number | null;
+  protected: boolean;
 }
 
 export interface CatalogCandidate {

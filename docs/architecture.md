@@ -69,3 +69,7 @@ The document preview serializes renders, coalesces changes for 500 ms, discards 
 ## Checks
 
 `ci.yml` runs on every pull request and on every push to `main`: formatting, ESLint, unit tests, the production build, Rust tests and Clippy. `dependencias.yml` audits npm and Rust dependencies every week. The full Windows and macOS matrix with installers and end-to-end tests stays manual in `checks.yml`. Run `npm run format` before committing.
+
+## Deleted books
+
+`desktop/book_catalog/removal.rs` moves a deleted book to `deleted-books/<id>` and keeps a record next to it. The catalog decides where a book belongs: listed books live in their usual place and recorded books that are not listed live in `deleted-books`. Startup completes an interrupted change from that rule and never overwrites a file. The first book shares its folder with the application, so only the names accepted by `owned` move; a new per-book file must be added there. A catalog may no longer contain the first book, which versions up to 1.8.0 require.

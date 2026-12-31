@@ -1,0 +1,312 @@
+<ng-template #facts let-book>
+  @if (book.modified_at) {
+    <span>Último cambio: {{ date(book.modified_at) }}</span>
+  }
+  @if (book.bytes !== null) {
+    <span>{{ size(book.bytes) }}</span>
+  }
+  @if (book.protected) {
+    <span class="protected"><nx-icon name="lock" />Protegido</span>
+  }
+</ng-template>
+
+<h2 mat-dialog-title id="workflow-title" tabindex="-1">{{ title() }}</h2>
+<mat-dialog-content>
+  @if (busy()) {
+    <mat-progress-bar mode="indeterminate" [aria-label]="title()" />
+  }
+  @for (current of [step()]; track current) {
+    <div class="step" [class.back]="back()">
+      @switch (current) {
+        @case ("delete") {
+          @if (target(); as book) {
+            <div class="hero">
+              <nx-book-cover [name]="book.alias" />
+              <div>
+                <strong>{{ book.alias }}</strong>
+                <p class="facts">
+                  <ng-container
+                    *ngTemplateOutlet="facts; context: { $implicit: book }"
+                  />
+                </p>
+              </div>
+            </div>
+            <ul class="effects">
+              <li>
+                <nx-icon name="folder" />
+                <span
+                  ><strong>Sale de tus libros</strong>Pasa a Libros eliminados,
+                  dentro de esta misma ventana.</span
+                >
+              </li>
+              <li>
+                <nx-icon name="shield" />
+                <span
+                  ><strong>Se guarda completo</strong>Con sus movimientos,
+                  comprobantes y copias.</span
+                >
+              </li>
+              <li>
+                <nx-icon name="restore" />
+                <span
+                  ><strong>Puedes recuperarlo</strong>Cuando quieras. No
+                  caduca.</span
+                >
+              </li>
+            </ul>
+          }
+        }
+        @case ("deleted") {
+          @if (target(); as book) {
+            <div class="outcome">
+              <div class="scene stored" aria-hidden="true">
+                <nx-book-cover [name]="book.alias" />
+                <span class="tray"></span>
+                <span class="seal"><nx-icon name="check" /></span>
+              </div>
+              <p class="headline" role="status">
+                «{{ book.alias }}» está en Libros eliminados
+              </p>
+              <p>
+                Se conserva completo hasta que decidas eliminarlo para siempre.
+              </p>
+            </div>
+          }
+        }
+        @case ("list") {
+          <p class="notice" role="status" [class.shown]="notice()">
+            @if (notice()) {
+              <nx-icon name="check" />{{ notice() }}
+            }
+          </p>
+          @if (books(); as list) {
+            @if (list.length) {
+              <p class="hint">
+                Siguen completos y no caducan. Recupéralos cuando los necesites.
+              </p>
+              <ul class="deleted" aria-label="Libros eliminados">
+                @for (book of list; track book.id) {
+                  <li #row>
+                    <nx-book-cover class="small" [name]="book.alias" />
+                    <div class="identity">
+                      <strong>{{ book.alias }}</strong>
+                      <p class="facts">
+                        @if (book.deleted_at) {
+                          <span>Eliminado el {{ date(book.deleted_at) }}</span>
+                        }
+                        <span>{{ size(book.bytes) }}</span>
+                        @if (book.protected) {
+                          <span class="protected"
+                            ><nx-icon name="lock" />Protegido</span
+                          >
+                        }
+                      </p>
+                    </div>
+                    @if (!readOnly()) {
+                      <div class="row-actions">
+                        <button
+                          mat-stroked-button
+                          type="button"
+                          disabledInteractive
+                          [disabled]="busy()"
+                          [attr.aria-label]="'Recuperar ' + book.alias"
+                          (click)="recover(book, row)"
+                        >
+                          Recuperar
+                        </button>
+                        <button
+                          mat-icon-button
+                          type="button"
+                          class="danger-icon"
+                          disabledInteractive
+                          [disabled]="busy()"
+                          [attr.aria-label]="
+                            'Eliminar ' + book.alias + ' para siempre'
+                          "
+                          matTooltip="Eliminar para siempre"
+                          (click)="confirmPurge(book)"
+                        >
+                          <nx-icon name="trash" />
+                        </button>
+                      </div>
+                    }
+                  </li>
+                }
+              </ul>
+            } @else {
+              <div class="outcome">
+                <span class="empty-mark"><nx-icon name="check" /></span>
+                <p class="headline">No hay libros eliminados</p>
+                <p>Los que elimines aparecerán aquí por si los necesitas.</p>
+              </div>
+            }
+          }
+        }
+        @case ("purge") {
+          @if (target(); as book) {
+            <div class="hero danger">
+              <nx-book-cover [name]="book.alias" />
+              <div>
+                <strong>{{ book.alias }}</strong>
+                <p>Esta acción no se puede deshacer.</p>
+              </div>
+            </div>
+            <div class="scope">
+              <section>
+                <h3>Se borra</h3>
+                <ul>
+                  <li>Sus movimientos y comprobantes</li>
+                  <li>Las copias que Nexora guarda con él</li>
+                </ul>
+              </section>
+              <section>
+                <h3>No se toca</h3>
+                <ul>
+                  <li>Tus otros libros</li>
+                  <li>Las copias que tengas en otras carpetas</li>
+                </ul>
+              </section>
+            </div>
+            <form id="purge-book" (ngSubmit)="purge()">
+              <p id="purge-name">
+                Para confirmar, escribe <strong>{{ book.alias }}</strong>
+              </p>
+              <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                <mat-label>Nombre del libro</mat-label>
+                <input
+                  matInput
+                  name="confirmation"
+                  autocomplete="off"
+                  spellcheck="false"
+                  autocapitalize="none"
+                  aria-describedby="purge-name"
+                  [readonly]="busy()"
+                  [ngModel]="confirmation()"
+                  (ngModelChange)="confirmation.set($event)"
+                />
+                @if (confirmation().trim() === book.alias.trim()) {
+                  <nx-icon matSuffix class="match" name="check" />
+                }
+              </mat-form-field>
+              @if (book.protected) {
+                <nx-security-credential
+                  [label]="
+                    emergency()
+                      ? 'Clave de emergencia'
+                      : 'Contraseña de este libro'
+                  "
+                  [autocomplete]="emergency() ? 'off' : 'current-password'"
+                  fieldName="purge-credential"
+                  [(value)]="credential"
+                  [busy]="busy()"
+                />
+                <mat-checkbox
+                  name="emergency"
+                  [disabled]="busy()"
+                  [ngModel]="emergency()"
+                  (ngModelChange)="emergency.set($event); credential.set('')"
+                  >Usar clave de emergencia</mat-checkbox
+                >
+              }
+            </form>
+          }
+        }
+        @case ("purged") {
+          @if (target(); as book) {
+            <div class="outcome">
+              <div class="scene gone" aria-hidden="true">
+                @for (slice of [0, 1, 2, 3]; track slice) {
+                  <span class="slice">
+                    <nx-book-cover [name]="book.alias" />
+                  </span>
+                }
+                <span class="seal"><nx-icon name="check" /></span>
+              </div>
+              <p class="headline" role="status">
+                «{{ book.alias }}» ya no está en este equipo
+              </p>
+              <p>Las copias que tengas en otras carpetas siguen en su sitio.</p>
+            </div>
+          }
+        }
+      }
+    </div>
+  }
+  <nx-error [message]="error()">
+    @if (step() === "list") {
+      <button error-actions mat-button [disabled]="busy()" (click)="load()">
+        Actualizar lista
+      </button>
+    }
+  </nx-error>
+</mat-dialog-content>
+<mat-dialog-actions align="end">
+  @switch (step()) {
+    @case ("delete") {
+      <button
+        mat-button
+        type="button"
+        [disabled]="busy()"
+        (click)="dismiss.emit()"
+      >
+        Cancelar
+      </button>
+      <button
+        mat-flat-button
+        type="button"
+        class="destructive"
+        [disabled]="busy() || readOnly()"
+        (click)="remove()"
+      >
+        Eliminar libro
+      </button>
+    }
+    @case ("deleted") {
+      <button mat-button type="button" [disabled]="busy()" (click)="undo()">
+        Deshacer
+      </button>
+      <button
+        mat-flat-button
+        type="button"
+        [disabled]="busy()"
+        (click)="dismiss.emit()"
+      >
+        Listo
+      </button>
+    }
+    @case ("list") {
+      <button
+        mat-button
+        type="button"
+        [disabled]="busy()"
+        (click)="dismiss.emit()"
+      >
+        Volver a Libros
+      </button>
+    }
+    @case ("purge") {
+      <button mat-button type="button" [disabled]="busy()" (click)="toList()">
+        Cancelar
+      </button>
+      <button
+        mat-flat-button
+        type="submit"
+        form="purge-book"
+        class="destructive"
+        [disabled]="busy() || !confirmed()"
+      >
+        Eliminar para siempre
+      </button>
+    }
+    @case ("purged") {
+      <button
+        mat-flat-button
+        type="button"
+        [disabled]="busy()"
+        (click)="toList()"
+      >
+        Listo
+      </button>
+    }
+  }
+</mat-dialog-actions>
