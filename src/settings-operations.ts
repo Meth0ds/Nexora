@@ -1,4 +1,4 @@
-import { DestroyRef, inject, signal } from "@angular/core";
+import { DestroyRef, inject, linkedSignal, signal } from "@angular/core";
 import { currentBookSession } from "./api";
 import { BookService, errorText } from "./book.service";
 import { UpdaterService } from "./updater.service";
@@ -10,6 +10,15 @@ export class SettingsOperations {
   private readonly destroyRef = inject(DestroyRef);
   readonly error = signal("");
   readonly message = signal("");
+  /** Keeps the place of the last message while working, so nothing jumps. */
+  readonly heldMessage = linkedSignal<
+    { message: string; busy: boolean },
+    string
+  >({
+    source: () => ({ message: this.message(), busy: this.busy() }),
+    computation: ({ message, busy }, previous) =>
+      message || (busy ? (previous?.value ?? "") : ""),
+  });
   readonly busy = signal(false);
 
   async run(

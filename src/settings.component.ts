@@ -52,6 +52,7 @@ import { isMacPlatform } from "./platform";
 import { BookSecurity } from "./book-security.service";
 import { SettingsOperations } from "./settings-operations";
 import { SettingsProtection } from "./settings-protection";
+import { SettingsSecurityComponent } from "./settings-security.component";
 import { SettingsBoxes } from "./settings-boxes";
 import { SettingsCopyInspection } from "./settings-copy-inspection";
 import {
@@ -86,6 +87,7 @@ interface SettingsDialogData {
 @Component({
   standalone: true,
   imports: [
+    SettingsSecurityComponent,
     SettingsShortcuts,
     SettingsLedgerPreview,
     MatExpansionModule,
@@ -134,7 +136,7 @@ export class SettingsComponent {
   readonly showIndex = signal(!this.data?.section);
   readonly backupTab = signal<"status" | "options" | "restore">("status");
   readonly recentCopy = signal<BackupInfo | null>(null);
-  private readonly operations = new SettingsOperations();
+  protected readonly operations = new SettingsOperations();
   readonly error = this.operations.error;
   readonly message = this.operations.message;
   readonly trash = viewChild(RecycleComponent);

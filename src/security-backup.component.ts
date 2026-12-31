@@ -27,6 +27,7 @@ import { backupFileName } from "./backup-display";
 import { SecurityCredentialComponent } from "./security-credential.component";
 import type { RestorePreview } from "./types";
 import { ErrorMessage, Icon } from "./ui";
+import { ProtectionArtComponent } from "./protection-art.component";
 
 type BackupCredential = { secret: string; recovery: boolean };
 type CredentialDialogData =
@@ -41,29 +42,36 @@ type BookRecoveryResult = true | { failure: unknown };
     MatProgressBarModule,
     ErrorMessage,
     Icon,
+    ProtectionArtComponent,
     SecurityCredentialComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <h2 id="backup-credential-title" mat-dialog-title class="security-title">
-      <nx-icon name="lock" />
-      {{
-        data.kind === "backup" ? "Copia cifrada" : "Confirma el acceso al libro"
-      }}
-    </h2>
+    <div class="security-hero">
+      <nx-protection-art [state]="busy() ? 'working' : 'closed'" />
+      <div>
+        <h2 id="backup-credential-title" mat-dialog-title>
+          {{
+            data.kind === "backup"
+              ? "Copia cifrada"
+              : "Confirma el acceso al libro"
+          }}
+        </h2>
+        <p>
+          {{
+            data.kind === "backup"
+              ? "Usa la contraseña o la clave que estaba vigente al crear la copia."
+              : "Confirma su contraseña o clave actual para conservar la protección."
+          }}
+        </p>
+      </div>
+    </div>
     <mat-dialog-content class="security-content">
       @if (data.kind === "backup") {
-        <p>
-          <strong>{{ fileName(data.path) }}</strong>
+        <p class="file">
+          <nx-icon name="file" /><strong>{{ fileName(data.path) }}</strong>
         </p>
       }
-      <p>
-        {{
-          data.kind === "backup"
-            ? "Usa la contraseña o clave de emergencia que estaba vigente cuando se creó la copia."
-            : "Para conservar la protección del libro, confirma su contraseña o clave de emergencia actual."
-        }}
-      </p>
       <nx-error [message]="error()" />
       <form
         id="backup-credential-form"

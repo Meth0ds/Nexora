@@ -157,7 +157,7 @@
         [disabled]="busy() || updater.locked()"
         (click)="backToIndex()"
       >
-        <nx-icon name="chevron" /> Volver a Ajustes
+        <nx-icon class="lead" name="chevron" /> Volver a Ajustes
       </button>
     }
     <div class="section-head">
@@ -207,13 +207,8 @@
         Actualizar libro
       </button>
     }
-    @if (message() && !restorePending()) {
-      <p class="success" role="status">
-        <nx-icon name="check" />{{ message() }}
-      </p>
-    }
     @if (busy() && !copies.checking()) {
-      <mat-progress-bar mode="indeterminate" />
+      <mat-progress-bar mode="indeterminate" aria-label="Procesando ajustes" />
     }
     @if (visited().has("trash") && !restorePending()) {
       <div [hidden]="tab() !== 'trash'">
@@ -1217,188 +1212,10 @@
         </div>
       }
       @case ("security") {
-        <section class="settings-group" aria-labelledby="encryption-title">
-          <div class="group-head">
-            <h4 id="encryption-title">Cifrado del libro</h4>
-          </div>
-          <div class="group-body">
-            <div
-              class="settings-summary protection-summary"
-              [class.protected]="security.state()?.protected"
-            >
-              <nx-icon name="lock" />
-              <div>
-                <strong id="encryption-status" tabindex="-1">{{
-                  security.state()?.protected
-                    ? "Cifrado activado"
-                    : "Cifrado desactivado"
-                }}</strong>
-                <p>
-                  {{
-                    security.state()?.protected
-                      ? "Nexora pide la contraseña al abrir el libro y cifra las nuevas copias."
-                      : "Protege el libro y sus copias nuevas con una contraseña y una clave de emergencia."
-                  }}
-                </p>
-              </div>
-            </div>
-            @if (security.state()?.protected) {
-              <p class="help">
-                Bloquea el libro desde la barra principal. Nexora también lo
-                bloquea al cerrar.
-              </p>
-            } @else {
-              <div class="action-row">
-                <button
-                  mat-flat-button
-                  type="button"
-                  [disabled]="busy() || updater.locked()"
-                  (click)="protection.changeProtection('enable', $event)"
-                >
-                  Cifrar el libro
-                </button>
-              </div>
-            }
-          </div>
-        </section>
-        <section class="settings-group" aria-labelledby="auto-lock-title">
-          <div class="group-head">
-            <h4 tabindex="-1" id="auto-lock-title">Bloqueo automático</h4>
-          </div>
-          <div class="group-body">
-            @if (security.state()?.protected) {
-              <form
-                class="settings-form"
-                [formGroup]="protection.autoLockForm"
-                (ngSubmit)="protection.saveAutoLock()"
-                novalidate
-              >
-                <mat-slide-toggle
-                  aria-describedby="auto-lock-description"
-                  [checked]="protection.autoLockForm.controls.enabled.value"
-                  [disabled]="busy() || updater.locked()"
-                  (change)="
-                    protection.autoLockForm.controls.enabled.setValue(
-                      $event.checked
-                    )
-                  "
-                >
-                  Bloquear por inactividad
-                </mat-slide-toggle>
-                <p class="help" id="auto-lock-description">
-                  Guarda los formularios antes de ausentarte. Al bloquear el
-                  libro, Nexora cierra las ventanas abiertas.
-                </p>
-                @if (protection.autoLockForm.controls.enabled.value) {
-                  <mat-form-field
-                    class="auto-lock-minutes"
-                    appearance="outline"
-                    subscriptSizing="dynamic"
-                  >
-                    <mat-label>Minutos de inactividad</mat-label>
-                    <input
-                      matInput
-                      id="auto-lock-minutes"
-                      type="number"
-                      inputmode="numeric"
-                      formControlName="minutes"
-                      min="1"
-                      max="120"
-                      step="1"
-                      required
-                      [readonly]="busy() || updater.locked()"
-                    />
-                    <mat-hint>Entre 1 y 120 minutos.</mat-hint>
-                    <mat-error
-                      >Introduce un número entero entre 1 y 120.</mat-error
-                    >
-                  </mat-form-field>
-                }
-                @if (security.state()?.autoLockError; as warning) {
-                  <nx-error
-                    heading="Revisa el bloqueo automático"
-                    [message]="warning"
-                  />
-                }
-                <div class="action-row">
-                  <button
-                    mat-flat-button
-                    type="submit"
-                    [disabled]="
-                      busy() ||
-                      updater.locked() ||
-                      (!hasSectionChanges('security') &&
-                        !security.state()?.autoLockError)
-                    "
-                  >
-                    Guardar bloqueo automático
-                  </button>
-                </div>
-              </form>
-            } @else {
-              <p class="help">
-                Cifra el libro para activar el bloqueo por inactividad.
-              </p>
-            }
-          </div>
-        </section>
-        @if (security.state()?.protected) {
-          <section class="settings-group" aria-labelledby="credentials-title">
-            <div class="group-head">
-              <h4 tabindex="-1" id="credentials-title">
-                Contraseña y recuperación
-              </h4>
-            </div>
-            <div class="group-body">
-              <div class="action-row">
-                <button
-                  mat-stroked-button
-                  type="button"
-                  [disabled]="busy() || updater.locked()"
-                  (click)="
-                    protection.changeProtection('change_password', $event)
-                  "
-                >
-                  Cambiar contraseña
-                </button>
-                <button
-                  mat-stroked-button
-                  type="button"
-                  [disabled]="busy() || updater.locked()"
-                  (click)="
-                    protection.changeProtection('renew_recovery', $event)
-                  "
-                >
-                  Renovar clave de emergencia
-                </button>
-              </div>
-            </div>
-          </section>
-          <section
-            class="settings-group danger-group"
-            aria-labelledby="disable-encryption-title"
-          >
-            <div class="group-head">
-              <h4 id="disable-encryption-title">Desactivar el cifrado</h4>
-              <p class="help">
-                El libro y las nuevas copias se guardarán sin cifrar. Las copias
-                cifradas que ya existen conservarán su protección.
-              </p>
-            </div>
-            <div class="group-body">
-              <div class="action-row">
-                <button
-                  mat-button
-                  type="button"
-                  [disabled]="busy() || updater.locked()"
-                  (click)="protection.changeProtection('disable', $event)"
-                >
-                  Desactivar el cifrado
-                </button>
-              </div>
-            </div>
-          </section>
-        }
+        <nx-settings-security
+          [protection]="protection"
+          [blocked]="busy() || updater.locked()"
+        />
       }
       @case ("app") {
         <section class="settings-group" aria-labelledby="appearance-title">
@@ -1605,6 +1422,11 @@
           </div>
         </form>
       }
+    }
+    @if (!restorePending() && operations.heldMessage(); as held) {
+      <p class="success" role="status" [class.waiting]="!message()">
+        <nx-icon name="check" />{{ held }}
+      </p>
     }
   </section>
 </div>

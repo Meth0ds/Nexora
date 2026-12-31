@@ -130,6 +130,9 @@ h1 {
     width: 136px;
     margin-block: calc(-1 * var(--space-3));
   }
+  nx-protection-art {
+    inline-size: 112px;
+  }
 }
 .lead {
   max-width: 72ch;
@@ -207,6 +210,10 @@ h1 {
   }
   .setup-layout {
     padding-block: var(--space-2);
+  }
+  // The steps already done take little: the current one is what matters.
+  mat-stepper {
+    --mat-stepper-header-height: 48px;
   }
   // The connecting line of the vertical steps already frames the content.
   .setup-step {

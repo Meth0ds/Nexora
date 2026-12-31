@@ -142,8 +142,10 @@
     white-space: normal;
     --mat-button-text-state-layer-color: var(--on-header);
     --mat-button-text-ripple-color: #ffffff1f;
-    &:not(:disabled) {
-      color: var(--header-icons);
+    color: var(--header-icons);
+    // While a window works on top, the sections rest but still read.
+    &:disabled {
+      color: color-mix(in srgb, var(--header-icons) 55%, transparent);
     }
     &:focus-visible {
       outline-color: var(--brand);
@@ -312,6 +314,9 @@
       nx-settings-box-list,
       nx-settings-shortcuts
     ) {
+    animation: settings-arrive 260ms var(--motion-emphasized);
+  }
+  .settings-body .success:not(.waiting) {
     animation: settings-arrive 260ms var(--motion-emphasized);
   }
   .settings-nav nav > button.active::after {
@@ -635,7 +640,7 @@ nx-license {
   }
   p {
     grid-column: 1;
-    padding-inline-start: 56px;
+    padding-inline-start: 62px;
     color: var(--muted);
   }
   mat-form-field {
@@ -682,9 +687,23 @@ nx-license {
     flex: 1 1 190px;
   }
 }
-.settings-body > nx-error:has([role="alert"]),
-.settings-body > mat-progress-bar {
+.settings-body > nx-error:has([role="alert"]) {
   margin-block-end: 14px;
+}
+// At the end and always in view: it never pushes what is being used.
+.settings-body .success {
+  position: sticky;
+  z-index: 4;
+  bottom: -20px;
+  margin: 14px 0 0;
+  box-shadow: 0 6px 20px var(--elevation-shadow);
+}
+.settings-body .success.waiting {
+  visibility: hidden;
+}
+// Takes no room: what is below must not move while saving.
+.settings-body > mat-progress-bar {
+  margin-block: -10px 6px;
 }
 #settings-refresh-book {
   margin-block-end: 14px;
@@ -713,9 +732,6 @@ nx-license {
     margin-block-start: 4px;
     color: var(--muted);
   }
-}
-.protection-summary.protected {
-  background: var(--selected);
 }
 .reset-details {
   display: grid;
@@ -930,6 +946,13 @@ nx-license {
 @media (width < 600px) {
   :host {
     --rail: 0px;
+  }
+  .settings-search {
+    @include mat.form-field-overrides(
+      (
+        container-text-size: 16px,
+      )
+    );
   }
   .panel-header {
     min-height: 52px;

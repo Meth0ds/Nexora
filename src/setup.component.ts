@@ -37,6 +37,7 @@ import { newPasswordIssue } from "./security-credential.component";
 import { SettingsSectionArt } from "./settings-section-art.component";
 import { SetupBoxesComponent } from "./setup-boxes.component";
 import { SetupDraft, type SetupIssue } from "./setup-draft";
+import { ProtectionArtComponent } from "./protection-art.component";
 import { SetupOpening } from "./setup-opening";
 import { SetupProtection } from "./setup-protection";
 import { SetupProtectionComponent } from "./setup-protection.component";
@@ -73,6 +74,7 @@ function spanishStepper() {
     ReactiveFormsModule,
     SettingsSectionArt,
     SetupBoxesComponent,
+    ProtectionArtComponent,
     SetupProtectionComponent,
     SetupSummaryComponent,
   ],
@@ -126,7 +128,7 @@ export class SetupComponent {
   readonly art = computed(() => {
     const step = this.step();
     if (step === "boxes" || step === "backups") return step;
-    return step === "protection" ? "security" : "general";
+    return "general";
   });
   private readonly passed = signal<ReadonlySet<SetupStep>>(new Set());
   private readonly values = toSignal(

@@ -1,5 +1,6 @@
+import AxeBuilder from "@axe-core/playwright";
 import { currentReport } from "./report-navigation";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { preview } from "../../src/preview";
 import { monthRange } from "../../src/money";
 import type { ProtectionSnapshot } from "../../src/book-security.service";
@@ -18,6 +19,20 @@ const book = preview({
   include_voided: false,
   show_empty: false,
 });
+
+/** Colours are only final once the entrance animations have ended. */
+async function expectAccessible(page: Page) {
+  await page.waitForFunction(() =>
+    document
+      .getAnimations()
+      .every(
+        (animation) =>
+          animation.playState !== "running" ||
+          animation.effect?.getTiming().iterations === Infinity,
+      ),
+  );
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+}
 
 test("muestra la hora exacta de Seguridad y permite reintentar y comprobar copias", async ({
   page,
@@ -533,6 +548,11 @@ test("guarda el bloqueo del equipo y cierra los ajustes cuando vence la sesión"
   await expect(toggle).not.toBeChecked();
   await toggle.press("Space");
   await expect(minutes).toHaveValue("5");
+  await settings.getByRole("button", { name: "30 min" }).click();
+  await expect(minutes).toHaveValue("30");
+  await expect(
+    settings.getByRole("button", { name: "30 min", pressed: true }),
+  ).toBeVisible();
   await minutes.fill("1.5");
   await save.click();
   await expect(
@@ -576,8 +596,25 @@ test("guarda el bloqueo del equipo y cierra los ajustes cuando vence la sesión"
     .toBe("renewed-session");
   await toggle.click();
   await expect(minutes).toHaveCount(0);
+  // The message of the previous save keeps its place, so nothing moves.
+  await toggle.evaluate((element) => {
+    const heights = new Set<number>();
+    (window as any).togglePlaces = heights;
+    const watch = () => {
+      heights.add(Math.round(element.getBoundingClientRect().y));
+      if (element.isConnected) requestAnimationFrame(watch);
+    };
+    watch();
+  });
   await save.click();
   await expect(save).toBeDisabled();
+  await expect(toggle).toBeEnabled();
+  await expect(
+    settings.getByText("Bloqueo automático guardado."),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(() => [...(window as any).togglePlaces]),
+  ).toHaveLength(1);
   await toggle.click();
   await expect(minutes).toHaveValue("12");
   await page.evaluate(() => (window as any).replaceIdleSession());
@@ -1085,14 +1122,21 @@ test("cifra desde Ajustes y bloquea el libro sin mostrar datos ni aceptar evento
   const repeatedPassword = dialog.getByLabel("Repite la contraseña", {
     exact: true,
   });
+  await newPassword.fill("ñu".normalize("NFD"));
+  await expect(dialog.getByText("Faltan 13 caracteres")).toBeVisible();
+  await newPassword.fill("a".repeat(14));
+  await expect(dialog.getByText("Falta 1 carácter")).toBeVisible();
   await newPassword.fill(password);
+  await expect(dialog.getByText("Longitud suficiente")).toBeVisible();
   await repeatedPassword.fill("Una contraseña que no coincide");
+  await expect(dialog.getByText("Las dos son iguales")).toHaveCount(0);
   await expect(newPassword).toHaveValue(password);
   await expect(repeatedPassword).toHaveValue("Una contraseña que no coincide");
   await dialog.getByRole("button", { name: "Continuar" }).click();
   await expect(dialog.getByText("Las contraseñas no coinciden.")).toBeVisible();
   await expect(repeatedPassword).toBeFocused();
   await repeatedPassword.fill(password.normalize("NFD"));
+  await expect(dialog.getByText("Las dos son iguales")).toBeVisible();
   await dialog.getByRole("button", { name: "Continuar" }).click();
   await expect(dialog.getByText(recovery, { exact: true })).toBeVisible();
   await dialog.getByRole("button", { name: "Atrás", exact: true }).click();
@@ -1115,6 +1159,10 @@ test("cifra desde Ajustes y bloquea el libro sin mostrar datos ni aceptar evento
   );
   await expect(confirmation).toHaveValue("");
   await expect(confirmation).toBeFocused();
+  await expect(dialog.getByText("La clave coincide")).toHaveCount(0);
+  await confirmation.fill(recovery.toLowerCase());
+  await expect(dialog.getByText("La clave coincide")).toBeVisible();
+  await expectAccessible(page);
   await confirmation.fill(recovery);
   await dialog
     .getByRole("button", { name: "Cifrar el libro", exact: true })
@@ -1123,6 +1171,7 @@ test("cifra desde Ajustes y bloquea el libro sin mostrar datos ni aceptar evento
     settings.getByText("Cifrado activado", { exact: true }),
   ).toBeFocused();
   await expect(dialog).toHaveCount(0);
+  await expectAccessible(page);
   await settings
     .getByRole("button", { name: "Renovar clave de emergencia", exact: true })
     .click();

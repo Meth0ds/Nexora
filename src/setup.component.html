@@ -93,7 +93,17 @@
                         <p class="lead">{{ heading().text }}</p>
                       </div>
                       @if (!compact()) {
-                        <nx-settings-art [section]="art()" />
+                        @if (item.id === "protection") {
+                          <nx-protection-art
+                            [state]="
+                              protection.choice() === 'encrypted'
+                                ? 'closed'
+                                : 'open'
+                            "
+                          />
+                        } @else {
+                          <nx-settings-art [section]="art()" />
+                        }
                       }
                     </header>
                     <nx-error [message]="error()" />

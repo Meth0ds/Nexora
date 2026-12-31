@@ -26,6 +26,13 @@ import {
 } from "./book-security.service";
 import { errorCode, errorText, writeCommitted } from "./ipc-error";
 import { ErrorMessage, Icon } from "./ui";
+import { morph } from "./motion";
+import { NewPasswordComponent } from "./new-password.component";
+import { ProtectionArtComponent } from "./protection-art.component";
+import {
+  RecoveryKeyComponent,
+  sameRecoveryKey,
+} from "./recovery-key.component";
 import {
   newPasswordIssue,
   SecurityCredentialComponent,
@@ -38,6 +45,13 @@ const labels: Record<ProtectionChange, string> = {
   recover_password: "Recuperar el acceso",
   disable: "Desactivar el cifrado",
 };
+const leads: Record<ProtectionChange, string> = {
+  enable: "Solo se abrirá con tu contraseña.",
+  change_password: "La anterior dejará de abrir este libro.",
+  renew_recovery: "La anterior dejará de abrir este libro.",
+  recover_password: "Usa la clave de emergencia y elige otra contraseña.",
+  disable: "Cualquiera que use este equipo podrá abrir el libro.",
+};
 
 @Component({
   standalone: true,
@@ -47,114 +61,168 @@ const labels: Record<ProtectionChange, string> = {
     MatProgressBarModule,
     ErrorMessage,
     Icon,
+    NewPasswordComponent,
+    ProtectionArtComponent,
+    RecoveryKeyComponent,
     SecurityCredentialComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <h2 mat-dialog-title id="security-change-title" class="security-title">
-      <nx-icon name="lock" />{{ title }}
-    </h2>
+    <div
+      class="security-hero"
+      [class.plain]="converting()"
+      [class.danger]="change === 'disable'"
+    >
+      @if (!converting()) {
+        <nx-protection-art [state]="art()" />
+      }
+      <div>
+        <h2 mat-dialog-title id="security-change-title">{{ title }}</h2>
+        <p>{{ lead }}</p>
+      </div>
+    </div>
+    @if (change !== "disable" && !committed()) {
+      <ol class="steps" aria-label="Pasos">
+        <li
+          class="reached"
+          [attr.aria-current]="stage() === 'credentials' ? 'step' : null"
+        >
+          {{ asksPassword ? "Contraseña" : "Comprobación" }}
+        </li>
+        <li
+          [class.reached]="stage() === 'code'"
+          [attr.aria-current]="stage() === 'code' ? 'step' : null"
+        >
+          Clave de emergencia
+        </li>
+      </ol>
+    }
     <mat-dialog-content class="security-content">
       <nx-error heading="Revisa esta operación" [message]="error()" />
       @if (committed()) {
         <p>El cambio de protección está guardado.</p>
-      } @else if (stage() === "credentials") {
-        @switch (change) {
-          @case ("enable") {
-            <p>
-              El libro y las nuevas copias de Nexora se guardarán cifrados. Las
-              copias anteriores y los informes que hayas exportado conservan su
-              formato original.
-            </p>
-            <p>
-              Mientras el libro esté abierto, deja el equipo bajo tu control o
-              bloquéalo desde Nexora. Para abrir el libro y sus copias cifradas,
-              usa una versión de Nexora compatible con el cifrado.
-            </p>
-          }
-          @case ("disable") {
-            <p class="notice">
-              El libro activo y las nuevas copias quedarán sin cifrar. Las
-              copias cifradas existentes conservarán sus credenciales.
-            </p>
-          }
-          @case ("recover_password") {
-            <p>
-              Introduce la clave de emergencia que guardaste y elige una
-              contraseña nueva.
-            </p>
-          }
-          @default {
-            <p>
-              Se emitirá una nueva clave de emergencia. Las copias existentes
-              seguirán usando las credenciales con las que se crearon.
-            </p>
-          }
-        }
-        <form id="security-change-form" class="fields" (submit)="next($event)">
-          @if (change !== "enable") {
-            <nx-security-credential
-              [label]="
-                change === 'recover_password'
-                  ? 'Clave de emergencia actual'
-                  : 'Contraseña actual'
-              "
-              [autocomplete]="
-                change === 'recover_password' ? 'off' : 'current-password'
-              "
-              [busy]="busy()"
-              [(value)]="current"
-            />
-          }
-          @if (asksPassword) {
-            <p class="hint">
-              Usa al menos 15 caracteres. Una frase larga y fácil de recordar es
-              una buena opción.
-            </p>
-            <nx-security-credential
-              label="Nueva contraseña"
-              autocomplete="new-password"
-              fieldName="new-password"
-              [busy]="busy()"
-              [(value)]="password"
-            />
-            <nx-security-credential
-              label="Repite la contraseña"
-              autocomplete="new-password"
-              fieldName="confirm-password"
-              [busy]="busy()"
-              [(value)]="repeated"
-            />
-          }
-        </form>
-      } @else {
-        <p>
-          Guarda esta clave fuera de Nexora, en un gestor de contraseñas o en
-          papel. Si pierdes la contraseña y la clave, perderás el acceso al
-          libro y a las copias protegidas con ellas.
-        </p>
-        <div class="recovery-code" aria-label="Nueva clave de emergencia">
-          {{ code() }}
-        </div>
-        <p class="hint">
-          La nueva clave quedará activa al confirmar este cambio.
-        </p>
-        <form
-          id="security-change-form"
-          class="fields"
-          (submit)="commit($event)"
-        >
-          <nx-security-credential
-            label="Introduce la clave que has guardado"
-            autocomplete="off"
-            [busy]="busy()"
-            [(value)]="confirmation"
-          />
-        </form>
       }
-      @if (busy()) {
-        <p role="status" class="hint">{{ progress() }}</p>
-        <mat-progress-bar mode="indeterminate" [attr.aria-label]="progress()" />
+      @if (converting()) {
+        <div class="working">
+          <nx-protection-art state="working" />
+          <p role="status">{{ progress() }}</p>
+          <mat-progress-bar
+            mode="indeterminate"
+            [attr.aria-label]="progress()"
+          />
+          <span
+            >No cierres Nexora. El libro anterior se conserva hasta
+            terminar.</span
+          >
+        </div>
+      } @else if (!committed()) {
+        @for (shown of [stage()]; track shown) {
+          <div class="stage" [class.back]="backward()">
+            @if (shown === "credentials") {
+              @switch (change) {
+                @case ("enable") {
+                  <ul class="facts">
+                    <li>
+                      <nx-icon name="shield" />
+                      <span
+                        ><strong>Se cifran el libro y sus copias nuevas</strong
+                        >Las copias anteriores y los informes que ya exportaste
+                        no cambian.</span
+                      >
+                    </li>
+                    <li>
+                      <nx-icon name="lock" />
+                      <span
+                        ><strong>Te protege cuando está cerrado</strong>Si te
+                        ausentas con el libro abierto, bloquéalo desde
+                        Nexora.</span
+                      >
+                    </li>
+                  </ul>
+                }
+                @case ("disable") {
+                  <ul class="facts">
+                    <li>
+                      <nx-icon name="book" />
+                      <span
+                        ><strong>El libro se guardará sin cifrar</strong>También
+                        las copias que se creen a partir de ahora.</span
+                      >
+                    </li>
+                    <li>
+                      <nx-icon name="lock" />
+                      <span
+                        ><strong>Las copias cifradas siguen cifradas</strong
+                        >Guarda sus contraseñas y claves para poder
+                        abrirlas.</span
+                      >
+                    </li>
+                  </ul>
+                }
+                @default {
+                  <p>
+                    Se emitirá una nueva clave de emergencia. Las copias que ya
+                    existen siguen usando las credenciales con las que se
+                    crearon.
+                  </p>
+                }
+              }
+              <form
+                id="security-change-form"
+                class="fields"
+                (submit)="next($event)"
+              >
+                @if (change !== "enable") {
+                  <nx-security-credential
+                    [label]="
+                      change === 'recover_password'
+                        ? 'Clave de emergencia actual'
+                        : 'Contraseña actual'
+                    "
+                    [autocomplete]="
+                      change === 'recover_password' ? 'off' : 'current-password'
+                    "
+                    [busy]="busy()"
+                    [(value)]="current"
+                  />
+                }
+                @if (asksPassword) {
+                  <nx-new-password
+                    [busy]="busy()"
+                    [(password)]="password"
+                    [(repeated)]="repeated"
+                  />
+                }
+              </form>
+            } @else {
+              <p>
+                Guárdala fuera de Nexora, en un gestor de contraseñas o en
+                papel. Si pierdes la contraseña y esta clave, nadie podrá
+                recuperar el libro ni sus copias.
+              </p>
+              <form
+                id="security-change-form"
+                class="fields"
+                (submit)="commit($event)"
+              >
+                <nx-recovery-key
+                  label="Nueva clave de emergencia"
+                  fieldName="password"
+                  [code]="code()"
+                  [busy]="busy()"
+                  [(confirmation)]="confirmation"
+                />
+              </form>
+            }
+          </div>
+        }
+        @if (busy()) {
+          <p role="status">{{ progress() }}</p>
+          <mat-progress-bar
+            mode="indeterminate"
+            [attr.aria-label]="progress()"
+          />
+        }
       }
     </mat-dialog-content>
     <mat-dialog-actions align="end" class="security-actions">
@@ -181,7 +249,7 @@ const labels: Record<ProtectionChange, string> = {
           Cancelar
         </button>
       }
-      @if (!committed()) {
+      @if (!committed() && !converting()) {
         @if (stage() === "code") {
           <button mat-button type="button" (click)="back()" [disabled]="busy()">
             Atrás
@@ -191,6 +259,7 @@ const labels: Record<ProtectionChange, string> = {
           mat-flat-button
           type="submit"
           form="security-change-form"
+          [class.destructive]="change === 'disable'"
           [disabled]="busy()"
         >
           {{
@@ -212,6 +281,7 @@ export class SecurityChangeComponent {
   readonly security = inject(BookSecurity);
   readonly change = inject<ProtectionChange>(MAT_DIALOG_DATA);
   readonly title = labels[this.change];
+  readonly lead = leads[this.change];
   readonly asksPassword = [
     "enable",
     "change_password",
@@ -230,6 +300,20 @@ export class SecurityChangeComponent {
   readonly canCancel = computed(
     () => this.security.state()?.cancellable ?? false,
   );
+  readonly backward = signal(false);
+  /** Rewriting the book takes a while: it gets the whole window. */
+  readonly converting = computed(
+    () =>
+      this.busy() &&
+      ["converting", "publishing"].includes(this.security.state()?.step ?? ""),
+  );
+  readonly art = computed(() => {
+    if (this.busy()) return "working" as const;
+    return this.change === "enable" &&
+      !sameRecoveryKey(this.confirmation(), this.code())
+      ? ("open" as const)
+      : ("closed" as const);
+  });
   readonly progress = computed(
     () =>
       protectionSteps[this.security.state()?.step ?? ""] ??
@@ -289,9 +373,10 @@ export class SecurityChangeComponent {
         current: this.change === "enable" ? null : this.current(),
       });
       if (this.ref.getState() !== MatDialogState.OPEN) return;
-      this.repeated.set("");
-      this.code.set(code);
-      this.stage.set("code");
+      this.show("code", () => {
+        this.repeated.set("");
+        this.code.set(code);
+      });
       this.focusInput();
     } catch (error) {
       if (this.ref.getState() !== MatDialogState.OPEN) return;
@@ -321,11 +406,26 @@ export class SecurityChangeComponent {
   }
 
   back() {
-    this.confirmation.set("");
-    this.code.set("");
-    this.error.set("");
-    this.stage.set("credentials");
+    this.show("credentials", () => {
+      this.confirmation.set("");
+      this.code.set("");
+      this.error.set("");
+    });
     this.focusInput();
+  }
+
+  private show(stage: "credentials" | "code", change: () => void) {
+    if (stage === this.stage()) return change();
+    morph(
+      () =>
+        this.element.nativeElement.closest<HTMLElement>(".mdc-dialog__surface"),
+      () => {
+        change();
+        this.backward.set(stage === "credentials");
+        this.stage.set(stage);
+      },
+      this.injector,
+    );
   }
 
   async commit(event?: Event) {

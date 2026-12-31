@@ -1,7 +1,90 @@
-.security-content {
+@use "@angular/material" as mat;
+
+:host {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: inherit;
+}
+.security-hero {
+  flex: none;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 20px;
+  padding: 22px 24px 18px;
+  background: var(--balance-surface);
+  border-block-end: 1px solid var(--line);
+  overflow-wrap: anywhere;
+  nx-protection-art {
+    inline-size: 92px;
+  }
+  h2.mat-mdc-dialog-title {
+    margin: 0;
+    padding: 0;
+    color: var(--navy);
+    font: var(--mat-sys-title-large);
+    &::before {
+      display: none;
+    }
+  }
+  p {
+    margin: 4px 0 0;
+    color: var(--muted);
+    font: var(--mat-sys-body-medium);
+  }
+  &.plain {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  &.danger {
+    background: var(--danger-surface);
+    border-color: var(--danger-border);
+    p {
+      color: var(--danger-text);
+    }
+  }
+}
+.steps {
+  flex: none;
+  display: flex;
+  gap: 8px;
+  margin: 0;
+  padding: 14px 24px 12px;
+  list-style: none;
+  li {
+    position: relative;
+    flex: 1;
+    padding-block-start: 10px;
+    color: var(--muted);
+    font: var(--mat-sys-label-medium);
+    &::before,
+    &::after {
+      content: "";
+      position: absolute;
+      inset: 0 0 auto;
+      block-size: 4px;
+      border-radius: 4px;
+      background: var(--line);
+    }
+    &::after {
+      background: var(--thread);
+      transform: scaleX(0);
+      transform-origin: left;
+    }
+  }
+  .reached {
+    color: var(--text);
+    &::after {
+      transform: none;
+    }
+  }
+}
+.security-content.mat-mdc-dialog-content {
   display: grid;
   gap: 18px;
   min-height: 0;
+  padding-block: 14px 22px;
+  overflow-x: clip;
   overscroll-behavior: contain;
   color: var(--muted);
   font: var(--mat-sys-body-medium);
@@ -9,52 +92,114 @@
 }
 .security-content p {
   margin: 0;
+  line-height: 1.55;
 }
+.stage,
 .fields {
   display: grid;
   gap: 18px;
   min-width: 0;
 }
-.hint {
-  font-size: 0.875rem;
+.facts {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  li {
+    display: flex;
+    gap: 12px;
+    line-height: 1.45;
+  }
+  nx-icon {
+    margin-block-start: 1px;
+    color: var(--teal);
+  }
+  strong {
+    display: block;
+    color: var(--text);
+  }
 }
-.notice,
-.recovery-code {
-  padding: 0.875rem 1rem;
-  border: 1px solid var(--mat-sys-outline-variant);
-  border-radius: var(--radius-surface);
-  background: var(--surface-subtle);
-  color: var(--mat-sys-on-surface);
-}
-.recovery-code {
-  color: var(--navy);
-  border-inline-start: 4px solid var(--teal);
-  font: 600 1rem/1.65 monospace;
-  letter-spacing: 0.06em;
-  overflow-wrap: anywhere;
-  user-select: text;
-}
-.security-title nx-icon {
-  flex: none;
-  color: var(--teal);
-}
-.security-actions {
-  flex-shrink: 0;
-  border-block-start: 1px solid var(--line);
-  padding: 14px clamp(14px, 4vw, 24px);
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.security-title {
+.file {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
-  color: var(--navy);
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius-control);
+  background: var(--surface-subtle);
+  color: var(--text);
+  nx-icon {
+    color: var(--teal);
+  }
 }
-
+.working {
+  display: grid;
+  justify-items: center;
+  gap: 16px;
+  padding: 18px 0 8px;
+  color: var(--text);
+  text-align: center;
+  font: var(--mat-sys-title-medium);
+  nx-protection-art {
+    inline-size: 150px;
+  }
+  mat-progress-bar {
+    max-inline-size: 320px;
+  }
+  span {
+    color: var(--muted);
+    font: var(--mat-sys-body-medium);
+  }
+}
+.security-actions.mat-mdc-dialog-actions {
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 14px 24px;
+  border-block-start: 1px solid var(--line);
+}
 .security-actions button {
-  white-space: normal;
   min-height: 40px;
   height: auto;
+  white-space: normal;
+}
+.destructive {
+  @include mat.button-overrides(
+    (
+      filled-container-color: var(--mat-sys-error),
+      filled-label-text-color: var(--mat-sys-on-error),
+    )
+  );
+}
+@media (width < 440px) {
+  .security-hero {
+    gap: 14px;
+    padding: 16px;
+    nx-protection-art {
+      inline-size: 68px;
+    }
+  }
+  .steps,
+  .security-actions.mat-mdc-dialog-actions,
+  .security-content.mat-mdc-dialog-content {
+    padding-inline: 16px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .steps li::after {
+    transition: transform 420ms var(--motion-emphasized);
+  }
+  .stage,
+  .working {
+    animation: stage-in 340ms var(--motion-emphasized);
+  }
+  .stage.back {
+    --from: -32px;
+  }
+}
+@keyframes stage-in {
+  from {
+    opacity: 0;
+    translate: var(--from, 32px) 0;
+  }
 }

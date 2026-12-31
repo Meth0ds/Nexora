@@ -1,0 +1,187 @@
+@let form = protection().autoLockForm;
+<section
+  class="hero"
+  [class.on]="encrypted()"
+  aria-labelledby="encryption-title"
+>
+  <nx-protection-art [state]="encrypted() ? 'closed' : 'open'" />
+  <div class="state">
+    <h4 id="encryption-title" class="cdk-visually-hidden">Cifrado del libro</h4>
+    <strong id="encryption-status" tabindex="-1">{{
+      encrypted() ? "Cifrado activado" : "Cifrado desactivado"
+    }}</strong>
+    <p>
+      {{
+        encrypted()
+          ? "Solo se abre con tu contraseña o con la clave de emergencia."
+          : "Cualquiera que use este equipo puede abrir el libro."
+      }}
+    </p>
+    @if (!encrypted()) {
+      <button
+        mat-flat-button
+        type="button"
+        [disabled]="blocked()"
+        (click)="protection().changeProtection('enable', $event)"
+      >
+        Cifrar el libro
+      </button>
+    }
+  </div>
+  <ul>
+    @for (
+      item of encrypted()
+        ? [
+            ["lock", "Se bloquea al cerrar o desde la barra"],
+            ["shield", "Las copias nuevas van cifradas"],
+            ["key", "Tienes una clave de emergencia"],
+          ]
+        : [
+            ["lock", "Contraseña al abrir el libro"],
+            ["shield", "Copias nuevas también cifradas"],
+            ["key", "Clave de emergencia si la olvidas"],
+          ];
+      track item[1]
+    ) {
+      <li><nx-icon [name]="item[0]" />{{ item[1] }}</li>
+    }
+  </ul>
+</section>
+
+@if (encrypted()) {
+  <section class="card" aria-labelledby="credentials-title">
+    <h4 tabindex="-1" id="credentials-title">Contraseña y recuperación</h4>
+    <div class="rows">
+      <div class="row" [class.off]="blocked()">
+        <span class="emblem"><nx-icon name="edit" /></span>
+        <div class="text">
+          <button
+            type="button"
+            aria-describedby="change-password-help"
+            [disabled]="blocked()"
+            (click)="protection().changeProtection('change_password', $event)"
+          >
+            Cambiar contraseña
+          </button>
+          <span id="change-password-help"
+            >También se emite una clave de emergencia nueva.</span
+          >
+        </div>
+        <nx-icon class="go" name="chevron" />
+      </div>
+      <div class="row" [class.off]="blocked()">
+        <span class="emblem"><nx-icon name="key" /></span>
+        <div class="text">
+          <button
+            type="button"
+            aria-describedby="renew-key-help"
+            [disabled]="blocked()"
+            (click)="protection().changeProtection('renew_recovery', $event)"
+          >
+            Renovar clave de emergencia
+          </button>
+          <span id="renew-key-help"
+            >Si la has perdido o alguien ha podido verla.</span
+          >
+        </div>
+        <nx-icon class="go" name="chevron" />
+      </div>
+    </div>
+  </section>
+}
+
+<section class="card" aria-labelledby="auto-lock-title">
+  <h4 tabindex="-1" id="auto-lock-title">Bloqueo automático</h4>
+  @if (encrypted()) {
+    <form
+      [formGroup]="form"
+      (ngSubmit)="protection().saveAutoLock()"
+      novalidate
+    >
+      <div class="toggle">
+        <mat-slide-toggle
+          aria-describedby="auto-lock-description"
+          [checked]="form.controls.enabled.value"
+          [disabled]="blocked()"
+          (change)="form.controls.enabled.setValue($event.checked)"
+        >
+          Bloquear por inactividad
+        </mat-slide-toggle>
+        <p id="auto-lock-description">
+          Al bloquearse, Nexora cierra las ventanas abiertas. Guarda antes lo
+          que estés escribiendo.
+        </p>
+      </div>
+      @if (form.controls.enabled.value) {
+        <div class="minutes">
+          <div class="presets" role="group" aria-label="Tiempos habituales">
+            @for (preset of presets; track preset[0]) {
+              <button
+                type="button"
+                [attr.aria-pressed]="form.controls.minutes.value === preset[0]"
+                [disabled]="blocked()"
+                (click)="choose(preset[0])"
+              >
+                {{ preset[1] }}
+              </button>
+            }
+          </div>
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>Minutos de inactividad</mat-label>
+            <input
+              matInput
+              id="auto-lock-minutes"
+              type="number"
+              inputmode="numeric"
+              formControlName="minutes"
+              min="1"
+              max="120"
+              step="1"
+              required
+              [readonly]="blocked()"
+            />
+            <mat-hint>Entre 1 y 120 minutos.</mat-hint>
+            <mat-error>Introduce un número entero entre 1 y 120.</mat-error>
+          </mat-form-field>
+        </div>
+      }
+      @if (security.state()?.autoLockError; as warning) {
+        <nx-error heading="Revisa el bloqueo automático" [message]="warning" />
+      }
+      <button
+        mat-flat-button
+        type="submit"
+        [disabled]="
+          blocked() ||
+          (!protection().hasChanges() && !security.state()?.autoLockError)
+        "
+      >
+        Guardar bloqueo automático
+      </button>
+    </form>
+  } @else {
+    <p class="help">Cifra el libro para activar el bloqueo por inactividad.</p>
+  }
+</section>
+
+@if (encrypted()) {
+  <section class="card" aria-label="Quitar la protección">
+    <div class="row danger" [class.off]="blocked()">
+      <span class="emblem"><nx-icon name="block" /></span>
+      <div class="text">
+        <button
+          type="button"
+          aria-describedby="disable-encryption-help"
+          [disabled]="blocked()"
+          (click)="protection().changeProtection('disable', $event)"
+        >
+          Desactivar el cifrado
+        </button>
+        <span id="disable-encryption-help"
+          >El libro y las copias nuevas se guardarán sin protección.</span
+        >
+      </div>
+      <nx-icon class="go" name="chevron" />
+    </div>
+  </section>
+}

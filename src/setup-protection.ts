@@ -1,8 +1,6 @@
 import { computed, DestroyRef, inject, signal } from "@angular/core";
 import { call } from "./api";
-
-// Same separators and letter case that the engine ignores in a key.
-const recoveryKey = (code: string) => code.replace(/[-\s]/g, "").toLowerCase();
+import { sameRecoveryKey } from "./recovery-key.component";
 
 export class SetupProtection {
   private readonly destroy = inject(DestroyRef);
@@ -12,16 +10,13 @@ export class SetupProtection {
   readonly repeated = signal("");
   readonly recovery = signal("");
   readonly confirmation = signal("");
-  readonly copyStatus = signal("");
   readonly needsInput = computed(() => {
     if (this.stage() === "choice") return this.choice() === null;
     return this.stage() === "recovery" && !this.confirmation().trim();
   });
 
-  readonly confirmed = computed(
-    () =>
-      !!this.recovery() &&
-      recoveryKey(this.confirmation()) === recoveryKey(this.recovery()),
+  readonly confirmed = computed(() =>
+    sameRecoveryKey(this.recovery(), this.confirmation()),
   );
   readonly ready = computed(() =>
     this.stage() === "choice"
@@ -41,7 +36,6 @@ export class SetupProtection {
   private clearRecovery() {
     this.recovery.set("");
     this.confirmation.set("");
-    this.copyStatus.set("");
   }
 
   clearCredentials() {
@@ -70,19 +64,5 @@ export class SetupProtection {
     this.repeated.set("");
     this.recovery.set(code);
     this.stage.set("recovery");
-  }
-
-  async copyRecovery() {
-    const code = this.recovery();
-    if (!code) return;
-    let message: string;
-    try {
-      await navigator.clipboard.writeText(code);
-      message = "Clave copiada. Pégala en un lugar seguro.";
-    } catch {
-      message = "Selecciona la clave para copiarla o anótala en papel.";
-    }
-    if (!this.destroy.destroyed && this.recovery() === code)
-      this.copyStatus.set(message);
   }
 }

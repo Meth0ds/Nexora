@@ -6,13 +6,18 @@ import {
 } from "@angular/core";
 import { MatButtonModule } from "@angular/material/button";
 import { MatRadioModule } from "@angular/material/radio";
-import { SecurityCredentialComponent } from "./security-credential.component";
+import { NewPasswordComponent } from "./new-password.component";
+import { RecoveryKeyComponent } from "./recovery-key.component";
 import type { SetupProtection } from "./setup-protection";
-import { Icon } from "./ui";
 
 @Component({
   selector: "nx-setup-protection",
-  imports: [Icon, MatButtonModule, MatRadioModule, SecurityCredentialComponent],
+  imports: [
+    MatButtonModule,
+    MatRadioModule,
+    NewPasswordComponent,
+    RecoveryKeyComponent,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @let model = protection();
@@ -25,71 +30,52 @@ import { Icon } from "./ui";
           (change)="model.choose($event.value)"
         >
           <mat-radio-button value="encrypted">
-            <strong>Cifrar con contraseña</strong>
-            <span
-              >Recomendado si el equipo es compartido. Recibirás una clave de
-              emergencia por si olvidas la contraseña.</span
+            <strong
+              >Cifrar con contraseña
+              <span class="badge">Recomendado</span></strong
             >
-          </mat-radio-button>
-          <mat-radio-button value="plain">
+            <span class="detail"
+              >Solo tú podrás abrir el libro y sus copias. Recibirás una clave
+              de emergencia por si olvidas la contraseña.</span
+            > </mat-radio-button
+          ><mat-radio-button value="plain">
             <strong>Continuar sin cifrar</strong>
-            <span>Podrás activar el cifrado más adelante desde Ajustes.</span>
+            <span class="detail"
+              >Cualquiera que use este equipo podrá abrirlo. Puedes activar el
+              cifrado más adelante desde Ajustes.</span
+            >
           </mat-radio-button>
         </mat-radio-group>
       }
       @case ("password") {
-        <nx-security-credential
+        <nx-new-password
           label="Contraseña del libro"
-          autocomplete="new-password"
-          fieldName="new-password"
           [busy]="busy()"
-          [(value)]="model.password"
-        />
-        <nx-security-credential
-          label="Repite la contraseña"
-          autocomplete="new-password"
-          fieldName="confirm-password"
-          [busy]="busy()"
-          [(value)]="model.repeated"
+          [(password)]="model.password"
+          [(repeated)]="model.repeated"
         />
       }
       @case ("recovery") {
-        <div class="key">
-          <code aria-label="Clave de emergencia">{{ model.recovery() }}</code>
-          <div class="key-actions">
-            <button
-              mat-stroked-button
-              type="button"
-              [disabled]="busy()"
-              (click)="model.copyRecovery()"
-            >
-              <nx-icon name="copy" /> Copiar clave
-            </button>
-            <button
-              mat-button
-              type="button"
-              [disabled]="busy()"
-              (click)="regenerate.emit()"
-            >
-              Generar otra clave
-            </button>
-          </div>
-          <p role="status">{{ model.copyStatus() }}</p>
-        </div>
-        <nx-security-credential
-          label="Introduce la clave que has guardado"
-          autocomplete="off"
-          fieldName="recovery-confirmation"
+        <nx-recovery-key
+          [code]="model.recovery()"
           [busy]="busy()"
-          [(value)]="model.confirmation"
-        />
+          [(confirmation)]="model.confirmation"
+        >
+          <button
+            mat-button
+            type="button"
+            [disabled]="busy()"
+            (click)="regenerate.emit()"
+          >
+            Generar otra clave
+          </button>
+        </nx-recovery-key>
       }
     }
   `,
   styles: `
     :host,
-    mat-radio-group,
-    .key {
+    mat-radio-group {
       display: grid;
       gap: var(--space-4);
     }
@@ -112,44 +98,34 @@ import { Icon } from "./ui";
       outline-offset: 2px;
     }
     strong,
-    mat-radio-button span {
+    .detail {
       display: block;
     }
     strong {
       font: var(--mat-sys-title-small);
     }
-    mat-radio-button span {
+    .detail {
+      margin-block-start: 4px;
       color: var(--muted);
       font: var(--mat-sys-body-medium);
     }
-    .key {
-      gap: var(--space-3);
-      padding: var(--space-4);
-      border-radius: var(--radius-surface);
-      background: var(--surface-subtle);
+    mat-radio-button {
+      padding-block: var(--space-4);
+      --mdc-form-field-label-text-color: var(--text);
     }
-    code {
-      font:
-        600 1rem/1.75 ui-monospace,
-        "Cascadia Mono",
-        Consolas,
-        monospace;
-      letter-spacing: 0.04em;
-      overflow-wrap: anywhere;
-      user-select: text;
+    .badge {
+      display: inline-block;
+      margin-inline-start: var(--space-2);
+      padding: 2px 9px;
+      border-radius: 20px;
+      background: var(--teal);
+      color: var(--mat-sys-on-primary);
+      font: var(--mat-sys-label-medium);
     }
-    .key-actions {
-      display: flex;
-      flex-wrap: wrap;
-      gap: var(--space-2);
-    }
-    p {
-      margin: 0;
-      color: var(--muted);
-      font: var(--mat-sys-body-small);
-    }
-    p:empty {
-      display: none;
+    @media (width < 440px) {
+      .badge {
+        margin-inline-start: 0;
+      }
     }
     @media (forced-colors: active) {
       mat-radio-button:has(input:checked) {
