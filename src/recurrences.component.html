@@ -157,6 +157,9 @@
             </p>
           }
         </div>
+        @if (choice === "record" && originNote(rule); as note) {
+          <p class="origin">{{ note }}.</p>
+        }
         @if (choice === "record") {
           <div class="total" role="status">
             @if (total(rule); as value) {

@@ -101,6 +101,7 @@ export function comparisonDocument(
       BigInt(p.totals.query_adjustment_cents)
     ).toString();
   const kind = a.query.kind;
+  const byBox = !!a.query.boxes.length;
   const group = (groupKind: string, kinds: string[]) =>
     !kind || (kind === "ordinary" && groupKind !== "adjustments")
       ? { kind: groupKind }
@@ -133,7 +134,11 @@ export function comparisonDocument(
       b.totals.query_adjustment_cents,
       group("adjustments", ["adjustment_positive", "adjustment_negative"]),
     ),
-    row("Resultado neto de la consulta", sum(a), sum(b), {}),
+    // Income less outgoings of a box would read as its balance, and boxes
+    // have none.
+    ...(byBox
+      ? []
+      : [row("Resultado neto de la consulta", sum(a), sum(b), {})]),
     closing,
   ];
   if (a.absolute_gap !== undefined && b.absolute_gap !== undefined)
@@ -147,7 +152,7 @@ export function comparisonDocument(
   const categories = [
     ...new Set([...Object.keys(a.categories), ...Object.keys(b.categories)]),
   ].sort((left, right) => left.localeCompare(right, "es"));
-  for (const category of categories) {
+  for (const category of byBox ? [] : categories) {
     rows.push(
       row(
         category ? "Neto por categoría · " + category : "Neto sin categoría",

@@ -548,6 +548,13 @@
 @media (width < 1100px) {
   @include narrow-table;
 }
+// Its column is gone: where the money comes from stays under the concept,
+// unless the window is so low that the rows matter more.
+@media (width < 1100px) and (height >= 600px) {
+  .concept-cell .mobile-source {
+    display: block;
+  }
+}
 @media (600px <= width < 1100px) {
   @include short-thread;
 }

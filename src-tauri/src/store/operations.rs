@@ -232,8 +232,13 @@ impl Store {
                     'id',a.id,'name',a.name,'size',a.size,'mime',a.mime,
                     'digest',a.digest,'note',json(n.note)))
                  FROM movement_attachments a LEFT JOIN notes n ON n.doc=a.id WHERE a.entry_id=e.id),
-                (SELECT json_group_array(json_array(b.name,cast(a.cents as text)))
-                 FROM entry_allocations a JOIN cash_boxes b ON b.id=a.box_id WHERE a.entry_id=e.id)
+                CASE WHEN e.kind IN ('expense','other_outgoing') THEN
+                  (SELECT json_group_array(json_array(b.name,cast(e.cents as text)))
+                   FROM entry_box_members m JOIN cash_boxes b ON b.id=m.box_id WHERE m.entry_id=e.id)
+                ELSE
+                  (SELECT json_group_array(json_array(b.name,cast(a.cents as text)))
+                   FROM entry_allocations a JOIN cash_boxes b ON b.id=a.box_id WHERE a.entry_id=e.id)
+                END
             FROM journal_entries e
             WHERE e.date BETWEEN ? AND ? AND (e.date,e.position,e.id)<(?,?,?)
                 AND (?=0 OR (e.kind IN ('expense','other_outgoing') AND e.voided=0)

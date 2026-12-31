@@ -239,6 +239,26 @@
           </fieldset>
         }
 
+        @if (named() && availableBoxes().length) {
+          <mat-form-field
+            appearance="outline"
+            subscriptSizing="dynamic"
+            class="box-origin"
+            ><mat-label>¿De qué caja sale?</mat-label
+            ><mat-select
+              [value]="boxes()[0] ?? ''"
+              (selectionChange)="leaveFrom($event.value)"
+            >
+              <mat-option value="">Sin indicar</mat-option>
+              @for (b of availableBoxes(); track b.id) {
+                <mat-option [value]="b.id"
+                  >{{ b.name }}{{ b.active ? "" : " · inactiva" }}</mat-option
+                >
+              }
+            </mat-select></mat-form-field
+          >
+        }
+
         @if (grouped()) {
           <mat-button-toggle-group
             aria-label="Distribución de la recaudación"
@@ -444,7 +464,7 @@
             "
             (click)="chooseAttachment()"
           >
-            <nx-icon name="attach" /> Adjuntar PDF o imagen
+            <nx-icon class="lead" name="attach" /> Adjuntar PDF o imagen
           </button>
           @if (attachmentPaths().length) {
             <span role="status">{{ attachmentPaths().length }} de 5</span>
@@ -497,11 +517,13 @@
             (change)="retainConcept.set($event.checked)"
             >Conservar concepto</mat-checkbox
           >
-          @if (collection()) {
+          @if (collection() || (named() && availableBoxes().length)) {
             <mat-checkbox
               [checked]="retainBoxes()"
               (change)="retainBoxes.set($event.checked)"
-              >Conservar cajas</mat-checkbox
+              >{{
+                collection() ? "Conservar cajas" : "Conservar caja"
+              }}</mat-checkbox
             >
           }
         </ng-template>

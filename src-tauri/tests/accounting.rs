@@ -14,6 +14,8 @@ mod budget_profiles;
 mod categories;
 #[path = "accounting/ledger.rs"]
 mod ledger;
+#[path = "accounting/outgoing_boxes.rs"]
+mod outgoing_boxes;
 #[path = "accounting/preferences.rs"]
 mod preferences;
 
@@ -880,7 +882,7 @@ async fn exported_detailed_csv_is_mapped_without_losing_movement_kind_or_notes()
         "\u{feff}\"Negocio\";\"Negocio de prueba\"\r\n",
         "\"Informe\";\"Detalle de movimientos\"\r\n\r\n",
         "\"Fecha\";\"Concepto\";\"Procedencia\";\"Debe\";\"Haber\"\r\n",
-        "\"06/11/2026\";\"Compra\nGasto · Proveedores\nNota del ticket\";\"Fondo general\";\"-10,23 €\";\"—\"\r\n",
+        "\"06/11/2026\";\"Compra\nGasto · Proveedores\nNota del ticket\";\"Caja 2\";\"-10,23 €\";\"—\"\r\n",
         "\"07/11/2026\";\"Arqueo\nAjuste · aumenta el fondo · Caja\";\"Fondo general\";\"—\";\"3,00 €\"\r\n",
         "\"07/11/2026\";\"Anulado\nAnulado (3,00 €) · Otra entrada\";\"Fondo general\";\"—\";\"—\"",
     );
@@ -926,6 +928,9 @@ async fn exported_detailed_csv_is_mapped_without_losing_movement_kind_or_notes()
         .await
         .unwrap();
     let entries = store.entries().await.unwrap();
+    // The box of an outgoing comes back as a label, without an amount.
+    assert_eq!(entries[0].boxes, ["2"]);
+    assert!(entries[0].allocations.is_empty());
     let expense = entries.iter().find(|row| row.concept == "Compra").unwrap();
     assert_eq!(
         (

@@ -940,7 +940,10 @@ export class LedgerComponent {
     return labels;
   });
   provenance(e: EntryView) {
-    if (e.kind !== "collection") return kindLabels[e.kind];
+    if (e.kind !== "collection")
+      return [kindLabels[e.kind], ...e.boxes.map(this.store.boxName)].join(
+        " · ",
+      );
     return (
       this.collectionLabels().get(e.id) ??
       e.boxes.map(this.store.boxName).join(" + ")

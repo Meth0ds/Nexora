@@ -52,10 +52,18 @@ impl MovementTemplateDraft {
             .map(|value| amount(value, false))
             .transpose()?;
         if self.kind != Kind::Collection {
-            if self.split || !self.boxes.is_empty() || !self.allocations.is_empty() {
-                return Err("Solo las plantillas de recaudación tienen cajas.".into());
+            if self.split || !self.allocations.is_empty() {
+                return Err("Solo las plantillas de recaudación se reparten entre cajas.".into());
             }
-            return Ok(());
+            return match self.boxes.as_slice() {
+                [] => Ok(()),
+                [id] if self.kind.is_outgoing() => boxes
+                    .iter()
+                    .any(|b| &b.id == id && (b.active || !active_only))
+                    .then_some(())
+                    .ok_or_else(|| "Elige una caja activa o deja la salida sin caja.".into()),
+                _ => Err("Una plantilla de salida admite una sola caja.".into()),
+            };
         }
         let selected: HashSet<_> = self.boxes.iter().collect();
         if selected.is_empty()

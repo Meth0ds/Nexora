@@ -301,6 +301,8 @@ impl Store {
                         proposed.boxes.clone_from(&historical.boxes);
                         proposed.allocations.clone_from(&historical.allocations);
                         proposed.allocated = historical.allocated;
+                    } else if historical.kind.is_outgoing() {
+                        proposed.boxes.clone_from(&historical.boxes);
                     }
                 }
                 HistoryField::Amount => return Err(

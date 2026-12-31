@@ -47,6 +47,7 @@ import { MatButtonToggleModule } from "@angular/material/button-toggle";
 import { MatSnackBar } from "@angular/material/snack-bar";
 import { TemplateSummaryComponent } from "./template-summary.component";
 import { sign } from "./domain";
+import { originNote } from "./movement-templates";
 import { normalizeSearch } from "./search-text";
 import {
   byDueDate,
@@ -464,6 +465,10 @@ export class RecurrencesComponent {
   }
   boxName(id: string) {
     return this.store.boxName(id);
+  }
+  originNote(rule: Recurrence) {
+    const template = this.templateFor(rule);
+    return template && originNote(template, this.store.book()?.boxes ?? []);
   }
   splitBoxes(rule: Recurrence) {
     const template = this.templateFor(rule);

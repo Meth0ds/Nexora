@@ -1,3 +1,4 @@
+import { isOutgoing } from "./domain";
 import { errorText } from "./ipc-error";
 import { inputMoney, isBookDate, MAX_AMOUNT_CENTS, parseMoney } from "./money";
 import type { Entry, EntryDraft } from "./types";
@@ -63,7 +64,10 @@ export function amountAfterSplit(
 
 export function validateEntryDraft(input: EntryInput): Validation {
   const collection = input.kind === "collection";
-  const boxes = collection ? input.boxes : [];
+  // In an outgoing the box only says where the money left from: it is never
+  // given an amount, so it cannot turn into a balance of its own.
+  const named = isOutgoing(input.kind) && input.boxes.length === 1;
+  const boxes = collection || named ? input.boxes : [];
   if (collection && !boxes.length) return { field: "boxes" };
   if (!isBookDate(input.date))
     return { field: "date", message: "Elige una fecha entre 1900 y 9999." };
@@ -75,7 +79,7 @@ export function validateEntryDraft(input: EntryInput): Validation {
 
   let cents: string;
   let allocations: Entry["allocations"] = [];
-  if (boxes.length > 1 && input.split) {
+  if (collection && boxes.length > 1 && input.split) {
     const parsed = parseAllocations(boxes, input.amounts);
     if (Object.keys(parsed.errors).length)
       return { field: "allocations", errors: parsed.errors };
@@ -92,7 +96,8 @@ export function validateEntryDraft(input: EntryInput): Validation {
           : "Indica el importe del movimiento.",
       };
     }
-    if (boxes.length === 1) allocations.push({ box_id: boxes[0], cents });
+    if (collection && boxes.length === 1)
+      allocations.push({ box_id: boxes[0], cents });
   }
   if (BigInt(cents) > MAX_AMOUNT_CENTS)
     return {

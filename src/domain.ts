@@ -14,6 +14,10 @@ export const kindFilterLabels: Record<string, string> = {
   ordinary: "Entradas y salidas",
   ...kindLabels,
 };
+/** Money that leaves for a reason. Only these may name the box they left from. */
+export function isOutgoing(kind: Kind) {
+  return kind === "expense" || kind === "other_outgoing";
+}
 export function sign(kind: Kind): number {
   return ["expense", "other_outgoing", "adjustment_negative"].includes(kind)
     ? -1

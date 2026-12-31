@@ -36,7 +36,7 @@ import { firstValueFrom } from "rxjs";
 import { api } from "./api";
 import { BookService, errorText, SavedRefreshError } from "./book.service";
 import { ConfirmComponent } from "./confirm.component";
-import { kindLabels } from "./domain";
+import { isOutgoing, kindLabels } from "./domain";
 import { amountAfterSplit, parseAllocations } from "./entry-draft";
 import { errorCode } from "./ipc-error";
 import { inputMoney, MAX_AMOUNT_CENTS, money, parseMoney } from "./money";
@@ -44,6 +44,7 @@ import {
   inTemplateDirection,
   templateFromEntry,
   templateKinds,
+  originNote,
 } from "./movement-templates";
 import type {
   Entry,
@@ -160,6 +161,7 @@ export class MovementTemplatesComponent {
   readonly fixed = signal(false);
   readonly amount = signal("");
   readonly amounts = signal<Record<string, string>>({});
+  readonly outgoing = computed(() => isOutgoing(this.draft().kind));
   readonly collection = computed(() => this.draft().kind === "collection");
   readonly grouped = computed(
     () => this.collection() && this.draft().boxes.length > 1,
@@ -273,6 +275,10 @@ export class MovementTemplatesComponent {
         amountAfterSplit(this.draft().boxes, this.amounts(), this.amount()),
       );
     }
+    // The boxes money comes from and the one it leaves from are different
+    // answers: crossing over starts again.
+    if (patch.kind && isOutgoing(patch.kind) !== this.outgoing())
+      patch = { ...patch, boxes: [] };
     this.draft.update((draft) => ({ ...draft, ...patch }));
   }
 
@@ -298,10 +304,15 @@ export class MovementTemplatesComponent {
   }
 
   needsBoxes(template: MovementTemplate) {
+    if (isOutgoing(template.kind)) return false;
     const boxes = this.store.book()?.boxes ?? [];
     return template.boxes.some(
       (id) => !boxes.some((box) => box.id === id && box.active),
     );
+  }
+
+  originNote(template: MovementTemplate) {
+    return originNote(template, this.store.book()?.boxes ?? []);
   }
 
   use(template: MovementTemplate) {
@@ -331,7 +342,7 @@ export class MovementTemplatesComponent {
       if (!name) throw new Error("Escribe un nombre para la plantilla.");
       if (!this.collection() && !concept)
         throw new Error("Escribe un concepto para esta clase de movimiento.");
-      const boxes = this.collection() ? current.boxes : [];
+      const boxes = this.collection() || this.outgoing() ? current.boxes : [];
       if (
         this.collection() &&
         (!boxes.length ||

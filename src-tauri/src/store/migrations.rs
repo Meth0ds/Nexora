@@ -102,7 +102,7 @@ impl Store {
     }
 }
 
-// Migrations through schema 14 are additive. Stream a length-delimited digest of
+// Migrations through schema 15 are additive. Stream a length-delimited digest of
 // the original columns, including attachment bytes, without copying a whole book to RAM.
 use futures_util::TryStreamExt;
 use sha2::{Digest, Sha256};

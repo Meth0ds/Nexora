@@ -75,7 +75,7 @@ import { errorCode } from "./ipc-error";
 import { LicensingService } from "./licensing.service";
 import { MovementAttachmentsComponent } from "./movement-attachments.component";
 import { UpdaterService } from "./updater.service";
-import { kindLabels, sign } from "./domain";
+import { isOutgoing, kindLabels, sign } from "./domain";
 import {
   inputMoney,
   isNegative,
@@ -525,6 +525,8 @@ export class EntryComponent implements OnDestroy {
       .slice(0, 12);
   outgoing = () => sign(this.form.controls.kind.value) < 0;
   collection = () => this.form.controls.kind.value === "collection";
+  /** It may name the box the money leaves from. */
+  named = () => isOutgoing(this.form.controls.kind.value);
   adjustment = () => this.form.controls.kind.value.startsWith("adjustment");
   grouped = () => this.collection() && this.boxes().length > 1;
   private readonly licensing = inject(LicensingService);
@@ -584,6 +586,10 @@ export class EntryComponent implements OnDestroy {
     this.dirty = true;
     this.boxError.set(false);
     this.allocationTotalError.set("");
+  }
+  leaveFrom(id: string) {
+    this.boxes.set(id ? [id] : []);
+    this.dirty = true;
   }
   private clearAllocationError(id: string) {
     if (!this.allocationErrors()[id]) return;
@@ -882,7 +888,7 @@ export class EntryComponent implements OnDestroy {
             " · " +
             (this.device.value().privacy ? "••••" : money(entry.cents)),
         );
-        if (!this.retainBoxes() || !this.collection()) {
+        if (!this.retainBoxes() || !(this.collection() || this.named())) {
           this.boxes.set([]);
           this.split.set(false);
         }

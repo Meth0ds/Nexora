@@ -86,7 +86,7 @@ impl<'a> QueryMatcher<'a> {
         }
         let mut attributed = Some(cents);
         if !q.boxes.is_empty() {
-            if e.kind != Kind::Collection
+            if !(e.kind == Kind::Collection || e.kind.is_outgoing())
                 || !e.boxes.iter().any(|b| selected_boxes.contains(b.as_str()))
             {
                 return Ok(None);

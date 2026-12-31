@@ -959,9 +959,11 @@
                 @if (store.movementCount()) {
                   <div class="query-summary">
                     <strong>{{
-                      store.query().boxes.length
-                        ? "Recaudación de las cajas seleccionadas"
-                        : "Totales de la consulta"
+                      store.query().boxes.length === 1
+                        ? "Movimientos de la caja seleccionada"
+                        : store.query().boxes.length
+                          ? "Movimientos de las cajas seleccionadas"
+                          : "Totales de la consulta"
                     }}</strong
                     ><span
                       >Entradas:
@@ -979,9 +981,13 @@
                         }}</span
                       >
                     }
-                    <span class="help"
-                      >Los saldos del libro conservan su valor real.</span
-                    >
+                    <span class="help">{{
+                      store.query().boxes.length === 1
+                        ? "No es el saldo de la caja."
+                        : store.query().boxes.length
+                          ? "No es el saldo de las cajas."
+                          : "Los saldos del libro conservan su valor real."
+                    }}</span>
                   </div>
                 }
               </div>

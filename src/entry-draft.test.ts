@@ -88,3 +88,26 @@ it("descarta las cajas al cambiar a un gasto", () => {
     },
   });
 });
+
+it("guarda la caja de una salida como dato, sin repartir el importe", () => {
+  for (const kind of ["expense", "other_outgoing"] as const) {
+    const input = { ...draft, kind, concept: "Pan", boxes: ["2"], split: true };
+    expect(validateEntryDraft(input)).toMatchObject({
+      entry: {
+        boxes: ["2"],
+        allocations: [],
+        allocated: false,
+        cents: "1234",
+        concept: "Pan",
+      },
+    });
+    expect(validateEntryDraft({ ...input, boxes: [] })).toMatchObject({
+      field: "valid",
+      entry: { boxes: [], allocations: [], allocated: false },
+    });
+  }
+  for (const kind of ["other_income", "adjustment_negative"] as const)
+    expect(
+      validateEntryDraft({ ...draft, kind, concept: "Pan", boxes: ["2"] }),
+    ).toMatchObject({ entry: { boxes: [], allocations: [] } });
+});

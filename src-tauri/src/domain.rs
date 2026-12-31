@@ -42,6 +42,11 @@ impl Kind {
             _ => 1,
         }
     }
+    /// Money that leaves the fund for a reason. It may name the box it left
+    /// from, which only labels it: boxes never hold a balance of their own.
+    pub fn is_outgoing(&self) -> bool {
+        matches!(self, Self::Expense | Self::OtherOutgoing)
+    }
     pub fn is_adjustment(&self) -> bool {
         matches!(self, Self::AdjustmentPositive | Self::AdjustmentNegative)
     }
@@ -412,6 +417,19 @@ fn exceeds_chars(value: &str, max: usize) -> bool {
     value.len() > max && value.chars().nth(max).is_some()
 }
 
+fn validate_origin(e: &Entry, boxes: &[CashBox], previous: Option<&Entry>) -> Result<()> {
+    for id in &e.boxes {
+        let b = boxes
+            .iter()
+            .find(|b| &b.id == id)
+            .ok_or("cajas: La caja no existe.")?;
+        if !b.active && !previous.is_some_and(|old| old.boxes.contains(id)) {
+            return Err("cajas: No puedes añadir una caja desactivada.".into());
+        }
+    }
+    Ok(())
+}
+
 fn validate_entry_fields(
     e: &Entry,
     settings: &Settings,
@@ -439,15 +457,7 @@ fn validate_entry_fields(
         if e.boxes.is_empty() {
             return Err("cajas: Selecciona al menos una caja de procedencia.".into());
         }
-        for id in &e.boxes {
-            let b = boxes
-                .iter()
-                .find(|b| &b.id == id)
-                .ok_or("cajas: La caja no existe.")?;
-            if !b.active && !previous.is_some_and(|old| old.boxes.contains(id)) {
-                return Err("cajas: No puedes añadir una caja desactivada.".into());
-            }
-        }
+        validate_origin(e, boxes, previous)?;
         if e.allocated {
             let allocation_boxes: HashSet<_> = e.allocations.iter().map(|a| &a.box_id).collect();
             if allocation_boxes != unique || e.allocations.len() != unique.len() {
@@ -465,8 +475,15 @@ fn validate_entry_fields(
         } else if e.boxes.len() == 1 || !e.allocations.is_empty() {
             return Err("desglose: Una caja individual debe tener el importe atribuido.".into());
         }
-    } else if !e.boxes.is_empty() || !e.allocations.is_empty() || e.allocated {
-        return Err("cajas: Solo las recaudaciones tienen cajas de procedencia.".into());
+    } else if !e.allocations.is_empty() || e.allocated {
+        return Err("cajas: Solo las recaudaciones se reparten entre cajas.".into());
+    } else if e.kind.is_outgoing() {
+        if e.boxes.len() > 1 {
+            return Err("cajas: Indica una sola caja de salida.".into());
+        }
+        validate_origin(e, boxes, previous)?;
+    } else if !e.boxes.is_empty() {
+        return Err("cajas: Este movimiento no admite cajas.".into());
     }
     Ok(total)
 }

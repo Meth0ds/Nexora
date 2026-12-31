@@ -1,4 +1,4 @@
-import { kindLabels } from "./domain";
+import { isOutgoing, kindLabels } from "./domain";
 import { dateLabel, money } from "./money";
 import { reportLabels, type ReportKind } from "./report-model";
 import type { Audit, Entry, HistoryField, HistorySide, Kind } from "./types";
@@ -277,10 +277,13 @@ export function historyChanges(item: Audit, boxName: (id: string) => string) {
       .filter(
         ([key]) =>
           key !== "allocated" ||
-          [
-            ...(Array.isArray(before["boxes"]) ? before["boxes"] : []),
-            ...(Array.isArray(after["boxes"]) ? after["boxes"] : []),
-          ].length > 0,
+          (![before, after].some(
+            ({ kind }) => typeof kind === "string" && isOutgoing(kind as Kind),
+          ) &&
+            [
+              ...(Array.isArray(before["boxes"]) ? before["boxes"] : []),
+              ...(Array.isArray(after["boxes"]) ? after["boxes"] : []),
+            ].length > 0),
       )
       .map(([key, label]) => ({
         key,
@@ -331,6 +334,9 @@ export function recoveryOptions(current: Entry, historical: Entry) {
     "category",
     "notes",
   ];
+  const origin =
+    !collection &&
+    JSON.stringify(current.boxes) !== JSON.stringify(historical.boxes);
   if (!collection) fields.splice(3, 0, "amount");
   return fields
     .map((key) => {
@@ -339,6 +345,7 @@ export function recoveryOptions(current: Entry, historical: Entry) {
       else if (key === "cash")
         differs =
           current.kind !== historical.kind ||
+          origin ||
           (collection &&
             (current.cents !== historical.cents ||
               current.allocated !== historical.allocated ||
@@ -352,7 +359,9 @@ export function recoveryOptions(current: Entry, historical: Entry) {
         label:
           key === "cash" && collection
             ? "Clase, importe, cajas y desglose"
-            : fieldLabels[key],
+            : key === "cash" && origin
+              ? "Clase y caja de salida"
+              : fieldLabels[key],
         differs,
       };
     })

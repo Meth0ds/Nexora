@@ -68,6 +68,8 @@ interface PreviewRow {
   date: string | null;
   cents: string | null;
   problem: string | null;
+  /** The box an outgoing leaves from. */
+  origin?: string | null;
   category_change?: [string, string] | null;
   above_limit?: boolean;
   included?: boolean;

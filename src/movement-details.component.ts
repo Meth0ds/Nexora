@@ -30,7 +30,7 @@ import { DeviceSettings } from "./device-preferences";
 import { MovementSummaryComponent } from "./movement-summary.component";
 import { ErrorMessage, Icon } from "./ui";
 import { BookService } from "./book.service";
-import { kindLabels, sign } from "./domain";
+import { isOutgoing, kindLabels, sign } from "./domain";
 import { dateLabel, debitMoney, isNegative, money } from "./money";
 import type { EntryView } from "./types";
 import { MovementAttachmentsComponent } from "./movement-attachments.component";
@@ -74,7 +74,10 @@ export class MovementDetailsComponent {
     this.device.value().privacy ? "••••" : money(value);
   readonly debitMoney = (value: string | null) =>
     this.device.value().privacy ? "••••" : debitMoney(value);
-  readonly boxes = this.boxBreakdown();
+  readonly boxes = this.entry.kind === "collection" ? this.boxBreakdown() : [];
+  readonly origin = isOutgoing(this.entry.kind)
+    ? this.entry.boxes.map(this.store.boxName).join()
+    : "";
   readonly writesBlocked = this.data.writesBlocked;
 
   private readonly ref = inject(MatDialogRef<MovementDetailsComponent>);

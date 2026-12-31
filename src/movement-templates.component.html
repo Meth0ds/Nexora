@@ -146,6 +146,23 @@
           </mat-form-field>
         }
       }
+      @if (outgoing() && boxOptions().length) {
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>¿De qué caja sale?</mat-label>
+          <mat-select
+            name="origin"
+            [ngModel]="draft().boxes[0] ?? ''"
+            (ngModelChange)="update({ boxes: $event ? [$event] : [] })"
+          >
+            <mat-option value="">Sin indicar</mat-option>
+            @for (box of boxOptions(); track box.id) {
+              <mat-option [value]="box.id"
+                >{{ box.name }}{{ box.active ? "" : " · inactiva" }}</mat-option
+              >
+            }
+          </mat-select>
+        </mat-form-field>
+      }
       <h3 class="wide">Importe y clasificación</h3>
       <mat-form-field appearance="outline" subscriptSizing="dynamic">
         <mat-label>Tipo de importe</mat-label>
@@ -300,6 +317,8 @@
                     @if (template.boxes.length > 1) {
                       · {{ template.split ? "Por caja" : "Sin desglose" }}
                     }
+                  } @else {
+                    {{ originNote(template) }}
                   }
                 </span>
                 @if (!data.direction) {

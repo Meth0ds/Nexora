@@ -1,4 +1,4 @@
-import { sign } from "./domain";
+import { isOutgoing, sign } from "./domain";
 import { inputMoney } from "./money";
 import type {
   CashBox,
@@ -27,7 +27,10 @@ export function templateFromEntry(entry?: Entry): MovementTemplateDraft {
     concept: entry?.concept ?? "",
     category: entry?.category ?? "",
     notes: entry?.notes ?? "",
-    boxes: collection ? entry.boxes.slice() : [],
+    boxes:
+      entry && (collection || isOutgoing(entry.kind))
+        ? entry.boxes.slice()
+        : [],
     split: collection && (entry.boxes.length === 1 || entry.allocated),
     fixed_cents: entry?.cents ?? null,
     allocations: collection && entry.boxes.length > 1 ? entry.allocations : [],
@@ -45,15 +48,20 @@ export function movementSeed(
   boxes: readonly CashBox[],
   preserveInactive = false,
 ) {
-  const missingBoxes = !!source?.boxes.some(
-    (id) => !boxes.some((box) => box.id === id && box.active),
+  const missing = (id: string) =>
+    !boxes.some((box) => box.id === id && box.active);
+  // An outgoing goes on without a retired box: nothing depends on it.
+  const optional = !!source && isOutgoing(source.kind);
+  const reassign =
+    !preserveInactive && !optional && !!source?.boxes.some(missing);
+  const kept = (source?.boxes ?? []).filter(
+    (id) => preserveInactive || !optional || !missing(id),
   );
-  const reassign = missingBoxes && !preserveInactive;
   const cents =
     source && ("fixed_cents" in source ? source.fixed_cents : source.cents);
   return {
     reassign,
-    boxes: reassign ? [] : (source?.boxes.slice() ?? []),
+    boxes: reassign ? [] : kept,
     split:
       reassign ||
       !source ||
@@ -70,4 +78,16 @@ export function movementSeed(
     category: source?.category ?? "",
     notes: source?.notes ?? "",
   };
+}
+
+/** What an outgoing template says about the box it leaves from. */
+export function originNote(
+  template: MovementTemplateDraft,
+  boxes: readonly CashBox[],
+) {
+  if (!isOutgoing(template.kind) || !template.boxes.length) return "";
+  const origin = boxes.find((box) => box.id === template.boxes[0]);
+  return origin?.active
+    ? "Sale de " + origin.name
+    : "Su caja está inactiva: se registrará sin indicar";
 }

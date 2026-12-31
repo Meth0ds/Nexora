@@ -449,6 +449,8 @@ struct ImportPreviewRow {
     date: Option<String>,
     concept: Option<String>,
     cents: Option<String>,
+    /// The box an outgoing leaves from, by name.
+    origin: Option<String>,
     category_change: Option<(String, String)>,
     above_limit: bool,
     problem: Option<String>,
@@ -671,6 +673,16 @@ fn normalize_row(
         members.sort_by_key(|id| box_order(id));
         allocations.sort_by_key(|allocation| box_order(&allocation.box_id));
         (members, allocations)
+    } else if kind.is_outgoing() {
+        // Files from elsewhere say many things in this column. Only a box in
+        // use names where the money left from; anything else is not an error.
+        let origin = boxes.iter().find(|entry| {
+            entry.active && (entry.id == box_name || entry.name.eq_ignore_ascii_case(&box_name))
+        });
+        (
+            origin.map(|entry| entry.id.clone()).into_iter().collect(),
+            vec![],
+        )
     } else {
         (vec![], vec![])
     };
@@ -846,6 +858,7 @@ impl Store {
                         date: None,
                         concept: None,
                         cents: None,
+                        origin: None,
                         category_change: None,
                         included: false,
                         above_limit: false,
@@ -863,6 +876,7 @@ impl Store {
                         date: Some(entry.date),
                         concept: Some(entry.concept),
                         cents: Some(entry.cents),
+                        origin: None,
                         category_change: None,
                         included: false,
                         above_limit: false,
@@ -888,6 +902,12 @@ impl Store {
                         date: Some(entry.date.clone()),
                         concept: Some(entry.concept.chars().take(180).collect()),
                         cents: Some(entry.cents.clone()),
+                        origin: entry
+                            .boxes
+                            .first()
+                            .filter(|_| entry.kind.is_outgoing())
+                            .and_then(|id| boxes.iter().find(|cash_box| &cash_box.id == id))
+                            .map(|cash_box| cash_box.name.clone()),
                         problem: None,
                     };
                     candidates.push((

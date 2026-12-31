@@ -75,9 +75,15 @@
     }
     <dl class="detail-facts">
       <div>
-        <dt>{{ boxes.length ? "Tipo" : "Procedencia" }}</dt>
+        <dt>{{ boxes.length || origin ? "Tipo" : "Procedencia" }}</dt>
         <dd>{{ kindLabel }}</dd>
       </div>
+      @if (origin) {
+        <div>
+          <dt>Sale de</dt>
+          <dd>{{ origin }}</dd>
+        </div>
+      }
       <div>
         <dt>Posición en la jornada</dt>
         <dd>{{ entry.position }}</dd>

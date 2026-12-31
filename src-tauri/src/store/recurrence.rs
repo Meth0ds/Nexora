@@ -231,8 +231,15 @@ impl Store {
             {
                 return Err("NEXORA_CONFLICT:La categoría o la plantilla ha cambiado. Vuelve a revisar el vencimiento.".into());
             }
-            let template = template.draft;
-            template.validate(&self.boxes().await?, true)?;
+            let mut template = template.draft;
+            let boxes = self.boxes().await?;
+            if template.kind.is_outgoing() {
+                // The box is a label: retiring it must not block a payment.
+                template
+                    .boxes
+                    .retain(|id| boxes.iter().any(|b| &b.id == id && b.active));
+            }
+            template.validate(&boxes, true)?;
             let allocated =
                 template.kind == Kind::Collection && (template.boxes.len() == 1 || template.split);
             let allocations = if allocated && template.boxes.len() == 1 {

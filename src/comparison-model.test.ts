@@ -19,6 +19,23 @@ const period = (from: string, to: string): Query => ({
 });
 
 describe("periodos iniciales de la comparación", () => {
+  it("al filtrar por caja compara entradas y salidas sin un neto que parezca su saldo", () => {
+    const query = { ...period(current.from, current.to), boxes: ["2"] };
+    const base = {
+      query,
+      totals: preview(query).totals,
+      boxes: [],
+      categories: { "": "150", Pan: "-20" },
+    };
+    const labels = comparisonDocument([base, base], "Prueba").rows.map(
+      ({ label }) => label,
+    );
+    expect(labels).toContain("Entradas de la consulta");
+    expect(labels).toContain("Salidas de la consulta");
+    expect(labels).toContain("Saldo real al cierre");
+    expect(labels.join()).not.toContain("neto");
+    expect(labels.join()).not.toContain("Neto");
+  });
   it("distingue la categoría llamada Sin categoría de los movimientos sin clasificar", () => {
     const query = period(current.from, current.to);
     const base = { query, totals: preview(query).totals, boxes: [] };
