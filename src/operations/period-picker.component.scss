@@ -1,0 +1,78 @@
+@use "@angular/material" as mat;
+
+:host {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px 14px;
+  min-width: 0;
+}
+.steps {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-inline-start: -8px;
+  mat-form-field {
+    width: 214px;
+    background: var(--surface);
+    border-radius: var(--radius-control);
+    @include mat.form-field-overrides(
+      (
+        container-height: 44px,
+        container-vertical-padding: 10px,
+      )
+    );
+    @include mat.select-overrides(
+      (
+        trigger-text-size: 17px,
+        trigger-text-weight: 600,
+        placeholder-text-color: var(--text),
+      )
+    );
+  }
+}
+.back {
+  transform: rotate(180deg);
+}
+.dates {
+  display: block;
+  padding-block-start: 4px;
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
+  text-align: center;
+}
+.editor {
+  width: 292px;
+  max-width: 100%;
+  background: var(--surface);
+  border-radius: var(--radius-control);
+}
+nx-month-field.editor {
+  width: 200px;
+}
+@media (width < 600px) {
+  :host,
+  .picker,
+  .editor,
+  nx-month-field.editor {
+    width: 100%;
+  }
+  .steps mat-form-field {
+    width: auto;
+    min-width: 0;
+    flex: 1;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .editor {
+    animation: editor-in 240ms var(--motion-emphasized);
+  }
+}
+@keyframes editor-in {
+  from {
+    opacity: 0;
+    transform: translateX(-10px);
+  }
+}

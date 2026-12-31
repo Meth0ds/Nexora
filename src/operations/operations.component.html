@@ -1,7 +1,11 @@
-@let datesChanged = section() !== "automation" && pendingPeriod();
 <header>
   <h1 id="operations-title" tabindex="-1">{{ title() }}</h1>
-  <button mat-button aria-label="Volver al libro" (click)="data.open('ledger')">
+  <button
+    mat-button
+    class="back"
+    aria-label="Volver al libro"
+    (click)="data.open('ledger')"
+  >
     <nx-icon name="book" /><span>Volver al libro</span>
   </button>
 </header>
@@ -21,40 +25,19 @@
     !documents()?.editing() &&
     (pack()?.step() ?? 1) === 1
   ) {
-    <div class="period" [attr.inert]="busy() ? '' : null">
-      <nx-date-range
-        [form]="range"
-        label="Periodo"
-        startLabel="Desde"
-        endLabel="Hasta"
-      />
+    <div class="period" [attr.inert]="busy() && !loading() ? '' : null">
+      <nx-period-picker [value]="period()" (changed)="setRange($event)" />
       <button
-        mat-stroked-button
-        class="apply"
-        [class.changed]="datesChanged"
+        mat-icon-button
+        aria-label="Actualizar"
+        matTooltip="Actualizar"
         (click)="load()"
       >
-        {{ datesChanged ? "Aplicar fechas" : "Actualizar" }}
+        <nx-icon name="refresh" />
       </button>
-      <button mat-button [matMenuTriggerFor]="ranges">
-        Periodos rápidos <nx-icon name="chevron" />
-      </button>
-      <mat-menu #ranges="matMenu">
-        @for (label of presets; track label; let i = $index) {
-          @if (i !== 3) {
-            <button mat-menu-item (click)="preset(i)">{{ label }}</button>
-          }
-        }
-      </mat-menu>
-      <small class="scope">
-        @if (datesChanged) {
-          <span role="status"
-            >Aplica las fechas para actualizar los resultados.</span
-          >
-        } @else {
-          Todas las procedencias · Sin filtros del libro
-        }
-      </small>
+      <small class="scope"
+        >Todas las procedencias · Sin filtros del libro</small
+      >
     </div>
   }
   @if (error()) {
@@ -63,10 +46,7 @@
   @if (message()) {
     <p role="status">{{ message() }}</p>
   }
-  <div
-    [class.stale]="datesChanged"
-    [attr.inert]="busy() || datesChanged ? '' : null"
-  >
+  <div [attr.inert]="busy() ? '' : null">
     @if (section() === "automation") {
       <p class="intro">
         Estas preferencias se aplican al libro actual en este equipo.
@@ -177,6 +157,13 @@
                 <nx-icon name="history" />Historial de arqueos
               </button>
             </div>
+            <nx-day-calendar
+              [summary]="s"
+              [opening]="book.settings?.opening_date ?? ''"
+              [(day)]="chosenDay"
+              (review)="data.open({ day: $event })"
+              (movements)="dayMovements($event)"
+            />
             <mat-card appearance="outlined">
               <div class="card-title">
                 <h2>Cierres del periodo</h2>
@@ -215,15 +202,7 @@
                         class="state"
                         [class.attention]="d.state === 'review' || !!d.residual"
                       >
-                        {{
-                          d.state === "review"
-                            ? "Pendiente de revisión"
-                            : !!d.residual
-                              ? "Con diferencia"
-                              : d.adjusted
-                                ? "Con ajuste"
-                                : "Cuadrada"
-                        }}
+                        {{ closureLabel(d) }}
                       </span>
                       <span
                         >Contado <strong>{{ money(d.counted) }}</strong></span
@@ -466,19 +445,19 @@
                     <div class="tools">
                       <button
                         mat-flat-button
-                        [disabled]="datesChanged || busy()"
+                        [disabled]="busy()"
                         (click)="export('pdf')"
                       >
                         Guardar PDF</button
                       ><button
                         mat-stroked-button
-                        [disabled]="datesChanged || busy()"
+                        [disabled]="busy()"
                         (click)="export('xlsx')"
                       >
                         Excel</button
                       ><button
                         mat-stroked-button
-                        [disabled]="datesChanged || busy()"
+                        [disabled]="busy()"
                         (click)="export('csv')"
                       >
                         CSV
@@ -493,7 +472,7 @@
             <nx-advisor-package
               [data]="s"
               [rows]="rows()"
-              [busy]="busy() || datesChanged"
+              [busy]="busy()"
               (previousMonth)="setRange(priorMonth())"
               (prepare)="preparePackage()"
               (save)="export('zip', undefined, $event)"

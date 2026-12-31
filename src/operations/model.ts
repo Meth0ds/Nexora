@@ -81,14 +81,7 @@ export const sections = [
   ["automation", "Automatizaciones", "settings"],
 ] as const;
 export type Section = (typeof sections)[number][0];
-export const presets = [
-  "Hoy",
-  "Semana",
-  "Mes",
-  "Mes interanual",
-  "Trimestre",
-  "Año",
-];
+/** 0 day, 1 week, 2 month, 3 same month of last year, 4 quarter, 5 year. */
 export function periods(index: number, day = today()): [Period, Period] {
   const [y, m, d] = day.split("-").map(Number);
   const iso = (month: number, date: number) =>

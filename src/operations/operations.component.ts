@@ -30,8 +30,8 @@ import type { WorkspaceContext } from "./routes";
 import { MatButtonModule } from "@angular/material/button";
 import { MatCheckboxModule } from "@angular/material/checkbox";
 import { MatProgressBarModule } from "@angular/material/progress-bar";
-import { DateRangeComponent } from "../date-range.component";
-import { dateRangeForm, dateRangeValue } from "../date-range-form";
+import { MatTooltipModule } from "@angular/material/tooltip";
+import { PeriodPickerComponent } from "./period-picker.component";
 import { BookService, errorText } from "../book.service";
 import { DeviceSettings } from "../device-preferences";
 import { Icon } from "../ui";
@@ -44,10 +44,8 @@ import {
   isBookDate,
   shiftBookDay,
 } from "../money";
-import { calendarDate } from "../calendar";
 import {
   sections,
-  presets,
   prior,
   periods,
   missing,
@@ -66,6 +64,8 @@ import { generate } from "./export-client";
 import type { Format } from "./export";
 import { readOptions, saveOptions } from "./preferences";
 import { tasks } from "./tasks";
+import { DayCalendarComponent } from "./day-calendar.component";
+import { closureState, dayStates, type ClosedDay } from "./day-marks";
 import { OverviewComponent } from "./overview.component";
 import { DocumentsComponent } from "./documents.component";
 @Component({
@@ -86,7 +86,9 @@ import { DocumentsComponent } from "./documents.component";
     MatCheckboxModule,
     MatProgressBarModule,
     Icon,
-    DateRangeComponent,
+    MatTooltipModule,
+    PeriodPickerComponent,
+    DayCalendarComponent,
     DocumentsComponent,
     OverviewComponent,
   ],
@@ -171,7 +173,6 @@ export class OperationsComponent {
   id = this.book.book_id || "";
   section = signal(this.route.snapshot.routeConfig!.path as Section);
 
-  presets = presets;
   catalog = catalog;
   isAmount = (value?: string) => /[€%]/.test(value ?? "");
   /** On screen, dates read as in the rest of Nexora; files keep theirs. */
@@ -189,10 +190,10 @@ export class OperationsComponent {
   options = signal(readOptions(this.id));
   config = structuredClone(this.options());
   initial = this.store.query();
-  range = dateRangeForm(
-    this.initial.from || monthRange().from,
-    this.initial.to || monthRange().to,
-  );
+  readonly period = signal<Period>({
+    from: this.initial.from || monthRange().from,
+    to: this.initial.to || monthRange().to,
+  });
   snapshot = signal<Summary | null>(null);
   previous = signal<Summary | null>(null);
   rows = signal<Row[]>([]);
@@ -222,6 +223,8 @@ export class OperationsComponent {
       (t) => t.urgent || !(this.options().deferred[t.id] > today()),
     ),
   );
+  readonly chosenDay = signal("");
+  closureLabel = (day: ClosedDay) => dayStates[closureState(day)];
   drill = signal("");
   filter = signal<(r: Row) => boolean>(() => true);
   detail = computed(() =>
@@ -304,15 +307,19 @@ export class OperationsComponent {
       this.snapshot.set(null);
     this.generation++;
     this.busy.set(false);
+    this.loading.set(false);
     this.progress.set("");
     this.message.set("Operación cancelada.");
   }
+  readonly loading = signal(false);
+  /** The last period chosen wins, even if the previous one is still arriving. */
   setRange(p: Period) {
-    this.range.setValue({ from: calendarDate(p.from), to: calendarDate(p.to) });
+    this.period.set(p);
+    if (this.loading()) {
+      this.generation++;
+      this.busy.set(false);
+    }
     return this.load();
-  }
-  preset(i: number) {
-    return this.setRange(periods(i)[1]);
   }
   request<T>(
     mode: string,
@@ -341,19 +348,24 @@ export class OperationsComponent {
   }
 
   async load() {
+    if (this.busy()) return;
+    this.loading.set(true);
+    const current = this.generation + 1;
+    try {
+      await this.read();
+    } finally {
+      if (this.generation === current) this.loading.set(false);
+    }
+  }
+  private async read() {
     await this.run(async (token) => {
       // Fast responses can reuse the same child between renders. Never
       // carry attachment permissions into a newly loaded snapshot.
       this.pack()?.resetSelection();
       this.documents()?.clearSelection();
       this.snapshot.set(null);
-      const p = dateRangeValue(this.range);
-      if (
-        this.range.invalid ||
-        !isBookDate(p.from) ||
-        !isBookDate(p.to) ||
-        p.from > p.to
-      )
+      const p = this.period();
+      if (!isBookDate(p.from) || !isBookDate(p.to) || p.from > p.to)
         throw Error("Selecciona un intervalo válido.");
       this.previous.set(null);
       this.rows.set([]);
@@ -453,12 +465,6 @@ export class OperationsComponent {
     this.rows.set(acc);
     this.cursor.set(null);
   }
-  pendingPeriod() {
-    const s = this.snapshot();
-    if (!s) return false;
-    const p = dateRangeValue(this.range);
-    return this.range.invalid || p.from !== s.from || p.to !== s.to;
-  }
   switch(section: Section, monthly = false) {
     const range = monthly ? periods(2)[0] : this.snapshot();
     const queryParams = range
@@ -490,7 +496,30 @@ export class OperationsComponent {
     }
     this.data.open(target);
   }
-  async show(label: string, fn: (r: Row) => boolean) {
+  /** Jornadas only reads the summary: the rows of a day arrive when asked. */
+  dayMovements(date: string) {
+    return this.show(
+      dateLabel(date),
+      (row) => row.date === date,
+      async (token) => {
+        const scope = { ...this.snapshot()!, from: date, to: date };
+        const rows: Row[] = [];
+        let page = await this.request<Page>("page", scope, scope.revision);
+        this.check(token);
+        rows.push(...page.rows);
+        while (page.cursor) {
+          page = await this.nextPage(scope, page.cursor, token);
+          rows.push(...page.rows);
+        }
+        this.rows.set(rows);
+      },
+    );
+  }
+  async show(
+    label: string,
+    fn: (r: Row) => boolean,
+    prepare?: (token: number) => Promise<void>,
+  ) {
     const host = this.host.nativeElement;
     const active = host.ownerDocument.activeElement;
     this.summaryFocus =
@@ -502,6 +531,7 @@ export class OperationsComponent {
     this.drill.set(label);
     this.limit.set(30);
     await this.run(async (token) => {
+      await prepare?.(token);
       while (this.cursor() && this.detail().length < this.limit())
         await this.more(token);
     });
@@ -630,7 +660,7 @@ export class OperationsComponent {
     selected?: FileInfo[],
     attachments: FileInfo[] = [],
   ) {
-    if (!this.snapshot() || this.pendingPeriod()) return;
+    if (!this.snapshot()) return;
     return this.run(async (token) => {
       if (
         (format === "zip" && !selected) ||

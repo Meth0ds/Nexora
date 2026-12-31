@@ -3,7 +3,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { preview } from "../../src/preview";
 import { monthRange } from "../../src/money";
 import AxeBuilder from "@axe-core/playwright";
-async function fixture(page: Page, count = 0) {
+async function fixture(page: Page, count = 0, closures: object[] = []) {
   page.setDefaultTimeout(7500);
   const book = preview({
     ...monthRange(),
@@ -37,6 +37,7 @@ async function fixture(page: Page, count = 0) {
     updated_at: "",
     pending: false,
   }));
+  if (closures.length) book.settings!.opening_date = book.query.from;
   if (count)
     book.days = [
       {
@@ -49,118 +50,121 @@ async function fixture(page: Page, count = 0) {
         adjustment_cents: "0",
       },
     ];
-  await page.addInitScript((book) => {
-    const days = Array.from(
-      { length: 8 },
-      (_, i) => book.query.from.slice(0, 8) + String(i + 1).padStart(2, "0"),
-    );
-    const rows = days.map((date, i) => ({
-      id: String(i),
-      concept: i % 2 ? "Material de oficina" : "Venta en tienda",
-      date,
-      kind: i % 2 ? "expense" : "collection",
-      cents: String(i % 2 ? 4500 : 12000),
-      category: i % 2 ? "Papel" : "Ventas",
-      version: 1,
-      voided: false,
-      notes: "",
-      boxes: i % 2 ? [] : [["Caja principal", "12000"]],
-      files:
-        i === 1
-          ? [
-              {
-                name: "Factura.pdf",
-                id: "test",
-                mime: "application/pdf",
-                note: {
-                  supplier: "Distribución",
-                  reference: "AB-234",
-                  verified: true,
+  await page.addInitScript(
+    ({ book, closures }) => {
+      const days = Array.from(
+        { length: 8 },
+        (_, i) => book.query.from.slice(0, 8) + String(i + 1).padStart(2, "0"),
+      );
+      const rows = days.map((date, i) => ({
+        id: String(i),
+        concept: i % 2 ? "Material de oficina" : "Venta en tienda",
+        date,
+        kind: i % 2 ? "expense" : "collection",
+        cents: String(i % 2 ? 4500 : 12000),
+        category: i % 2 ? "Papel" : "Ventas",
+        version: 1,
+        voided: false,
+        notes: "",
+        boxes: i % 2 ? [] : [["Caja principal", "12000"]],
+        files:
+          i === 1
+            ? [
+                {
+                  name: "Factura.pdf",
+                  id: "test",
+                  mime: "application/pdf",
+                  note: {
+                    supplier: "Distribución",
+                    reference: "AB-234",
+                    verified: true,
+                  },
+                  size: 1234,
+                  digest: "abc",
                 },
-                size: 1234,
-                digest: "abc",
-              },
-            ]
-          : [],
-    }));
-    const total = {
-      income: "48000",
-      outgoing: "18000",
-      adjustment: "0",
-      count: 8,
-    };
-    Object.assign(window, {
-      isTauri: true,
-      __TAURI_INTERNALS__: {
-        transformCallback: () => 1,
-        invoke: async (cmd: string, args: any) => {
-          switch (cmd) {
-            case "security_status":
-              return {
-                phase: "plain",
-                protected: false,
-                revision: 0,
-                session: "test",
-                metadataAvailable: true,
-              };
-            case "license_status":
-              return { required: false, state: "disabled", canWrite: true };
-            case "get_book":
-              return { ...book, query: args.query };
-            case "plugin:event|listen":
-              return 1;
-            case "plugin:app|version":
-              return "1.7.6";
-            case "recurrences":
-              return [];
-            case "update_configured":
-              return false;
-            case "operations": {
-              const p = args.scope;
-              if (p.mode === "summary")
+              ]
+            : [],
+      }));
+      const total = {
+        income: "48000",
+        outgoing: "18000",
+        adjustment: "0",
+        count: 8,
+      };
+      Object.assign(window, {
+        isTauri: true,
+        __TAURI_INTERNALS__: {
+          transformCallback: () => 1,
+          invoke: async (cmd: string, args: any) => {
+            switch (cmd) {
+              case "security_status":
                 return {
-                  ...p,
-                  business: "Mi negocio",
-                  revision: "demo/23/1/1",
-                  total,
-                  days: Object.fromEntries(
-                    rows.map((r) => [
-                      r.date,
-                      {
-                        income: r.kind === "expense" ? "0" : r.cents,
-                        outgoing: r.kind === "expense" ? r.cents : "0",
-                        adjustment: "0",
-                        count: 1,
-                      },
-                    ]),
-                  ),
-                  categories: { Papel: total },
-                  opening: "70000",
-                  files: 1,
-                  bytes: 1234,
-                  boxes: [],
-                  closures: [],
-                  missing: 3,
+                  phase: "plain",
+                  protected: false,
+                  revision: 0,
+                  session: "test",
+                  metadataAvailable: true,
                 };
-              if (p.mode === "verify") return { revision: p.revision };
-              return {
-                cursor: null,
-                revision: p.revision,
-                rows: [...rows].reverse(),
-              };
+              case "license_status":
+                return { required: false, state: "disabled", canWrite: true };
+              case "get_book":
+                return { ...book, query: args.query };
+              case "plugin:event|listen":
+                return 1;
+              case "plugin:app|version":
+                return "1.7.6";
+              case "recurrences":
+                return [];
+              case "update_configured":
+                return false;
+              case "operations": {
+                const p = args.scope;
+                if (p.mode === "summary")
+                  return {
+                    ...p,
+                    business: "Mi negocio",
+                    revision: "demo/23/1/1",
+                    total,
+                    days: Object.fromEntries(
+                      rows.map((r) => [
+                        r.date,
+                        {
+                          income: r.kind === "expense" ? "0" : r.cents,
+                          outgoing: r.kind === "expense" ? r.cents : "0",
+                          adjustment: "0",
+                          count: 1,
+                        },
+                      ]),
+                    ),
+                    categories: { Papel: total },
+                    opening: "70000",
+                    files: 1,
+                    bytes: 1234,
+                    boxes: [],
+                    closures,
+                    missing: 3,
+                  };
+                if (p.mode === "verify") return { revision: p.revision };
+                return {
+                  cursor: null,
+                  revision: p.revision,
+                  rows: [...rows].reverse(),
+                };
+              }
+              case "plugin:dialog|save":
+                return "/tmp/ejemplo.zip";
+              case "write_export_binary":
+                document.body.dataset.saved = String(args.byteLength);
+                return;
+              default:
+                throw Error("Comando inesperado: " + cmd);
             }
-            case "plugin:dialog|save":
-              return "/tmp/ejemplo.zip";
-            case "write_export_binary":
-              document.body.dataset.saved = String(args.byteLength);
-              return;
-            default:
-              throw Error("Comando inesperado: " + cmd);
-          }
+          },
         },
-      },
-    });
-  }, book);
+      });
+    },
+    { book, closures },
+  );
   await page.goto("http://127.0.0.1:1422");
   await expect(page.locator("#main-book")).toBeVisible();
 }
@@ -168,7 +172,7 @@ async function navigate(page: Page, name: string) {
   const direct = page
     .getByRole("navigation", { name: "Secciones del libro" })
     .getByRole("button", { name, exact: true });
-  const mobile = page.getByRole("button", { name: "Navegación", exact: true });
+  const mobile = page.getByRole("button", { name: /^(Navegación|Menú)/ });
   if (await mobile.isVisible()) {
     await mobile.click();
     const dialog = page.getByRole("dialog", { name: "Navegación" });
@@ -269,7 +273,7 @@ test("los paneles caben en ventana estrecha", async ({ page }, info) => {
   await fixture(page);
   await page.setViewportSize({ width: 360, height: 650 });
   await expect(
-    page.getByRole("button", { name: "Navegación", exact: true }),
+    page.getByRole("button", { name: /^(Navegación|Menú)/ }),
   ).toBeVisible();
   const d = page.locator("nx-operations");
   for (const name of [
@@ -328,9 +332,9 @@ test("acceso a informes por teclado y preferencias de columnas", async ({
   await page.getByRole("button", { name: "Contraer barra lateral" }).click();
   await page.getByRole("button", { name: "Ampliar barra lateral" }).click();
   await page
-    .getByRole("button", { name: "Acciones y atajos", exact: true })
+    .getByRole("button", { name: "Buscar una acción", exact: true })
     .click();
-  const search = page.getByRole("textbox", { name: "Buscar una acción" });
+  const search = page.getByRole("textbox", { name: "¿Qué quieres hacer?" });
   await search.fill("informes por periodo");
   await search.press("Enter");
   const d = page.locator("nx-operations");
@@ -384,9 +388,10 @@ test("las rutas conservan el libro y el tamaño de las páginas", async ({
     const area = page.locator("nx-operations");
     await expect(area.getByRole("heading", { level: 1 })).toBeFocused();
     await expect(ledger).toHaveAttribute("inert", "");
+    // The days of the calendar are plain cells, as in Material's own.
     await expect(
       area.locator(
-        "select,details,button:not(.mat-mdc-button-base):not(.mat-step-header):not(.mat-button-toggle-button)",
+        "select,details,button:not(.mat-mdc-button-base):not(.mat-step-header):not(.mat-button-toggle-button):not([role=gridcell] > .cell)",
       ),
     ).toHaveCount(0);
     bounds ??= await area.boundingBox();
@@ -447,7 +452,10 @@ test("la búsqueda, la selección y la posición se conservan al consultar otra 
     .toBeGreaterThan(300);
   const position = await viewport.evaluate((el) => el.scrollTop);
   await navigate(page, "Jornadas");
-  await page.getByRole("button", { name: "Volver al libro" }).click();
+  await expect(
+    page.getByRole("button", { name: "Volver al libro" }),
+  ).toHaveCount(0);
+  await navigate(page, "Libro de caja");
   await expect(page.locator("#main-book")).toBeFocused();
   await expect(search).toHaveValue("Material");
   await expect(check).toBeChecked();
@@ -484,7 +492,10 @@ test("cancelar la navegación conserva la ficha y las preferencias sin guardar",
       await main
         .getByRole("checkbox", { name: "Gastos sin justificante" })
         .check();
-    await main.getByRole("button", { name: "Volver al libro" }).click();
+    const book = page
+      .getByRole("navigation", { name: "Secciones del libro" })
+      .getByRole("button", { name: "Libro de caja", exact: true });
+    await book.click();
     const dialog = page.getByRole("dialog");
     await dialog.getByRole("button", { name: "Cancelar" }).click();
     await expect(dialog).toHaveCount(0);
@@ -494,7 +505,7 @@ test("cancelar la navegación conserva la ficha y las preferencias sin guardar",
       await expect(
         main.getByRole("checkbox", { name: "Gastos sin justificante" }),
       ).toBeChecked();
-    await main.getByRole("button", { name: "Volver al libro" }).click();
+    await book.click();
     await dialog.getByRole("button", { name: "Descartar" }).click();
     await expect(page.locator("#main-book")).toBeFocused();
   }
@@ -505,7 +516,7 @@ test("la navegación compacta mantiene todas las pestañas visibles y el tamaño
 }, info) => {
   await page.setViewportSize({ width: 320, height: 520 });
   await fixture(page);
-  const trigger = page.getByRole("button", { name: "Navegación", exact: true });
+  const trigger = page.getByRole("button", { name: /^(Navegación|Menú)/ });
   await trigger.press("Enter");
   const dialog = page.getByRole("dialog", { name: "Navegación" });
   const tabs = dialog.getByRole("tab");
@@ -578,7 +589,7 @@ test.describe("navegación táctil", () => {
     page,
   }) => {
     await fixture(page);
-    await page.getByRole("button", { name: "Navegación", exact: true }).tap();
+    await page.getByRole("button", { name: /^(Navegación|Menú)/ }).tap();
     const dialog = page.getByRole("dialog", { name: "Navegación" });
     await dialog.getByRole("tab", { name: "Herramientas" }).tap();
     await dialog.getByRole("button", { name: "Automatizaciones" }).tap();
@@ -596,30 +607,47 @@ test("al editar el periodo se impide exportar con resultados desactualizados", a
   await fixture(page);
   await navigate(page, "Informes por periodo");
   const area = page.getByRole("main");
+  const period = area.getByRole("combobox", { name: "Periodo", exact: true });
+  await period.click();
+  await page.getByRole("option", { name: "Rango de fechas" }).click();
   const start = area.getByRole("textbox", { name: "Desde", exact: true });
   const date = await start.inputValue();
   await start.fill("02" + date.slice(2));
   await start.press("Tab");
-  await expect(
-    area.getByText("Aplica las fechas para actualizar los resultados."),
-  ).toBeVisible();
-  await expect(
-    area.getByRole("button", { name: "CSV", exact: true, includeHidden: true }),
-  ).toBeDisabled();
-  await area.getByRole("button", { name: "Aplicar fechas" }).click();
+  // The dates apply on their own: there is no button to remember.
+  await expect(area.locator(".dates")).toHaveText(/^\s*02 /);
   await expect(
     area.getByRole("button", { name: "CSV", exact: true }),
   ).toBeEnabled();
   await expect(start).toHaveValue("02" + date.slice(2));
+
+  await period.click();
+  await page.getByRole("option", { name: "Este trimestre" }).click();
+  // The list is drawn inside the select while it closes.
+  await expect(page.getByRole("listbox")).toHaveCount(0);
+  await expect(period).toContainText("trimestre");
+  const current = await period.innerText();
+  const back = area.getByRole("button", { name: "Periodo anterior" });
+  // Two quick steps are two quarters, even while the first one loads.
+  await back.click();
+  await back.click();
+  await expect(period).not.toHaveText(current);
+  await expect(start).toHaveCount(0);
+  await area.getByRole("button", { name: "Periodo siguiente" }).click();
+  await area.getByRole("button", { name: "Periodo siguiente" }).click();
+  await expect(period).toHaveText(current);
+  await expect(
+    area.getByRole("button", { name: "CSV", exact: true }),
+  ).toBeEnabled();
 });
 
 test("el buscador conserva el tamaño, cruza grupos con el teclado y reconoce sinónimos", async ({
   page,
 }) => {
   await fixture(page);
-  await page.getByRole("button", { name: "Acciones y atajos" }).click();
-  const dialog = page.getByRole("dialog", { name: "Acciones y atajos" });
-  const input = dialog.getByLabel("Buscar una acción");
+  await page.getByRole("button", { name: "Buscar una acción" }).click();
+  const dialog = page.getByRole("dialog", { name: "Buscar una acción" });
+  const input = dialog.getByLabel("¿Qué quieres hacer?");
   await expect(input).toBeFocused();
   const size = await dialog.boundingBox();
   await input.press("ArrowDown");
@@ -897,7 +925,7 @@ test("el paquete y la ficha caben a 320 píxeles con tema oscuro", async ({
   await documentFixture(page);
   await page.setViewportSize({ width: 320, height: 620 });
   await expect(
-    page.getByRole("button", { name: "Navegación", exact: true }),
+    page.getByRole("button", { name: /^(Navegación|Menú)/ }),
   ).toBeVisible();
   await navigate(page, "Documentos");
   const area = page.locator("nx-documents");
@@ -1267,4 +1295,103 @@ test("el catálogo pone delante los favoritos y en ventanas estrechas es un desp
   await expect(
     area.getByRole("combobox", { name: "Informe", exact: true }),
   ).toHaveText("Descuadres");
+});
+
+test("Jornadas muestra el mes con el estado de cada día y su detalle al lado", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const { from, to } = monthRange();
+  const on = (day: number) => from.slice(0, 8) + String(day).padStart(2, "0");
+  const closing = (day: number, counted: string, state = "closed") => ({
+    date: on(day),
+    state,
+    expected: "50000",
+    counted,
+    closing: "50000",
+    adjusted: false,
+    reason: day === 3 ? "Cambio mal dado" : "",
+  });
+  // The last day of the month, so every day of the fixture has passed.
+  await page.clock.setFixedTime(new Date(to + "T12:00:00"));
+  await fixture(page, 0, [
+    closing(2, "50000"),
+    closing(3, "49500"),
+    closing(4, "50000", "review"),
+  ]);
+  await navigate(page, "Jornadas");
+  const calendar = page.locator("nx-day-calendar");
+  const cell = (day: number) => calendar.locator(`[data-day="${on(day)}"]`);
+  const detail = calendar.getByRole("region", { name: "Jornada elegida" });
+  await expect(cell(1)).toHaveAccessibleName(/Sin cerrar, 1 movimiento$/);
+  await expect(cell(2)).toHaveAccessibleName(/Cuadrada/);
+  await expect(cell(3)).toHaveAccessibleName(/Con diferencia, .5,00\s€/);
+  await expect(cell(4)).toHaveAccessibleName(/Pendiente de revisión/);
+  await expect(detail).toContainText("Hoy, sin cerrar");
+
+  await cell(3).click();
+  await expect(detail).toContainText("Con diferencia");
+  await expect(detail).toContainText("Cambio mal dado");
+  await expect(detail).toContainText("495,00");
+  // The arrows move day by day and week by week, with a single Tab stop.
+  await page.keyboard.press("ArrowRight");
+  await expect(cell(4)).toBeFocused();
+  await expect(detail).toContainText("Pendiente de revisión");
+  await page.keyboard.press("ArrowDown");
+  await expect(cell(11)).toBeFocused();
+  await expect(calendar.locator('.cell[tabindex="0"]')).toHaveCount(1);
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("ArrowLeft");
+  await expect(cell(3)).toBeFocused();
+  await calendar.evaluate((el) =>
+    Promise.all(
+      el.getAnimations({ subtree: true }).map((motion) => motion.finished),
+    ),
+  );
+  const audit = await new AxeBuilder({ page })
+    .include("nx-day-calendar")
+    .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
+    .analyze();
+  expect(
+    audit.violations.map((v) => [v.id, v.nodes.map((n) => n.target)]),
+  ).toEqual([]);
+
+  // Its movements, and back to the same day.
+  await detail.getByRole("button", { name: "Ver movimientos" }).click();
+  const main = page.getByRole("main");
+  await expect(
+    main.getByRole("button", { name: /Venta en tienda/ }),
+  ).toHaveCount(1);
+  await main.getByRole("button", { name: "Volver a Jornadas" }).click();
+  await expect(detail).toContainText("Cambio mal dado");
+
+  // On a phone the day chosen comes into view, below the month.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await cell(2).click();
+  await expect(detail).toBeInViewport({ ratio: 0.6 });
+  expect(
+    await page
+      .locator(".page-content")
+      .evaluate((el) => el.scrollWidth - el.clientWidth),
+  ).toBeLessThanOrEqual(0);
+});
+
+test("todas las secciones empiezan donde empieza el libro", async ({
+  page,
+}) => {
+  await fixture(page);
+  for (const width of [1280, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    await navigate(page, "Libro de caja");
+    const left = async () =>
+      (await page
+        .getByRole("main")
+        .getByRole("heading", { level: 1 })
+        .boundingBox())!.x;
+    const book = await left();
+    for (const name of ["Resumen", "Jornadas", "Documentos"]) {
+      await navigate(page, name);
+      expect(Math.abs((await left()) - book)).toBeLessThanOrEqual(1);
+    }
+  }
 });

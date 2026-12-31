@@ -4,8 +4,9 @@
   flex-direction: column;
   min-height: 0;
   position: relative;
-  --gutter: clamp(14px, 2vw, 28px);
-  --inset: max(var(--gutter), (100% - 1320px) / 2);
+  // The same edges as the book, so nothing jumps between sections.
+  --gutter: 28px;
+  --inset: max(var(--gutter), (100% - 1744px) / 2);
 }
 header,
 footer,
@@ -22,6 +23,25 @@ footer {
 header {
   padding: 12px var(--inset) 4px;
   min-height: 56px;
+}
+@media (width >= 1100px) {
+  :host {
+    --above-content: 11px;
+  }
+}
+@media (width < 840px) {
+  :host {
+    --gutter: 16px;
+  }
+}
+// The rail always shows the way back; without it, this button does.
+.back {
+  display: none;
+}
+@media (width < 760px), (width <= 1050px) and (height < 600px) {
+  .back {
+    display: inline-flex;
+  }
 }
 h1 {
   font-size: 22px;
@@ -44,7 +64,7 @@ h1:focus {
   min-height: 0;
   overflow: auto;
   scrollbar-gutter: stable;
-  padding: 6px var(--inset) 38px;
+  padding: var(--above-content, 6px) var(--inset) 38px;
 }
 .page-content:focus-visible {
   outline-offset: -3px;
@@ -62,38 +82,18 @@ footer {
   box-shadow: 0 4px 22px var(--elevation-shadow);
 }
 .period {
+  align-items: flex-start;
   margin: 0 0 18px;
   gap: 6px 10px;
 }
-nx-date-range {
-  width: min(292px, 100%);
-  background: var(--surface);
-  border-radius: var(--radius-control);
-}
-.apply {
-  min-width: 122px;
-}
-.stale {
-  opacity: 0.6;
-  cursor: default;
-}
-.apply.changed {
-  background: var(--nav-selected);
-  border-color: var(--teal);
+.period > button {
+  margin-block-start: 2px;
+  color: var(--muted);
 }
 .scope {
+  margin-block-start: 13px;
   margin-inline-start: auto;
   text-align: right;
-}
-.scope [role="status"] {
-  color: var(--warning-text);
-  font-weight: 600;
-}
-.period button nx-icon {
-  height: 16px;
-  width: 16px;
-  margin-left: 4px;
-  transform: rotate(90deg);
 }
 p[role="status"] {
   padding: 8px 12px;
@@ -366,17 +366,14 @@ tr[mat-header-row] {
     margin-bottom: 12px;
     gap: 6px;
   }
-  .apply {
-    min-width: 0;
-  }
-  .period button {
-    padding-inline: 10px;
-  }
   .scope {
+    flex: 1 0 100%;
+    margin-block-start: 0;
+    text-align: start;
     font-size: 12px;
   }
-  nx-date-range {
-    flex: 1 1 100%;
+  nx-period-picker {
+    flex: 1 1 0;
   }
   .day-tools > button,
   .day-tools .tools {
@@ -387,5 +384,20 @@ tr[mat-header-row] {
   }
   .day-summary dd {
     font-size: 17px;
+  }
+}
+// The first column says what each row is: it stays while the rest slides.
+@media (width < 600px) {
+  .scroll th:first-child,
+  .scroll td:first-child {
+    position: sticky;
+    inset-inline-start: 0;
+    z-index: 1;
+    background: var(--surface);
+    box-shadow: 1px 0 var(--line);
+  }
+  .scroll th:first-child {
+    z-index: 101;
+    background: var(--surface-subtle);
   }
 }

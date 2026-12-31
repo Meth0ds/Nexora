@@ -1,0 +1,181 @@
+<section class="month" aria-labelledby="calendar-month">
+  <div class="month-head">
+    <h2 id="calendar-month" aria-live="polite">{{ monthName() }}</h2>
+    @if (severalMonths()) {
+      <button
+        mat-icon-button
+        aria-label="Mes anterior del calendario"
+        matTooltip="Mes anterior"
+        disabledInteractive
+        [disabled]="!canGoBack()"
+        (click)="step(-1)"
+      >
+        <nx-icon class="flip" name="chevron" />
+      </button>
+      <button
+        mat-icon-button
+        aria-label="Mes siguiente del calendario"
+        matTooltip="Mes siguiente"
+        disabledInteractive
+        [disabled]="!canGoOn()"
+        (click)="step(1)"
+      >
+        <nx-icon name="chevron" />
+      </button>
+    }
+  </div>
+  @for (shown of [month()]; track shown) {
+    <table role="grid" aria-labelledby="calendar-month">
+      <thead>
+        <tr>
+          @for (weekday of weekdays; track weekday[1]) {
+            <th scope="col" [attr.abbr]="weekday[1]">{{ weekday[0] }}</th>
+          }
+        </tr>
+      </thead>
+      <tbody>
+        @for (week of weeks(); track $index) {
+          <tr>
+            @for (mark of week; track $index) {
+              @if (mark) {
+                <td
+                  role="gridcell"
+                  [attr.aria-selected]="mark.date === selected()"
+                >
+                  <button
+                    type="button"
+                    [class]="'cell ' + mark.state"
+                    [class.chosen]="mark.date === selected()"
+                    [attr.data-day]="mark.date"
+                    [attr.aria-label]="describe(mark)"
+                    [attr.aria-current]="mark.state === 'today' ? 'date' : null"
+                    [tabindex]="mark.date === entry() ? 0 : -1"
+                    [disabled]="!within(mark.date)"
+                    (click)="choose(mark.date)"
+                    (keydown)="move($event, mark.date)"
+                  >
+                    <span class="number">{{ +mark.date.slice(8) }}</span>
+                    @if (icons[mark.state]; as icon) {
+                      <nx-icon class="sign" [name]="icon" />
+                    } @else if (mark.state === "open") {
+                      <i class="sign ring"></i>
+                    }
+                    @if (mark.state === "difference") {
+                      <span class="gap">{{
+                        amount(mark.closure!.residual)
+                      }}</span>
+                    }
+                  </button>
+                </td>
+              } @else {
+                <td role="gridcell"></td>
+              }
+            }
+          </tr>
+        }
+      </tbody>
+    </table>
+  }
+  <ul class="legend" aria-hidden="true">
+    @for (state of legend; track state) {
+      <li [class]="state">
+        @if (icons[state]; as icon) {
+          <nx-icon class="sign" [name]="icon" />
+        } @else {
+          <i class="sign ring"></i>
+        }
+        {{ states[state] }}
+      </li>
+    }
+  </ul>
+</section>
+
+<section #detail class="day" aria-live="polite" aria-label="Jornada elegida">
+  @if (mark(); as mark) {
+    @for (shown of [mark.date]; track shown) {
+      <div class="sheet">
+        <div class="day-head">
+          <h2>{{ longDay(mark.date) }}</h2>
+          <span
+            class="state"
+            [class.attention]="
+              mark.state === 'review' || mark.state === 'difference'
+            "
+            [class.neutral]="!mark.closure"
+            >{{ states[mark.state] }}</span
+          >
+        </div>
+        @if (mark.closure; as closure) {
+          <p class="figure">
+            <span>Contado</span>
+            <strong>{{ amount(closure.counted) }}</strong>
+          </p>
+        } @else {
+          <p class="figure">
+            <span>Variación del día</span>
+            <strong>{{ amount(netOf(mark)) }}</strong>
+          </p>
+        }
+        <dl>
+          @if (mark.closure; as closure) {
+            @if (closure.expected !== null) {
+              <div>
+                <dt>Esperado al contar</dt>
+                <dd>{{ amount(closure.expected) }}</dd>
+              </div>
+            }
+            <div [class.off]="mark.state === 'difference'">
+              <dt>Diferencia</dt>
+              <dd>
+                {{
+                  closure.state === "review"
+                    ? "En revisión"
+                    : amount(closure.residual)
+                }}
+              </dd>
+            </div>
+          }
+          <div>
+            <dt>Entradas</dt>
+            <dd>{{ amount(mark.metric?.income ?? "0") }}</dd>
+          </div>
+          <div>
+            <dt>Salidas</dt>
+            <dd>{{ amount(mark.metric?.outgoing ?? "0") }}</dd>
+          </div>
+          <div>
+            <dt>Movimientos</dt>
+            <dd>{{ mark.metric?.count ?? 0 }}</dd>
+          </div>
+        </dl>
+        @if (mark.closure?.reason; as reason) {
+          <p class="reason"><strong>Motivo</strong>{{ reason }}</p>
+        }
+        <div class="actions">
+          <button
+            [matButton]="mark.closure ? 'outlined' : 'tonal'"
+            type="button"
+            (click)="review.emit(mark.date)"
+          >
+            {{ mark.closure ? "Ver cierre" : "Cerrar esta jornada" }}
+          </button>
+          @if (mark.metric?.count) {
+            <button
+              mat-button
+              type="button"
+              (click)="movements.emit(mark.date)"
+            >
+              Ver movimientos
+            </button>
+          }
+        </div>
+      </div>
+    }
+  } @else {
+    <div class="blank">
+      <nx-icon name="calendar" />
+      <h3>Aún no hay jornadas en este periodo</h3>
+      <p>Elige un periodo que ya haya empezado.</p>
+    </div>
+  }
+</section>
